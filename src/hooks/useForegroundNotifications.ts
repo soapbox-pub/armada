@@ -21,7 +21,7 @@ import { decryptNotificationIcon } from "@/concord/lib/image";
 import { sentDuringMembership } from "@/concord/lib/membershipFloor";
 import { FUTURE_HOLD_MS } from "@/concord/lib/stream";
 import { isRoomActive } from "@/lib/activeRooms";
-import { isDesktop, requestDesktopAttention } from "@/lib/desktop";
+import { isDesktop, requestDesktopAttention, showDesktopWindow } from "@/lib/desktop";
 import { desktopNotificationTag } from "@/lib/desktopNotificationTag";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { mediaSrc } from "@/lib/mediaPolicy";
@@ -977,6 +977,8 @@ export function useForegroundNotifications(): void {
             recordCandidateState(cand, roomKey, "presented");
             if (n) {
               n.onclick = () => {
+                // `window.focus()` alone leaves a minimized or tray-hidden desktop window where it is.
+                showDesktopWindow();
                 window.focus();
                 if (path) c.navigate(path);
                 n.close();

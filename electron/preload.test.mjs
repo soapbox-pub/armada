@@ -61,6 +61,12 @@ describe("notification attention preload bridge", () => {
     api.requestAttention();
     expect(ipcRenderer.send).toHaveBeenCalledWith("armada:request-attention");
   });
+
+  it("forwards a raise-the-window request to the main process", () => {
+    const { api, ipcRenderer } = loadPreload();
+    api.showWindow();
+    expect(ipcRenderer.send).toHaveBeenCalledWith("armada:show-window");
+  });
 });
 
 describe("screen-share preload bridge", () => {

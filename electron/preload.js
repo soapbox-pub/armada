@@ -63,6 +63,13 @@ contextBridge.exposeInMainWorld("armadaDesktop", {
   requestAttention: () => ipcRenderer.send("armada:request-attention"),
 
   /**
+   * Restore, show and focus the window, as the tray icon does. A renderer's
+   * `window.focus()` leaves a window that is minimized or hidden to the tray
+   * where it is, so a notification click asks the main process instead.
+   */
+  showWindow: () => ipcRenderer.send("armada:show-window"),
+
+  /**
    * Tell the shell the web bundle actually painted. The shell serves a
    * swappable bundle from userData, and this is how it learns the one it chose
    * comes up at all — silence past a grace period makes it look for a newer
