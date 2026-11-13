@@ -207,10 +207,12 @@ export interface AppConfig {
    */
   mutedWords: string[];
   /**
-   * Whether the rail shows the recent-unread DM strip (capped at
-   * {@link MAX_RAIL_RECENT_DMS}; default on). Display only. Synced.
+   * Whether the rail shows recent DM conversations (default on).
+   * Unread mode is capped at {@link MAX_RAIL_RECENT_DMS}. Display only. Synced.
    */
   showRecentRailDms: boolean;
+  /** Which recent DMs appear in the rail; all includes read/pinned conversations. Synced. */
+  recentRailDmsMode: "unread" | "all";
   /**
    * Override for Discover's curated author source (`BUILD_DISCOVER_CURATION`):
    * curators, comma-separated: `naddr` lists, npub/hex seeds (the account and its
@@ -350,6 +352,7 @@ export const METADATA_CONFIG_KEYS = [
   "showDmPreviews",
   "mutedWords",
   "showRecentRailDms",
+  "recentRailDmsMode",
   "discoverCuration",
   "stripTrackingParams",
   "mediaProxies",
@@ -454,6 +457,7 @@ export const defaultConfig: AppConfig = {
   showDmPreviews: true,
   mutedWords: [],
   showRecentRailDms: true,
+  recentRailDmsMode: "unread",
   discoverCuration: "",
   discoverUnfiltered: false,
   stripTrackingParams: true,

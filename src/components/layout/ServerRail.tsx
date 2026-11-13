@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MAX_RAIL_RECENT_DMS } from "@/contexts/AppContext";
 import { useAppContext } from "@/hooks/useAppContext";
+import { dmRemainsClosed } from "@/hooks/useClosedDms";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCall } from "@/hooks/useCall";
 import { CommunityListLocked } from "@/concord/components/CommunityListLocked";
@@ -1372,19 +1373,26 @@ function ServerRailInner({
     () => new Map(dmActivity.map((item) => [item.key, item])),
     [dmActivity],
   );
+  const allRailDms = config.showRecentRailDms && config.recentRailDmsMode === "all";
   const recentDms = useMemo(() => {
     if (config.dmsDisabled || !config.showRecentRailDms) return [];
     const manuallyArranged = new Set(railDms);
-    return dmActivity
-      .filter((item) => item.unreadCount > 0 && !manuallyArranged.has(item.key))
-      .slice(0, MAX_RAIL_RECENT_DMS);
-  }, [dmActivity, railDms, config.showRecentRailDms, config.dmsDisabled]);
+    const all = config.recentRailDmsMode === "all";
+    const conversations = dmActivity
+      .filter((item) => (
+        !dmRemainsClosed(config.closedDms[item.key], { id: item.eventId, created_at: item.createdAt })
+        && (all || (item.unreadCount > 0 && !manuallyArranged.has(item.key)))
+      ))
+      .sort((a, b) => b.createdAt - a.createdAt || a.key.localeCompare(b.key));
+    return all ? conversations : conversations.slice(0, MAX_RAIL_RECENT_DMS);
+  }, [dmActivity, railDms, config.showRecentRailDms, config.recentRailDmsMode, config.closedDms, config.dmsDisabled]);
 
   const items = useMemo<RailItem[]>(() => {
     const base: RailItem[] = [];
     base.push(...servers.map((url) => ({ kind: "server" as const, key: url, url })));
     if (user) {
-      if (!config.dmsDisabled) {
+      // Automatic mode owns DM positions; the saved manual arrangement stays intact.
+      if (!config.dmsDisabled && !allRailDms) {
         base.push(
           ...railDms.map((pubkey) => ({ kind: "dm" as const, key: dmRailKey(pubkey), pubkey })),
         );
@@ -1399,7 +1407,7 @@ function ServerRailInner({
       }
     }
     return base;
-  }, [servers, concord, railDms, user, config.dmsDisabled]);
+  }, [servers, concord, railDms, allRailDms, user, config.dmsDisabled]);
 
   const liveByKey = useMemo(() => new Map(items.map((it) => [it.key, it])), [items]);
 

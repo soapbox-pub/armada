@@ -665,4 +665,75 @@ describe("ServerRail recent DMs", () => {
     expect(separator!.compareDocumentPosition(document.querySelector(`[data-rail-anchor="item:${RELAY_A}"]`)!))
       .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
+
+  const row = (letter: string, createdAt: number, unreadCount = 0) => ({
+    key: letter.repeat(64), peers: [letter.repeat(64)], route: `/dm/${letter}`,
+    createdAt, unreadCount, unread: unreadCount > 0, eventId: `event-${letter}`, author: letter.repeat(64),
+  });
+  const recentKeys = () => Array.from(document.querySelectorAll<HTMLElement>("[data-recent-dm]"))
+    .map((element) => element.dataset.recentDm);
+  const refresh = (view: ReturnType<typeof renderRail>) => view.rerender(
+    <MemoryRouter><TooltipProvider><ServerRail variant="shell" /></TooltipProvider></MemoryRouter>,
+  );
+
+  it("shows all known conversations beyond the unread limit, keeping read ones", () => {
+    config = { ...config, recentRailDmsMode: "all" };
+    recentDmActivity.items = [row("a", 10), row("b", 30, 2), row("c", 20), row("d", 50), row("e", 40)];
+    renderRail();
+    expect(recentKeys()).toEqual(["d", "e", "b", "c", "a"].map((key) => key.repeat(64)));
+    expect(document.querySelector('[aria-label="2 unread messages"]')).toBeTruthy();
+  });
+
+  it("moves either an outgoing or incoming message to the top without dropping read conversations", () => {
+    config = { ...config, recentRailDmsMode: "all" };
+    recentDmActivity.items = [row("a", 30, 1), row("b", 20), row("c", 10)];
+    const view = renderRail();
+    recentDmActivity.items = [row("a", 30, 1), row("b", 20), { ...row("c", 40), author: "test-pubkey" }];
+    refresh(view);
+    expect(recentKeys()).toEqual(["c", "a", "b"].map((key) => key.repeat(64)));
+    recentDmActivity.items = [row("a", 30), row("b", 50, 1), row("c", 40)];
+    refresh(view);
+    expect(recentKeys()).toEqual(["b", "c", "a"].map((key) => key.repeat(64)));
+  });
+
+  it("deduplicates pinned bubbles and restores their arrangement when all mode is switched off", () => {
+    const key = "a".repeat(64);
+    const layout = [{ type: "item" as const, key: `dm:${key}` }];
+    config = { ...config, recentRailDmsMode: "all", railLayout: layout };
+    recentDmActivity.items = [row("a", 30, 2), row("b", 20)];
+    const view = renderRail();
+    expect(recentKeys()).toEqual([key, "b".repeat(64)]);
+    expect(document.querySelector(`[data-rail-anchor="item:dm:${key}"]`)).toBeNull();
+    config = { ...config, recentRailDmsMode: "unread" };
+    refresh(view);
+    expect(recentKeys()).toEqual([]);
+    expect(document.querySelector(`[data-rail-anchor="item:dm:${key}"]`)).toBeTruthy();
+    expect(config.railLayout).toEqual(layout);
+  });
+
+  it("respects closed conversations and reopens them when a new message arrives", () => {
+    const first = row("a", 30);
+    config = { ...config, recentRailDmsMode: "all", railLayout: [{ type: "item", key: `dm:${first.key}` }], closedDms: { [first.key]: { createdAt: 30, eventId: first.eventId } } };
+    recentDmActivity.items = [first, row("b", 20)];
+    const view = renderRail();
+    expect(recentKeys()).toEqual(["b".repeat(64)]);
+    expect(document.querySelector(`[data-rail-anchor="item:dm:${first.key}"]`)).toBeNull();
+    recentDmActivity.items = [{ ...first, eventId: "new-message" }, row("b", 20)];
+    refresh(view);
+    expect(recentKeys()).toEqual([first.key, "b".repeat(64)]);
+  });
+
+  it("supports group bubbles and hides all automatic bubbles when disabled", () => {
+    const group = { ...row("a", 30), key: `${"a".repeat(64)},${"b".repeat(64)}`, peers: ["a".repeat(64), "b".repeat(64)] };
+    config = { ...config, recentRailDmsMode: "all" };
+    recentDmActivity.items = [group, row("c", 20)];
+    const view = renderRail();
+    expect(recentKeys()).toEqual([group.key, "c".repeat(64)]);
+    config = { ...config, showRecentRailDms: false };
+    refresh(view);
+    expect(recentKeys()).toEqual([]);
+    config = { ...config, showRecentRailDms: true, dmsDisabled: true };
+    refresh(view);
+    expect(recentKeys()).toEqual([]);
+  });
 });

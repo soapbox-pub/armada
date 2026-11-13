@@ -150,6 +150,7 @@ export const AppConfigSchema = z.object({
   showDmPreviews: z.boolean().catch(defaultConfig.showDmPreviews),
   mutedWords: z.array(z.string()).catch([]),
   showRecentRailDms: z.boolean().catch(defaultConfig.showRecentRailDms),
+  recentRailDmsMode: z.enum(["unread", "all"]).catch(defaultConfig.recentRailDmsMode),
   discoverCuration: z.string().catch(defaultConfig.discoverCuration),
   discoverUnfiltered: z.boolean().catch(defaultConfig.discoverUnfiltered),
   stripTrackingParams: z.boolean().catch(defaultConfig.stripTrackingParams),
@@ -203,6 +204,7 @@ export const MetadataDocSchema = z.looseObject({
   showDmPreviews: z.boolean().optional(),
   mutedWords: z.array(z.string()).optional(),
   showRecentRailDms: z.boolean().optional(),
+  recentRailDmsMode: z.enum(["unread", "all"]).optional(),
   discoverCuration: z.string().optional(),
   stripTrackingParams: z.boolean().optional(),
   /** Media proxy templates; empty = off. */
