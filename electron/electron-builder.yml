@@ -62,6 +62,7 @@ files:
   - youtubeEmbedIdentity.js
   # Required by main.js at startup; unlisted, the shell cannot boot.
   - permissionPolicy.js
+  - callActivity.js
   - hevcScreenShare.js
   - linuxGlobalShortcuts.js
   - linuxStatusNotifier.js

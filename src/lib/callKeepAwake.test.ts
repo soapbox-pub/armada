@@ -19,6 +19,7 @@ function fakeSentinel() {
 
 describe("keepCallAwake", () => {
   afterEach(() => {
+    delete window.armadaDesktop;
     vi.unstubAllGlobals();
     setVisibility("visible");
   });
@@ -70,6 +71,25 @@ describe("keepCallAwake", () => {
 
   it("is a no-op where neither API exists", () => {
     vi.stubGlobal("navigator", {});
+    expect(() => keepCallAwake()()).not.toThrow();
+  });
+
+  it("holds native processing across overlapping room keepers and releases it once", () => {
+    const setCallActive = vi.fn();
+    window.armadaDesktop = { isDesktop: true, setCallActive } as unknown as NonNullable<Window["armadaDesktop"]>;
+    const stopFirst = keepCallAwake();
+    const stopLast = keepCallAwake();
+    expect(setCallActive).toHaveBeenCalledExactlyOnceWith(true);
+    setVisibility("hidden");
+    stopFirst();
+    expect(setCallActive).toHaveBeenCalledTimes(1);
+    stopLast();
+    stopLast();
+    expect(setCallActive.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("tolerates an older desktop shell without native call processing", () => {
+    window.armadaDesktop = { isDesktop: true } as unknown as NonNullable<Window["armadaDesktop"]>;
     expect(() => keepCallAwake()()).not.toThrow();
   });
 });

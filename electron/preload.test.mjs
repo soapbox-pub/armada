@@ -56,6 +56,13 @@ describe("desktop database preload bridge", () => {
 });
 
 describe("notification attention preload bridge", () => {
+  it("reports call processing state with a strict boolean", () => {
+    const { api, ipcRenderer } = loadPreload();
+    api.setCallActive(true);
+    expect(ipcRenderer.send).toHaveBeenLastCalledWith("armada:set-call-active", true);
+    api.setCallActive("yes");
+    expect(ipcRenderer.send).toHaveBeenLastCalledWith("armada:set-call-active", false);
+  });
   it("forwards a taskbar-attention request to the main process", () => {
     const { api, ipcRenderer } = loadPreload();
     api.requestAttention();

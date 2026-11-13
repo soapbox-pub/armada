@@ -229,6 +229,7 @@ interface ArmadaDesktopBridge {
   onDeepLink?: (handler: (path: string) => void) => () => void;
   armadaDb?: ArmadaDesktopDb;
   requestAttention?: () => void;
+  setCallActive?: (active: boolean) => void;
 }
 
 declare global {
