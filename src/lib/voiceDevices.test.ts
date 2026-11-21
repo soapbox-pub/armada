@@ -17,7 +17,8 @@ import {
   getUserVolume,
   getUserVolumes,
   liveDeviceSwitch,
-  MAX_PLAYBACK_VOLUME,
+  MAX_SCREEN_SHARE_VOLUME,
+  MAX_USER_VOLUME,
   rememberScreenShareVolume,
   rememberUserVolume,
   setPreferredVoiceServer,
@@ -49,17 +50,27 @@ describe("voice playback volumes", () => {
     localStorage.clear();
   });
 
-  it("supports and clamps microphone gain through 200 percent", () => {
+  it("supports and clamps microphone gain through 400 percent", () => {
     expect(getUserVolume("alice")).toBe(1);
 
     rememberUserVolume("alice", 1.75);
     expect(getUserVolume("alice")).toBe(1.75);
 
-    rememberUserVolume("alice", 3);
-    expect(getUserVolume("alice")).toBe(MAX_PLAYBACK_VOLUME);
+    rememberUserVolume("alice", 3.25);
+    expect(getUserVolume("alice")).toBe(3.25);
+
+    rememberUserVolume("alice", 9);
+    expect(MAX_USER_VOLUME).toBe(4);
+    expect(getUserVolume("alice")).toBe(MAX_USER_VOLUME);
 
     rememberUserVolume("alice", -1);
     expect(getUserVolume("alice")).toBe(0);
+  });
+
+  it("keeps screen-share gain capped at 200 percent", () => {
+    rememberScreenShareVolume("alice", 3);
+    expect(getScreenShareVolume("alice")).toBe(MAX_SCREEN_SHARE_VOLUME);
+    expect(MAX_SCREEN_SHARE_VOLUME).toBe(2);
   });
 
   it("stores screen-share gain independently from microphone gain", () => {

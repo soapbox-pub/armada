@@ -58,6 +58,7 @@ import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { useSpeakers } from "@/hooks/useSpeakers";
 import {
   VoiceUserContextMenu,
+  PlaybackVolumeValue,
   VolumeSliderRow,
   type PlaybackVolumeTarget,
 } from "@/components/VoiceUserContextMenu";
@@ -422,7 +423,6 @@ function VolumeMenu({
   const [screenShareVolume, setScreenShareVolume] = useScreenShareVolume(pubkey);
   const volume = target === "screenShare" ? screenShareVolume : userVolume;
   const setVolume = target === "screenShare" ? setScreenShareVolume : setUserVolume;
-  const pct = Math.round(volume * 100);
   const intl = useIntl();
   const name = <DisplayName pubkey={verified ? pubkey : undefined} name={displayName} />;
   return (
@@ -451,7 +451,7 @@ function VolumeMenu({
               name
             )}
           </span>
-          <span className="text-xs text-muted-foreground tabular-nums">{pct}%</span>
+          <PlaybackVolumeValue volume={volume} />
         </div>
         <VolumeSliderRow
           volume={volume}
