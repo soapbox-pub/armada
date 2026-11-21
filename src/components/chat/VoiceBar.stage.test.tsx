@@ -40,7 +40,8 @@ vi.mock("@livekit/components-react", () => ({
 // Pulls in an AudioWorkletNode at module load, which jsdom has no notion of.
 vi.mock("@/lib/voiceProcessor", () => ({
   rnnoiseSupported: () => false,
-  syncRnnoise: vi.fn(),
+  syncMicProcessing: vi.fn(),
+  setMicGain: vi.fn(),
 }));
 
 vi.mock("@/lib/callSounds", () => ({

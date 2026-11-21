@@ -5092,6 +5092,7 @@
   "voiceBar.deviceNumbered": "{label} {number}",
   "voiceBar.hide": "Ocultar",
   "voiceBar.hideStage": "Ocultar palco da chamada",
+  "voiceBar.micVolume": "Volume do microfone",
   "voiceBar.microphone": "Microfone",
   "voiceBar.output": "Saída",
   "voiceBar.participants": "Participantes",

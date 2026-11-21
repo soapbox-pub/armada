@@ -1,7 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 import {
+  getMicVolume,
   getScreenShareVolume,
+  rememberMicVolume,
   getUserVolume,
   rememberScreenShareVolume,
   rememberUserVolume,
@@ -26,4 +28,10 @@ export function useScreenShareVolume(pubkey: string): [number, (next: number) =>
     [pubkey],
   );
   return [volume, setVolume];
+}
+
+/** This device's outgoing mic volume (gain in [0, 2]) as live React state. */
+export function useMicVolume(): [number, (next: number) => void] {
+  const volume = useSyncExternalStore(subscribeUserVolumes, getMicVolume);
+  return [volume, rememberMicVolume];
 }

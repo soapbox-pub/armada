@@ -18,6 +18,7 @@ const CAMERA_KEY = "armada:voice:cameraDeviceId";
 const PROCESSING_KEY = "armada:voice:processing";
 const VOLUME_KEY = "armada:voice:userVolumes";
 const SCREEN_SHARE_VOLUME_KEY = "armada:voice:screenShareVolumes";
+const MIC_VOLUME_KEY = "armada:voice:micVolume";
 
 /** Maximum playback gain exposed by voice and screen-share volume controls. */
 export const MAX_PLAYBACK_VOLUME = 2;
@@ -336,6 +337,31 @@ export function rememberScreenShareVolume(pubkey: string, volume: number): void 
     if (next === 1) delete all[pubkey];
     else all[pubkey] = next;
     localStorage.setItem(SCREEN_SHARE_VOLUME_KEY, JSON.stringify(all));
+  } catch {
+    // localStorage unavailable — ignore.
+  }
+  for (const listener of volumeListeners) listener();
+}
+
+/**
+ * The device's outgoing mic volume, a gain in [0, 2] applied before the voice
+ * is encoded (default 1). Shares the per-user volumes' listeners.
+ */
+export function getMicVolume(): number {
+  try {
+    const raw = localStorage.getItem(MIC_VOLUME_KEY);
+    return raw === null ? 1 : clampVolume(Number(raw));
+  } catch {
+    return 1;
+  }
+}
+
+/** Persist the outgoing mic volume; 1 clears it. */
+export function rememberMicVolume(volume: number): void {
+  const next = clampVolume(volume);
+  try {
+    if (next === 1) localStorage.removeItem(MIC_VOLUME_KEY);
+    else localStorage.setItem(MIC_VOLUME_KEY, String(next));
   } catch {
     // localStorage unavailable — ignore.
   }

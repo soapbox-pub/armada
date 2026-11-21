@@ -5092,6 +5092,7 @@
   "voiceBar.deviceNumbered": "{label} {number}",
   "voiceBar.hide": "Ausblenden",
   "voiceBar.hideStage": "Anrufbühne ausblenden",
+  "voiceBar.micVolume": "Mikrofonlautstärke",
   "voiceBar.microphone": "Mikrofon",
   "voiceBar.output": "Ausgabe",
   "voiceBar.participants": "Teilnehmer",

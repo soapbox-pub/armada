@@ -5092,6 +5092,7 @@
   "voiceBar.deviceNumbered": "{label} {number}",
   "voiceBar.hide": "非表示",
   "voiceBar.hideStage": "通話ステージを非表示",
+  "voiceBar.micVolume": "マイク音量",
   "voiceBar.microphone": "マイク",
   "voiceBar.output": "出力",
   "voiceBar.participants": "参加者",

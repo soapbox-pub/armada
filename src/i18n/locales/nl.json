@@ -5092,6 +5092,7 @@
   "voiceBar.deviceNumbered": "{label} {number}",
   "voiceBar.hide": "Verbergen",
   "voiceBar.hideStage": "Oproeppodium verbergen",
+  "voiceBar.micVolume": "Microfoonvolume",
   "voiceBar.microphone": "Microfoon",
   "voiceBar.output": "Uitvoer",
   "voiceBar.participants": "Deelnemers",
