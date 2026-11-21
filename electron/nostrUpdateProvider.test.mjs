@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { NostrReleaseProvider, updateInfoFrom } = require("./nostrUpdateProvider.js");
+const { NostrReleaseProvider, installedFileName, updateInfoFrom } = require("./nostrUpdateProvider.js");
 
 const BLOSSOM = `https://blossom.example/${"a".repeat(64)}`;
 
@@ -87,5 +87,49 @@ describe("NostrReleaseProvider", () => {
   it("refuses a version it never resolved rather than guessing a URL", () => {
     const instance = provider();
     expect(() => instance.resolveFiles(updateInfoFrom(update()))).toThrow(/1\.2\.3/);
+  });
+
+  it("names an AppImage's update after the running file, so it is replaced in place", () => {
+    const instance = provider();
+    const info = updateInfoFrom(update());
+    instance.downloads.set("1.2.3", BLOSSOM);
+    const saved = { platform: process.platform, APPIMAGE: process.env.APPIMAGE, FLATPAK_ID: process.env.FLATPAK_ID };
+    Object.defineProperty(process, "platform", { value: "linux" });
+    process.env.APPIMAGE = "/home/u/Applications/Armada-v1.2.2.AppImage";
+    delete process.env.FLATPAK_ID;
+    try {
+      const [resolved] = instance.resolveFiles(info);
+      expect(resolved.url.href).toBe(BLOSSOM);
+      expect(resolved.info).toEqual({ ...info.files[0], url: "Armada-v1.2.2.AppImage" });
+      expect(info.files[0].url).toBe("Armada-v1.2.3.AppImage");
+    } finally {
+      Object.defineProperty(process, "platform", { value: saved.platform });
+      for (const key of ["APPIMAGE", "FLATPAK_ID"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  });
+});
+
+describe("installedFileName", () => {
+  const linux = (env) => ({ platform: "linux", env });
+
+  it("keeps the running AppImage's name, version and all", () => {
+    // AppImageUpdater keeps $APPIMAGE's path only when the update's name
+    // matches it; a versioned name otherwise moves to the new version's name.
+    expect(installedFileName("Armada-v1.2.3.AppImage", linux({ APPIMAGE: "/opt/Armada-v1.2.2.AppImage" })))
+      .toBe("Armada-v1.2.2.AppImage");
+    expect(installedFileName("Armada-v1.2.3.AppImage", linux({ APPIMAGE: "/home/u/bin/armada" })))
+      .toBe("armada");
+  });
+
+  it("leaves every other edition's download name alone", () => {
+    const name = "Armada-v1.2.3.AppImage";
+    expect(installedFileName(name, linux({}))).toBe(name);
+    expect(installedFileName(name, linux({ APPIMAGE: "relative/Armada.AppImage" }))).toBe(name);
+    expect(installedFileName(name, linux({ APPIMAGE: "/a/Armada.AppImage", FLATPAK_ID: "buzz.armada.app" }))).toBe(name);
+    expect(installedFileName("Armada-1.2.3-Setup.exe", { platform: "win32", env: { APPIMAGE: "/a/x.AppImage" } }))
+      .toBe("Armada-1.2.3-Setup.exe");
   });
 });

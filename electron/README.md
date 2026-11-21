@@ -348,6 +348,11 @@ Two consequences worth knowing before changing any of it:
   where the provider puts the real filename. A Blossom basename is a hash, and
   on Linux the cache name becomes the *installed* name — so with the extension
   left on, updating would rename the user's AppImage to `3f9ac2….AppImage`.
+- **An AppImage's update is named after the running file** (`$APPIMAGE`), not
+  the release's filename. `AppImageUpdater` moves a versioned AppImage to the
+  new version's name and deletes the old file, which breaks every menu entry,
+  script or symlink pointing at the old path. With matching names it replaces
+  the file in place, so the path stays the same across updates.
 - **Differential download is off.** A blockmap is different bytes, so a
   different hash, at a URL the event does not name. Leaving it on would cost a
   guaranteed-404 request per check before full-downloading anyway.
