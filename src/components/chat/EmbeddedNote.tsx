@@ -210,7 +210,18 @@ export function EmbeddedNote({ eventId, relays, authorHint, sourceUrl, fallbackA
   return <EmbeddedEventCard event={event} sourceUrl={sourceUrl} className={className} />;
 }
 
-export function EmbeddedNaddr({ addr, relays, className }: { addr: AddrCoords; relays?: string[]; className?: string }) {
+export function EmbeddedNaddr({ addr, relays, inline, className }: {
+  addr: AddrCoords;
+  relays?: string[];
+  /** A copy carried on the message (a privately sent item, `privateItem.ts`): shown without fetching. */
+  inline?: NostrRumor;
+  className?: string;
+}) {
+  if (inline) return <EmbeddedEventCard event={inline} privateCopy className={className} />;
+  return <FetchedNaddr addr={addr} relays={relays} className={className} />;
+}
+
+function FetchedNaddr({ addr, relays, className }: { addr: AddrCoords; relays?: string[]; className?: string }) {
   const hints = useMemo(() => publicRelayHints(relays), [relays]);
   const { data: event, isLoading, isFetching, refetch } = useAddrEvent(addr, hints);
   const naddr = useMemo(
@@ -238,7 +249,13 @@ export function EmbeddedNaddr({ addr, relays, className }: { addr: AddrCoords; r
 }
 
 /** Shared card body for any resolved event, modeled on Ditto's NoteCard. */
-export function EmbeddedEventCard({ event, sourceUrl, className }: { event: NostrRumor; sourceUrl?: string; className?: string }) {
+export function EmbeddedEventCard({ event, sourceUrl, privateCopy = false, className }: {
+  event: NostrRumor;
+  sourceUrl?: string;
+  /** A privately sent copy: its cards offer nothing that would publish or link to it. */
+  privateCopy?: boolean;
+  className?: string;
+}) {
   if (useIsUserBanned()(event.pubkey)) {
     return (
       <div className={cn("max-w-md w-full clip-corner-lg bg-secondary/20 px-3 py-2 my-1.5", className)}>
@@ -248,11 +265,11 @@ export function EmbeddedEventCard({ event, sourceUrl, className }: { event: Nost
   }
   // NIP-30 emoji packs: emojis live in tags, content is empty.
   if (event.kind === 30030) {
-    return <EmojiPackCard event={event} className={className} />;
+    return <EmojiPackCard event={event} privateCopy={privateCopy} className={className} />;
   }
   // An unparseable theme keeps the generic body.
   if (event.kind === THEME_DEFINITION_KIND && parseDittoTheme(event)) {
-    return <ThemeDiscoverCard event={event} className={cn("max-w-sm my-1.5", className)} />;
+    return <ThemeDiscoverCard event={event} privateCopy={privateCopy} className={cn("max-w-sm my-1.5", className)} />;
   }
   return <GenericEventCard event={event} sourceUrl={sourceUrl} className={className} />;
 }

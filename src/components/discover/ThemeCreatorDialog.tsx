@@ -1,5 +1,7 @@
-import { Loader2, Palette, Trash2 } from "lucide-react";
+import { Lock, Loader2, Palette, Trash2 } from "lucide-react";
 import { useState } from "react";
+
+import { SendPrivatelyDialog } from "@/components/SendPrivatelyDialog";
 
 import { ThemeBackgroundField } from "@/components/ThemeBackgroundField";
 import { ThemeBuilderFields } from "@/components/ThemeBuilderFields";
@@ -19,15 +21,20 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ChromeDialogContent, Dialog } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { ToastAction } from "@/components/ui/toast";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCopyNaddrLink } from "@/hooks/useNaddrLink";
+import { useCanSendPrivately } from "@/hooks/useSendPrivateItem";
 import { useTheme } from "@/hooks/useTheme";
 import { useThemeLibrary } from "@/hooks/useThemeLibrary";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { claimedThemeFont } from "@/lib/fontLoader";
+import { privateThemeItem } from "@/lib/privateItem";
+import { nowSecs } from "@/lib/relayClock";
 
 import { builderStarterColors, type CoreThemeColors, type ThemeBackground, type ThemeConfig, type ThemeFont } from "@/themes";
 import type { UserTheme } from "@/hooks/useUserThemes";
+import type { NostrRumor } from "@/lib/nostrRumor";
 
 /**
  * Create, edit or delete a theme in the user's library (kind 36767). Never
@@ -72,6 +79,9 @@ function ThemeCreatorForm({ editing, initial, onDone }: { editing?: UserTheme; i
   const [applyToMine, setApplyToMine] = useState(!editing);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const { user } = useCurrentUser();
+  const canSendPrivately = useCanSendPrivately();
+  const [privateItem, setPrivateItem] = useState<{ item: NostrRumor; config: ThemeConfig } | null>(null);
 
   const named = name.trim().length > 0;
   const busy = publishing || uploading || deleting;
@@ -85,14 +95,33 @@ function ThemeCreatorForm({ editing, initial, onDone }: { editing?: UserTheme; i
         ? intl.formatMessage({ id: "themeCreatorDialog.giveName", defaultMessage: "Give the theme a name." })
         : intl.formatMessage({ id: "themeCreatorDialog.publicHint", defaultMessage: "Anyone will be able to find and apply this theme." });
 
-  const publish = async () => {
-    if (!canPublish) return;
+  /** The draft as worn, crediting a creator only while it is still their work. */
+  const draft = () => {
     const title = name.trim();
-    // A credited copy stays credited only while it is still the creator's work.
     const unchanged = !!seed && JSON.stringify([colors, background, font, titleFont])
       === JSON.stringify([seed.colors, seed.background, seed.font, seed.titleFont]);
     const ownFont = unchanged ? font : claimedThemeFont(font, seed);
     const ownTitleFont = unchanged ? titleFont : claimedThemeFont(titleFont, seed);
+    const config: ThemeConfig = {
+      title,
+      colors,
+      ...(ownFont && { font: ownFont }),
+      ...(ownTitleFont && { titleFont: ownTitleFont }),
+      ...(background && { background }),
+      ...(unchanged && seed?.source && { source: seed.source }),
+    };
+    return { title, unchanged, ownFont, ownTitleFont, config };
+  };
+
+  const sendPrivately = () => {
+    if (!canPublish || !user) return;
+    const { config } = draft();
+    setPrivateItem({ item: privateThemeItem(config, user.pubkey, nowSecs()), config });
+  };
+
+  const publish = async () => {
+    if (!canPublish) return;
+    const { title, unchanged, ownFont, ownTitleFont, config } = draft();
 
     let result: Awaited<ReturnType<typeof publishTheme>>;
     try {
@@ -117,16 +146,7 @@ function ThemeCreatorForm({ editing, initial, onDone }: { editing?: UserTheme; i
       return;
     }
 
-    if (applyToMine) {
-      applyCustomTheme({
-        title,
-        colors,
-        ...(ownFont && { font: ownFont }),
-        ...(ownTitleFont && { titleFont: ownTitleFont }),
-        ...(background && { background }),
-        ...(unchanged && seed?.source && { source: seed.source }),
-      });
-    }
+    if (applyToMine) applyCustomTheme(config);
 
     const copyLink = copyLinkFor(result.event);
     toast({
@@ -213,6 +233,12 @@ function ThemeCreatorForm({ editing, initial, onDone }: { editing?: UserTheme; i
           {editing ? <FormattedMessage id="themeCreatorDialog.saveChanges" defaultMessage="Save changes" /> : <FormattedMessage id="themeCreatorDialog.publishTheme" defaultMessage="Publish theme" />}
         </Button>
         <p className="text-center text-xs text-muted-foreground">{hint}</p>
+        {!editing && canSendPrivately && (
+          <Button variant="secondary" className="w-full clip-corner-lg" onClick={sendPrivately} disabled={!canPublish}>
+            <Lock className="size-4" />
+            <FormattedMessage id="themeCreatorDialog.sendPrivately" defaultMessage="Send privately instead" />
+          </Button>
+        )}
         {editing && (
           <Button
             variant="ghost"
@@ -225,6 +251,19 @@ function ThemeCreatorForm({ editing, initial, onDone }: { editing?: UserTheme; i
           </Button>
         )}
       </div>
+
+      {privateItem && (
+        <SendPrivatelyDialog
+          open
+          onOpenChange={(open) => { if (!open) setPrivateItem(null); }}
+          item={privateItem.item}
+          noun="theme"
+          onSent={() => {
+            if (applyToMine) applyCustomTheme(privateItem.config);
+            onDone();
+          }}
+        />
+      )}
 
       {editing && (
         <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
