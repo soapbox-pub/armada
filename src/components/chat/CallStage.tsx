@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { callGain, callGateVersion, callShows, subscribeCallGate } from "@/concord/lib/callGate";
+import { callGain, callGateVersion, callShareAudioGain, callShows, subscribeCallGate } from "@/concord/lib/callGate";
 import { createPortal } from "react-dom";
 
 import { DisplayName } from "@/components/DisplayName";
@@ -392,13 +392,14 @@ function useApplyPlaybackVolumes(participant: Participant, pubkey: string) {
   const [userVolume] = useUserVolume(pubkey);
   const [screenShareVolume] = useScreenShareVolume(pubkey);
   const gain = useSyncExternalStore(subscribeCallGate, () => callGain(pubkey));
+  const shareGain = useSyncExternalStore(subscribeCallGate, () => callShareAudioGain(pubkey));
   useEffect(() => {
     if (!participant.isLocal) {
       const remote = participant as RemoteParticipant;
       remote.setVolume(gain * userVolume, Track.Source.Microphone);
-      remote.setVolume(gain * screenShareVolume, Track.Source.ScreenShareAudio);
+      remote.setVolume(shareGain * screenShareVolume, Track.Source.ScreenShareAudio);
     }
-  }, [participant, userVolume, screenShareVolume, pubkey, gain]);
+  }, [participant, userVolume, screenShareVolume, pubkey, gain, shareGain]);
 }
 
 /** Per-participant playback-volume menu on the tile nameplate; shares the right-click menus' store. */

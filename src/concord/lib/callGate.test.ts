@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { callAllowance, callGain, callGateFor, DUCK_GAIN, mayConnect, setCallGate, setPrioritySpeaking } from "@/concord/lib/callGate";
+import { callAllowance, callGain, callGateFor, callShareAudioGain, DUCK_GAIN, mayConnect, setCallGate, setPrioritySpeaking } from "@/concord/lib/callGate";
 import { foldControlState } from "@/concord/lib/control";
 import type { FoldedTimeout } from "@/concord/lib/guestbook";
 import { overwriteLocator, overwriteToJSON } from "@/concord/lib/roster";
@@ -105,6 +105,23 @@ describe("PRIORITY_SPEAKER ducks the rest while they talk (CORD-07 §7, Vector `
       setPrioritySpeaking(true);
       expect(callGain(member)).toBe(DUCK_GAIN);
       expect(callGain(admin)).toBe(1);
+      // Screen-share audio is not a speaker: it plays at full gain under a talking priority speaker.
+      expect(callShareAudioGain(member)).toBe(1);
+    } finally {
+      setPrioritySpeaking(false);
+      setCallGate(undefined);
+    }
+  });
+});
+
+describe("screen-share audio follows SPEAK but is never ducked (CORD-07 §7)", () => {
+  it("silences a member who may not speak and leaves everyone else at full gain", () => {
+    const [a, me] = [hexKey(), hexKey()];
+    setCallGate(callGateFor(undefined, hexKey(), false, new Map(), [{ author: a, serverMuted: true }, { author: me }], me, 0));
+    try {
+      setPrioritySpeaking(true);
+      expect(callShareAudioGain(a)).toBe(0);
+      expect(callShareAudioGain(me)).toBe(1);
     } finally {
       setPrioritySpeaking(false);
       setCallGate(undefined);
