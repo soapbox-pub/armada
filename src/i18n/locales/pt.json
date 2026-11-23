@@ -652,6 +652,7 @@
   "channelEditor.rule.denied": "{scope, select, category {Negado nesta categoria} other {Negado neste canal}}",
   "channelEditor.rule.deny": "Negar",
   "channelEditor.rule.inherit": "Herdar",
+  "channelEditor.rule.inheritResolves": "Herdar ({allowed, select, yes {permitido} other {negado}})",
   "channelEditor.rule.notHeld": "Você não tem esta permissão",
   "channelEditor.rule.outOfReach": "Você só pode definir permissões para cargos e membros abaixo de você.",
   "channelEditor.rule.sealed": "Oculto enquanto o canal for privado",

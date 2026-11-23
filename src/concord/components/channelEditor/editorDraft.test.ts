@@ -7,6 +7,7 @@ import {
   NO_RULE,
   RULE_GROUPS,
   editorValues,
+  inheritedBits,
   memberFrom,
   pendingSteps,
   ruleOf,
@@ -21,7 +22,7 @@ import {
   type EditorDraft,
   type EditorStep,
 } from "@/concord/components/channelEditor/editorDraft";
-import { OVERWRITABLE, Permissions } from "@/concord/lib/roles";
+import { OVERWRITABLE, Permissions, channelPermissions, type CommunityRoles, type Role } from "@/concord/lib/roles";
 
 const ROLE = "a".repeat(64);
 const MEMBER = "e".repeat(64);
@@ -243,5 +244,52 @@ describe("stepKey", () => {
     expect(stepKey(rules(1n << 40n))).not.toBe(stepKey(rules(1n << 41n)));
     expect(stepKey({ kind: "rename", name: "a" })).not.toBe(stepKey({ kind: "rename", name: "b" }));
     expect(stepKey({ kind: "private" })).not.toBe(stepKey({ kind: "public" }));
+  });
+});
+
+describe("inheritedBits", () => {
+  const { VIEW_CHANNEL: VIEW, SEND_MESSAGES: SEND, ATTACH_FILES: ATTACH, MANAGE_CHANNELS } = Permissions;
+  const SCOPE = "c".repeat(64);
+  const OWNER = "f".repeat(64);
+  const role: Role = { roleId: ROLE, name: "Mods", position: 1, permissions: ATTACH, scope: { kind: "server" }, color: 0 };
+  const roster = (over: Partial<CommunityRoles> = {}): CommunityRoles => ({
+    roles: [role],
+    grants: [{ member: MEMBER, roleIds: [ROLE] }],
+    everyone: VIEW | SEND,
+    ...over,
+  });
+  const rulesOf = (rules: Record<string, { allow: bigint; deny: bigint }>) => (key: string) => rules[key] ?? NO_RULE;
+  const inherit = (key: string, rules: Record<string, { allow: bigint; deny: bigint }> = {}, over: Partial<CommunityRoles> = {}, isPrivate = false) =>
+    inheritedBits(roster(over), OWNER, SCOPE, isPrivate, key, rulesOf(rules));
+
+  it("gives @everyone its server bits, without View Channel in a Private Channel", () => {
+    expect(inherit(EVERYONE, { [EVERYONE]: { allow: 0n, deny: SEND } })).toBe(VIEW | SEND);
+    expect(inherit(EVERYONE, {}, {}, true)).toBe(SEND);
+  });
+
+  it("gives a Role its bits over `@everyone`'s, after the `@everyone` rule", () => {
+    expect(inherit(ROLE_KEY)).toBe(VIEW | SEND | ATTACH);
+    expect(inherit(ROLE_KEY, { [EVERYONE]: { allow: 0n, deny: SEND | ATTACH } })).toBe(VIEW);
+    // Its own rule is what Inherit leaves out.
+    expect(inherit(ROLE_KEY, { [ROLE_KEY]: { allow: 0n, deny: VIEW } })).toBe(VIEW | SEND | ATTACH);
+  });
+
+  it("gives a member their Roles' rules and agrees with channelPermissions while they can view", () => {
+    const rules = { [EVERYONE]: { allow: 0n, deny: SEND }, [ROLE_KEY]: { allow: SEND, deny: ATTACH } };
+    expect(inherit(MEMBER_KEY, rules)).toBe(VIEW | SEND);
+    const overwrites = Object.entries(rules).map(([key, r]) => ({ scope: SCOPE, target: targetOf(key), ...r }));
+    expect(channelPermissions(roster({ overwrites }), OWNER, MEMBER, SCOPE, false)).toBe(inherit(MEMBER_KEY, rules));
+    expect(inherit(`member:${OTHER}`, rules)).toBe(VIEW);
+  });
+
+  it("keeps each bit apart rather than clearing all of them without View Channel", () => {
+    expect(inherit(MEMBER_KEY, { [EVERYONE]: { allow: 0n, deny: VIEW } })).toBe(SEND | ATTACH);
+  });
+
+  it("lets a Private Channel's creator view, and the owner hold everything", () => {
+    const creator = { roles: [{ ...role, permissions: MANAGE_CHANNELS }], creators: { [SCOPE]: MEMBER } };
+    expect(inherit(MEMBER_KEY, {}, creator, true) & VIEW).toBe(VIEW);
+    expect(inherit(`member:${OTHER}`, {}, creator, true) & VIEW).toBe(0n);
+    expect(inherit(`member:${OWNER}`, { [EVERYONE]: { allow: 0n, deny: VIEW } }) & VIEW).toBe(VIEW);
   });
 });

@@ -107,21 +107,45 @@ export function TargetSummary({ view, others }: { view: RuleState; others: numbe
   );
 }
 
-function TriState({ value, onChange, disabled, name }: { value: RuleState; onChange: (state: RuleState) => void; disabled?: boolean; name: string }) {
+function TriState({
+  value,
+  onChange,
+  disabled,
+  name,
+  inherited,
+}: {
+  value: RuleState;
+  onChange: (state: RuleState) => void;
+  disabled?: boolean;
+  name: string;
+  /** What "Inherit" comes to here, when known: tinted faintly toward Allow or Deny. */
+  inherited?: boolean;
+}) {
   const intl = useIntl();
-  const options: Array<{ state: RuleState; icon: typeof X; on: string; label: string }> = [
+  const inheritOn = inherited === undefined ? "bg-secondary text-foreground" : inherited ? "bg-success/15 text-foreground" : "bg-destructive/15 text-foreground";
+  const inheritTitle =
+    inherited === undefined
+      ? undefined
+      : intl.formatMessage({ id: "channelEditor.rule.inheritResolves", defaultMessage: "Inherit ({allowed, select, yes {allowed} other {denied}})" }, { allowed: inherited ? "yes" : "no" });
+  const options: Array<{ state: RuleState; icon: typeof X; on: string; label: string; title?: string }> = [
     { state: "deny", icon: X, on: "bg-destructive/20 text-destructive", label: intl.formatMessage({ id: "channelEditor.rule.deny", defaultMessage: "Deny" }) },
-    { state: "inherit", icon: Minus, on: "bg-secondary text-foreground", label: intl.formatMessage({ id: "channelEditor.rule.inherit", defaultMessage: "Inherit" }) },
+    {
+      state: "inherit",
+      icon: Minus,
+      on: inheritOn,
+      label: intl.formatMessage({ id: "channelEditor.rule.inherit", defaultMessage: "Inherit" }),
+      title: inheritTitle,
+    },
     { state: "allow", icon: Check, on: "bg-primary/20 text-primary", label: intl.formatMessage({ id: "channelEditor.rule.allow", defaultMessage: "Allow" }) },
   ];
   return (
     <span role="group" aria-label={name} className="flex shrink-0 gap-0.5">
-      {options.map(({ state, icon: Icon, on, label }) => (
+      {options.map(({ state, icon: Icon, on, label, title }) => (
         <button
           key={state}
           type="button"
           aria-label={label}
-          title={label}
+          title={title ?? label}
           aria-pressed={value === state}
           disabled={disabled}
           onClick={() => onChange(state)}
@@ -203,7 +227,13 @@ export function RuleGroups({ model, target, variant }: { model: EditorModel; tar
                       </span>
                     ) : null}
                   </span>
-                  <TriState name={label} value={state} disabled={disabled || sealed || locked} onChange={(next) => model.setRule(target.key, bit, next)} />
+                  <TriState
+                    name={label}
+                    value={state}
+                    inherited={target.inherits === undefined ? undefined : (target.inherits & bit) !== 0n}
+                    disabled={disabled || sealed || locked}
+                    onChange={(next) => model.setRule(target.key, bit, next)}
+                  />
                 </div>
               );
             })}
