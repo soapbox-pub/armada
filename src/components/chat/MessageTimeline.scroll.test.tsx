@@ -114,6 +114,15 @@ function scroll(scroller: HTMLElement, top: number): void {
   fireEvent.scroll(scroller);
 }
 
+/** jsdom has no PointerEvent: a MouseEvent carrying `pointerType`. */
+function mousePointer(target: EventTarget, type: string, buttons: number): void {
+  const event = new MouseEvent(type, { bubbles: true, button: 0, buttons });
+  Object.defineProperty(event, "pointerType", { value: "mouse" });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
 function rowViewportOffset(content: HTMLElement, scroller: HTMLElement, key: string): number {
   const row = content.querySelector<HTMLElement>(`[data-scroll-anchor="${key}"]`)!;
   return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
@@ -154,6 +163,38 @@ describe("MessageTimeline reading anchor", () => {
 
     await waitFor(() => expect(screen.getByText("chat:m54")).toBeInTheDocument());
     expect(rowViewportOffset(content, scroller, "m74")).toBe(0);
+  });
+
+  it("holds reveals through a scrollbar drag until the mouse is released", async () => {
+    const { scroller, content } = await mountedTimeline(100);
+    scroll(scroller, 2_500);
+
+    mousePointer(scroller, "pointerdown", 1);
+    scroll(scroller, 500);
+    scroll(scroller, 0);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    // The thumb stays where the pointer put it: nothing was prepended above it.
+    expect(screen.queryByText("chat:m69")).toBeNull();
+    expect(scroller.scrollTop).toBe(0);
+
+    mousePointer(window, "pointerup", 0);
+    await waitFor(() => expect(screen.getByText("chat:m69")).toBeInTheDocument());
+    expect(rowViewportOffset(content, scroller, "m70")).toBe(0);
+  });
+
+  it("ends a scrollbar drag hold on a buttonless move when the release was never dispatched", async () => {
+    const { scroller } = await mountedTimeline(100);
+    scroll(scroller, 2_500);
+
+    mousePointer(scroller, "pointerdown", 1);
+    scroll(scroller, 300);
+    mousePointer(document.body, "pointermove", 1);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(screen.queryByText("chat:m69")).toBeNull();
+
+    mousePointer(document.body, "pointermove", 0);
+    await waitFor(() => expect(screen.getByText("chat:m69")).toBeInTheDocument());
   });
 
   it("requests the next older page while loaded rows are still hidden above the window", async () => {
