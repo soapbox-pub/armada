@@ -9,7 +9,9 @@ import { parseEdition, type ParsedEdition } from "@/concord/lib/edition";
 import {
   carryForward,
   categoryOrder,
+  checkConversion,
   planActivation,
+  planConversionRepair,
   planCreateCategory,
   planCreateRole,
   planDeleteCategory,
@@ -442,6 +444,63 @@ describe("keys follow a rule change (CORD-03 §5, Vector `settle_access`, done b
     }
     expect((next.channels.get(bytesToHex(ids.b))!.metadata.custom as Record<string, unknown>)["armada.git"]).toEqual({ repositories: [] });
     expect(next.channels.get(bytesToHex(key.id))!.sealed).toBeDefined();
+  });
+
+  describe("a switch cut short after @everyone", () => {
+    const meta = (name: string, position: number, category?: string) => ({
+      name,
+      private: false,
+      custom: { "armada.order": { position }, ...(category ? { "armada.category": { name: category } } : {}) },
+    });
+    const build = () => {
+      const c = new TestCommunity();
+      const key = { id: random32(), key: random32(), epoch: 0n, name: "p" };
+      const ids = { a: random32(), b: random32(), c: random32(), d: random32() };
+      const editions = [
+        c.edition({ vsk: "2", eid: ids.a, author: c.owner, content: meta("a", 2) }),
+        c.edition({ vsk: "2", eid: ids.b, author: c.owner, content: meta("b", 0, "Voice") }),
+        c.edition({ vsk: "2", eid: ids.c, author: c.owner, content: meta("c", 1, "Text") }),
+        c.edition({ vsk: "2", eid: ids.d, author: c.owner, content: meta("d", 3, "voice") }),
+        c.edition({ vsk: "2", eid: key.id, author: c.owner, content: { ...meta("p", 4, "Text"), private: true } }),
+      ];
+      const plan = planActivation(foldControlState(editions, c.id, c.owner), c.id, c.owner, EVERYONE_DEFAULT, [key]);
+      // Landed: @everyone, `a`, the Voice Category and `b`; not `d`, the Text Category, `c` or `p`.
+      const cut = after(c, editions, plan.rumors.slice(0, -4));
+      return { c, key, cut };
+    };
+
+    it("is reported channel by channel, and nothing is reported before the switch or once it is whole", () => {
+      const { c, key, cut } = build();
+      expect(cut.folded.rankedRoster).toBe(true);
+      const issues = checkConversion(cut.folded, [key]);
+      expect(issues.map((i) => [i.name, i.unplaced, i.unsealed, i.fixable])).toEqual([
+        ["c", true, false, true],
+        ["d", true, false, true],
+        ["p", true, true, true],
+      ]);
+      // Without the key the Private Channel is still seen, but can't be finished here.
+      expect(checkConversion(cut.folded, []).find((i) => i.name === "p")?.fixable).toBe(false);
+      expect(checkConversion(foldControlState([c.edition({ vsk: "2", eid: random32(), author: c.owner, content: meta("x", 0, "X") })], c.id, c.owner), [])).toEqual([]);
+    });
+
+    it("finishes on any device: reuses the Category already carried, creates the missing one, and seals", () => {
+      const { c, key, cut } = build();
+      const repair = planConversionRepair(cut.folded, c.id, c.owner, [key]);
+      const next = after(c, cut.all, repair).folded;
+      expect(checkConversion(next, [key])).toEqual([]);
+      const view = channelsView(heldCommunity(c, [key]), next);
+      expect(view.map((ch) => [ch.name, ch.category])).toEqual([["a", undefined], ["b", "Voice"], ["d", "Voice"], ["c", "Text"], ["p", "Text"]]);
+      expect([...next.categories!.values()].filter((k) => !k.deleted).map((k) => k.name)).toEqual(["Voice", "Text"]);
+      expect(next.channels.get(bytesToHex(key.id))!.sealed).toBeDefined();
+      expect(planConversionRepair(next, c.id, c.owner, [key])).toEqual([]);
+    });
+
+    it("leaves a Private Channel whose key isn't held, and needs Manage channels", () => {
+      const { c, key, cut } = build();
+      const next = after(c, cut.all, planConversionRepair(cut.folded, c.id, c.owner, [])).folded;
+      expect(checkConversion(next, [key]).map((i) => i.name)).toEqual(["p"]);
+      expect(() => planConversionRepair(cut.folded, c.id, hexKey(), [key])).toThrow();
+    });
   });
 });
 

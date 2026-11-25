@@ -6,6 +6,7 @@ import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSectio
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ConversionCheck } from "@/concord/components/ConversionCheck";
 import { useApprovalGate } from "@/concord/hooks/useApprovalGate";
 import { useConcordReports } from "@/concord/hooks/useConcordReports";
 import { useInviteActions } from "@/concord/hooks/useInvites";
@@ -29,7 +30,7 @@ const WEEK_SECS = 7 * 24 * 60 * 60;
 
 /**
  * The Manage community landing section for staff: what needs a look (reports,
- * suspicious activity, bans), the members waiting for approval, and those who joined
+ * suspicious activity, bans), a switch to ranked roles left unfinished, the members waiting for approval, and those who joined
  * recently, with the hints that tell a returning banned member from a newcomer.
  */
 export function OverviewView({
@@ -147,6 +148,8 @@ export function OverviewView({
           />
         )}
       </SettingsGroup>
+
+      <ConversionCheck community={community} />
 
       {gate.on && (
         <SettingsGroup

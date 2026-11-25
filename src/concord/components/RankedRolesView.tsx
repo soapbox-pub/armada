@@ -51,7 +51,8 @@ function authorOf(folded: FoldedControl | undefined, me: string | undefined): Ro
 export function RankedRolesBody({ community }: { community: Community }) {
   const intl = useIntl();
   const { user } = useCurrentUser();
-  const { folded, createRole, editRole, reorderRoles, deleteRole, setEveryone, isSaving, activate, isActivating, activationLeft, published, planned } = useRankedRoles(community);
+  const { folded, createRole, editRole, reorderRoles, deleteRole, setEveryone, isSaving, finishSwitch, isFinishing, activationLeft, conversionIssues, published, planned } = useRankedRoles(community);
+  const unplaced = conversionIssues.filter((i) => i.fixable).length;
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -223,32 +224,40 @@ export function RankedRolesBody({ community }: { community: Community }) {
         </Alert>
       )}
 
-      {activationLeft > 0 && (
+      {(activationLeft > 0 || unplaced > 0) && (
         <div className="flex w-full flex-col gap-2 clip-corner-lg bg-warning/10 p-3 text-sm sm:flex-row sm:flex-wrap sm:items-center">
           <p className="flex-1 text-warning">
-            <FormattedMessage
-              id="rankedRolesView.finishSwitch"
-              defaultMessage="The switch to ranked roles didn't finish: {count, plural, one {# change is} other {# changes are}} still to publish, among them how channels are sorted into categories."
-              values={{ count: activationLeft }}
-            />
+            {activationLeft > 0 ? (
+              <FormattedMessage
+                id="rankedRolesView.finishSwitch"
+                defaultMessage="The switch to ranked roles didn't finish: {count, plural, one {# change is} other {# changes are}} still to publish, among them how channels are sorted into categories."
+                values={{ count: activationLeft }}
+              />
+            ) : (
+              <FormattedMessage
+                id="rankedRolesView.finishSwitchChannels"
+                defaultMessage="The switch to ranked roles didn't finish: {count, plural, one {# channel is} other {# channels are}} still laid out the old way, outside their categories or out of order."
+                values={{ count: unplaced }}
+              />
+            )}
           </p>
           <Button
             type="button"
             size="sm"
             className="clip-corner-lg"
-            disabled={isActivating}
+            disabled={isFinishing}
             onClick={() => {
               setError(null);
-              activate({}).then(
+              finishSwitch().then(
                 () => toast({ title: t({ id: "rankedRolesView.switchFinished", defaultMessage: "Switch to ranked roles finished" }) }),
                 (e: unknown) => fail(e, t({ id: "rankedRolesView.finishFailed", defaultMessage: "Couldn't finish the switch. Try again." })),
               );
             }}
           >
-            {isActivating ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
+            {isFinishing ? <Loader2 className="size-4 animate-spin" /> : <Layers className="size-4" />}
             <FormattedMessage id="rankedRolesView.finishSwitchNow" defaultMessage="Finish now" />
           </Button>
-          {isActivating && <WriteProgress published={published} planned={planned} className="sm:basis-full" />}
+          {isFinishing && <WriteProgress published={published} planned={planned} className="sm:basis-full" />}
         </div>
       )}
 

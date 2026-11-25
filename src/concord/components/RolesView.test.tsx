@@ -48,6 +48,8 @@ vi.mock("@/concord/hooks/useRankedRoles", () => ({
     folded: { ownerHex: OWNER, roster: roles.roster, rankedRoster: true, banned: new Set<string>(), channels: new Map(), heads: new Map(), headEditions: new Map() },
     activate: roles.activate,
     isActivating: false,
+    conversionIssues: [],
+    activationLeft: 0,
     deleteRole: roles.deleteRole,
     moveRole: roles.moveRole,
     reorderRoles: roles.moveRole,

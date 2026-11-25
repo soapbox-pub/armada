@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ reorders: [] as string[][], activationLeft: 0, activations: 0 }));
+const h = vi.hoisted(() => ({ reorders: [] as string[][], activationLeft: 0, activations: 0, issues: [] as Array<{ fixable: boolean }> }));
 const roles = [
   { roleId: "a".repeat(64), name: "Admins", position: 0, permissions: 0n, color: 0, scope: { kind: "server" } },
   { roleId: "b".repeat(64), name: "Mods", position: 1, permissions: 0n, color: 0, scope: { kind: "server" } },
@@ -14,9 +14,9 @@ vi.mock("@/concord/hooks/useRankedRoles", () => ({
     reorderRoles: async ({ ordered }: { ordered: string[] }) => void h.reorders.push(ordered),
     isSaving: false,
     activationLeft: h.activationLeft,
-    activate: async () => {
+    conversionIssues: h.issues,
+    finishSwitch: async () => {
       h.activations++;
-      return [];
     },
   }),
 }));
@@ -87,5 +87,14 @@ describe("a switch to ranked roles cut short", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: /Finish now/ })));
     expect(h.activations).toBe(1);
     h.activationLeft = 0;
+  });
+
+  it("offers to finish it on a device that holds none of the plan, from the channels it left", async () => {
+    h.issues = [{ fixable: true }, { fixable: true }, { fixable: false }];
+    render(<RankedRolesBody community={{ idHex: "cc".repeat(32) } as never} />);
+    expect(screen.getByText(/didn't finish: 2 channels are still laid out the old way/)).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Finish now/ })));
+    expect(h.activations).toBe(2);
+    h.issues = [];
   });
 });

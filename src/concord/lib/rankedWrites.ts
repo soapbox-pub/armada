@@ -9,13 +9,13 @@
 import { ARMADA_CHANNEL_CATEGORY_METADATA_KEY, categoryKey, channelCategory } from "@/concord/lib/channelCategory";
 import { ARMADA_CHANNEL_ORDER_METADATA_KEY, channelPosition, compareChannelOrder } from "@/concord/lib/channelOrder";
 import { isEntitled } from "@/concord/lib/channelAccess";
-import { sealChannelMetadata } from "@/concord/lib/channelSeal";
+import { openChannelSeal, sealChannelMetadata } from "@/concord/lib/channelSeal";
 import type { FoldedChannel as FoldedChannelDef, FoldedControl } from "@/concord/lib/control";
 import { VSK_CHANNEL } from "@/concord/lib/kinds";
 import type { ChannelMetadata, PrivateChannelKey } from "@/concord/lib/types";
 import { buildEditionRumor, parseEdition, type AuthorityCitation, type ParsedEdition } from "@/concord/lib/edition";
 import { bytesToHex, editionBinding, everyoneLocator, grantLocator, hex32, random32, syncLocator } from "@/concord/lib/derive";
-import { denseRanks, rankBetween } from "@/concord/lib/rankKey";
+import { denseRanks, isRankKey, rankBetween } from "@/concord/lib/rankKey";
 import {
   BENEATH_EVERY_ROLE,
   EVERYONE_DEFAULT,
@@ -910,4 +910,148 @@ export function planSidebarCarry(
     file(g.channels, idHex);
   });
   return { rumors, unfiled };
+}
+
+/** A Channel the switch to ranked roles left as the legacy Roster had it (`checkConversion`). */
+export interface ConversionIssue {
+  channelIdHex: string;
+  name: string;
+  /** Still filed and ordered by Armada's `armada.category` / `armada.order`, which a ranked sidebar ignores. */
+  unplaced: boolean;
+  /** A Private Channel whose details are still in plain text rather than sealed (CORD-03 §2). */
+  unsealed: boolean;
+  /** Fixable from here: a Public Channel, or a Private one whose key this device holds. */
+  fixable: boolean;
+}
+
+const hasLegacyPlacement = (meta: ChannelMetadata) =>
+  isRecord(meta.custom) && (ARMADA_CHANNEL_CATEGORY_METADATA_KEY in meta.custom || ARMADA_CHANNEL_ORDER_METADATA_KEY in meta.custom);
+
+/** A standing Channel's readable details here: plain, or opened with the held key; undefined when sealed out of reach. */
+function readableChannel(c: FoldedChannelDef, held: readonly PrivateChannelKey[]): { meta: ChannelMetadata; key?: PrivateChannelKey; creator?: string; publicUntil?: number } | undefined {
+  const key = c.isPrivate ? held.find((k) => bytesToHex(k.id) === c.channelIdHex) : undefined;
+  if (!c.sealed) return { meta: c.metadata, ...(key ? { key } : {}) };
+  if (!key) return undefined;
+  const opened = openChannelSeal(c.sealed, key);
+  if (!opened) return undefined;
+  return { meta: opened.metadata, key, ...(opened.creator ? { creator: opened.creator } : {}), ...(opened.publicUntil !== undefined ? { publicUntil: opened.publicUntil } : {}) };
+}
+
+/**
+ * What a switch to ranked roles cut short after `@everyone` left undone, read off the
+ * plane itself so any device sees it: the switch publishes `@everyone` before the
+ * sidebar carry (`planActivation`), so from then on the community counts as ranked
+ * while Channels the carry never reached keep the legacy arrangement. Private Channels
+ * sealed under a key not held here can't be read, so aren't reported.
+ */
+export function checkConversion(folded: FoldedControl | undefined, held: readonly PrivateChannelKey[]): ConversionIssue[] {
+  if (!folded?.rankedRoster) return [];
+  const issues: ConversionIssue[] = [];
+  for (const c of folded.channels.values()) {
+    if (c.deleted) continue;
+    const read = readableChannel(c, held);
+    if (!read) continue;
+    const unplaced = hasLegacyPlacement(read.meta);
+    const unsealed = c.isPrivate && !c.sealed;
+    if (!unplaced && !unsealed) continue;
+    issues.push({
+      channelIdHex: c.channelIdHex,
+      name: read.meta.name || c.name || c.channelIdHex.slice(0, 8),
+      unplaced,
+      unsealed,
+      fixable: !c.isPrivate || read.key !== undefined,
+    });
+  }
+  return issues.sort((a, b) => byCodePoint(a.name, b.name) || (a.channelIdHex < b.channelIdHex ? -1 : 1));
+}
+
+/**
+ * Finish the sidebar carry of a switch cut short (`checkConversion`), on whatever the
+ * first pass already published: each unplaced Channel files under the live Category of
+ * its legacy name (one is created when none has it), after the Channels already ranked
+ * there, in the legacy order; Private Channels are sealed. Channels whose key isn't held
+ * are left as they are.
+ */
+export function planConversionRepair(
+  folded: FoldedControl,
+  communityId: Uint8Array,
+  me: string,
+  held: readonly PrivateChannelKey[],
+  authority?: AuthorityCitation,
+): NostrRumor[] {
+  requireRanked(folded);
+  requireChannelManager(folded, me);
+  const todo = new Set(checkConversion(folded, held).filter((i) => i.fixable).map((i) => i.channelIdHex));
+  if (todo.size === 0) return [];
+
+  const live = categoryOrder(folded);
+  const byName = new Map<string, string>();
+  for (const cat of live) if (!byName.has(categoryKey(cat.name))) byName.set(categoryKey(cat.name), cat.idHex);
+  const liveIds = new Set(live.map((c) => c.idHex));
+
+  // The last rank key in each group (`""` the uncategorized run) among Channels left as they are.
+  const lastKey = new Map<string, string>();
+  const fixing: Array<{ c: FoldedChannelDef; read: NonNullable<ReturnType<typeof readableChannel>> }> = [];
+  for (const c of folded.channels.values()) {
+    if (c.deleted) continue;
+    const read = readableChannel(c, held);
+    if (todo.has(c.channelIdHex) && read) {
+      fixing.push({ c, read });
+      continue;
+    }
+    const meta = read?.meta ?? c.metadata;
+    if (!isRankKey(meta.position)) continue;
+    const group = typeof meta.category === "string" && liveIds.has(meta.category) ? meta.category : "";
+    const prev = lastKey.get(group);
+    if (prev === undefined || byCodePoint(prev, meta.position) < 0) lastKey.set(group, meta.position);
+  }
+  fixing.sort((a, b) => compareChannelOrder({ position: channelPosition(a.read.meta), name: a.read.meta.name ?? "" }, { position: channelPosition(b.read.meta), name: b.read.meta.name ?? "" }));
+
+  const rumors: NostrRumor[] = [];
+  let lastCategory = live.map((c) => c.position).filter((p): p is string => p !== undefined).sort(byCodePoint).at(-1);
+  let liveCount = live.length;
+  for (const { c, read } of fixing) {
+    const { meta } = read;
+    let categoryId = typeof meta.category === "string" && liveIds.has(meta.category) ? meta.category : undefined;
+    const legacyName = channelCategory(meta);
+    // Already filed on the ranked sidebar (a Vector Category, or no legacy one): it keeps its place.
+    const keepsPlace = isRankKey(meta.position) && (categoryId !== undefined || !legacyName);
+    if (!categoryId && legacyName) {
+      categoryId = byName.get(categoryKey(legacyName));
+      if (!categoryId) {
+        if (liveCount >= MAX_CATEGORIES) {
+          throw new Error(t({ id: "rankedWrites.tooManyCategories", defaultMessage: "A community holds at most {max} categories." }, { max: MAX_CATEGORIES }));
+        }
+        const position = rankBetween(lastCategory, undefined);
+        if (!position) throw new Error(t({ id: "rankedWrites.noRoomCategory", defaultMessage: "No room for another category." }));
+        categoryId = bytesToHex(random32());
+        rumors.push(nextEdition(folded, communityId, me, VSK_CATEGORY, hex32(categoryId), categoryJSON(legacyName, position), authority));
+        byName.set(categoryKey(legacyName), categoryId);
+        lastCategory = position;
+        liveCount++;
+      }
+    }
+    let position = keepsPlace ? (meta.position as string) : undefined;
+    if (!position) {
+      position = rankBetween(lastKey.get(categoryId ?? ""), undefined);
+      if (!position) throw new Error(t({ id: "rankedWrites.noRoomChannel", defaultMessage: "No room for another channel there." }));
+      lastKey.set(categoryId ?? "", position);
+    }
+    const { category: _category, position: _position, custom, ...rest } = meta;
+    const kept = isRecord(custom) ? Object.fromEntries(Object.entries(custom).filter(([k]) => k !== ARMADA_CHANNEL_CATEGORY_METADATA_KEY && k !== ARMADA_CHANNEL_ORDER_METADATA_KEY)) : undefined;
+    const next: ChannelMetadata = { ...rest, ...(kept && Object.keys(kept).length > 0 ? { custom: kept } : {}), ...(categoryId ? { category: categoryId } : {}), position };
+    const eid = hex32(c.channelIdHex);
+    if (!c.isPrivate) {
+      rumors.push(nextEdition(folded, communityId, me, VSK_CHANNEL, eid, JSON.stringify(next), authority));
+      continue;
+    }
+    const key = read.key!;
+    const head = folded.heads.get(c.channelIdHex);
+    const sealed = sealChannelMetadata(next, key.key, key.id, key.epoch, head ? bytesToHex(head.hash) : undefined, {
+      ...(read.creator ? { creator: read.creator } : {}),
+      ...(read.publicUntil !== undefined ? { publicUntil: read.publicUntil } : {}),
+    });
+    rumors.push(nextEdition(folded, communityId, me, VSK_CHANNEL, eid, sealed, authority));
+  }
+  return rumors;
 }
