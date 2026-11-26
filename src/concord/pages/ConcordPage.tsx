@@ -165,6 +165,7 @@ import { useNotifLevels, concordChannelScopeKey } from "@/hooks/useNotifLevels";
 import { concordThreadReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
 import { useIsBlocked } from "@/lib/blocklistStore";
+import { escapeClaimedElsewhere } from "@/lib/escapeClaimed";
 import { rememberLastChannel, useLastChannels } from "@/lib/lastChannel";
 import { homeSkippedOf, type HomeLandingState } from "@/lib/railLayout";
 import { usePageCovered } from "@/lib/settingsOverlay";
@@ -1502,7 +1503,10 @@ function ConcordCommunityPage() {
   const lastChannels = useLastChannels();
   const channelIdHex =
     routeChannelId ??
-    (autoSelectChannel && lastChannelKey ? lastChannels[lastChannelKey] ?? null : null);
+    (autoSelectChannel && lastChannelKey ? lastChannels[lastChannelKey] || null : null);
+  // Closed from the header or Esc (remembered as ""): a bare `/c/<id>` then opens no channel.
+  const channelClosed =
+    autoSelectChannel && !routeChannelId && !routePane && Boolean(lastChannelKey) && lastChannels[lastChannelKey] === "";
   const view: "channel" | Concord2Pane = routePane ?? "channel";
   const managedPane = managedPaneOf(view);
   const paneHeader =
@@ -1638,14 +1642,14 @@ function ConcordCommunityPage() {
       if (named || !folded) return named;
       return channels[0];
     }
-    if (!folded || !autoSelectChannel) return undefined;
+    if (!folded || !autoSelectChannel || channelClosed) return undefined;
     return pickDefaultChannel(
       channels,
       lastChannels[lastChannelKey],
       (c) => c.idHex,
       (c) => c.name,
     );
-  }, [channels, channelIdHex, folded, autoSelectChannel, lastChannels, lastChannelKey]);
+  }, [channels, channelIdHex, folded, autoSelectChannel, channelClosed, lastChannels, lastChannelKey]);
   // What closing the mobile channel list opens when no channel is selected yet.
   const closeTarget = useMemo(
     () =>
@@ -1700,6 +1704,8 @@ function ConcordCommunityPage() {
       pendingLastChannel.current();
     }
     const write = () => {
+      // Superseded by closing the channel, or by a newer write.
+      if (pendingLastChannel.current !== write) return;
       pendingLastChannel.current = undefined;
       rememberLastChannel(lastChannelKey, channelIdToRemember);
     };
@@ -1708,6 +1714,13 @@ function ConcordCommunityPage() {
     return () => clearTimeout(timer);
   }, [channelIdToRemember, lastChannelKey]);
   useEffect(() => () => pendingLastChannel.current?.(), []);
+  // Desktop only: on mobile the header's Back already reveals the channel list.
+  const closeChannel = useCallback(() => {
+    if (!communityId || !lastChannelKey) return;
+    if (pendingLastChannel.current?.key === lastChannelKey) pendingLastChannel.current = undefined;
+    rememberLastChannel(lastChannelKey, "");
+    navigateTo(chatRoute({ kind: "concord", communityId }));
+  }, [communityId, lastChannelKey, navigateTo]);
 
   // Canonicalize `/c/<id>` to name the resolved default channel, so the URL and
   // copied links are accurate. `replace` so Back doesn't bounce. Pane routes are
@@ -3079,6 +3092,21 @@ function ConcordCommunityPage() {
     timelineRef.current = (channel && timelineHandles.current.get(channel.idHex)?.current) || null;
   });
 
+  // Esc closes the open channel, unless something nearer claimed it: an overlay,
+  // a field with text in it, a thread or ticket beside the chat.
+  const canCloseChannel = autoSelectChannel && view === "channel" && Boolean(channel) && !threadRoot && !openTicket && !covered;
+  useEffect(() => {
+    if (!canCloseChannel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (escapeClaimedElsewhere()) return;
+      closeChannel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canCloseChannel, closeChannel]);
+
   if (!communityId) return <Navigate to="/" replace />;
   // Render NOTHING of the community to a non-member; placed before all of it.
   if (noAccess) {
@@ -3734,6 +3762,16 @@ function ConcordCommunityPage() {
           ),
         }}
       >
+        {channelClosed ? (
+          <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
+            <div className="flex max-w-sm flex-col items-center gap-3">
+              <MessagesSquare className="size-12 opacity-30" />
+              <p className="text-sm">
+                <FormattedMessage id="concordPage.noChannelOpen" defaultMessage="Select a channel to start chatting" />
+              </p>
+            </div>
+          </div>
+        ) : (<>
           <ChatHeader>
             <ChatHeaderBack onClick={() => setChannelsOpen(true)} />
             <ChatHeaderTitle
@@ -3880,6 +3918,15 @@ function ConcordCommunityPage() {
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
+              {autoSelectChannel && view === "channel" && channel && (
+                <ChatHeaderAction
+                  icon={X}
+                  label={intl.formatMessage({ id: "concordPage.header.closeChannel", defaultMessage: "Close channel" })}
+                  tooltip={intl.formatMessage({ id: "concordPage.header.closeChannelTooltip", defaultMessage: "Close channel (Esc)" })}
+                  className="hidden sidebar:inline-flex"
+                  onClick={closeChannel}
+                />
+              )}
             </ChatHeaderActions>
 
             {view === "channel" && channel && (
@@ -4439,6 +4486,7 @@ function ConcordCommunityPage() {
               </div>
             </div>
           </div>
+        </>)}
       </ChatShell>
 
       {grantReview.dialog}
