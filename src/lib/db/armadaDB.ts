@@ -47,6 +47,15 @@ export function getArmadaDB(): ArmadaDB {
 }
 
 /**
+ * Whether the app-wide database is the IndexedDB one. When it isn't (desktop and
+ * iOS since their move to SQLite), any `armada:` IndexedDB database is a leftover
+ * nothing reads.
+ */
+export function armadaDBInIndexedDB(): boolean {
+  return getArmadaDB() instanceof IndexedDBArmadaDB;
+}
+
+/**
  * Fix the adapter to IndexedDB, for the Web Push service worker runtime
  * (`src/sw/pushRuntime.ts`), which shares the store with the page. Workers are
  * always the IndexedDB case (no push on Android/iOS/Electron).
