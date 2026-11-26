@@ -1085,3 +1085,36 @@ function rankedTierMoves(roles: CommunityRoles, actorHex: string, ownerHex: stri
   if (current) out.push(null);
   return out;
 }
+
+/** The Roles `actorHex` may hand to several members at once: every one beneath them but the stock tiers, which move one member at a time. */
+export function bulkGrantableRoles(roles: CommunityRoles, actorHex: string, ownerHex: string | undefined): Role[] {
+  return roles.roles
+    .filter((r) => !isStockRole(r) && canActOnPosition(roles, actorHex, ownerHex, r.position, Permissions.MANAGE_ROLES))
+    .sort(byDisplayOrder);
+}
+
+/**
+ * Splits a selection for granting `roleIds` to each member: who gets a Grant,
+ * who already holds every one, and who is skipped (not outranked, or past
+ * {@link MAX_ROLES_PER_MEMBER} with the new ones).
+ */
+export function planBulkGrant(
+  roles: CommunityRoles,
+  actorHex: string,
+  ownerHex: string | undefined,
+  members: readonly string[],
+  roleIds: readonly string[],
+): { targets: string[]; holding: string[]; skipped: string[] } {
+  const targets: string[] = [];
+  const holding: string[] = [];
+  const skipped: string[] = [];
+  for (const member of members) {
+    const held = roles.grants.find((g) => g.member === member)?.roleIds ?? [];
+    const added = roleIds.filter((id) => !held.includes(id));
+    if (added.length === 0) holding.push(member);
+    else if (!canActOnMember(roles, actorHex, ownerHex, member, Permissions.MANAGE_ROLES)) skipped.push(member);
+    else if (held.length + added.length > MAX_ROLES_PER_MEMBER) skipped.push(member);
+    else targets.push(member);
+  }
+  return { targets, holding, skipped };
+}

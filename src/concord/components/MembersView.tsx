@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useQueries } from "@tanstack/react-query";
-import { Ban, Crown, Hourglass, KeyRound, Loader2, Shield, ShieldAlert, ShieldOff, SlidersHorizontal, TriangleAlert, UserMinus, Users, UserX } from "lucide-react";
+import { Ban, Crown, Hourglass, KeyRound, Loader2, Shield, ShieldAlert, ShieldOff, SlidersHorizontal, Tags, TriangleAlert, UserMinus, Users, UserX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DisplayName } from "@/components/DisplayName";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BanMemberDialog } from "@/concord/components/BanMemberDialog";
+import { GrantRolesDialog, type GrantRolesFailure } from "@/concord/components/GrantRolesDialog";
 import { KickMembersDialog } from "@/concord/components/KickMembersDialog";
 import { useChannels, useControlFold } from "@/concord/hooks/useControlPlane";
 import { useCommunityRumors } from "@/concord/hooks/useCommunityRumors";
@@ -39,7 +40,7 @@ import {
 } from "@/concord/lib/memberDirectory";
 import { clickRow, emptySelection, pruneSelection, type SelectionState } from "@/concord/lib/rosterSelection";
 import { awaitingApproval, gateState } from "@/concord/lib/approvalGate";
-import { stockTierOf, tierMoves, type StockTier } from "@/concord/lib/roles";
+import { bulkGrantableRoles, stockTierOf, tierMoves, type StockTier } from "@/concord/lib/roles";
 import type { Community } from "@/concord/lib/types";
 import { authorQueryOptions, useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -84,7 +85,7 @@ export function MembersView({
   const { data: folded } = useControlFold(community);
   const moderation = useModeration(community, memberPubkeys);
   const { rescue, isRescuing } = useRescueStranded(community);
-  const { setTier, isSettingTier } = useRoles(community);
+  const { setTier, isSettingTier, setMemberRoles } = useRoles(community);
   const selectable = canModerate || canManageRoles;
   const { actors: suspiciousActors } = useSuspiciousActivity(community, folded);
   const suspiciousOf = useMemo(() => {
@@ -244,6 +245,34 @@ export function MembersView({
     } catch (e) {
       toast({ title: t({ id: "membersView.roleFailed", defaultMessage: "Couldn't change role" }), description: e instanceof Error ? e.message : undefined, variant: "destructive" });
     }
+  };
+  const grantableRoles = useMemo(
+    () => (canManageRoles && folded && user ? bulkGrantableRoles(folded.roster, user.pubkey, folded.ownerHex ?? community.owner) : []),
+    [canManageRoles, folded, user, community.owner],
+  );
+  const [grantMembers, setGrantMembers] = useState<string[] | null>(null);
+  const runGrantRoles = async (members: string[], roleIds: string[], onProgress: (done: number, total: number) => void) => {
+    // One Grant per member, in turn: each replaces that member's whole Role list (CORD-04 §3).
+    const failed: GrantRolesFailure[] = [];
+    for (const [i, member] of members.entries()) {
+      try {
+        await setMemberRoles({ member, add: roleIds });
+      } catch (e) {
+        failed.push({ member, message: e instanceof Error ? e.message : t({ id: "membersView.rolesFailed", defaultMessage: "Couldn't change roles" }) });
+      }
+      onProgress(i + 1, members.length);
+    }
+    const landed = members.length - failed.length;
+    if (landed > 0) {
+      toast({
+        title: t(
+          { id: "membersView.rolesGiven", defaultMessage: "{count, plural, one {Gave roles to # member} other {Gave roles to # members}}" },
+          { count: landed },
+        ),
+      });
+    }
+    if (failed.length === 0) setSelection(emptySelection());
+    return failed;
   };
   // Extending a rotation takes the authority that made it.
   const canSendKeys = moderation.canRotateKeys;
@@ -656,6 +685,12 @@ export function MembersView({
                   )}
                 </Button>
               ))}
+              {grantableRoles.length > 0 && (
+                <Button type="button" size="sm" variant="secondary" onClick={() => setGrantMembers(selected)}>
+                  <Tags className="size-3.5" />
+                  <FormattedMessage id="membersView.giveRoles" defaultMessage="Give roles" />
+                </Button>
+              )}
               {canModerate && (
                 <>
                   <Button
@@ -704,6 +739,21 @@ export function MembersView({
         </div>
       )}
 
+      {folded && user && (
+        <GrantRolesDialog
+          members={grantMembers}
+          roles={grantableRoles}
+          roster={folded.roster}
+          me={user.pubkey}
+          ownerHex={folded.ownerHex ?? community.owner}
+          channelName={(id) => {
+            const def = folded.channels.get(id);
+            return def && !def.deleted ? def.name : undefined;
+          }}
+          onClose={() => setGrantMembers(null)}
+          onConfirm={runGrantRoles}
+        />
+      )}
       <KickMembersDialog
         targets={kickTargets}
         ineligible={selected.filter((pk) => !moderation.canKick(pk))}

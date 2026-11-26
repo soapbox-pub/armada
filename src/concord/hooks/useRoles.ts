@@ -167,16 +167,17 @@ export function useRoles(community: Community | undefined) {
     onSuccess: invalidate,
   });
 
-  /** `roleIds` replaces the member's Roles; `add` adds one to those they hold as stored, so a Grant landed since the last render stays. */
-  const setMemberRoles = useMutation<void, Error, { member: string; unsettled?: boolean; follow?: SettleFollow; progress?: WriteProgressSink } & ({ roleIds: string[] } | { add: string })>({
+  /** `roleIds` replaces the member's Roles; `add` adds to those they hold as stored, so a Grant landed since the last render stays. */
+  const setMemberRoles = useMutation<void, Error, { member: string; unsettled?: boolean; follow?: SettleFollow; progress?: WriteProgressSink } & ({ roleIds: string[] } | { add: string | string[] })>({
     mutationFn: ({ member, unsettled, follow, progress, ...asked }) => write(async (folded) => {
       if (!user || !community) throw new Error(t({ id: "useRoles.notReady", defaultMessage: "Not ready." }));
       // The fold's gate (CORD-04 §2/§3), checked before publishing so a doomed grant
       // fails with a reason instead of being silently dropped.
       if (!folded) throw new Error(t({ id: "useRoles.notReady", defaultMessage: "Not ready." }));
       const holding = folded.roster.grants.find((g) => g.member === member)?.roleIds ?? [];
-      if ("add" in asked && holding.includes(asked.add)) return;
-      let roleIds = "add" in asked ? [...holding, asked.add] : asked.roleIds;
+      const adding = "add" in asked ? [asked.add].flat().filter((id) => !holding.includes(id)) : [];
+      if ("add" in asked && adding.length === 0) return;
+      let roleIds = "add" in asked ? [...holding, ...adding] : asked.roleIds;
       roleIds = planMemberRoles(folded, community.id, user.pubkey, member, roleIds, new Set(community.privateChannels.map((k) => bytesToHex(k.id))));
       // The owner's Roles are for display alone: no Tenure names them, and their Grant carries no staff key (CORD-04 §3).
       const ownerSelf = member === folded.ownerHex;
