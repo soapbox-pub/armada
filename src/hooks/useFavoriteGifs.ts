@@ -40,6 +40,26 @@ export interface FavoriteGifRecord {
   /** Lamport-style millisecond clock. Highest operation wins for this GIF. */
   updatedAt: number;
   operationId: string;
+  /**
+   * The user-named folder a favorite is filed under; absent = unsorted. Rides the
+   * per-GIF operation, so filing is just a newer operation and merges like a toggle.
+   */
+  folder?: string;
+}
+
+/** Longest folder name kept; longer input is cut. */
+export const FAVORITE_GIF_FOLDER_MAX = 40;
+
+/** A folder name as stored, or undefined for "no folder". */
+export function normalizeFavoriteGifFolder(name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  const trimmed = name.replace(/\s+/g, " ").trim().slice(0, FAVORITE_GIF_FOLDER_MAX).trim();
+  return trimmed || undefined;
+}
+
+/** A favorite's folder. Tolerant: a malformed value reads as unsorted rather than dropping the record. */
+export function favoriteGifFolderOf(record: FavoriteGifRecord): string | undefined {
+  return record.favorite ? normalizeFavoriteGifFolder(record.folder) : undefined;
 }
 
 /** A legacy, account-signed per-installation shard. Read-only. */
@@ -225,20 +245,74 @@ export function getFavoriteGifRecords(pubkey: string): FavoriteGifRecord[] {
   return loadMerged(pubkey);
 }
 
+function nextClock(records: readonly FavoriteGifRecord[]): number {
+  return Math.max(Date.now(), ...records.map((record) => record.updatedAt + 1));
+}
+
+function commitLocal(pubkey: string, merged: FavoriteGifRecord[], changes: FavoriteGifRecord[]): void {
+  saveMerged(pubkey, mergeRecords(merged, changes));
+  notify();
+  for (const listener of dirtyListeners) listener(pubkey);
+}
+
 export function toggleFavoriteGif(pubkey: string, gif: GifResult): void {
   const merged = loadMerged(pubkey);
   const current = merged.find((record) => record.gif.id === gif.id);
   const legacyFavorite = !current && parseLegacyFavorites().some((entry) => entry.id === gif.id);
-  const updatedAt = Math.max(Date.now(), ...merged.map((record) => record.updatedAt + 1));
   const record: FavoriteGifRecord = {
     gif,
     favorite: !(current?.favorite ?? legacyFavorite),
-    updatedAt,
+    updatedAt: nextClock(merged),
     operationId: randomId(),
   };
-  saveMerged(pubkey, mergeRecords(merged, [record]));
-  notify();
-  for (const listener of dirtyListeners) listener(pubkey);
+  commitLocal(pubkey, merged, [record]);
+}
+
+/**
+ * Re-issue each favorite as a newer operation filed under `folderFor`'s answer. Clocks
+ * descend in the list's current order, so a batch keeps its relative order.
+ */
+function refile(
+  pubkey: string,
+  pick: (record: FavoriteGifRecord) => boolean,
+  folderFor: (record: FavoriteGifRecord) => string | undefined,
+): void {
+  const merged = loadMerged(pubkey);
+  const targets = merged.filter((record) => record.favorite && pick(record));
+  if (targets.length === 0) return;
+  const base = nextClock(merged);
+  const changes = targets.map((record, index): FavoriteGifRecord => {
+    const { folder: _previous, ...rest } = record;
+    const folder = folderFor(record);
+    return {
+      ...rest,
+      updatedAt: base + targets.length - 1 - index,
+      operationId: randomId(),
+      ...(folder ? { folder } : {}),
+    };
+  });
+  commitLocal(pubkey, merged, changes);
+}
+
+/** File a favorite under `folder` (undefined/blank = unsorted). A GIF that isn't a favorite is left alone. */
+export function setFavoriteGifFolder(pubkey: string, gifId: string, folder: string | undefined): void {
+  const next = normalizeFavoriteGifFolder(folder);
+  refile(pubkey, (record) => record.gif.id === gifId && favoriteGifFolderOf(record) !== next, () => next);
+}
+
+/** Rename a folder; renaming onto an existing folder merges the two. */
+export function renameFavoriteGifFolder(pubkey: string, from: string, to: string): void {
+  const source = normalizeFavoriteGifFolder(from);
+  const target = normalizeFavoriteGifFolder(to);
+  if (!source || !target || source === target) return;
+  refile(pubkey, (record) => favoriteGifFolderOf(record) === source, () => target);
+}
+
+/** Remove a folder. Its GIFs stay favorites, unsorted. */
+export function deleteFavoriteGifFolder(pubkey: string, name: string): void {
+  const source = normalizeFavoriteGifFolder(name);
+  if (!source) return;
+  refile(pubkey, (record) => favoriteGifFolderOf(record) === source, () => undefined);
 }
 
 function toggleLegacyFavorite(gif: GifResult): void {
@@ -295,6 +369,9 @@ function subscribe(pubkey: string | undefined, listener: () => void): () => void
   };
 }
 
+/** Which favorites to list: every one, the unsorted ones, or one folder's. */
+export type FavoriteGifFilter = { kind: "all" } | { kind: "unsorted" } | { kind: "folder"; name: string };
+
 /** Account-scoped GIF favorites; relay sync lives in NostrSync. */
 export function useFavoriteGifs() {
   const { user } = useCurrentUser();
@@ -317,11 +394,72 @@ export function useFavoriteGifs() {
   }, [pubkey]);
 
   const favoriteList = useCallback(
-    () => favorites.map((record) => record.gif),
+    (filter: FavoriteGifFilter = { kind: "all" }) => favorites
+      .filter((record) => {
+        if (filter.kind === "all") return true;
+        const folder = favoriteGifFolderOf(record);
+        return filter.kind === "unsorted" ? folder === undefined : folder === filter.name;
+      })
+      .map((record) => record.gif),
     [favorites],
   );
 
-  return { isFavorite, toggleFavorite, favoriteList, count: favorites.length };
+  const folderOf = useCallback(
+    (id: string) => {
+      const record = favorites.find((entry) => entry.gif.id === id);
+      return record ? favoriteGifFolderOf(record) : undefined;
+    },
+    [favorites],
+  );
+
+  // Folders exist while something is filed in them; logged out there is no synced record to file.
+  const folders = pubkey ? folderNames(records) : NO_FOLDERS;
+  const unsortedCount = folders.length === 0
+    ? favorites.length
+    : favorites.filter((record) => favoriteGifFolderOf(record) === undefined).length;
+
+  const moveToFolder = useCallback((gif: GifResult, folder: string | undefined) => {
+    if (pubkey) setFavoriteGifFolder(pubkey, gif.id, folder);
+  }, [pubkey]);
+  const renameFolder = useCallback((from: string, to: string) => {
+    if (pubkey) renameFavoriteGifFolder(pubkey, from, to);
+  }, [pubkey]);
+  const deleteFolder = useCallback((name: string) => {
+    if (pubkey) deleteFavoriteGifFolder(pubkey, name);
+  }, [pubkey]);
+
+  return {
+    isFavorite,
+    toggleFavorite,
+    favoriteList,
+    count: favorites.length,
+    canOrganize: !!pubkey,
+    folders,
+    unsortedCount,
+    folderOf,
+    moveToFolder,
+    renameFolder,
+    deleteFolder,
+  };
+}
+
+const NO_FOLDERS: readonly string[] = [];
+const folderNamesCache = new WeakMap<FavoriteGifRecord[], readonly string[]>();
+
+/** The snapshot array is stable until a change, so the sorted names are memoised on it. */
+function folderNames(records: FavoriteGifRecord[]): readonly string[] {
+  const hit = folderNamesCache.get(records);
+  if (hit) return hit;
+  const names = new Set<string>();
+  for (const record of records) {
+    const folder = favoriteGifFolderOf(record);
+    if (folder) names.add(folder);
+  }
+  const sorted = names.size === 0
+    ? NO_FOLDERS
+    : [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  folderNamesCache.set(records, sorted);
+  return sorted;
 }
 
 /** Test seam. */
