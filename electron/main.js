@@ -123,6 +123,7 @@ const { installYouTubeEmbedIdentity } = require("./youtubeEmbedIdentity");
 const { allowPermissionCheck, allowPermissionRequest } = require("./permissionPolicy");
 const { configureLowMemory, readLowMemoryMode, writeLowMemoryMode } = require("./lowMemory");
 const { fetchImage } = require("./imageFetch");
+const { installEditContextMenu } = require("./editContextMenu");
 const { createDesktopNotifications, createNotificationNavigation } = require("./desktopNotifications");
 
 // Encoder selection is process-wide in Chromium and must be installed before
@@ -647,6 +648,10 @@ function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
   };
   for (const event of ["show", "hide", "minimize", "restore"]) mainWindow.on(event, sendVisibility);
   mainWindow.webContents.on("did-finish-load", sendVisibility);
+  installEditContextMenu(mainWindow.webContents, {
+    Menu,
+    window: () => mainWindow ?? undefined,
+  });
   mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) notificationNavigation.reset();
   });

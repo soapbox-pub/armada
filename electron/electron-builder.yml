@@ -75,6 +75,8 @@ files:
   - lowMemory.js
   # Image bytes for hosts without CORS; required by main.js at startup.
   - imageFetch.js
+  # The text right-click menu; required by main.js at startup.
+  - editContextMenu.js
   - preload.js
   # Loads, verifies and updates the web app app:// serves from Armada's nsite.
   # Unlisted, the require fails inside the asar and the shell cannot boot.
