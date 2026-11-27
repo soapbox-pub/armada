@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -104,30 +105,61 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
     if (flushTimer.current) clearTimeout(flushTimer.current);
   }, [pubkey]);
 
+  const flushSync = useCallback(() => {
+    if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = undefined;
+    const next = pendingSync.current;
+    if (!next || !automaticSettingsSync || !hasNip44Support) return;
+    // Never publish before both stored docs are read: each is replaced wholesale,
+    // which is only safe once hydration has folded them in.
+    if (!isFetchedRef.current) return;
+    pendingSync.current = null;
+    const plan = planReadStatePublish(next, baseRef.current, recentRef.current);
+    const publish = plan.kind === "recent"
+      ? updateRecent({ readState: plan.readState })
+      : plan.kind === "rollover"
+        // Base first: clearing the delta before the base lands would lose its entries.
+        ? update({ readState: next }).then(() => updateRecent({ readState: {} }))
+        : undefined;
+    publish?.catch((err) => console.warn("Read-state sync failed:", err));
+  }, [automaticSettingsSync, hasNip44Support, update, updateRecent]);
+
   const scheduleSync = useCallback(
     (map: ReadStateMap) => {
       pendingSync.current = map;
       if (!automaticSettingsSync || !hasNip44Support) return;
       if (flushTimer.current) clearTimeout(flushTimer.current);
-      flushTimer.current = setTimeout(() => {
-        const next = pendingSync.current;
-        if (!next) return;
-        // Never publish before both stored docs are read: each is replaced wholesale,
-        // which is only safe once hydration has folded them in.
-        if (!isFetchedRef.current) return;
-        pendingSync.current = null;
-        const plan = planReadStatePublish(next, baseRef.current, recentRef.current);
-        const publish = plan.kind === "recent"
-          ? updateRecent({ readState: plan.readState })
-          : plan.kind === "rollover"
-            // Base first: clearing the delta before the base lands would lose its entries.
-            ? update({ readState: next }).then(() => updateRecent({ readState: {} }))
-            : undefined;
-        publish?.catch((err) => console.warn("Read-state sync failed:", err));
-      }, SYNC_DEBOUNCE_MS);
+      flushTimer.current = setTimeout(flushSync, SYNC_DEBOUNCE_MS);
     },
-    [automaticSettingsSync, hasNip44Support, update, updateRecent],
+    [automaticSettingsSync, hasNip44Support, flushSync],
   );
+
+  // Leaving the app publishes at once: a backgrounded page's timers stall or die
+  // with it, and the debounced reads would otherwise wait for the next markRead.
+  useEffect(() => {
+    return focusManager.subscribe(() => {
+      if (!focusManager.isFocused()) flushSync();
+      else if (pendingSync.current) scheduleSync(pendingSync.current);
+    });
+  }, [flushSync, scheduleSync]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flushSync);
+    return () => window.removeEventListener("pagehide", flushSync);
+  }, [flushSync]);
+
+  // Reads this device kept locally but never published (a session that ended
+  // inside the debounce) go out once the stored docs are read. Only over a doc
+  // that exists: an empty read may be a store that hasn't caught up yet.
+  const reconciledFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!pubkey || !automaticSettingsSync || !isFetched || reconciledFor.current === pubkey) return;
+    if (!doc && !recentDoc) return;
+    reconciledFor.current = pubkey;
+    if (pendingSync.current) return; // already scheduled, and a superset of this
+    // From storage, not state: on an account switch the state still holds the last account's.
+    const local = loadLocal(pubkey);
+    if (planReadStatePublish(local, baseRef.current, recentRef.current).kind !== "none") scheduleSync(local);
+  }, [pubkey, automaticSettingsSync, isFetched, doc, recentDoc, scheduleSync]);
 
   // Opt-out stops the debounce but keeps the local map for later re-enable.
   useEffect(() => {
