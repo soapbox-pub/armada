@@ -189,6 +189,8 @@ export async function backfillStore(
   const collected: NostrEvent[] = [];
   let count = 0;
   let failed = false;
+  // A relay the EOSE grace cut off: its page went unread, so the run can't prove the bottom.
+  let cut = false;
   let pages = 0;
 
   for (let page = 0; page < maxPages && active.length > 0; page++) {
@@ -211,11 +213,13 @@ export async function backfillStore(
           freezeRetired: opts.freezeRetired,
         });
         const filters = pf.filters;
-        if (filters.length === 0) return { relay, events: [] as NostrEvent[], ok: true, pf };
+        if (filters.length === 0) return { relay, events: [] as NostrEvent[], ok: true, cut: false, pf };
+        // Lost the race to a relay that answered first, which returns the same pages.
+        const graced = () => pageController.signal.aborted && !signal.aborted;
         try {
           // Per-relay auth gate: each relay waits only for ITS OWN stream AUTHs.
           await opts.beforeRelay?.(relay.url);
-          if (pageSignal.aborted) return { relay, events: [] as NostrEvent[], ok: false, pf };
+          if (pageSignal.aborted) return { relay, events: [] as NostrEvent[], ok: false, cut: graced(), pf };
           const handle = nostr.relay(relay.url);
           const querySignal = AbortSignal.any([pageSignal, AbortSignal.timeout(8000)]);
           // A CLOSED page ("too many subscriptions", rate-limited) must fail, not
@@ -226,9 +230,9 @@ export async function backfillStore(
           // Only a relay that HAS events starts the race clock; an instant empty EOSE must
           // not abort relays still mid-AUTH.
           if (events.length > 0) armGrace();
-          return { relay, events, ok: true, pf };
+          return { relay, events, ok: true, cut: false, pf };
         } catch {
-          return { relay, events: [] as NostrEvent[], ok: false, pf };
+          return { relay, events: [] as NostrEvent[], ok: false, cut: graced(), pf };
         }
       }),
     );
@@ -254,10 +258,12 @@ export async function backfillStore(
         failed = true;
       }
     }
-    for (const { relay, events, ok, pf } of results) {
+    for (const { relay, events, ok, cut: graced, pf } of results) {
       if (!ok) {
-        // This relay's region was NOT read: block exhaustion/cursor advancement; retry later.
-        failed = true;
+        // A graced relay leaves the run, and coverage is the answering relays'. Any
+        // other unread region blocks exhaustion and cursor advancement; retry later.
+        if (graced) cut = true;
+        else failed = true;
         continue;
       }
       pageEvents.push(...events);
@@ -300,14 +306,15 @@ export async function backfillStore(
   }
   // `exhausted` = verifiably reached the bottom after seeing history. An all-empty
   // run is INCONCLUSIVE (pre-AUTH empty answers, stale cursor) and must not seal
-  // the channel, so it's treated as a failure.
-  const reachedBottom = active.length === 0 && !failed;
+  // the channel, so it's treated as a failure. Nor does a run with a relay cut off.
+  const drained = active.length === 0 && !failed;
+  const reachedBottom = drained && !cut;
   const exhausted = reachedBottom && count > 0;
   // The shallowest relay still paging bounds what EVERY relay has been read down to;
   // `oldest` is the deepest any one relay reached, which is no frontier at all.
   let coveredDownTo: number | undefined;
   if (!failed) {
-    if (reachedBottom) coveredDownTo = oldest;
+    if (drained) coveredDownTo = oldest;
     else if (active.every((relay) => relay.cursor !== undefined)) {
       coveredDownTo = Math.max(...active.map((relay) => relay.cursor! + 1));
     }
