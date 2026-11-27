@@ -85,7 +85,7 @@ export interface SwPushConfig {
   knownPeers: string[];
   /** Exact authored/pinned NIP-17 conversation keys (groups stay exact). */
   knownConversations?: string[];
-  /** Peers whose presence suppresses their whole DM conversation. */
+  /** The account's mute list: blocked authors never notify, and any one of them in a DM suppresses its whole conversation. */
   mutedPeers?: string[];
   /**
    * The stranger filter (`dmStrangerFilter.ts`): unknown conversations it screens are

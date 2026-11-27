@@ -284,6 +284,26 @@ describe("openConcord", () => {
     expect(prepared?.line).toContain("shipped it");
   });
 
+  it("never announces a message, or shows its text, from a blocked author", async () => {
+    const config = {
+      policy: "generic" as const,
+      self: getPublicKey(generateSecretKey()),
+      knownPeers: [],
+      concord: [stream],
+    };
+    const blocked = await preparePush(
+      { scope: "c2", event: streamWrap(chatRumor({ content: "blocked words" })) },
+      { ...config, mutedPeers: [authorPk] },
+    );
+    expect(blocked?.drop).toBe(true);
+    expect(JSON.stringify(blocked)).not.toContain("blocked words");
+    const other = await preparePush(
+      { scope: "c2", event: streamWrap(chatRumor()) },
+      { ...config, mutedPeers: ["cc".repeat(32)] },
+    );
+    expect(other?.line).toContain("shipped it");
+  });
+
   it("returns undefined when no configured stream authored the wrap", () => {
     expect(openConcord(streamWrap(chatRumor()), [{ ...stream, pk: "cc".repeat(32) }]))
       .toBeUndefined();
@@ -442,6 +462,28 @@ describe("preparePush — relay-scoped NIP-29 identity", () => {
     }, null);
 
     expect(prepared?.url).toBe(`/s/relay-a.example/general/t/${root}/m/${event.id}`);
+  });
+
+  it("drops a group message from a blocked author", async () => {
+    const authorSk = generateSecretKey();
+    const event = finalizeEvent({
+      kind: 9,
+      content: "blocked words",
+      tags: [["h", "general"]],
+      created_at: now(),
+    }, authorSk);
+    const base = { policy: "generic" as const, self: "f".repeat(64), knownPeers: [] };
+    const blocked = await preparePush(
+      { scope: "group", relays: ["wss://relay-a.example"], event },
+      { ...base, mutedPeers: [getPublicKey(authorSk)] },
+    );
+    expect(blocked?.drop).toBe(true);
+    expect(JSON.stringify(blocked)).not.toContain("blocked words");
+    const other = await preparePush(
+      { scope: "group", relays: ["wss://relay-a.example"], event },
+      { ...base, mutedPeers: ["c".repeat(64)] },
+    );
+    expect(other?.drop).not.toBe(true);
   });
 
   it("drops a group message while its group or server is under a timed mute", async () => {
