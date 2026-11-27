@@ -619,6 +619,11 @@ export function useChannelTimeline(
       if (!localFull) {
         const saved = await readStreamCursor(cursorKeyId);
         exhausted = !!saved?.exhausted;
+        // `oldest` is 0 until a round's older pass records one. Inside the synced region
+        // relays are read on from it; otherwise from the timeline's floor, or the top.
+        const frontier = saved?.oldest || undefined;
+        const inSynced = frontier !== undefined && (!cursor || cursor.until >= frontier);
+        const until = inSynced ? frontier : cursor?.until;
         if (!exhausted) {
           // Paint what the store had before waiting on relays.
           mergeIntoView(added);
@@ -628,7 +633,7 @@ export function useChannelTimeline(
           let writeFailed = false;
           const pendingWrites: Promise<boolean>[] = [];
           const older = await backfillStore(nostr, historyRelays(community!), channel!, relayRead.signal, {
-            until: saved?.oldest,
+            until,
             maxPages: LOAD_OLDER_MAX_PAGES,
             emptyOk: true,
             // A kind-1059 REQ racing NIP-42 is CLOSED and reads as empty.
@@ -651,15 +656,17 @@ export function useChannelTimeline(
           });
           // The view that asked is gone; its query key is no longer read.
           if (relayRead.signal.aborted) return { shown: 0, held: false };
-          // A clean empty answer below held history ends paging for this view only;
-          // it isn't persisted, since an all-empty run can't seal the cursor.
-          exhausted = older.exhausted || (!older.failed && older.count === 0 && !!saved?.oldest);
+          // A clean answer with nothing below `until` (inclusive, so the floor's own rows
+          // come back) ends paging for this view only; it isn't persisted, since such a
+          // run can't seal the cursor.
+          exhausted = older.exhausted || (!older.failed && older.oldest === undefined && until !== undefined);
 
           // Never touches `newest` (the scheduler's job). The merge is monotonic and
           // serialized per scope in `updateStreamCursor`, so concurrent writers merge.
-          // A page that failed to commit must never be covered by the cursor.
+          // A page that failed to commit must never be covered by the cursor. A read from
+          // the floor would claim the unread stretch above it as covered.
           void Promise.all(pendingWrites).then(() => {
-            if (writeFailed) return;
+            if (writeFailed || (until !== undefined && !inSynced)) return;
             return updateStreamCursor(cursorKeyId, {
               oldest: older.coveredDownTo,
               exhausted: older.exhausted ? true : undefined,
