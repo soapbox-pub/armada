@@ -349,9 +349,16 @@ export class Nip46Signer implements NostrSigner, BtcSigner {
     return signed;
   }
 
-  async getRelays(): Promise<Record<string, { read: boolean; write: boolean }>> {
-    const result = await this.cmd("get_relays", []);
-    return JSON.parse(result) as Record<string, { read: boolean; write: boolean }>;
+  /**
+   * NIP-46 `switch_relays`: the relays the signer wants this session on, or
+   * null to keep the current ones. Never `get_relays`: NIP-46 no longer has it,
+   * and signers such as Clave reject it.
+   */
+  async switchRelays(): Promise<string[] | null> {
+    const parsed: unknown = JSON.parse(await this.cmd("switch_relays", []));
+    if (parsed === null) return null;
+    if (!Array.isArray(parsed)) throw new Error("NIP-46 switch_relays returned a malformed relay list");
+    return parsed.filter((url): url is string => typeof url === "string");
   }
 
   readonly nip04 = {

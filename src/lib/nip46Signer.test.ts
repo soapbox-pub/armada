@@ -560,4 +560,33 @@ describe("Nip46Signer", () => {
 
     await expect(signer.signPsbt("70736274ff")).rejects.toThrow(/doesn't support sending Bitcoin/);
   });
+
+  it("asks for the session's relays with switch_relays, never get_relays", async () => {
+    const transport = makeFakeTransport();
+    const methods: string[] = [];
+    attachBunker(transport, async (req) => {
+      methods.push(req.method);
+      return { result: JSON.stringify(["wss://signer.example", 7]) };
+    });
+    const signer = makeSigner(transport);
+
+    await expect(signer.switchRelays()).resolves.toEqual(["wss://signer.example"]);
+    expect(methods).toEqual(["switch_relays"]);
+  });
+
+  it("reads a null switch_relays answer as keeping the current relays", async () => {
+    const transport = makeFakeTransport();
+    attachBunker(transport, async () => ({ result: "null" }));
+    const signer = makeSigner(transport);
+
+    await expect(signer.switchRelays()).resolves.toBeNull();
+  });
+
+  it("rejects a malformed switch_relays answer", async () => {
+    const transport = makeFakeTransport();
+    attachBunker(transport, async () => ({ result: JSON.stringify({ "wss://r": { read: true, write: true } }) }));
+    const signer = makeSigner(transport);
+
+    await expect(signer.switchRelays()).rejects.toThrow(/malformed/);
+  });
 });

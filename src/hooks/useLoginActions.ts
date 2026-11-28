@@ -48,21 +48,21 @@ function usableRendezvousRelay(url: string): boolean {
 }
 
 /**
- * Merge the bunker's own `get_relays` list (NIP-46) into the frozen pairing set: old
- * bunker:// URIs often carry stale relays. Best-effort; pairing relays stay FIRST.
+ * Merge the relays the bunker asks for in NIP-46 `switch_relays` into the frozen pairing
+ * set: old bunker:// URIs often carry stale relays. Best-effort (a signer may not implement
+ * it, or answer null to keep the pairing relays); pairing relays stay FIRST.
  */
 async function adoptBunkerRelays(signer: Nip46Signer, pairingRelays: string[]): Promise<string[]> {
   let reported: string[];
   try {
     const relays = await Promise.race([
-      signer.getRelays(),
+      signer.switchRelays(),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("get_relays probe timed out")), 10_000),
+        setTimeout(() => reject(new Error("switch_relays probe timed out")), 10_000),
       ),
     ]);
-    reported = Object.entries(relays)
-      .filter(([, perm]) => perm?.read || perm?.write)
-      .map(([url]) => url);
+    if (!relays) return pairingRelays;
+    reported = relays;
   } catch {
     return pairingRelays;
   }
