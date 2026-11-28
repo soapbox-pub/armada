@@ -123,6 +123,7 @@ const { installYouTubeEmbedIdentity } = require("./youtubeEmbedIdentity");
 const { allowPermissionCheck, allowPermissionRequest } = require("./permissionPolicy");
 const { configureLowMemory, readLowMemoryMode, writeLowMemoryMode } = require("./lowMemory");
 const { fetchImage } = require("./imageFetch");
+const { fetchNip05 } = require("./nip05Fetch");
 const { createDesktopNotifications, createNotificationNavigation } = require("./desktopNotifications");
 
 // Encoder selection is process-wide in Chromium and must be installed before
@@ -1966,6 +1967,17 @@ function installIpc() {
   // Bytes of an image whose host sends no CORS headers (see imageFetch.js).
   handleFromMainWindow("armada:fetch-image", (_event, url) =>
     fetchImage(typeof url === "string" ? url : "", {
+      fetchImpl: (href, init) => session.defaultSession.fetch(href, init),
+      resolveImpl: async (u) => {
+        if ((await session.defaultSession.resolveProxy(u.href)).trim() !== "DIRECT") return null;
+        const { endpoints } = await session.defaultSession.resolveHost(u.hostname);
+        return endpoints.map((e) => e.address);
+      },
+    }),
+  );
+  // A NIP-05 nostr.json whose host sends no CORS headers (see nip05Fetch.js).
+  handleFromMainWindow("armada:fetch-nip05", (_event, url) =>
+    fetchNip05(typeof url === "string" ? url : "", {
       fetchImpl: (href, init) => session.defaultSession.fetch(href, init),
       resolveImpl: async (u) => {
         if ((await session.defaultSession.resolveProxy(u.href)).trim() !== "DIRECT") return null;

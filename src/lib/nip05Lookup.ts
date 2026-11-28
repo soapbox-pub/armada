@@ -1,3 +1,4 @@
+import { desktop } from "@/lib/desktop";
 import { isNostrId, type HexId } from "@/lib/nostrId";
 import { isLocalNetworkUrl } from "@/lib/sanitizeUrl";
 
@@ -47,7 +48,10 @@ export async function lookupNip05(address: Nip05Address, fetcher: Nip05Fetcher =
   return pubkey ? { status: "found", pubkey } : { status: "absent" };
 }
 
-/** Native fetches go through CapacitorHttp, which a host's missing CORS headers can't block. */
+/**
+ * Native fetches go through CapacitorHttp and the desktop shell's main process, which a
+ * host's missing CORS headers can't block. Only the plain web build is subject to them.
+ */
 const defaultFetcher: Nip05Fetcher = async (url) => {
   const { Capacitor, CapacitorHttp } = await import("@capacitor/core");
   if (Capacitor.isNativePlatform()) {
@@ -58,6 +62,12 @@ const defaultFetcher: Nip05Fetcher = async (url) => {
       readTimeout: TIMEOUT_MS,
     });
     return { status: res.status, json: parseBody(res.data) };
+  }
+  const shell = desktop()?.fetchNip05;
+  if (shell) {
+    const res = await shell(url);
+    if (!res) throw new Error("no answer");
+    return { status: res.status, json: res.status === 200 ? parseBody(res.body ?? "") : undefined };
   }
   const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status !== 200) return { status: res.status, json: undefined };

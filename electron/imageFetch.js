@@ -132,4 +132,4 @@ async function fetchImage(raw, { fetchImpl = globalThis.fetch, resolveImpl } = {
   }
 }
 
-module.exports = { fetchImage, imageType, isLocalHost };
+module.exports = { fetchImage, imageType, isLocalHost, publicHttps, resolvesPublic };

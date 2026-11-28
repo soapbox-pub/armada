@@ -61,3 +61,18 @@ describe("nip05Pubkey", () => {
     expect(nip05Pubkey({ names: {} }, "constructor")).toBeUndefined();
   });
 });
+
+describe("lookupNip05 in the desktop app", () => {
+  it("asks the shell, which CORS doesn't bind, for a host the page can't read", async () => {
+    const fetchNip05 = vi.fn(async () => ({ status: 200, body: JSON.stringify({ names: { aubreykun: PK } }) }));
+    vi.stubGlobal("window", { armadaDesktop: { isDesktop: true, fetchNip05 } });
+    try {
+      expect(await lookupNip05(addr("aubreykun@aubreykun.neocities.org"))).toEqual({ status: "found", pubkey: PK });
+      expect(fetchNip05).toHaveBeenCalledWith("https://aubreykun.neocities.org/.well-known/nostr.json?name=aubreykun");
+      fetchNip05.mockResolvedValueOnce(null as never);
+      expect(await lookupNip05(addr("aubreykun@aubreykun.neocities.org"))).toEqual({ status: "unreachable" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
