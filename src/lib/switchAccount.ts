@@ -7,6 +7,7 @@ import {
 } from "@/lib/beforeAccountExit";
 import { beginCrossTabAccountExit } from "@/lib/crossTabAccountExit";
 import { clearEsploraStorage } from "@/lib/esploraStorage";
+import { releaseNip07 } from "@/lib/nip07Pin";
 import { clearWalletStorage } from "@/lib/walletStorage";
 import { beginAccountExit, exitDone, exitStep } from "@/components/accountExitState";
 
@@ -108,10 +109,19 @@ export async function signOutAccount(
   const remaining = logins.filter((login) => login.id !== id);
   if (remaining.length === 0) return;
   // No purge runs while another account remains, so this account's secrets go here.
-  const departing = logins.find((login) => login.id === id)?.pubkey;
+  const leaving = logins.find((login) => login.id === id);
+  const departing = leaving?.pubkey;
   if (departing && !remaining.some((login) => login.pubkey === departing)) {
     clearWalletStorage(departing);
     clearEsploraStorage(departing);
+  }
+  // An extension login's account goes back to the provider, unless another
+  // extension login still uses it.
+  if (
+    leaving?.type === "extension" &&
+    !remaining.some((login) => login.type === "extension" && login.pubkey === leaving.pubkey)
+  ) {
+    await releaseNip07(leaving.pubkey);
   }
   await persistAndReload(remaining, "/");
 }

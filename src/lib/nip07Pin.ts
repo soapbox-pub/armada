@@ -1,7 +1,9 @@
 /**
- * A NIP-07 provider pinned to one account. Din's `window.nostr` (and its
- * service workers' `self.nostr`) adds `getSigner(pubkey)`, a signer that keeps
- * acting as that account whatever account Din switches to; elsewhere the
+ * A NIP-07 provider pinned to one account. Din's and Tenna's `window.nostr`
+ * (and their service workers' `self.nostr`) add `connect()`, which asks the
+ * user for an account and resolves with a signer for it, `getSigner(pubkey)`,
+ * a signer that keeps acting as that account whatever account the provider
+ * switches to, and `disconnect(pubkey)`, which gives it back; elsewhere the
  * provider IS the account, and is used only while it still answers as it.
  *
  * Worker-safe: no DOM, no React.
@@ -19,8 +21,12 @@ export interface Nip07Provider {
   nip04?: Nip07Crypto;
   nip44?: Nip07Crypto;
   signPsbt?(psbtHex: string): Promise<string>;
-  /** Din: a signer that always acts as `pubkey`; rejects `NotFoundError` if the site doesn't hold it. */
+  /** Din, Tenna: ask the user for an account; resolves with a signer for it, whose `getPublicKey()` never asks. */
+  connect?(): Promise<Nip07Provider>;
+  /** Din, Tenna: a signer that always acts as `pubkey`; rejects `NotFoundError` if the site doesn't hold it. */
   getSigner?(pubkey: string): Promise<Nip07Provider>;
+  /** Din, Tenna: the site stops holding `pubkey`. Never asks; resolves whether it held it or not. */
+  disconnect?(pubkey: string): Promise<void>;
 }
 
 /** The global provider, if one has been injected. */
@@ -58,4 +64,28 @@ export async function pinNip07(nostr: Nip07Provider, pubkey: string): Promise<Ni
 /** Whether `nostr` has Din's pinned signers, so a pin survives an account switch. */
 export function canPinNip07(nostr: Nip07Provider | undefined): boolean {
   return typeof nostr?.getSigner === "function";
+}
+
+/** How long signing out waits for the provider to take an account back. */
+const RELEASE_TIMEOUT_MS = 1_000;
+
+/**
+ * Give an extension login's account back to the provider, where it can take
+ * it (`disconnect`), so the site no longer holds it there either. Best-effort
+ * and bounded: signing out goes on whatever the provider does.
+ */
+export async function releaseNip07(pubkey: string): Promise<void> {
+  const nostr = globalNip07();
+  if (typeof nostr?.disconnect !== "function") return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      nostr.disconnect(pubkey),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, RELEASE_TIMEOUT_MS); }),
+    ]);
+  } catch (error) {
+    console.warn("The extension didn't take the account back:", error);
+  } finally {
+    clearTimeout(timer);
+  }
 }

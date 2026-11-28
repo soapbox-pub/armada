@@ -12,6 +12,7 @@ import { generateSecretKey, nip19 } from "nostr-tools";
 import { AndroidNativeSigner } from "@/lib/androidNativeSigner";
 import { useAppContext } from "@/hooks/useAppContext";
 import { Nip46Signer } from "@/lib/nip46Signer";
+import { globalNip07 } from "@/lib/nip07Pin";
 import { Nip46Transport } from "@/lib/nip46Transport";
 import { normalizeRelayUrl } from "@/lib/platform";
 import { addAndSwitchAccount, signOutAccount } from "@/lib/switchAccount";
@@ -125,7 +126,17 @@ export function useLoginActions() {
         transport.close();
       }
     },
+    // A provider that can give the site an account of the user's choosing
+    // (Din's and Tenna's connect) is asked for one, and shows the account itself.
     async extension(): Promise<void> {
+      const nostr = globalNip07();
+      if (typeof nostr?.connect === "function") {
+        const answer: unknown = await (await nostr.connect()).getPublicKey();
+        const pubkey = typeof answer === "string" ? answer.toLowerCase() : "";
+        if (!/^[0-9a-f]{64}$/.test(pubkey)) throw new Error("The extension returned an invalid public key");
+        await addAndActivate(new NLogin("extension", pubkey, null));
+        return;
+      }
       const login = await NLogin.fromExtension();
       await addAndActivate(login);
     },
@@ -208,7 +219,7 @@ export function useLoginActions() {
       const login = logins[0];
       // Last identity: wipe persistence and land on login (see finalLogout).
       if (logins.length <= 1) {
-        await finalLogout(login?.pubkey ?? null);
+        await finalLogout(login?.pubkey ?? null, { extension: login?.type === "extension" });
         return;
       }
       // Otherwise this is an account SWITCH and takes the switch path, reload included, so no

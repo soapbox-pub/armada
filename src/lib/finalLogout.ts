@@ -12,6 +12,7 @@ import {
 } from "@/lib/beforeAccountExit";
 import { beginCrossTabAccountExit } from "@/lib/crossTabAccountExit";
 import { clearEsploraStorage } from "@/lib/esploraStorage";
+import { releaseNip07 } from "@/lib/nip07Pin";
 import { purgeClientStorage } from "@/lib/purgeClientStorage";
 import { secureStorage } from "@/lib/secureStorage";
 import { LOGIN_STORAGE_KEY } from "@/lib/switchAccount";
@@ -32,11 +33,14 @@ function navigateOnce(destination: string): () => void {
  * guaranteed: the empty login list is written up front (so an early reload
  * boots logged out), and navigation fires on {@link EXIT_NAV_DEADLINE_MS}
  * regardless of teardown (e.g. a native `wipe()` that never answers).
+ * An `extension` login's account is given back to the provider (releaseNip07).
  */
-export async function finalLogout(pubkey: string | null): Promise<void> {
+export async function finalLogout(pubkey: string | null, { extension = false } = {}): Promise<void> {
   beginAccountExit("logout", pubkey ?? "");
   const go = navigateOnce("/");
   const deadline = setTimeout(go, EXIT_NAV_DEADLINE_MS);
+
+  if (pubkey && extension) await releaseNip07(pubkey);
 
   // The broad purge below only runs on final logout, so clear this account's secrets explicitly.
   if (pubkey) {

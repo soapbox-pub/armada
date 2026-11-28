@@ -2,6 +2,7 @@
 // It is important that all functionality in this file is preserved, and should only be modified if explicitly requested.
 
 import { useContext, useRef, useState } from 'react';
+import { useNostrLogin } from '@nostrify/react/login';
 import { ChevronDown, IdCard, KeyRound, LogOut, QrCode, Smile, UserPen, UserPlus, Wallet } from 'lucide-react';
 import {
   DropdownMenu,
@@ -63,6 +64,7 @@ function AccountName({ account }: { account: Account }) {
 
 export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
   const { currentUser, otherUsers, isLoading } = useLoggedInAccounts();
+  const { logins } = useNostrLogin();
   // Both reload the app (see `switchAccount`), or the incoming account inherits
   // the outgoing one's caches.
   const { switchTo, signOut } = useSwitchAccount();
@@ -107,7 +109,8 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
     setTimeout(() => {
       if (isLastAccount) {
         // Bounded deadline — see finalLogout.
-        void finalLogout(currentUser.pubkey);
+        const extension = logins.find((login) => login.id === currentUser.id)?.type === 'extension';
+        void finalLogout(currentUser.pubkey, { extension });
       } else {
         // Removing this account is a SWITCH, so it takes the reload path.
         signOut(currentUser.id);
