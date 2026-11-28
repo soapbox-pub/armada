@@ -42,7 +42,7 @@ export function UserPage() {
   );
   const nip05 = useNip05Resolve(address);
 
-  const pubkey = direct ?? nip05.data ?? undefined;
+  const pubkey = direct ?? (nip05.data?.status === "found" ? nip05.data.pubkey : undefined);
   const npub = pubkey ? tryNpubEncode(pubkey) : undefined;
   const author = useAuthor(pubkey);
   const metadata = author.data?.metadata;

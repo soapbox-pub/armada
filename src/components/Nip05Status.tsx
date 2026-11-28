@@ -1,4 +1,4 @@
-import { BadgeCheck, CircleAlert, Loader2 } from "lucide-react";
+import { BadgeCheck, CircleAlert, CircleHelp, Loader2 } from "lucide-react";
 import { useMemo } from "react";
 
 import { useNip05Resolve } from "@/hooks/useNip05Resolve";
@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * A profile's NIP-05 identifier, checked against its domain's `/.well-known/nostr.json`.
- * Verified only when the name maps to this pubkey; a failed lookup and a mismatch read alike.
+ * Verified only when the name maps to this pubkey. A lookup that got no answer (offline, or a
+ * host the browser's CORS rules won't let us read) is "couldn't check", not a denial.
  */
 export function Nip05Status({ pubkey, nip05, className }: { pubkey: string; nip05: string; className?: string }) {
   const intl = useIntl();
@@ -18,9 +19,11 @@ export function Nip05Status({ pubkey, nip05, className }: { pubkey: string; nip0
 
   const state = resolve.isPending
     ? "checking"
-    : resolve.data?.toLowerCase() === pubkey.toLowerCase()
+    : resolve.data?.status === "found" && resolve.data.pubkey === pubkey.toLowerCase()
       ? "verified"
-      : "unverified";
+      : resolve.data?.status === "unreachable"
+        ? "unchecked"
+        : "unverified";
 
   const label = state === "verified"
     ? intl.formatMessage(
@@ -32,12 +35,23 @@ export function Nip05Status({ pubkey, nip05, className }: { pubkey: string; nip0
         { id: "nip05Status.unverified", defaultMessage: "{domain} did not confirm {address} for this account" },
         { address: address.display, domain: address.domain },
       )
-      : intl.formatMessage(
-        { id: "nip05Status.checking", defaultMessage: "Checking {address}…" },
-        { address: address.display },
-      );
+      : state === "unchecked"
+        ? intl.formatMessage(
+          { id: "nip05Status.unchecked", defaultMessage: "{domain} could not be reached to check {address}" },
+          { address: address.display, domain: address.domain },
+        )
+        : intl.formatMessage(
+          { id: "nip05Status.checking", defaultMessage: "Checking {address}…" },
+          { address: address.display },
+        );
 
-  const Icon = state === "verified" ? BadgeCheck : state === "unverified" ? CircleAlert : Loader2;
+  const Icon = state === "verified"
+    ? BadgeCheck
+    : state === "unverified"
+      ? CircleAlert
+      : state === "unchecked"
+        ? CircleHelp
+        : Loader2;
 
   return (
     <span
@@ -58,6 +72,11 @@ export function Nip05Status({ pubkey, nip05, className }: { pubkey: string; nip0
       {state === "unverified" && (
         <span aria-hidden className="shrink-0 text-destructive">
           {intl.formatMessage({ id: "nip05Status.notVerified", defaultMessage: "not verified" })}
+        </span>
+      )}
+      {state === "unchecked" && (
+        <span aria-hidden className="shrink-0">
+          {intl.formatMessage({ id: "nip05Status.couldNotCheck", defaultMessage: "couldn't check" })}
         </span>
       )}
       <span className="sr-only">{label}</span>
