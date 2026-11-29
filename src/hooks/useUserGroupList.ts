@@ -118,7 +118,11 @@ async function readGroupListPrivate(
     try {
       const decrypted = JSON.parse(await nip44.decrypt(event.pubkey, event.content));
       return Array.isArray(decrypted)
-        ? decrypted.filter((tag): tag is string[] => Array.isArray(tag))
+        ? decrypted.filter(
+          // Other clients write this list too: only all-string tags, so a
+          // numeric group id or relay can't reach the group list as one.
+          (tag): tag is string[] => Array.isArray(tag) && tag.every((v) => typeof v === "string"),
+        )
         : [];
     } catch (err) {
       console.warn("Failed to decrypt group list private items:", err);

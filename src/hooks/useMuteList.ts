@@ -14,6 +14,7 @@ import {
   type ReplaceableVersion,
 } from "@/lib/canonicalSelfList";
 import { readFolded, writeFolded } from "@/lib/foldedCache";
+import { isNostrId } from "@/lib/nostrId";
 import { queryExplicitRelaysWithStatus, uniqueRelayUrls } from "@/lib/nip65";
 
 import type { NostrEvent } from "@nostrify/nostrify";
@@ -57,7 +58,9 @@ const muteListDecryptMemo = new Map<string, { id: string; createdAt: number; wor
 
 function collectMutedPubkeys(tags: string[][], out: Set<string>): void {
   for (const [name, value] of tags) {
-    if (name === "p" && value) out.add(value);
+    // Private tags are whatever the writing client put there; a non-hex value
+    // would reach `pubkey.slice` in the muted-people list and crash it.
+    if (name === "p" && isNostrId(value)) out.add(value);
   }
 }
 

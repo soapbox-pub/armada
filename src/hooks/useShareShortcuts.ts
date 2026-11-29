@@ -128,8 +128,10 @@ export function useShareShortcuts(): void {
       if (c.peer) {
         const metadata = profiles.get(c.peer);
         // getDisplayName's chain without its "Anonymous" fallback, which the npub replaces.
+        // Anyone's kind 0: only a string name can be a native shortcut label.
+        const text = (v: unknown) => (typeof v === "string" ? v : undefined);
         const label =
-          metadata?.name || metadata?.display_name || `${nip19.npubEncode(c.peer).slice(0, 12)}…`;
+          text(metadata?.name) || text(metadata?.display_name) || `${nip19.npubEncode(c.peer).slice(0, 12)}…`;
         const iconUrl = mediaSrc(metadata?.picture, mediaPolicyRef.current);
         shortcuts.push({ id: c.id, label, ...(iconUrl ? { iconUrl } : {}) });
       } else if (c.label) {

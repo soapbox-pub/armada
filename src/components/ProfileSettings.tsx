@@ -516,7 +516,9 @@ export function ProfileSettings({ onSaved, saveLabel, centerSave, showNip05 = tr
       const parsed = JSON.parse(event.content);
       if (Array.isArray(parsed.fields)) {
         return parsed.fields
-          .filter((f: unknown) => Array.isArray(f) && f.length >= 2)
+          // String pairs only: a numeric label would throw below and drop
+          // every field, and saving would then publish the profile without them.
+          .filter((f: unknown) => Array.isArray(f) && typeof f[0] === 'string' && typeof f[1] === 'string')
           .map((f: string[]) => {
             const type = inferFieldType(f[0], f[1]);
             // `$` prefix so the Select value matches.
