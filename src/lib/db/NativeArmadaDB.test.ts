@@ -161,7 +161,7 @@ vi.mock("@capacitor/core", () => ({
   registerPlugin: () => native.plugin,
 }));
 
-const { hasNativeArmadaDB, NativeArmadaDB, READ_PAGE } = await import("./NativeArmadaDB");
+const { hasNativeArmadaDB, KV_CROSSING_CHARS, KV_CROSSING_OPS, NativeArmadaDB, READ_PAGE } = await import("./NativeArmadaDB");
 const { SqliteArmadaDB } = await import("./SqliteArmadaDB");
 
 /** The whole driver contract, over Node's built-in SQLite. */
@@ -516,6 +516,27 @@ describe("NativeArmadaDB", () => {
       { key: "burst:1", value: 1 },
       { key: "burst:2", value: 2 },
     ]);
+  });
+
+  it("splits a burst past the crossing cap into crossings that keep its order", async () => {
+    native.kvBatches.length = 0;
+    const sets = Array.from({ length: KV_CROSSING_OPS * 2 + 5 }, (_, i) => db.kv.set(`cap:${i}`, i));
+    // Repeats of one read ride along without counting toward the cap.
+    const reads = Array.from({ length: 100 }, () => db.kv.get<number>("cap:0"));
+    const listed = db.kv.list<number>({ prefix: "cap:" });
+    await Promise.all(sets);
+
+    expect(native.kvBatches.map((batch) => batch.length)).toEqual([KV_CROSSING_OPS, KV_CROSSING_OPS, 7]);
+    expect(native.kvBatches.flat().filter((op) => op.op === "get")).toHaveLength(1);
+    expect(await Promise.all(reads)).toEqual(Array(100).fill(0));
+    expect((await listed).length).toBe(KV_CROSSING_OPS * 2 + 5);
+  });
+
+  it("closes a crossing once its writes pass the size cap", async () => {
+    native.kvBatches.length = 0;
+    const big = "x".repeat(KV_CROSSING_CHARS / 2);
+    await Promise.all([db.kv.set("big:1", big), db.kv.set("big:2", big), db.kv.set("big:3", big)]);
+    expect(native.kvBatches.map((batch) => batch.length)).toEqual([2, 1]);
   });
 });
 

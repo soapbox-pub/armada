@@ -435,8 +435,35 @@ function parseStored(value: string): unknown {
   }
 }
 
+/** Distinct ops one `kvOps` crossing carries; repeated reads of a key don't count. */
+export const KV_CROSSING_OPS = 64;
+/** Value chars one crossing writes before the rest waits for the next. */
+export const KV_CROSSING_CHARS = 1 << 20;
+
 /**
- * KV carried as JSON text, coalesced into ONE ordered `kvOps` crossing per
+ * How many queued ops the next crossing takes. Every result is copied several
+ * times on the native heap on its way back (escaped into the plugin's result and
+ * again into Capacitor's envelope), so an unbounded boot burst is a heap spike
+ * there; later ops simply cross next, in order.
+ */
+export function kvBurstLength(ops: readonly PendingKvOp[]): number {
+  const read = new Set<string>();
+  let distinct = 0;
+  let chars = 0;
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i]!;
+    const repeat = op.op === "get" && read.has(op.key);
+    if (!repeat && i > 0 && (distinct >= KV_CROSSING_OPS || chars >= KV_CROSSING_CHARS)) return i;
+    if (op.op === "get") read.add(op.key);
+    else if (op.op === "set" || op.op === "delete") read.delete(op.key);
+    if (!repeat) distinct++;
+    if (op.op === "set") chars += op.value.length;
+  }
+  return ops.length;
+}
+
+/**
+ * KV carried as JSON text, coalesced into ordered `kvOps` crossings per
  * burst: per-op calls would each pay a plugin-thread hop and native lock turn, and
  * Capacitor doesn't guarantee call order across its thread pool.
  */
@@ -457,9 +484,7 @@ class NativeKV implements ArmadaKV {
   private async drain(): Promise<void> {
     try {
       while (this.pendingOps.length > 0) {
-        const ops = this.pendingOps;
-        this.pendingOps = [];
-        await this.crossing(ops);
+        await this.crossing(this.pendingOps.splice(0, kvBurstLength(this.pendingOps)));
       }
     } finally {
       // As in `NativeRumorStore.drain`.

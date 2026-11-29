@@ -48,8 +48,21 @@ class ArmadaDbPlugin : Plugin() {
         Thread(runnable, "ArmadaDb").apply { isDaemon = true }
     }
 
-    private fun onDbThread(block: () -> Unit) {
-        dbThread.execute(block)
+    /**
+     * Every call settles, even on an Error: the `*Now` methods catch Exception
+     * only, and an OutOfMemoryError escaping here would leave the WebView's write
+     * queue waiting forever and growing behind it.
+     */
+    private fun onDbThread(call: PluginCall, block: () -> Unit) {
+        dbThread.execute {
+            try {
+                block()
+            } catch (error: Throwable) {
+                try {
+                    call.reject(error.toString())
+                } catch (_: Throwable) { /* the reject itself can fail under memory pressure */ }
+            }
+        }
     }
 
     /**
@@ -91,7 +104,7 @@ class ArmadaDbPlugin : Plugin() {
 
     /** Rumors matching any of the filters, newest-first, as a JSON array. */
     @PluginMethod
-    fun query(call: PluginCall) = onDbThread { profiled(call, "query") { queryNow(call) } }
+    fun query(call: PluginCall) = onDbThread(call) { profiled(call, "query") { queryNow(call) } }
 
     private fun queryNow(call: PluginCall) {
         val tenant = call.getString("tenant") ?: return call.reject("tenant is required")
@@ -109,7 +122,7 @@ class ArmadaDbPlugin : Plugin() {
      * cursor, with the `next` one to resume from. Cursors cross as decimal text.
      */
     @PluginMethod
-    fun queryPage(call: PluginCall) = onDbThread { profiled(call, "queryPage") { queryPageNow(call) } }
+    fun queryPage(call: PluginCall) = onDbThread(call) { profiled(call, "queryPage") { queryPageNow(call) } }
 
     private fun queryPageNow(call: PluginCall) {
         val tenant = call.getString("tenant") ?: return call.reject("tenant is required")
@@ -157,7 +170,7 @@ class ArmadaDbPlugin : Plugin() {
      * burst and commits as one.
      */
     @PluginMethod
-    fun event(call: PluginCall) = onDbThread { profiled(call, "event") { eventNow(call) } }
+    fun event(call: PluginCall) = onDbThread(call) { profiled(call, "event") { eventNow(call) } }
 
     private fun eventNow(call: PluginCall) {
         val tenant = call.getString("tenant") ?: return call.reject("tenant is required")
@@ -179,7 +192,7 @@ class ArmadaDbPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun count(call: PluginCall) = onDbThread { profiled(call, "count") { countNow(call) } }
+    fun count(call: PluginCall) = onDbThread(call) { profiled(call, "count") { countNow(call) } }
 
     private fun countNow(call: PluginCall) {
         val tenant = call.getString("tenant") ?: return call.reject("tenant is required")
@@ -198,7 +211,7 @@ class ArmadaDbPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun remove(call: PluginCall) = onDbThread { profiled(call, "remove") { removeNow(call) } }
+    fun remove(call: PluginCall) = onDbThread(call) { profiled(call, "remove") { removeNow(call) } }
 
     private fun removeNow(call: PluginCall) {
         val tenant = call.getString("tenant") ?: return call.reject("tenant is required")
@@ -214,7 +227,7 @@ class ArmadaDbPlugin : Plugin() {
 
     /** Remove rumors from this device for good (`ArmadaDB.forget`); `ids` is a JSON array. */
     @PluginMethod
-    fun forget(call: PluginCall) = onDbThread { profiled(call, "forget") { forgetNow(call) } }
+    fun forget(call: PluginCall) = onDbThread(call) { profiled(call, "forget") { forgetNow(call) } }
 
     private fun forgetNow(call: PluginCall) {
         val ids = call.getString("ids") ?: return call.reject("ids is required")
@@ -229,7 +242,7 @@ class ArmadaDbPlugin : Plugin() {
 
     /** Every tenant that has ever been written to (the logout purge reads this). */
     @PluginMethod
-    fun tenants(call: PluginCall) = onDbThread { profiled(call, "tenants") { tenantsNow(call) } }
+    fun tenants(call: PluginCall) = onDbThread(call) { profiled(call, "tenants") { tenantsNow(call) } }
 
     private fun tenantsNow(call: PluginCall) {
         try {
@@ -241,7 +254,7 @@ class ArmadaDbPlugin : Plugin() {
 
     /** What the store holds, for Settings › Storage, as JSON text. */
     @PluginMethod
-    fun usage(call: PluginCall) = onDbThread { profiled(call, "usage") { usageNow(call) } }
+    fun usage(call: PluginCall) = onDbThread(call) { profiled(call, "usage") { usageNow(call) } }
 
     private fun usageNow(call: PluginCall) {
         try {
@@ -259,7 +272,7 @@ class ArmadaDbPlugin : Plugin() {
     // exactly the way the ArmadaKV contract already says they are.
 
     @PluginMethod
-    fun kvGet(call: PluginCall) = onDbThread { profiled(call, "kvGet") { kvGetNow(call) } }
+    fun kvGet(call: PluginCall) = onDbThread(call) { profiled(call, "kvGet") { kvGetNow(call) } }
 
     private fun kvGetNow(call: PluginCall) {
         val key = call.getString("key") ?: return call.reject("key is required")
@@ -275,7 +288,7 @@ class ArmadaDbPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun kvSet(call: PluginCall) = onDbThread { profiled(call, "kvSet") { kvSetNow(call) } }
+    fun kvSet(call: PluginCall) = onDbThread(call) { profiled(call, "kvSet") { kvSetNow(call) } }
 
     private fun kvSetNow(call: PluginCall) {
         val key = call.getString("key") ?: return call.reject("key is required")
@@ -290,7 +303,7 @@ class ArmadaDbPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun kvDelete(call: PluginCall) = onDbThread { profiled(call, "kvDelete") { kvDeleteNow(call) } }
+    fun kvDelete(call: PluginCall) = onDbThread(call) { profiled(call, "kvDelete") { kvDeleteNow(call) } }
 
     private fun kvDeleteNow(call: PluginCall) {
         val key = call.getString("key") ?: return call.reject("key is required")
@@ -309,7 +322,7 @@ class ArmadaDbPlugin : Plugin() {
      * risk respelling a number, and the WebView is the only side that parses.
      */
     @PluginMethod
-    fun kvList(call: PluginCall) = onDbThread { profiled(call, "kvList") { kvListNow(call) } }
+    fun kvList(call: PluginCall) = onDbThread(call) { profiled(call, "kvList") { kvListNow(call) } }
 
     private fun kvListNow(call: PluginCall) {
         try {
@@ -345,7 +358,7 @@ class ArmadaDbPlugin : Plugin() {
      * `{ key, value }` for a list.
      */
     @PluginMethod
-    fun kvOps(call: PluginCall) = onDbThread { profiled(call, "kvOps") { kvOpsNow(call) } }
+    fun kvOps(call: PluginCall) = onDbThread(call) { profiled(call, "kvOps") { kvOpsNow(call) } }
 
     private fun kvOpsNow(call: PluginCall) {
         val raw = call.getString("ops") ?: return call.reject("ops is required")
@@ -420,7 +433,7 @@ class ArmadaDbPlugin : Plugin() {
 
     /** Empty every table (logout purge). The file and its schema survive. */
     @PluginMethod
-    fun wipe(call: PluginCall) = onDbThread { profiled(call, "wipe") { wipeNow(call) } }
+    fun wipe(call: PluginCall) = onDbThread(call) { profiled(call, "wipe") { wipeNow(call) } }
 
     private fun wipeNow(call: PluginCall) {
         try {

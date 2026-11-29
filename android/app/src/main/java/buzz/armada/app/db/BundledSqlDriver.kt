@@ -56,21 +56,29 @@ class BundledSqlDriver(path: String) : ArmadaSqlDriver {
     override fun run(sql: String, params: List<Any?>) {
         synchronized(this) {
             val statement = prepare(sql)
-            bind(statement, params)
-            statement.step()
-            statement.reset()
+            // Reset even on a throw: a statement left mid-step holds its read
+            // snapshot, and the WAL cannot checkpoint past it.
+            try {
+                bind(statement, params)
+                statement.step()
+            } finally {
+                runCatching { statement.reset() }
+            }
         }
     }
 
     override fun <T> query(sql: String, params: List<Any?>, read: (SqlRow) -> T): List<T> {
         synchronized(this) {
             val statement = prepare(sql)
-            bind(statement, params)
-            val rows = ArrayList<T>()
-            val row = StatementRow(statement)
-            while (statement.step()) rows.add(read(row))
-            statement.reset()
-            return rows
+            try {
+                bind(statement, params)
+                val rows = ArrayList<T>()
+                val row = StatementRow(statement)
+                while (statement.step()) rows.add(read(row))
+                return rows
+            } finally {
+                runCatching { statement.reset() }
+            }
         }
     }
 
