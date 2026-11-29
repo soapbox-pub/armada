@@ -48,6 +48,11 @@ interface NostrLike {
 
 /** Relay backfill page size. */
 const BACKFILL_PAGE = 50;
+/**
+ * A full page's oldest second may hold more wraps than the page returned, and `until`
+ * can't page inside a second: the next page re-reads that second alone up to this many.
+ */
+const BACKFILL_TIE_LIMIT = 500;
 /** EOSE race grace once the fastest relay returns a page. */
 const BACKFILL_EOSE_GRACE_MS = 500;
 /**
@@ -181,7 +186,11 @@ export async function backfillStore(
   const maxPages = opts.maxPages ?? BACKFILL_MAX_PAGES;
   let oldest: number | undefined;
   let newest: number | undefined;
-  let active = relays.map((url) => ({ url, cursor: opts.until }));
+  // `tie`: the second just above `cursor`, which a full page may have cut short, re-read on
+  // the next page; `tieIds` the wraps of it that page already returned. Coverage still ends
+  // at `cursor + 1`: every caller resumes with an inclusive `until`, re-reading that second.
+  type Paging = { url: string; cursor: number | undefined; tie?: number; tieIds?: ReadonlySet<string> };
+  let active: Paging[] = relays.map((url) => ({ url, cursor: opts.until }));
   // Below a seal the read address is read by the ids it names (CORD-03 §1).
   const gate = channel.readGate;
   const sealUntil = gate?.seal?.until;
@@ -212,7 +221,11 @@ export async function backfillStore(
           since: opts.since,
           freezeRetired: opts.freezeRetired,
         });
-        const filters = pf.filters;
+        const tie = relay.tie;
+        const filters =
+          tie !== undefined && !gate && (opts.since === undefined || tie >= opts.since)
+            ? [...pf.filters, ...pf.filters.map((f) => ({ ...f, since: tie, until: tie, limit: BACKFILL_TIE_LIMIT }))]
+            : pf.filters;
         if (filters.length === 0) return { relay, events: [] as NostrEvent[], ok: true, cut: false, pf };
         // Lost the race to a relay that answered first, which returns the same pages.
         const graced = () => pageController.signal.aborted && !signal.aborted;
@@ -238,7 +251,7 @@ export async function backfillStore(
     );
     if (graceTimer !== undefined) clearTimeout(graceTimer);
 
-    const next: typeof active = [];
+    const next: Paging[] = [];
     const pageEvents: NostrEvent[] = [];
     // Once a relay's read reaches the seal, the next of its ids, newest first; the walk goes
     // on from its pages' own dates, whatever the ids came back as.
@@ -266,7 +279,8 @@ export async function backfillStore(
         else failed = true;
         continue;
       }
-      pageEvents.push(...events);
+      const fresh = relay.tieIds ? events.filter((ev) => !relay.tieIds!.has(ev.id)) : events;
+      pageEvents.push(...fresh);
       if (gate) {
         const cursor = gatedCursor(relay.cursor, events, pf, sealOn, opts.since);
         for (const ev of events) {
@@ -276,20 +290,29 @@ export async function backfillStore(
         if (cursor !== undefined) next.push({ url: relay.url, cursor });
         continue;
       }
+      // `paged`: the page's own answer, at or below the cursor (the tie read sits above it).
+      // The first page's `until` is the caller's floor, re-read inclusively, so its own
+      // second is no deeper; past that the cursor's second is new.
+      let paged = 0;
+      let pageLow = Infinity;
       let relayOldest = Infinity;
-      let progressed = 0;
       for (const ev of events) {
         if (newest === undefined || ev.created_at > newest) newest = ev.created_at;
-        if (relay.cursor === undefined || ev.created_at < relay.cursor) {
-          progressed += 1;
-          if (ev.created_at < relayOldest) relayOldest = ev.created_at;
-        }
+        if (relay.cursor !== undefined && ev.created_at > relay.cursor) continue;
+        paged += 1;
+        if (ev.created_at < pageLow) pageLow = ev.created_at;
+        const deeper = relay.cursor === undefined || ev.created_at < relay.cursor || relay.tie !== undefined;
+        if (deeper && ev.created_at < relayOldest) relayOldest = ev.created_at;
       }
       if (Number.isFinite(relayOldest)) {
         if (oldest === undefined || relayOldest < oldest) oldest = relayOldest;
       }
-      if (progressed > 0 && events.length >= BACKFILL_PAGE && relayOldest > 0) {
-        next.push({ url: relay.url, cursor: relayOldest - 1 });
+      // A full page pages on below its oldest second, which may have been cut short; the
+      // cursor strictly falls, so a relay ignoring `until` (nothing at or below it) stops.
+      if (paged >= BACKFILL_PAGE && pageLow > 0) {
+        const tieIds = new Set<string>();
+        for (const ev of events) if (ev.created_at === pageLow) tieIds.add(ev.id);
+        next.push({ url: relay.url, cursor: pageLow - 1, tie: pageLow, tieIds });
       }
     }
     count += pageEvents.length;

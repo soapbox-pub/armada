@@ -114,6 +114,9 @@ class FakeRelay {
   }
 }
 
+/** The paging filters a relay was asked, leaving out a full page's one-second re-read. */
+const pagedAsks = (relay: FakeRelay) => relay.asked.filter((f) => f.until !== undefined && f.since !== f.until);
+
 function makePool(relays: Record<string, FakeRelay>) {
   return { relay: (url: string) => relays[url] };
 }
@@ -305,7 +308,7 @@ describe("channelSync — the c2: topic handler", () => {
     const stored = await m.queryChannelRumors(CID, channel.idHex, { limit: 1000 });
     expect(stored.filter((r) => r.content.startsWith("new-"))).toHaveLength(300);
     // The newest page, then five pages of the stretch and the one that met stored history.
-    expect(relay.asked.filter((f) => f.until !== undefined)).toHaveLength(6);
+    expect(pagedAsks(relay)).toHaveLength(6);
   });
 
   it("a restarted read over history the store already holds costs no more than a round's older pages", { timeout: 60_000 }, async () => {
@@ -323,7 +326,7 @@ describe("channelSync — the c2: topic handler", () => {
     await m.updateStreamCursor(channel.idHex, { streams: "an-older-set" });
     relay.asked = [];
     await m.syncChannelRound(ctx, new AbortController().signal);
-    expect(relay.asked.filter((f) => f.until !== undefined)).toHaveLength(2);
+    expect(pagedAsks(relay)).toHaveLength(2);
   });
 
   it("pages older history from two relays, two pages a round", { timeout: 30_000 }, async () => {
@@ -348,7 +351,7 @@ describe("channelSync — the c2: topic handler", () => {
     const topic = `c2:${channel.idHex}`;
     const release = m.want(topic);
     await vi.waitFor(() => expect(m.syncState(topic).status).toBe("settled"), { timeout: 15_000 });
-    const olderAsks = (u: string) => relays[u].asked.filter((f) => f.until !== undefined).length;
+    const olderAsks = (u: string) => pagedAsks(relays[u]).length;
     expect(urls.map(olderAsks)).toEqual([2, 2, 0, 0]);
     release();
   });
@@ -474,6 +477,32 @@ describe("history coverage", () => {
     const r = await m.backfillStore(makePool({ a: dense, b: sparse }), ["a", "b"], channel, new AbortController().signal, { maxPages: 1 });
     expect(r.oldest).toBe(51);
     expect(r.coveredDownTo).toBe(510);
+  });
+
+  it("reads through more wraps in one second than a page holds, from a floor at that second or above it", { timeout: 60_000 }, async () => {
+    const m = await freshModules();
+    const channel = makeChannel(m);
+    const alice = signer();
+    const T = 1_000_000;
+    const relay = new FakeRelay();
+    relay.events = [
+      ...(await Promise.all(Array.from({ length: 30 }, (_, i) => wrapChatAt(m, channel, alice, `new${i}`, T + 1 + i)))),
+      ...(await Promise.all(Array.from({ length: 120 }, (_, i) => wrapChatAt(m, channel, alice, `burst${i}`, T)))),
+      ...(await Promise.all(Array.from({ length: 10 }, (_, i) => wrapChatAt(m, channel, alice, `old${i}`, T - 100 - i)))),
+    ];
+    for (const until of [T, T + 40]) {
+      const seen = new Set<string>();
+      const r = await m.backfillStore(makePool({ a: relay }), ["a"], channel, new AbortController().signal, {
+        until,
+        onPage: async (events) => {
+          for (const ev of events) seen.add(ev.id);
+        },
+      });
+      expect(seen.size).toBe(until === T ? 130 : 160);
+      expect(r.count).toBe(seen.size);
+      expect(r.oldest).toBe(T - 109);
+      expect(r.exhausted).toBe(true);
+    }
   });
 
   it("a page the relays refuse with CLOSED is a failure, never the bottom of history", { timeout: 30_000 }, async () => {
