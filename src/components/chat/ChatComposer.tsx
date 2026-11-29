@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { nip19 } from "nostr-tools";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 
 import { AttachSheet, type AttachAction } from "@/components/chat/AttachSheet";
 import { AttachmentTray, MAX_ALT_CHARS, type TrayItem } from "@/components/chat/AttachmentTray";
@@ -48,6 +48,7 @@ import { PillTabs, type PillTab } from "@/components/ui/pill-tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useComposerBoundsRef } from "@/contexts/ComposerBoundsContext";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useAppContext } from "@/hooks/useAppContext";
 import { primeAudioMetadata, primeAudioWaveform } from "@/hooks/useAudioMetadata";
 import { useAuthor } from "@/hooks/useAuthor";
@@ -595,7 +596,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   useEffect(() => {
     setBotRecents(readBotRecents(botRecentsKey));
   }, [botRecentsKey]);
-  const rememberBotCommand = useCallback((bot: string, name: string) => {
+  const rememberBotCommand = useStableCallback((bot: string, name: string) => {
     const key = `${bot}:${name}`;
     setBotRecents((prev) => {
       const next = [key, ...prev.filter((k) => k !== key)].slice(0, BOT_RECENTS_CAP);
@@ -606,7 +607,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       }
       return next;
     });
-  }, [botRecentsKey]);
+  });
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const { mounted: pickerMounted, visible: pickerVisible } = useMountedTransition(pickerOpen);
@@ -670,12 +671,11 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   // `:name:` of a custom emoji is that emoji, so auto-conversion leaves it be.
   const customShortcodes = useMemo(() => new Set(customEmojis.map((e) => e.shortcode)), [customEmojis]);
   // Only a single `:` typed at the caret closes a shortcode.
-  const completeShortcode = useCallback(
+  const completeShortcode = useStableCallback(
     (display: string, caret: number, prev: string) =>
       display.length === prev.length + 1 && display[caret - 1] === ":"
         ? completedShortcodeAt(display, caret, customShortcodes)
         : null,
-    [customShortcodes],
   );
   // `content` stays canonical (`nostr:npub1…`, `:shortcode:`); the field shows `@Name` and emoji images.
   const emojiUrl = useMemo(() => {
@@ -684,21 +684,20 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   }, [customEmojis]);
   const rich = useRichText({ value: content, onValueChange: setContent, textareaRef, maxLength: maxChars, emojiUrl, completeEdit: completeShortcode });
   const { replaceRange, insertAtSelection: insertEmoji } = rich.handle;
-  const insertAtCursor = useCallback(
+  const insertAtCursor = useStableCallback(
     ({ start, end, replacement }: { start: number; end: number; replacement: string }) => replaceRange(start, end, replacement),
-    [replaceRange],
   );
   const contentRef = useRef(content);
   contentRef.current = content;
 
-  const togglePickerTab = useCallback((tab: "emoji" | "gif") => {
+  const togglePickerTab = useStableCallback((tab: "emoji" | "gif") => {
     if (pickerOpen && pickerTab === tab) {
       setPickerOpen(false);
       return;
     }
     setPickerTab(tab);
     setPickerOpen(true);
-  }, [pickerOpen, pickerTab]);
+  });
 
   useMentionInsertions((text) => {
     insertEmoji(text);
@@ -962,8 +961,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const lightboxIndex = lightboxUrl
     ? galleryAttachments.findIndex((item) => item.url === lightboxUrl)
     : -1;
-  const closeLightbox = useCallback(() => setLightboxUrl(null), []);
-  const stepLightbox = useCallback(
+  const closeLightbox = useStableCallback(() => setLightboxUrl(null));
+  const stepLightbox = useStableCallback(
     (delta: number) => {
       setLightboxUrl((prev) => {
         if (prev === null) return prev;
@@ -973,12 +972,11 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         return galleryAttachments[(at + delta + len) % len].url;
       });
     },
-    [galleryAttachments],
   );
-  const lightboxNext = useCallback(() => stepLightbox(1), [stepLightbox]);
-  const lightboxPrev = useCallback(() => stepLightbox(-1), [stepLightbox]);
+  const lightboxNext = useStableCallback(() => stepLightbox(1));
+  const lightboxPrev = useStableCallback(() => stepLightbox(-1));
 
-  const removeAttachment = useCallback((url: string) => {
+  const removeAttachment = useStableCallback((url: string) => {
     setUploadedFileGroups((prev) => {
       const next = new Map(prev);
       next.delete(url);
@@ -993,13 +991,13 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         .filter((line) => line.trim() !== url)
         .join("\n"),
     );
-  }, []);
+  });
 
   /**
    * Set an attachment's `alt` and spoiler (`content-warning`); both live in its
    * tags, so they ride the draft.
    */
-  const updateAttachment = useCallback((url: string, patch: { alt?: string; spoiler?: boolean }) => {
+  const updateAttachment = useStableCallback((url: string, patch: { alt?: string; spoiler?: boolean }) => {
     setUploadedFileGroups((prev) => {
       const tags = prev.get(url);
       if (!tags) return prev;
@@ -1015,10 +1013,10 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       }
       return new Map(prev).set(url, next);
     });
-  }, []);
+  });
 
   /** Register a GIF/sticker URL as an attachment chip rather than pasting it. */
-  const registerAttachment = useCallback((url: string, fallbackMime: string, dim?: string) => {
+  const registerAttachment = useStableCallback((url: string, fallbackMime: string, dim?: string) => {
     const ext = url.split(/[?#]/)[0].split(".").pop()?.toLowerCase() ?? "";
     const extMime = mimeFromExt(ext);
     const mime = extMime === "application/octet-stream" ? fallbackMime : extMime;
@@ -1026,13 +1024,13 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     if (dim) tags.push(["dim", dim]);
     if (!attachmentSeq.current.has(url)) attachmentSeq.current.set(url, nextSeq.current++);
     setUploadedFileGroups((prev) => new Map(prev).set(url, keepUserFields(prev.get(url), tags)));
-  }, []);
+  });
 
   /**
    * Attach a discovered webxdc game (kind 1063). A fresh topic makes this
    * message's copy its own shared session. Public URL, not re-uploaded.
    */
-  const registerGame = useCallback(async (app: WebxdcApp) => {
+  const registerGame = useStableCallback(async (app: WebxdcApp) => {
     const topic = mintTopicId(app.url, user?.pubkey ?? "");
     const tags: string[][] = [
       ["url", app.url],
@@ -1050,14 +1048,16 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     setUploadedFileGroups((prev) => new Map(prev).set(app.url, tags));
     setPickerOpen(false);
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [user?.pubkey]);
+  });
 
   // Roles picked from the autocomplete in this draft.
   const pickedRoles = useRef(new Set<string>());
-  const pickRole = useCallback((id: string) => {
+  const pickRole = useStableCallback((id: string) => {
     pickedRoles.current.add(id);
-  }, []);
-  const resetComposeState = useCallback(() => {
+  });
+  // Stable (see useStableCallback): with deps of their own, this and
+  // buildMessageTags each held the other's older render, back through every send.
+  const resetComposeState = useStableCallback(() => {
     pickedRoles.current.clear();
     setContent("");
     setPickerOpen(false);
@@ -1076,9 +1076,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     onCancelReply?.();
     // Clicking send otherwise drops focus.
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [draftKey, onCancelReply]);
+  });
 
-  const handleFileUpload = useCallback(async (source: File | DeferredFile, options: { spoiler?: boolean } = {}) => {
+  const handleFileUpload = useStableCallback(async (source: File | DeferredFile, options: { spoiler?: boolean } = {}) => {
     const tooLarge = (description: string) =>
       toast({ title: t({ id: "chatComposer.fileTooLarge", defaultMessage: "File too large" }), description, variant: "destructive" });
     const refused = (refusal: { status: number; reason?: string }) =>
@@ -1426,13 +1426,13 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     }
-  }, [uploadFile, preflightUpload, toast, encryptAttachments, disappearingTimer, user?.pubkey]);
+  });
 
-  const handleFiles = useCallback((files: Iterable<File | DeferredFile>, options?: { spoiler?: boolean }) => {
+  const handleFiles = useStableCallback((files: Iterable<File | DeferredFile>, options?: { spoiler?: boolean }) => {
     for (const file of files) void handleFileUpload(file, options);
-  }, [handleFileUpload]);
+  });
 
-  const handleGalleryItems = useCallback((items: GalleryItem[], options: { spoiler: boolean }) => {
+  const handleGalleryItems = useStableCallback((items: GalleryItem[], options: { spoiler: boolean }) => {
     handleFiles(items.map((item) => ({
       name: item.name ?? (item.video ? "video" : "image"),
       // Never empty: the size gate needs to know a video from an image.
@@ -1441,16 +1441,15 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       load: () => galleryItemFile(item),
     })), options);
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [handleFiles]);
+  });
 
   /**
    * Strip tracking parameters (when enabled). Applied on share/forward arrival
    * and again on send, before anything reads the text — but before attachment
    * URLs are appended, since those match `imeta` by exact string.
    */
-  const canonicalizeLinks = useCallback(
+  const canonicalizeLinks = useStableCallback(
     (text: string) => (config.stripTrackingParams ? stripTrackingParamsInText(text) : text),
-    [config.stripTrackingParams],
   );
 
   // Consume a share routed to THIS composer's `shareRoute` (not the pathname,
@@ -1499,7 +1498,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     return onShareStashChanged(consume);
   }, [handleFiles, shareRoute, canonicalizeLinks]);
 
-  const handlePaste = useCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const handlePaste = useStableCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
 
@@ -1512,12 +1511,12 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     if (files.length === 0) return;
     e.preventDefault();
     handleFiles(files);
-  }, [handleFiles]);
+  });
 
-  const handleGlobalImagePaste = useCallback((files: File[]) => {
+  const handleGlobalImagePaste = useStableCallback((files: File[]) => {
     textareaRef.current?.focus();
     handleFiles(files);
-  }, [handleFiles]);
+  });
   const claimPasteOwnership = useGlobalImagePaste(handleGlobalImagePaste);
 
   // `dragDepth` tracks nested enter/leave so the overlay doesn't flicker.
@@ -1527,26 +1526,26 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const mediaPolicyRef = useRef(mediaPolicy);
   mediaPolicyRef.current = mediaPolicy;
 
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
+  const handleDragEnter = useStableCallback((e: React.DragEvent) => {
     if (!Array.from(e.dataTransfer.types).includes("Files")) return;
     e.preventDefault();
     dragDepth.current += 1;
     setIsDragging(true);
-  }, []);
+  });
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
+  const handleDragOver = useStableCallback((e: React.DragEvent) => {
     if (!Array.from(e.dataTransfer.types).includes("Files")) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
-  }, []);
+  });
 
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
+  const handleDragLeave = useStableCallback((e: React.DragEvent) => {
     if (!Array.from(e.dataTransfer.types).includes("Files")) return;
     dragDepth.current = Math.max(0, dragDepth.current - 1);
     if (dragDepth.current === 0) setIsDragging(false);
-  }, []);
+  });
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
+  const handleDrop = useStableCallback((e: React.DragEvent) => {
     const files = Array.from(e.dataTransfer.files ?? []);
     dragDepth.current = 0;
     setIsDragging(false);
@@ -1562,9 +1561,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     }
     e.preventDefault();
     handleFiles(files);
-  }, [handleFiles]);
+  });
 
-  const buildMessageTags = useCallback((finalContent: string): string[][] => {
+  const buildMessageTags = useStableCallback((finalContent: string): string[][] => {
     // NOTE: deliberately no NIP-29 `previous` tags: relay29 rejects events whose
     // first ref isn't in its last-50 ring, which a local snapshot often misses.
     // It's optional and only guards against relay forks.
@@ -1667,22 +1666,22 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     tags.push(...roleMentionTags(prose, mentionRoles ?? [], pickedRoles.current));
 
     return tags;
-  }, [groupId, user, replyTo, sealed, relayUrl, visibleEmbeds, customEmojis, uploadedFileGroups, mentionRoles]);
+  });
 
   /**
    * Record this room in the Direct Share ledger. Room from the LOCATION
    * (`roomPath`), since Concord props can't reconstruct the route. Called at
    * dispatch, so it means "the user sent here", not "the relay accepted".
    */
-  const noteSent = useCallback(() => {
+  const noteSent = useStableCallback(() => {
     if (!user) return;
     const route = parseChatRoute(window.location.pathname);
     if (!route) return;
     recordSent(user.pubkey, roomPath(route), { label: shareLabel, iconUrl: shareIconUrl });
-  }, [user, shareLabel, shareIconUrl]);
+  });
 
   /** `extraTags` carry routing the text can't express (the `bot` tag); sealed like the rest on Concord. */
-  const publishMessage = useCallback(async (finalText: string, extraTags?: string[][]) => {
+  const publishMessage = useStableCallback(async (finalText: string, extraTags?: string[][]) => {
     if (!finalText || !user || finalText.length > maxChars) return;
     // Only the legacy publish path serializes on `isSending`; the others publish
     // in the background, serialized by the per-identity signer queue.
@@ -1767,9 +1766,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         variant: "destructive",
       });
     }
-  }, [user, isSending, sendOverride, canSend, createEvent, buildMessageTags, relayUrl, resetComposeState, onSent, noteSent, toast, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, messageKind, maxChars]);
+  });
 
-  const executeSlash = useCallback(async (command: SlashCommand, arg: string) => {
+  const executeSlash = useStableCallback(async (command: SlashCommand, arg: string) => {
     // A typed command needing a missing capability (e.g. "/poll" in Concord) is sent as text.
     if (command.requires?.some((r) => !slashCapabilities.has(r))) {
       await publishMessage(`/${command.name}${arg ? ` ${arg}` : ""}`);
@@ -1814,28 +1813,28 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         },
       },
     );
-  }, [canModerate, onSlashAction, resetComposeState, toast, publishMessage, slashCapabilities]);
+  });
 
   // Read through a ref: `executeSlash` follows the draft, and the menu is re-rendered per keystroke otherwise.
   const executeSlashRef = useRef(executeSlash);
   executeSlashRef.current = executeSlash;
-  const runSlashFromMenu = useCallback((command: SlashCommand) => {
+  const runSlashFromMenu = useStableCallback((command: SlashCommand) => {
     const parsed = parseSlashCommand(contentRef.current);
     void executeSlashRef.current(command, parsed?.command === command ? parsed.arg : "");
-  }, []);
+  });
 
   /**
    * Room: carries a `["bot", <pubkey>]` routing tag. 1:1 DM: plain content, no tag.
    */
-  const sendInvocation = useCallback(async (bot: string, name: string, text: string) => {
+  const sendInvocation = useStableCallback(async (bot: string, name: string, text: string) => {
     rememberBotCommand(bot, name);
     armedRef.current = undefined;
     await publishMessage(text, invocationTags(bot, { dm: botDmPeer !== undefined }));
-  }, [publishMessage, rememberBotCommand, botDmPeer]);
+  });
 
   const sendInvocationRef = useRef(sendInvocation);
   sendInvocationRef.current = sendInvocation;
-  const runBotFromMenu = useCallback((entry: BotCommandEntry) => {
+  const runBotFromMenu = useStableCallback((entry: BotCommandEntry) => {
     const pick = botCommandPick(entry.command);
     if (pick.kind === "send") {
       armedRef.current = undefined;
@@ -1858,10 +1857,10 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       el?.focus();
       el?.setSelectionRange(draft.length, draft.length);
     });
-  }, []);
+  });
 
   /** Seed the draft with a command; the picker watches for that shape and opens itself. */
-  const startCommand = useCallback((name: string) => {
+  const startCommand = useStableCallback((name: string) => {
     setPlusOpen(false);
     setBotCommand(null);
     armedRef.current = undefined;
@@ -1872,28 +1871,28 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       el?.focus();
       el?.setSelectionRange(draft.length, draft.length);
     });
-  }, []);
+  });
 
-  const openCommandMenu = useCallback(() => startCommand(""), [startCommand]);
+  const openCommandMenu = useStableCallback(() => startCommand(""));
 
   // Clicking a command in the timeline re-arms it here, already filtered.
   useCommandRequests(startCommand);
 
-  const cancelBotCommand = useCallback(() => {
+  const cancelBotCommand = useStableCallback(() => {
     setBotCommand(null);
     armedRef.current = undefined;
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, []);
+  });
 
-  const submitBotCommand = useCallback((text: string) => {
+  const submitBotCommand = useStableCallback((text: string) => {
     const entry = botCommand;
     if (!entry) return;
     setBotCommand(null);
     void sendInvocation(entry.bot, entry.command.name, text);
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [botCommand, sendInvocation]);
+  });
 
-  const handleSend = useCallback(async () => {
+  const handleSend = useStableCallback(async () => {
     // Its URL isn't in `attachments` yet; sending now would drop the file.
     if (isUploading) return;
 
@@ -1942,7 +1941,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       .filter((url) => !text.includes(url));
     const finalText = [text, ...extraUrls].filter(Boolean).join("\n");
     await publishMessage(finalText);
-  }, [content, attachments, isUploading, canonicalizeLinks, executeSlash, publishMessage, botEntries, sendInvocation, toast]);
+  });
 
   const pollFilledCount = pollOptions.filter((o) => o.label.trim()).length;
   const isPollValid = content.trim().length > 0 && pollFilledCount >= 2;
@@ -1960,7 +1959,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   ];
   const showPickerTabs = pickerTab !== "games" && (compact || (pickerTab !== "gif" && pickerTabs.length > 1));
 
-  const handlePollSubmit = useCallback(async () => {
+  const handlePollSubmit = useStableCallback(async () => {
     const finalContent = canonicalizeLinks(content.trim());
     const filledOptions = pollOptions
       .filter((o) => o.label.trim())
@@ -1991,10 +1990,10 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     } catch {
       toast({ title: t(common.error), description: t({ id: "chatComposer.pollFailed", defaultMessage: "Failed to publish poll." }), variant: "destructive" });
     }
-  }, [content, pollOptions, user, isSending, isUploading, canSend, canonicalizeLinks, buildMessageTags, pollType, pollDuration, createEvent, relayUrl, resetComposeState, onSent, noteSent, toast, onPollSubmit]);
+  });
 
   /** Stop recording, upload, and send as a voice message (kind 9 + imeta). */
-  const handleStopAndSendVoice = useCallback(async () => {
+  const handleStopAndSendVoice = useStableCallback(async () => {
     if (!user) return;
     // Before `stopRecording` (which consumes the take) and before uploading.
     const refusal = canSend?.();
@@ -2077,9 +2076,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     } finally {
       setIsPublishingVoice(false);
     }
-  }, [user, voiceRecorder, uploadFile, buildMessageTags, createEvent, relayUrl, sendOverride, canSend, encryptAttachments, disappearingTimer, onCancelReply, onSent, noteSent, toast, messageKind]);
+  });
 
-  const handleStartRecording = useCallback(async () => {
+  const handleStartRecording = useStableCallback(async () => {
     try {
       await voiceRecorder.startRecording();
     } catch {
@@ -2089,7 +2088,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         variant: "destructive",
       });
     }
-  }, [voiceRecorder, toast]);
+  });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Ignore Enter confirming an IME composition. Documents (unless opted in)
@@ -2133,17 +2132,17 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     }
   };
 
-  const onPickerChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const onPickerChange = useStableCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files) handleFiles(Array.from(files));
     e.target.value = "";
     // The native picker steals focus; restore it so Enter sends.
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [handleFiles]);
+  });
 
-  const cancelPending = useCallback((id: string) => {
+  const cancelPending = useStableCallback((id: string) => {
     pendingAborts.current.get(id)?.abort();
-  }, []);
+  });
 
   const trayItems = useMemo<TrayItem[]>(() => {
     const done = attachments.map((att) => ({
@@ -2178,14 +2177,14 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   }, [attachments, pendingUploads]);
 
   const pollAvailable = !((Boolean(sendOverride) && !onPollSubmit) || !pollsEnabled);
-  const togglePoll = useCallback(() => {
+  const togglePoll = useStableCallback(() => {
     setMode((m) => (m === "poll" ? "post" : "poll"));
     textareaRef.current?.focus();
-  }, []);
-  const openGames = useCallback(() => {
+  });
+  const openGames = useStableCallback(() => {
     setPickerTab("games");
     setPickerOpen(true);
-  }, []);
+  });
 
   const extraActions = useMemo<AttachAction[]>(() => {
     const list: AttachAction[] = [];
@@ -2227,16 +2226,15 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     [conversationRelays, registerGame],
   );
 
-  const openFilePicker = useCallback(() => {
+  const openFilePicker = useStableCallback(() => {
     setPlusOpen(false);
     fileInputRef.current?.click();
-  }, []);
+  });
   // Compact: the only picker toggle left, so it closes whatever tab is showing.
-  const toggleEmojiPicker = useCallback(
+  const toggleEmojiPicker = useStableCallback(
     () => (compact && pickerOpen ? setPickerOpen(false) : togglePickerTab("emoji")),
-    [compact, pickerOpen, togglePickerTab],
   );
-  const toggleGifPicker = useCallback(() => togglePickerTab("gif"), [togglePickerTab]);
+  const toggleGifPicker = useStableCallback(() => togglePickerTab("gif"));
 
   const charCount = content.length;
   const placeholderText = mode === "poll"
