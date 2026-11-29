@@ -300,47 +300,36 @@ export function floodClusters(messages: readonly OpenedChat[], opts: FloodOption
   return floodVerdict(messages, opts).flagged;
 }
 
-/**
- * {@link floodClusters} plus the earned-trust set it judged by
- * ({@link computeTrusted}), which the media hold reuses (`mediaTrust.ts`).
- */
-export function floodVerdict(
-  all: readonly OpenedChat[],
-  opts: FloodOptions = {},
-): { flagged: Set<string>; trusted: Set<string> } {
-  const policy = opts.policy ?? DEFAULT_FLOOD_POLICY;
-  const scale = SENSITIVITY_SCALE[policy.sensitivity];
-  const minMessages = opts.minMessages ?? scale.min;
-  const windowMs = opts.windowMs ?? FLOOD_WINDOW_MS;
-  const echoMin = opts.echoMin ?? scale.echo;
-  const echoWindowMs = opts.echoWindowMs ?? FLOOD_ECHO_WINDOW_MS;
-  const contentOnly = policy.sensitivity === "relaxed";
+/** What one stretch is judged by, beyond its own rows. */
+interface SegmentContext {
+  minMessages: number;
+  windowMs: number;
+  echoMin: number;
+  echoWindowMs: number;
+  contentOnly: boolean;
+  self: string | undefined;
+  establishedSinceMs: number | undefined;
+  trusted: ReadonlySet<string>;
+  /** Arrivals: the stretch's authors, plus one entry standing for everyone else's earliest. */
+  firstSeen: Map<string, number>;
+  /** Stretch authors who speak again after it (never burners in it). */
+  later?: ReadonlySet<string>;
+  /** History exists before the stretch: its head is judged, and its cohorts arrive inside it. */
+  historyBefore: boolean;
+  /** The whole batch's vocabulary (`markGibberish`); absent = the stretch's own. */
+  vocab?: { soleUser: ReadonlyMap<string, string | null>; compareAuthors: boolean };
+}
 
+/** One stretch's flags, judged by its own campaigns and the batch's trust and arrivals. */
+function judgeSegment(messages: readonly OpenedChat[], ctx: SegmentContext): Set<string> {
   const flagged = new Set<string>();
-  // Trust is computed once: the drown rule reads it and the immunity pass applies it.
-  // Over every message, so an exempt one still earns its replies' authors trust.
-  const trusted = computeTrusted(all, opts.self, opts.staff);
-  const messages = policy.exemptBridged ? all.filter((m) => !floodExempt(m, policy)) : all;
-  if (messages.length < Math.min(minMessages, echoMin)) return { flagged, trusted };
-
-  // First-seen spans every message, the reader's included.
-  const firstSeen = new Map<string, number>();
-  for (const ev of messages) {
-    const seen = firstSeen.get(ev.author);
-    if (seen === undefined || ev.ms < seen) firstSeen.set(ev.author, ev.ms);
-  }
-  // Merged store entries can only move arrivals earlier; partial maps are safe.
-  if (opts.firstSeen) {
-    for (const [author, ms] of opts.firstSeen) {
-      const seen = firstSeen.get(author);
-      if (seen === undefined || ms < seen) firstSeen.set(author, ms);
-    }
-  }
+  const { minMessages, windowMs, echoMin, echoWindowMs, firstSeen, trusted, self } = ctx;
+  if (messages.length < Math.min(minMessages, echoMin)) return flagged;
 
   const byShape = new Map<string, Bucket>();
   for (let i = 0; i < messages.length; i++) {
     const ev = messages[i];
-    if (opts.self !== undefined && ev.author === opts.self) continue;
+    if (self !== undefined && ev.author === self) continue;
     const { shape, words } = normalize(ev);
     // No words (attachment, bare link, emoji): nothing to repeat, so neither rule
     // judges it.
@@ -392,18 +381,162 @@ export function floodVerdict(
       markEcho(messages, idx, echoMin, echoWindowMs, flagged);
     }
   }
-  if (!contentOnly) {
-    markArrivalBurst(messages, firstSeen, flagged, opts.self);
-    markCohortFlood(messages, firstSeen, flagged, opts.self);
-    markUntrustedDrown(messages, firstSeen, trusted, flagged, opts.self, opts.establishedSinceMs);
-    markGibberish(messages, flagged, opts.self);
+  if (!ctx.contentOnly) {
+    markArrivalBurst(messages, firstSeen, flagged, self, ctx.later, ctx.historyBefore);
+    markCohortFlood(messages, firstSeen, flagged, self, ctx.historyBefore ? messages[0].ms : undefined);
+    markUntrustedDrown(messages, firstSeen, trusted, flagged, self, ctx.establishedSinceMs);
+    markGibberish(messages, flagged, self, ctx.vocab);
   }
-  sweepParticipants(messages, flagged, opts.self);
+  sweepParticipants(messages, flagged, self);
 
   // Earned-trust immunity, LAST, overriding every rule (defeats copy-a-regular;
   // `self` is in `trusted`).
   if (trusted.size > 0) {
     for (const ev of messages) if (trusted.has(ev.author)) flagged.delete(ev.rumorId);
+  }
+  return flagged;
+}
+
+/** A stretch's last verdict, keyed on its first row (rows stay the same objects between folds). */
+const segmentCache = new WeakMap<OpenedChat, { rows: readonly OpenedChat[]; key: string; flagged: Set<string> }>();
+
+function sameRows(a: readonly OpenedChat[], b: readonly OpenedChat[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    // An edit is a fresh object each fold; what the rules read is compared instead.
+    if (x !== y && (x.rumorId !== y.rumorId || x.author !== y.author || x.ms !== y.ms || x.content !== y.content)) return false;
+  }
+  return true;
+}
+
+/** Stands for every author outside a stretch in its arrival map (not a pubkey, so never a speaker). */
+const OTHERS = "";
+
+/**
+ * {@link floodClusters} plus the earned-trust set it judged by
+ * ({@link computeTrusted}), which the media hold reuses (`mediaTrust.ts`).
+ *
+ * Judged per stretch between quiets longer than any rule's window, each against
+ * the batch's trust, arrivals and vocabulary reduced to what its rules can read,
+ * so a page of older history re-judges only the stretches it changes. Campaign
+ * merging, the participant sweep and a cohort's waves stay inside one stretch.
+ */
+export function floodVerdict(
+  all: readonly OpenedChat[],
+  opts: FloodOptions = {},
+): { flagged: Set<string>; trusted: Set<string> } {
+  const policy = opts.policy ?? DEFAULT_FLOOD_POLICY;
+  const scale = SENSITIVITY_SCALE[policy.sensitivity];
+  const minMessages = opts.minMessages ?? scale.min;
+  const windowMs = opts.windowMs ?? FLOOD_WINDOW_MS;
+  const echoMin = opts.echoMin ?? scale.echo;
+  const echoWindowMs = opts.echoWindowMs ?? FLOOD_ECHO_WINDOW_MS;
+  const contentOnly = policy.sensitivity === "relaxed";
+
+  const flagged = new Set<string>();
+  // Trust is computed once: the drown rule reads it and the immunity pass applies it.
+  // Over every message, so an exempt one still earns its replies' authors trust.
+  const trusted = computeTrusted(all, opts.self, opts.staff);
+  const messages = policy.exemptBridged ? all.filter((m) => !floodExempt(m, policy)) : all;
+  if (messages.length < Math.min(minMessages, echoMin)) return { flagged, trusted };
+
+  // First-seen spans every message, the reader's included.
+  const firstSeen = new Map<string, number>();
+  for (const ev of messages) {
+    const seen = firstSeen.get(ev.author);
+    if (seen === undefined || ev.ms < seen) firstSeen.set(ev.author, ev.ms);
+  }
+  // Merged store entries can only move arrivals earlier; partial maps are safe.
+  if (opts.firstSeen) {
+    for (const [author, ms] of opts.firstSeen) {
+      const seen = firstSeen.get(author);
+      if (seen === undefined || ms < seen) firstSeen.set(author, ms);
+    }
+  }
+  const base = {
+    minMessages, windowMs, echoMin, echoWindowMs, contentOnly,
+    self: opts.self, establishedSinceMs: opts.establishedSinceMs, trusted,
+  };
+
+  // A quiet longer than every window, wave tail and arrival chain the rules read
+  // separates two stretches none of them can link.
+  const gap = Math.max(
+    windowMs, echoWindowMs, FLOOD_BURST_WINDOW_MS, FLOOD_COHORT_WINDOW_MS, FLOOD_COHORT_TAIL_MS, FLOOD_GIBBERISH_WINDOW_MS,
+  );
+  const bounds: number[] = [0];
+  for (let i = 1; i < messages.length; i++) if (messages[i].ms - messages[i - 1].ms > gap) bounds.push(i);
+  if (bounds.length === 1) {
+    for (const id of judgeSegment(messages, { ...base, firstSeen, historyBefore: false })) flagged.add(id);
+    return { flagged, trusted };
+  }
+  bounds.push(messages.length);
+
+  const lastSeen = new Map<string, number>();
+  const soleUser = new Map<string, string | null>();
+  for (const ev of messages) {
+    lastSeen.set(ev.author, ev.ms);
+    for (const w of normalize(ev).words) {
+      const cur = soleUser.get(w);
+      if (cur === undefined) soleUser.set(w, ev.author);
+      else if (cur !== null && cur !== ev.author) soleUser.set(w, null);
+    }
+  }
+  const vocab = { soleUser, compareAuthors: lastSeen.size >= 2 };
+  // Earliest arrivals overall, so a stretch can find everyone else's without a scan.
+  const earliest = [...firstSeen].sort((a, b) => a[1] - b[1]);
+  const policyKey = `${minMessages}|${windowMs}|${echoMin}|${echoWindowMs}|${contentOnly}|${opts.self ?? ""}`;
+
+  for (let s = 0; s + 1 < bounds.length; s++) {
+    const rows = messages.slice(bounds[s], bounds[s + 1]);
+    const start = rows[0].ms;
+    const end = rows[rows.length - 1].ms;
+    const historyBefore = s > 0;
+    // Before the floor, an arrival is only ever compared as "long before": the
+    // stretch's thresholds all sit at or after it. The oldest stretch keeps exact
+    // arrivals, since its cohorts may chain through them.
+    const floor = start - FLOOD_COHORT_PRECEDENT_MS;
+    const clamp = (ms: number) => (historyBefore && ms < floor ? floor : ms);
+
+    const segFirst = new Map<string, number>();
+    const later = new Set<string>();
+    let key = `${policyKey}|${historyBefore}|${opts.establishedSinceMs === undefined ? "" : clamp(opts.establishedSinceMs)}`;
+    for (const ev of rows) {
+      if (segFirst.has(ev.author)) continue;
+      const first = clamp(firstSeen.get(ev.author)!);
+      segFirst.set(ev.author, first);
+      const after = lastSeen.get(ev.author)! > end;
+      if (after) later.add(ev.author);
+      key += `|${ev.author}:${first}:${after ? 1 : 0}${trusted.has(ev.author) ? 1 : 0}`;
+    }
+    const other = earliest.find(([author]) => !segFirst.has(author));
+    if (other) {
+      segFirst.set(OTHERS, clamp(other[1]));
+      key += `|*${clamp(other[1])}`;
+    }
+    // Gibberish reads a one-word message's word against the whole room.
+    for (const ev of rows) {
+      const words = normalize(ev).words;
+      if (words.length === 1) key += `|${words[0]}=${soleUser.get(words[0]) ?? ""}`;
+    }
+
+    const cached = segmentCache.get(rows[0]);
+    let segFlags: Set<string>;
+    if (cached && cached.key === key && sameRows(cached.rows, rows)) {
+      segFlags = cached.flagged;
+    } else {
+      segFlags = judgeSegment(rows, {
+        ...base,
+        ...(opts.establishedSinceMs !== undefined ? { establishedSinceMs: clamp(opts.establishedSinceMs) } : {}),
+        firstSeen: segFirst,
+        later,
+        historyBefore,
+        vocab,
+      });
+      segmentCache.set(rows[0], { rows, key, flagged: segFlags });
+    }
+    for (const id of segFlags) flagged.add(id);
   }
   return { flagged, trusted };
 }
@@ -490,13 +623,14 @@ function markCohortFlood(
   firstSeen: ReadonlyMap<string, number>,
   flagged: Set<string>,
   self: string | undefined,
+  arrivedSince?: number,
 ): void {
   // Only batch authors can join a cohort, but arrival comes from the merged map, so
   // a regular inside a flood window chains into none.
   const inBatch = new Set<string>();
   for (const ev of messages) inBatch.add(ev.author);
   const arrivals = [...firstSeen]
-    .filter(([author]) => author !== self && inBatch.has(author))
+    .filter(([author, ms]) => author !== self && inBatch.has(author) && (arrivedSince === undefined || ms >= arrivedSince))
     .sort((a, b) => a[1] - b[1]);
   // The lower bar; breadth vs pace is decided per wave in markCohortWaves.
   if (arrivals.length < FLOOD_COHORT_RATE_AUTHORS) return;
@@ -588,6 +722,22 @@ function markCohortWaves(
  * mentioning spammers, which must not whitelist them. With neither self nor staff
  * the set is empty (trustless-room behavior).
  */
+/** A row's reply/quote targets and mentioned pubkeys, memoized on the row (every fold reads them). */
+const attentionCache = new WeakMap<OpenedChat, { events: string[]; people: string[] }>();
+function attentionOf(ev: OpenedChat): { events: string[]; people: string[] } {
+  let a = attentionCache.get(ev);
+  if (!a) {
+    a = { events: [], people: [] };
+    for (const t of ev.tags) {
+      if (t.length < 2 || !t[1]) continue;
+      if (t[0] === "e" || t[0] === "E" || t[0] === "q") a.events.push(t[1]);
+      else if (t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1])) a.people.push(t[1]);
+    }
+    attentionCache.set(ev, a);
+  }
+  return a;
+}
+
 function computeTrusted(
   messages: readonly OpenedChat[],
   self: string | undefined,
@@ -615,15 +765,12 @@ function computeTrusted(
     s.add(dst);
   };
   for (const ev of messages) {
-    for (const t of ev.tags) {
-      if (t.length < 2 || !t[1]) continue;
-      if (t[0] === "e" || t[0] === "E" || t[0] === "q") {
-        const target = authorOf.get(t[1]);
-        if (target) addEdge(ev.author, target);
-      } else if (t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1])) {
-        addEdge(ev.author, t[1]);
-      }
+    const { events, people } = attentionOf(ev);
+    for (const id of events) {
+      const target = authorOf.get(id);
+      if (target) addEdge(ev.author, target);
     }
+    for (const pk of people) addEdge(ev.author, pk);
   }
 
   const queue = [...roots];
@@ -724,6 +871,8 @@ function markArrivalBurst(
   firstSeen: Map<string, number>,
   flagged: Set<string>,
   self: string | undefined,
+  later?: ReadonlySet<string>,
+  historyBefore = false,
 ): void {
   const lastSeen = new Map<string, number>();
   for (const ev of messages) lastSeen.set(ev.author, ev.ms);
@@ -744,7 +893,7 @@ function markArrivalBurst(
     arrivals += introduces[hi];
     while (messages[hi].ms - messages[lo].ms > FLOOD_BURST_WINDOW_MS) arrivals -= introduces[lo++];
     // Nothing before the window: the batch head, nothing to judge.
-    if (lo === 0) continue;
+    if (lo === 0 && !historyBefore) continue;
     // Cheap necessary condition that keeps this pass linear.
     if (arrivals < FLOOD_BURST_AUTHORS) continue;
 
@@ -754,7 +903,8 @@ function markArrivalBurst(
      * A key whose ENTIRE presence is inside the window (arrived, spoke, vanished) — the
      * burner shape. "New" alone would fold the start of every batch.
      */
-    const burner = (a: string) => a !== self && (firstSeen.get(a) ?? 0) >= from && (lastSeen.get(a) ?? 0) <= to;
+    const burner = (a: string) =>
+      a !== self && !later?.has(a) && (firstSeen.get(a) ?? 0) >= from && (lastSeen.get(a) ?? 0) <= to;
 
     let burners = 0;
     for (let i = lo; i <= hi; i++) if (burner(messages[i].author)) burners++;
@@ -802,19 +952,27 @@ function markGibberish(
   messages: readonly OpenedChat[],
   flagged: Set<string>,
   self: string | undefined,
+  vocab?: SegmentContext["vocab"],
 ): void {
   // Each token's sole author (null once shared); the reader's words count as room vocabulary.
-  const soleUser = new Map<string, string | null>();
-  const authors = new Set<string>();
-  for (const ev of messages) {
-    authors.add(ev.author);
-    for (const w of normalize(ev).words) {
-      const cur = soleUser.get(w);
-      if (cur === undefined) soleUser.set(w, ev.author);
-      else if (cur !== null && cur !== ev.author) soleUser.set(w, null);
+  let soleUser: ReadonlyMap<string, string | null>;
+  let compareAuthors: boolean;
+  if (vocab) {
+    ({ soleUser, compareAuthors } = vocab);
+  } else {
+    const own = new Map<string, string | null>();
+    const authors = new Set<string>();
+    for (const ev of messages) {
+      authors.add(ev.author);
+      for (const w of normalize(ev).words) {
+        const cur = own.get(w);
+        if (cur === undefined) own.set(w, ev.author);
+        else if (cur !== null && cur !== ev.author) own.set(w, null);
+      }
     }
+    soleUser = own;
+    compareAuthors = authors.size >= 2;
   }
-  const compareAuthors = authors.size >= 2;
 
   const byAuthor = new Map<string, number[]>();
   for (let i = 0; i < messages.length; i++) {
