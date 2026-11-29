@@ -17,7 +17,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { IndexedDBArmadaDB } from "./IndexedDBArmadaDB";
-import { WrittenIds } from "./writtenIds";
+import { MAX_IDS_TOTAL, WrittenIds } from "./writtenIds";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
@@ -55,6 +55,22 @@ describe("WrittenIds", () => {
     // The oldest went, the newest stayed.
     expect(ids.has("id-0")).toBe(false);
     expect(ids.has("id-20049")).toBe(true);
+    ids.forget();
+  });
+
+  it("holds a bounded number of ids across every tenant, taking them from the largest", () => {
+    const tenants = Array.from({ length: 5 }, () => new WrittenIds());
+    tenants.forEach((t, n) => {
+      for (let i = 0; i < 15_000; i++) t.add(`t${n}-${i}`);
+    });
+    const held = tenants.reduce((sum, t) => sum + t.size, 0);
+    expect(held).toBeLessThanOrEqual(MAX_IDS_TOTAL);
+    // Every tenant keeps its newest; none is emptied for the others.
+    for (const [n, t] of tenants.entries()) {
+      expect(t.has(`t${n}-14999`)).toBe(true);
+      expect(t.size).toBeGreaterThan(MAX_IDS_TOTAL / 10);
+    }
+    for (const t of tenants) t.forget();
   });
 });
 
