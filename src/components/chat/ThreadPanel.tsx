@@ -848,6 +848,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
           messages={[]}
           mentionPubkeys={mentionPubkeys}
           canMentionEveryone={transport.canMentionEveryone}
+          mentionRoles={transport.mentionRoles}
           placeholder={placeholder ?? (isPost ? intl.formatMessage({ id: "threadPanel.placeholderComment", defaultMessage: "Add a comment…" }) : intl.formatMessage({ id: "threadPanel.placeholderReply", defaultMessage: "Reply in thread…" }))}
           draftScope={`thread:${root.id}`}
           // No `shareRoute`: the room's own composer is the share destination.
