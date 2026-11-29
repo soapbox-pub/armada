@@ -14,6 +14,7 @@ import {
   checkChannelBinding,
   openWrap,
   openWrapsBatched,
+  openedWrapsHeld,
   resolveMs,
   rewrapSeal,
   sealRumor,
@@ -294,4 +295,19 @@ describe("openWrapsBatched with a decrypt batch", () => {
     // Three wraps, then only the one encrypted seal that verified.
     expect(decrypts).toBe(4);
   });
+});
+
+describe("opened wrap memo", () => {
+  it("holds a bounded amount of rumor and seal content", async () => {
+    const alice = testSigner();
+    const stream = channelGroupKey(secret, channelId, 0);
+    // Near what NIP-44 lets a wrap carry: rumor and seal content ~94 KB a wrap, ~28 MB in all.
+    for (let i = 0; i < 300; i++) {
+      const rumor = buildRumor({ kind: KIND_MESSAGE, content: `${i}${"x".repeat(40_000)}`, tags: channelBindingTags(channelIdHex, 0n), pubkey: alice.pubkey, ms: 1719800000000 + i });
+      openWrap(await wrapSeal(await sealRumor(rumor, KIND_SEAL_ENCRYPTED, stream, alice), stream), stream);
+    }
+    const held = openedWrapsHeld();
+    expect(held.chars).toBeLessThanOrEqual(16 * 1024 * 1024);
+    expect(held.entries).toBeLessThan(300);
+  }, 60_000);
 });

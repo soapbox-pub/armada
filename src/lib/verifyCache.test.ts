@@ -12,7 +12,7 @@
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { _resetVerifyCacheForTests, idIsHash, persistVerifiedIds, primeHashes, verifyEventOnce, verifyEventsOnce } from "./verifyCache";
+import { _resetVerifyCacheForTests, hashedHeld, idIsHash, persistVerifiedIds, primeHashes, verifyEventOnce, verifyEventsOnce } from "./verifyCache";
 import { perfReport, perfReset } from "./perf";
 import { ecVerifyBatch as inlineEcVerify } from "./verifyPool";
 
@@ -251,5 +251,20 @@ describe("primeHashes", () => {
     for (const e of events) expect(idIsHash({ ...e, tags: e.tags.map((t) => [...t]) })).toBe(true);
     expect(perfReport().aggregates.find((a) => a.label === "crypto.idHash (copy hit)")?.count).toBe(5);
     expect(idIsHash(forged)).toBe(false);
+  });
+});
+
+describe("hashed copies", () => {
+  it("holds a bounded number of content chars, and still answers for a copy it dropped", () => {
+    const sk = generateSecretKey();
+    const big = (i: number) => finalizeEvent({ kind: 1059, created_at: 1_700_000_000 + i, tags: [], content: `${i}:${"x".repeat(1_000_000)}` }, sk);
+    const events = Array.from({ length: 40 }, (_, i) => big(i));
+    for (const e of events) expect(idIsHash(e)).toBe(true);
+    const held = hashedHeld();
+    expect(held.chars).toBeLessThanOrEqual(16 * 1024 * 1024);
+    expect(held.entries).toBeLessThan(40);
+    // The first copies were dropped; a fresh copy is simply hashed again.
+    expect(idIsHash({ ...events[0] })).toBe(true);
+    expect(idIsHash({ ...events[0], content: events[0].content + "!" })).toBe(false);
   });
 });

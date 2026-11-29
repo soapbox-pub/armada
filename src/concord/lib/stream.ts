@@ -360,8 +360,7 @@ export function openWrap(wrap: NostrRumor, stream: StreamKeyView): OpenedWireEve
   }
   const opened = finish();
   if (idIsHash(wrap as NostrEvent)) {
-    if (openedWraps.size >= OPENED_WRAPS_MAX) openedWraps.delete(openedWraps.keys().next().value!);
-    openedWraps.set(wrap.id, { streamPk: stream.pk, opened });
+    rememberOpened(wrap.id, stream.pk, opened);
   }
   return { ...opened };
 }
@@ -393,8 +392,7 @@ export async function openWrapsBatched(
   const remember = (slot: number, opened: OpenedWireEvent) => {
     const { wrap, stream } = items[slot];
     if (idIsHash(wrap as NostrEvent)) {
-      if (openedWraps.size >= OPENED_WRAPS_MAX) openedWraps.delete(openedWraps.keys().next().value!);
-      openedWraps.set(wrap.id, { streamPk: stream.pk, opened });
+      rememberOpened(wrap.id, stream.pk, opened);
     }
     out[slot] = { ...opened };
   };
@@ -480,10 +478,39 @@ export async function openWrapsBatched(
 
 /** Wraps already opened this session, by wrap id. Holds plaintext: cleared on logout. */
 const OPENED_WRAPS_MAX = 4096;
-const openedWraps = new Map<string, { streamPk: string; opened: OpenedWireEvent }>();
+/**
+ * …and at most this many chars of rumor and seal content: each entry holds both,
+ * and a plane delivery runs tens of KB, so the count alone allowed hundreds of MB.
+ */
+const OPENED_WRAPS_MAX_CHARS = 16 * 1024 * 1024;
+const openedWraps = new Map<string, { streamPk: string; opened: OpenedWireEvent; chars: number }>();
+let openedWrapsChars = 0;
+
+function rememberOpened(wrapId: string, streamPk: string, opened: OpenedWireEvent): void {
+  const prior = openedWraps.get(wrapId);
+  if (prior) {
+    openedWraps.delete(wrapId);
+    openedWrapsChars -= prior.chars;
+  }
+  const chars = opened.content.length + opened.seal.content.length;
+  openedWraps.set(wrapId, { streamPk, opened, chars });
+  openedWrapsChars += chars;
+  for (const [id, entry] of openedWraps) {
+    if (openedWraps.size <= OPENED_WRAPS_MAX && openedWrapsChars <= OPENED_WRAPS_MAX_CHARS) break;
+    if (id === wrapId) continue;
+    openedWraps.delete(id);
+    openedWrapsChars -= entry.chars;
+  }
+}
+
+/** What the opened-wrap memo holds, for tests. */
+export function openedWrapsHeld(): { entries: number; chars: number } {
+  return { entries: openedWraps.size, chars: openedWrapsChars };
+}
 
 export function clearOpenedWrapMemory(): void {
   openedWraps.clear();
+  openedWrapsChars = 0;
 }
 
 /**

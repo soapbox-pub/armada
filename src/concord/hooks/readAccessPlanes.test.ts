@@ -108,6 +108,18 @@ describe("readAccessPlanes", () => {
     expect(opens.count).toBe(0);
   });
 
+  it("keeps only the id of a wrap whose opening is memoized, and none of its ciphertext", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const plane = await realWraps(4, now - 600);
+    const nostr = { relay: () => relayOver(plane, []) };
+    await readAccessPlanes(nostr as never, community, [channel], signal);
+    expect(planeReadsHeld()).toEqual({ planes: 3, wraps: 12, whole: 0 });
+    // A re-read answers in full from the slimmed entries.
+    opens.count = 0;
+    expect(await readAccessPlanes(nostr as never, community, [channel], signal)).toHaveLength(4);
+    expect(opens.count).toBe(0);
+  });
+
   it("still opens a copy whose id isn't its hash", async () => {
     const plane = await realWraps(1, Math.floor(Date.now() / 1000) - 600);
     const forged = { ...plane[0], content: plane[0].content.slice(0, -4) + "AAAA" };
@@ -149,7 +161,7 @@ describe("readAccessPlanes", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7 * 3_600_000);
     await readAccessPlanes(nostr as never, community, [other], signal);
     // Only the plane just read, once per relay.
-    expect(planeReadsHeld()).toEqual({ planes: 3, wraps: 6 });
+    expect(planeReadsHeld()).toMatchObject({ planes: 3, wraps: 6 });
   });
 
   it("throws when no relay answered, rather than reading the planes as empty", async () => {

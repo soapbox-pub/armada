@@ -87,6 +87,13 @@ type Hashed = Pick<NostrEvent, "pubkey" | "created_at" | "kind" | "tags" | "cont
 // Sized for a plane: one access plane alone is thousands of wraps, each checked several
 // times a pass, and a smaller FIFO evicted them before the next check, re-hashing each.
 const HASHED_MAX = 16_384;
+/**
+ * …and at most this many content chars: an entry holds its event's whole content,
+ * and access-plane wraps run ~28 KB, so the count alone let this hold hundreds of
+ * MB on a phone. An evicted copy is only hashed again.
+ */
+const HASHED_MAX_CHARS = 16 * 1024 * 1024;
+let hashedChars = 0;
 /** Max unbroken hashing in {@link verifyEventsOnce} before yielding. */
 const HASH_SLICE_MS = 8;
 const hashed = new Map<string, Hashed>();
@@ -135,10 +142,21 @@ function rememberHashed(event: NostrEvent): void {
   // NIP-01 ephemeral events are never served again (typing, call presence): remembering
   // one only evicts a stored wrap the next plane pass re-checks.
   if (event.kind >= 20000 && event.kind < 30000) return;
-  if (hashed.size >= HASHED_MAX) hashed.delete(hashed.keys().next().value!);
+  const prior = hashed.get(event.id);
+  if (prior) {
+    hashed.delete(event.id);
+    hashedChars -= prior.content.length;
+  }
   // A snapshot: a caller may go on to mutate the object it passed.
   const { pubkey, created_at, kind, content } = event;
   hashed.set(event.id, { pubkey, created_at, kind, content, tags: event.tags.map((t) => [...t]) });
+  hashedChars += content.length;
+  for (const [id, entry] of hashed) {
+    if (hashed.size <= HASHED_MAX && hashedChars <= HASHED_MAX_CHARS) break;
+    if (id === event.id) continue;
+    hashed.delete(id);
+    hashedChars -= entry.content.length;
+  }
 }
 
 /**
@@ -294,8 +312,14 @@ export async function verifyEventsOnce(
 }
 
 /** Test seam: forget every verified id, and stop persisting. */
+/** What {@link hashed} holds, for tests. */
+export function hashedHeld(): { entries: number; chars: number } {
+  return { entries: hashed.size, chars: hashedChars };
+}
+
 export function _resetVerifyCacheForTests(): void {
   verified.clear();
   hashed.clear();
+  hashedChars = 0;
   persistence = undefined;
 }

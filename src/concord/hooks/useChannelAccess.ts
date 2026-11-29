@@ -63,7 +63,37 @@ export const ACCESS_QUORUM_GRACE_MS = PLANE_PAGE_TIMEOUT_MS + 5_000;
  */
 const ACCESS_FULL_READ_MS = 6 * 60 * 60_000;
 const ACCESS_OVERLAP_SECS = 3600;
-const planeReads = new Map<string, { fullAt: number; readAt: number; wraps: Map<string, NostrEvent> }>();
+const planeReads = new Map<string, { fullAt: number; readAt: number; wraps: Map<string, HeldWrap> }>();
+
+/**
+ * A held wrap whose opening is memoized ({@link openedPlaneWraps}): all a re-read
+ * needs of it. Holding the wrap itself cost its whole ciphertext (~28 KB a delivery
+ * on a busy community) for every relay that served it.
+ */
+interface SlimWrap {
+  id: string;
+  pubkey: string;
+  slim: true;
+}
+type HeldWrap = NostrEvent | SlimWrap;
+const isSlim = (wrap: HeldWrap): wrap is SlimWrap => "slim" in wrap;
+
+/** The memoized opening of a slimmed wrap; `undefined` once the memo has dropped it. */
+function slimOpening(wrap: SlimWrap): OpenedEvent | null | undefined {
+  const hit = openedPlaneWraps.get(wrap.id);
+  return hit && hit.pk === wrap.pubkey ? hit.opened : undefined;
+}
+
+/** Replace every held wrap whose opening is now memoized with its {@link SlimWrap}. */
+function slimPlaneReads(): void {
+  for (const read of planeReads.values()) {
+    for (const [id, wrap] of read.wraps) {
+      if (isSlim(wrap)) continue;
+      const hit = openedPlaneWraps.get(id);
+      if (hit && hit.pk === wrap.pubkey) read.wraps.set(id, { id, pubkey: wrap.pubkey, slim: true });
+    }
+  }
+}
 /**
  * Wraps {@link planeReads} holds across every plane (~1.5 KB each). Past it, the
  * least recently read planes go, and simply read whole again when next asked for.
@@ -87,10 +117,14 @@ function prunePlaneReads(now: number, keep: string): void {
 }
 
 /** Planes {@link planeReads} holds and their wraps, for tests. */
-export function planeReadsHeld(): { planes: number; wraps: number } {
+export function planeReadsHeld(): { planes: number; wraps: number; whole: number } {
   let wraps = 0;
-  for (const read of planeReads.values()) wraps += read.wraps.size;
-  return { planes: planeReads.size, wraps };
+  let whole = 0;
+  for (const read of planeReads.values()) {
+    wraps += read.wraps.size;
+    for (const wrap of read.wraps.values()) if (!isSlim(wrap)) whole++;
+  }
+  return { planes: planeReads.size, wraps, whole };
 }
 
 /**
@@ -137,11 +171,11 @@ export function queryRelayStrict(nostr: NPool, url: string, filter: NostrFilter,
 }
 
 /** Plane reads in flight, by `url|pk`: every hook re-reading a plane shares one. */
-const planeReadsInFlight = new Map<string, Promise<NostrEvent[]>>();
+const planeReadsInFlight = new Map<string, Promise<HeldWrap[]>>();
 /** Planes read at once off one relay. */
 const PLANES_AT_ONCE = 4;
 
-function readPlaneFrom(nostr: NPool, url: string, pk: string): Promise<NostrEvent[]> {
+function readPlaneFrom(nostr: NPool, url: string, pk: string): Promise<HeldWrap[]> {
   const key = `${url}|${pk}`;
   let read = planeReadsInFlight.get(key);
   if (!read) {
@@ -160,11 +194,13 @@ function readPlaneFrom(nostr: NPool, url: string, pk: string): Promise<NostrEven
  * past the next page. A page the relay didn't answer (an error, a CLOSED) throws: it
  * must not read as the plane's end.
  */
-async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<NostrEvent[]> {
+async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<HeldWrap[]> {
   const key = `${url}|${pk}`;
   const held = planeReads.get(key);
   const now = Date.now();
-  const delta = held && now - held.fullAt < ACCESS_FULL_READ_MS ? held : undefined;
+  // A slimmed wrap whose opening the memo has since dropped can only be read again whole.
+  const intact = held !== undefined && [...held.wraps.values()].every((w) => !isSlim(w) || slimOpening(w) !== undefined);
+  const delta = held && intact && now - held.fullAt < ACCESS_FULL_READ_MS ? held : undefined;
   const since = delta ? delta.readAt - ACCESS_OVERLAP_SECS : undefined;
   const readAt = nowSecs();
   const never = new AbortController().signal;
@@ -194,7 +230,7 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Nost
     until = Math.min(...got.map((e) => e.created_at));
   }
 
-  const wraps = delta?.wraps ?? new Map<string, NostrEvent>();
+  const wraps = delta?.wraps ?? new Map<string, HeldWrap>();
   // A wrap already held keeps its object, and so its opening.
   for (const [id, e] of fresh) if (!wraps.has(id)) wraps.set(id, e);
   planeReads.delete(key);
@@ -204,8 +240,8 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Nost
 }
 
 /** `pks` off one relay, a few at a time; throws if any plane went unread. */
-async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: AbortSignal): Promise<NostrEvent[]> {
-  const out: NostrEvent[] = [];
+async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: AbortSignal): Promise<HeldWrap[]> {
+  const out: HeldWrap[] = [];
   const queue = [...pks];
   const worker = async () => {
     for (let pk = queue.shift(); pk !== undefined; pk = queue.shift()) {
@@ -248,7 +284,7 @@ export async function readAccessPlanes(
   }
   const out: Array<{ channelIdHex: string; opened: OpenedEvent }> = [];
   const seen = new Set<string>();
-  const listed: Array<{ wrap: NostrEvent; at: { id: string; plane: ReturnType<typeof accessPlane> } }> = [];
+  const listed: Array<{ wrap: HeldWrap; at: { id: string; plane: ReturnType<typeof accessPlane> } }> = [];
   for (const wrap of results.flatMap((r) => r ?? [])) {
     if (seen.has(wrap.id)) continue;
     seen.add(wrap.id);
@@ -256,10 +292,17 @@ export async function readAccessPlanes(
     if (at) listed.push({ wrap, at });
   }
   // Only wraps not opened before; a flooded plane is thousands, and their seals verify in one batch.
-  const openings = listed.map(({ wrap }) => memoizedOpening(wrap));
-  const fresh = listed.filter((_, i) => openings[i] === undefined);
+  const openings = listed.map(({ wrap }) => (isSlim(wrap) ? slimOpening(wrap) : memoizedOpening(wrap)));
+  const fresh: Array<{ wrap: NostrEvent; at: { id: string; plane: ReturnType<typeof accessPlane> } }> = [];
+  listed.forEach(({ wrap, at }, i) => {
+    if (openings[i] !== undefined) return;
+    // Checked before the read; the memo dropping one since would leave a delivery unseen,
+    // and the duties would read that as unserved.
+    if (isSlim(wrap)) throw new Error("an access plane's opening was dropped mid-read");
+    fresh.push({ wrap, at });
+  });
   const opened = await openWrapsBatched(fresh.map(({ wrap, at }) => ({ wrap, stream: at.plane })), (seals) => verifyEventsOnce(seals, ecVerifyBatch), OPEN_SLICE_MS, ecDecryptBatch);
-  const freshOpenings = new Map<NostrEvent, OpenedEvent | null>();
+  const freshOpenings = new Map<HeldWrap, OpenedEvent | null>();
   fresh.forEach(({ wrap }, i) => {
     const o = withoutSeal(opened[i]);
     freshOpenings.set(wrap, o);
@@ -271,6 +314,7 @@ export async function readAccessPlanes(
     const o = openings[i] ?? freshOpenings.get(wrap);
     if (o) out.push({ channelIdHex: at.id, opened: { ...o } });
   });
+  slimPlaneReads();
   return out;
 }
 
