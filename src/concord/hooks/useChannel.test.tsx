@@ -97,6 +97,8 @@ class FakeRelay {
   queries: Filter[] = [];
   /** Simulated response latency (cold TLS+WS+NIP-42 AUTH round-trips). */
   delayMs = 0;
+  /** Every REQ fails, as an unreachable relay's would. */
+  down = false;
 
   match(f: Filter): NostrEvent[] {
     let evs = this.events.filter(
@@ -113,6 +115,7 @@ class FakeRelay {
 
   async query(filters: Filter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]> {
     this.queries.push(...filters);
+    if (this.down) throw new Error("relay down");
     if (this.delayMs > 0) {
       // Honor the abort signal during the latency window, as NRelay1 does.
       await new Promise<void>((resolve, reject) => {
@@ -336,6 +339,62 @@ describe("useChannelTimeline — issue #19 (notified but never rendered)", () =>
       );
     },
   );
+
+  it(
+    "on a fresh install, scrolling up pages relay history below the timeline before any round records how far back it read",
+    { timeout: 60_000 },
+    async () => {
+      // A community relay that never answers fails every round's older pass, so the
+      // cursor a round opens keeps `oldest` at 0 ("not read yet"), never a timestamp.
+      const { channel } = makeChannel();
+      const alice = signer();
+      const now = Math.floor(Date.now() / 1000);
+      const wraps: NostrEvent[] = [];
+      for (let i = 0; i < 250; i++) wraps.push(await wrapChatAt(channel, alice, `m-${i}`, now - 3 * 86400 + i * 600));
+      const up = new FakeRelay();
+      up.events = wraps;
+      const down = new FakeRelay();
+      down.down = true;
+      h.pool = makePool({ "wss://up.test": up, "wss://down.test": down });
+      const community = { idHex: CID, relays: ["wss://up.test", "wss://down.test"] } as unknown as Community;
+      const { wrapper } = makeWrapper();
+      const { result } = renderHook(() => useChannelTimeline(community, channel), { wrapper });
+      await waitFor(() => expect(result.current.folded.messages.length).toBeGreaterThan(0), { timeout: 15_000 });
+
+      for (let call = 0; call < 3 && result.current.folded.messages.length < 250; call++) {
+        await act(async () => {
+          await result.current.loadOlder();
+        });
+      }
+      expect(result.current.folded.messages.map((m) => m.content)).toContain("m-0");
+      expect(result.current.folded.messages).toHaveLength(250);
+      // Read from the timeline's floor, never from the unset `oldest`.
+      expect(up.queries.some((f) => f.until === 0)).toBe(false);
+    },
+  );
+
+  it("scrolling up on a fresh install stops at the channel's first message", { timeout: 60_000 }, async () => {
+    const { channel } = makeChannel();
+    const alice = signer();
+    const now = Math.floor(Date.now() / 1000);
+    const wraps: NostrEvent[] = [];
+    for (let i = 0; i < 120; i++) wraps.push(await wrapChatAt(channel, alice, `m-${i}`, now - 86400 + i * 600));
+    const relay = new FakeRelay();
+    relay.events = wraps;
+    h.pool = makePool({ [RELAY]: relay });
+    const community = { idHex: CID, relays: [RELAY] } as unknown as Community;
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useChannelTimeline(community, channel), { wrapper });
+    await waitFor(() => expect(result.current.folded.messages.length).toBeGreaterThan(0), { timeout: 15_000 });
+
+    for (let call = 0; call < 4 && result.current.hasMore; call++) {
+      await act(async () => {
+        await result.current.loadOlder();
+      });
+    }
+    expect(result.current.folded.messages).toHaveLength(120);
+    expect(result.current.hasMore).toBe(false);
+  });
 
   it("keeps parked wraps recoverable when the decrypt round is interrupted (no destructive drain)", async () => {
     const { channel, idHex } = makeChannel();

@@ -438,6 +438,24 @@ describe("channelSync — the c2: topic handler", () => {
   });
 });
 
+/** A relay that answers only after `delayMs`, giving up when the caller aborts. */
+class SlowRelay extends FakeRelay {
+  constructor(public delayMs: number) {
+    super();
+  }
+
+  override async query(filters: Filter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]> {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, this.delayMs);
+      opts?.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(opts.signal!.reason);
+      }, { once: true });
+    });
+    return super.query(filters);
+  }
+}
+
 describe("history coverage", () => {
   beforeEach(() => {
     (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
@@ -475,6 +493,48 @@ describe("history coverage", () => {
     expect(r.exhausted).toBe(false);
     expect(r.failed).toBe(true);
     expect(r.coveredDownTo).toBeUndefined();
+  });
+
+  it("a relay cut by the EOSE grace is no failure: the cursor still moves down by the relays that answered", { timeout: 30_000 }, async () => {
+    const m = await freshModules();
+    const channel = makeChannel(m);
+    const alice = signer();
+    const wraps = await Promise.all(Array.from({ length: 400 }, (_, i) => wrapChatAt(m, channel, alice, `h${i}`, i + 1)));
+    // A relay still settling its first NIP-42 AUTH answers after the fast one's grace.
+    const fast = new FakeRelay();
+    const slow = new SlowRelay(2_000);
+    fast.events = wraps;
+    slow.events = wraps;
+    const progress: number[] = [];
+    const r = await m.backfillStore(makePool({ fast, slow }), ["fast", "slow"], channel, new AbortController().signal, {
+      until: 400,
+      maxPages: 3,
+      onProgress: async (to) => {
+        progress.push(to);
+      },
+    });
+    expect(r.count).toBe(150);
+    expect(r.failed).toBe(false);
+    expect(r.exhausted).toBe(false);
+    expect(r.coveredDownTo).toBe(251);
+    expect(progress).toEqual([351, 301, 251]);
+  });
+
+  it("never seals history as exhausted while a relay was cut by the EOSE grace", { timeout: 30_000 }, async () => {
+    const m = await freshModules();
+    const channel = makeChannel(m);
+    const alice = signer();
+    const wraps = await Promise.all(Array.from({ length: 80 }, (_, i) => wrapChatAt(m, channel, alice, `h${i}`, i + 1)));
+    const fast = new FakeRelay();
+    const slow = new SlowRelay(2_000);
+    fast.events = wraps;
+    slow.events = wraps;
+    const r = await m.backfillStore(makePool({ fast, slow }), ["fast", "slow"], channel, new AbortController().signal, { maxPages: 6 });
+    expect(r.count).toBe(80);
+    expect(r.failed).toBe(false);
+    expect(r.reachedBottom).toBe(false);
+    expect(r.exhausted).toBe(false);
+    expect(r.coveredDownTo).toBe(1);
   });
 
   it("fills an offline gap bigger than one round's budget across rounds, then advances newest", { timeout: 60_000 }, async () => {
