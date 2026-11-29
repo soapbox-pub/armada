@@ -460,6 +460,66 @@ describe("MessageTimeline reading anchor", () => {
     await waitFor(() => expect(loadOlder).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText("chat:old39")).toBeInTheDocument());
   });
+
+  it("keeps revealing after a prefetched page lands in the commit that removes the anchored rows", async () => {
+    // A page that folds into a flood row re-keys the rows the reader was
+    // anchored on, and a prefetch arms no reveal of its own: the reader is in
+    // the reveal band with no gesture left, so the timeline has to re-check.
+    let land: (() => void) | undefined;
+    const loadOlder = vi.fn<() => Promise<number>>();
+
+    function DmHistory() {
+      const [messages, setMessages] = useState(() =>
+        Array.from({ length: 40 }, (_, index) => message(index)),
+      );
+      const served = useRef(false);
+      const prefetch = useCallback(() => {
+        if (served.current) return Promise.resolve(0);
+        served.current = true;
+        return new Promise<number>((resolve) => {
+          land = () => {
+            const priorDay = Array.from({ length: 40 }, (_, index) => ({
+              ...message(index - 40),
+              id: `old${index}`,
+              content: `old ${index}`,
+              created_at: 1_700_000_000 - 3 * 24 * 60 * 60 + index,
+            }));
+            const anchored = new Set(["m10", "m11", "m12", "m13", "m14", "m15"]);
+            setMessages((current) => [...priorDay, ...current.filter((msg) => !anchored.has(msg.id))]);
+            resolve(priorDay.length);
+          };
+        });
+      }, []);
+      loadOlder.mockImplementation(prefetch);
+      return (
+        <MessageTimeline
+          transport={{ ...transportOf(messages), hasMore: true, loadOlder }}
+          renderMessage={(msg) => <span data-event-id={msg.id}>chat:{msg.id}</span>}
+        />
+      );
+    }
+
+    const rendered = render(<DmHistory />);
+    await screen.findByText("chat:m10");
+    const scroller = rendered.container.querySelector<HTMLElement>(".scrollbar-stable")!;
+    const content = scroller.firstElementChild as HTMLElement;
+    Object.defineProperties(scroller, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: {
+        configurable: true,
+        get: () => content.querySelectorAll("[data-scroll-anchor]").length * 100,
+      },
+    });
+
+    // The reveal to m0 leaves the reader anchored on m11..m14, which the page removes.
+    scroll(scroller, 2_500);
+    scroll(scroller, 150);
+    await waitFor(() => expect(screen.getByText("chat:m0")).toBeInTheDocument());
+    await waitFor(() => expect(land).toBeDefined());
+
+    act(() => land!());
+    await waitFor(() => expect(screen.getByText("chat:old39")).toBeInTheDocument());
+  });
 });
 
 describe("MessageTimeline detached run", () => {

@@ -926,7 +926,11 @@ export function MessageTimeline({
     }
     // A held jump target wins even at the bottom: a detached run ends at it, and
     // sticking to the bottom while newer rows load would push it out of view.
-    if (holdJumpTarget() || (distanceRef.current > AT_BOTTOM_PX && restoreReadingAnchor())) {
+    const anchored = holdJumpTarget() || (distanceRef.current > AT_BOTTOM_PX && restoreReadingAnchor());
+    // An anchor row can vanish into a folded flood while older rows land above: hold
+    // the viewport by a fresh one rather than leave nothing to re-check from.
+    if (!anchored && distanceRef.current > AT_BOTTOM_PX) captureReadingAnchor();
+    if (anchored || distanceRef.current > AT_BOTTOM_PX) {
       // Scrolled up near the top with no gesture coming: re-check next frame.
       // Self-limiting (no-op outside the trigger band).
       if (continueRafRef.current == null) {
