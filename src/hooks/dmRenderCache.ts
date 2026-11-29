@@ -3,14 +3,13 @@
  * front of the signer's persistent decrypt cache (`AppSigner`), so threads can
  * paint decrypted rows on the first frame. Cleared on reload/logout.
  */
-const plaintextById = new Map<string, string>();
-/** Past this the oldest go; a miss decrypts again through the signer's cache. */
-const PLAINTEXT_MAX = 4096;
+import { BoundedMap } from "@/lib/boundedMap";
+
+/** Past 4096 the least recently used go; a miss decrypts again through the signer's cache. */
+const plaintextById = new BoundedMap<string, string>({ name: "dm:plaintext", max: 4096 });
 
 function remember(id: string, plaintext: string): void {
-  plaintextById.delete(id);
   plaintextById.set(id, plaintext);
-  if (plaintextById.size > PLAINTEXT_MAX) plaintextById.delete(plaintextById.keys().next().value!);
 }
 
 /** In-flight decrypts, so concurrent requests for one event share a decrypt. */

@@ -54,6 +54,7 @@ import { resetFrequentReactionsCache } from "@/hooks/useFrequentReactions";
 import { clearMuteListMemos } from "@/hooks/useMuteList";
 import { resetSettingsKeysAnnouncements } from "@/hooks/useSettingsKeys";
 import { clearGroupListMemo } from "@/hooks/useUserGroupList";
+import { clearBoundedMaps } from "@/lib/boundedMap";
 import { clearAttachmentCache } from "@/lib/encryptedMedia";
 import { clearDecryptedImages } from "@/concord/hooks/useDecryptedImage";
 import { clearMediaCacheMemory } from "@/lib/mediaCache";
@@ -190,6 +191,7 @@ function clearSessionMemos(): void {
   clearGroupListMemo();
   clearAttachmentCache();
   clearDecryptedImages();
+  clearBoundedMaps();
   clearEvictedMediaMemory();
   clearCharacterCardCache();
   clearImageDims();

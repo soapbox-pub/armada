@@ -213,6 +213,46 @@ reports.
   stops it re-folding or persisting for the purged client
   (`ControlFoldEntry`, `useControlPlane.store.test.tsx`).
 
+### Memory rules (the phone kills the WebView, not the app)
+
+On Android the low-memory killer kills the WebView renderer once it grows past
+what the device allows (seen at 0.7–1.2 GB on a Pixel 8a), and the app process
+dies with it. A desktop browser has room to spare, so a leak there looks like
+nothing. Every rule below was a crash before it was a rule.
+
+- **Module-level state is bounded, or listed.** A `Map`/`Set` at module scope
+  lives for the session. Use `BoundedMap` (`src/lib/boundedMap.ts`): an entry
+  cap, a size budget, LRU, a memory probe, and cleared on logout unless
+  `keepOnLogout` (only for facts about public content, never decrypted data).
+  Otherwise add it to `scripts/memory/module-caches.json` saying what keeps it
+  small however long the app stays open; `moduleCaches.test.ts` fails on one
+  that is neither (`node scripts/memory/scan.mjs --missing` lists them).
+  Entries marked `unreviewed` predate the ledger: replace the note when you
+  read one.
+- **Bound by size, not only count, when values vary.** A wrap is ~1.5 KB in
+  chat and ~28 KB on an access plane (NIP-44 allows ~64 KB), so "4096 entries"
+  ranged from 6 MB to hundreds. Caches of wraps, seals or decoded content take
+  a `maxSize`.
+- **Don't keep a wrap once it is opened.** Hold the opening, or just the id
+  (`useChannelAccess`'s slimmed plane reads), not the ciphertext from every
+  relay that served it.
+- **A closure cached past its render is built outside the component.** V8 gives
+  all closures of one render a shared context, so a per-message function kept
+  in a ref or a query's options pins that render's whole timeline, once per
+  page loaded (`concordReactFn`, `replyParentsQuery`).
+- **A large component's callbacks use `useStableCallback`, not `useCallback`.**
+  Two memoized callbacks whose deps change on different renders each capture a
+  render holding the other's older one, and the chain reaches back through every
+  render (the composer kept every send's message maps this way). Effects that
+  must re-run on a change list the values, not the callback.
+- **An object URL is revoked when its cache drops it**, after a grace period
+  and never while a mounted component shows it (`useDecryptedImage`).
+- **Measure the floor, not the peak.** A leak is post-GC heap that rises per
+  repeated action. `npm run perf:profile -- --only leak` tours the app with the
+  heap/DOM/listener floor and the module-cache census per round, and diffs heap
+  snapshots (`scripts/heap-diff.mjs`). Fixed paths cost under ~15 KB per action;
+  the leaks fixed so far were 60–400 KB per action.
+
 ### The one Rust dependency
 
 Mini App multiplayer (`joinRealtimeChannel`) rides iroh-gossip, which lives in

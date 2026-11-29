@@ -32,6 +32,7 @@ import { finalizePowEvent } from "@/lib/pow";
 import { idIsHash, verifyEventOnce } from "@/lib/verifyCache";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { nowSecs } from "@/lib/relayClock";
+import { BoundedMap } from "@/lib/boundedMap";
 
 export class StreamError extends Error {
   constructor(
@@ -477,40 +478,27 @@ export async function openWrapsBatched(
 }
 
 /** Wraps already opened this session, by wrap id. Holds plaintext: cleared on logout. */
-const OPENED_WRAPS_MAX = 4096;
-/**
- * …and at most this many chars of rumor and seal content: each entry holds both,
- * and a plane delivery runs tens of KB, so the count alone allowed hundreds of MB.
- */
-const OPENED_WRAPS_MAX_CHARS = 16 * 1024 * 1024;
-const openedWraps = new Map<string, { streamPk: string; opened: OpenedWireEvent; chars: number }>();
-let openedWrapsChars = 0;
+// 4096 entries and 16 MB of rumor and seal content: each entry holds both, and a
+// plane delivery runs tens of KB, so a count alone allowed hundreds of MB.
+const openedWraps = new BoundedMap<string, { streamPk: string; opened: OpenedWireEvent }>({
+  name: "concord:openedWraps",
+  max: 4096,
+  maxSize: 16 * 1024 * 1024,
+  sizeOf: ({ opened }) => opened.content.length + opened.seal.content.length,
+  touchOnGet: false,
+});
 
 function rememberOpened(wrapId: string, streamPk: string, opened: OpenedWireEvent): void {
-  const prior = openedWraps.get(wrapId);
-  if (prior) {
-    openedWraps.delete(wrapId);
-    openedWrapsChars -= prior.chars;
-  }
-  const chars = opened.content.length + opened.seal.content.length;
-  openedWraps.set(wrapId, { streamPk, opened, chars });
-  openedWrapsChars += chars;
-  for (const [id, entry] of openedWraps) {
-    if (openedWraps.size <= OPENED_WRAPS_MAX && openedWrapsChars <= OPENED_WRAPS_MAX_CHARS) break;
-    if (id === wrapId) continue;
-    openedWraps.delete(id);
-    openedWrapsChars -= entry.chars;
-  }
+  openedWraps.set(wrapId, { streamPk, opened });
 }
 
 /** What the opened-wrap memo holds, for tests. */
 export function openedWrapsHeld(): { entries: number; chars: number } {
-  return { entries: openedWraps.size, chars: openedWrapsChars };
+  return { entries: openedWraps.size, chars: openedWraps.totalSize };
 }
 
 export function clearOpenedWrapMemory(): void {
   openedWraps.clear();
-  openedWrapsChars = 0;
 }
 
 /**
