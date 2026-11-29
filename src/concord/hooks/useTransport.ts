@@ -25,7 +25,7 @@ import { buildPollTags, parsePoll, tallyPollVotes, type PollTally, type PollVote
 import { zapRumorTags, type ZapTally } from "@/lib/zaps";
 import type { Channel, Community } from "@/concord/lib/types";
 
-import { sameReactionTallies, stableZapsFor, toChatMsg } from "@/components/chat/transport";
+import { sameReactionTallies, setCapped, stableZapsFor, toChatMsg } from "@/components/chat/transport";
 import type { ChatMsg, ChatTransport, MessageCalendar, MessagePoll, MessageReactions, OnchainZapAnnouncement, PollDraft, ReactInput, ReactionTally, ZapPayment } from "@/components/chat/transport";
 import { t } from "@/i18n";
 import { toast } from "@/hooks/useToast";
@@ -287,7 +287,7 @@ export function useTransport(
       let fn = reactCache.get(id);
       if (!fn) {
         fn = concordReactFn(reactDeps, id);
-        reactCache.set(id, fn);
+        setCapped(reactCache, id, fn);
       }
       return fn;
     };
@@ -297,7 +297,7 @@ export function useTransport(
       const hit = objCache.get(id);
       if (hit && sameReactionTallies(hit.tallies, tallies)) return hit;
       const value: MessageReactions = { tallies, react: reactFor(id) };
-      objCache.set(id, value);
+      setCapped(objCache, id, value);
       return value;
     };
   }, [talliesById]);

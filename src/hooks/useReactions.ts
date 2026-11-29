@@ -9,7 +9,7 @@ import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { recordAskedIds, useRefetchOnNewIds } from "@/hooks/useRefetchOnNewIds";
 import { KIND_DELETE, KIND_REACTION } from "@/lib/nip29";
 
-import type { MessageReactions } from "@/components/chat/transport";
+import { setCapped, type MessageReactions } from "@/components/chat/transport";
 import type { NostrFilter } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { nowSecs } from "@/lib/relayClock";
@@ -287,10 +287,11 @@ export function useGroupReactions(
       if (hit && hit.tallies === tallies) return hit.value;
       let fn = reactCache.current.get(id);
       if (!fn) {
-        reactCache.current.set(id, (fn = nip29ReactFn(queryClient, messagesKey, reactRef, id)));
+        fn = nip29ReactFn(queryClient, messagesKey, reactRef, id);
+        setCapped(reactCache.current, id, fn);
       }
       const value: MessageReactions = { tallies, react: fn };
-      objCache.current.set(id, { tallies, value });
+      setCapped(objCache.current, id, { tallies, value });
       return value;
     },
     // messagesKey's parts are covered by relayUrl/groupId at every caller.

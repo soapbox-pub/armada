@@ -84,8 +84,11 @@ const stampedGeneration = new Map<string, number>();
 
 let ctx: ProfileSyncContext | undefined;
 
-/** Durable per-pubkey freshness stamps in KV (purged with KV). */
-const stamps = new KvPrefixCache<number>({ prefix: "profile-fresh:" });
+/**
+ * Durable per-pubkey freshness stamps in KV (purged with KV). One per profile
+ * ever fetched, so capped: a dropped stamp only makes that profile due again.
+ */
+const stamps = new KvPrefixCache<number>({ prefix: "profile-fresh:", cap: { max: 10_000, rank: (at) => at } });
 
 /**
  * Declare these pubkeys' profiles wanted on screen; returns a release. The

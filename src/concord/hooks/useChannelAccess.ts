@@ -64,6 +64,34 @@ export const ACCESS_QUORUM_GRACE_MS = PLANE_PAGE_TIMEOUT_MS + 5_000;
 const ACCESS_FULL_READ_MS = 6 * 60 * 60_000;
 const ACCESS_OVERLAP_SECS = 3600;
 const planeReads = new Map<string, { fullAt: number; readAt: number; wraps: Map<string, NostrEvent> }>();
+/**
+ * Wraps {@link planeReads} holds across every plane (~1.5 KB each). Past it, the
+ * least recently read planes go, and simply read whole again when next asked for.
+ */
+export const PLANE_READS_MAX_WRAPS = 4096;
+
+/** Drop expired plane reads (a retired epoch's plane is never asked for again), then the oldest past the budget. */
+function prunePlaneReads(now: number, keep: string): void {
+  let total = 0;
+  for (const [key, read] of planeReads) {
+    if (key !== keep && now - read.fullAt >= ACCESS_FULL_READ_MS) planeReads.delete(key);
+    else total += read.wraps.size;
+  }
+  // Insertion order is read order: a read re-inserts its key last.
+  for (const [key, read] of planeReads) {
+    if (total <= PLANE_READS_MAX_WRAPS) break;
+    if (key === keep) continue;
+    planeReads.delete(key);
+    total -= read.wraps.size;
+  }
+}
+
+/** Planes {@link planeReads} holds and their wraps, for tests. */
+export function planeReadsHeld(): { planes: number; wraps: number } {
+  let wraps = 0;
+  for (const read of planeReads.values()) wraps += read.wraps.size;
+  return { planes: planeReads.size, wraps };
+}
 
 /**
  * Each wrap's opening by id, so a re-read reopens only what's new; `null` for one that
@@ -169,7 +197,9 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Nost
   const wraps = delta?.wraps ?? new Map<string, NostrEvent>();
   // A wrap already held keeps its object, and so its opening.
   for (const [id, e] of fresh) if (!wraps.has(id)) wraps.set(id, e);
+  planeReads.delete(key);
   planeReads.set(key, { fullAt: delta?.fullAt ?? now, readAt, wraps });
+  prunePlaneReads(now, key);
   return [...wraps.values()];
 }
 

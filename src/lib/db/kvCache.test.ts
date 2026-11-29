@@ -39,6 +39,34 @@ describe("KvPrefixCache", () => {
     expect(reloaded.get("room-a")).toEqual({ text: "hello" });
   });
 
+  it("keeps a capped prefix at its cap, dropping the lowest-ranked entries from memory and KV", async () => {
+    const { KvPrefixCache } = await freshModule();
+    const cache = new KvPrefixCache<number>({ prefix: "stamp:", cap: { max: 10, rank: (at) => at } });
+    await cache.ready();
+    // Within the tenth of slack nothing is pruned yet.
+    for (let i = 0; i < 11; i++) cache.set(`pk${i}`, 1_000 + i);
+    expect(cache.ids()).toHaveLength(11);
+    cache.set("pk11", 1_011);
+    expect(cache.ids().sort()).toEqual(Array.from({ length: 10 }, (_, i) => `pk${i + 2}`).sort());
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const reloaded = new KvPrefixCache<number>({ prefix: "stamp:" });
+    await reloaded.ready();
+    expect(reloaded.ids()).toHaveLength(10);
+    expect(reloaded.get("pk0")).toBeUndefined();
+  });
+
+  it("prunes a capped prefix that a reload finds past its cap", async () => {
+    const { KvPrefixCache } = await freshModule();
+    const unbounded = new KvPrefixCache<number>({ prefix: "stamp:" });
+    await unbounded.ready();
+    for (let i = 0; i < 30; i++) unbounded.set(`pk${i}`, i);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const capped = new KvPrefixCache<number>({ prefix: "stamp:", cap: { max: 10, rank: (at) => at } });
+    await capped.ready();
+    expect(capped.ids().sort()).toEqual(Array.from({ length: 10 }, (_, i) => `pk${i + 20}`).sort());
+  });
+
   it("lets a write during the warm win over what the warm reads", async () => {
     const { KvPrefixCache } = await freshModule();
     const seed = new KvPrefixCache<string>({ prefix: "draft:" });

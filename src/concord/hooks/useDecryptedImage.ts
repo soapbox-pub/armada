@@ -8,16 +8,54 @@ import { useMediaPolicy } from "@/hooks/useMediaPolicy";
 import type { MediaPolicy } from "@/lib/mediaPolicy";
 
 /**
- * Decrypt-once cache per (url, key, nonce); object URLs are never revoked,
- * so the cache is bounded.
+ * Decrypt-once cache per (url, key, nonce). Past {@link MAX_CACHED} the least
+ * recently used image nobody has mounted is dropped and its object URL revoked
+ * after a grace period: an object URL keeps its Blob alive until revoked.
  */
-
 const MAX_CACHED = 128;
+/** Long enough for a caller that resolved the URL to have loaded it (a notification icon). */
+const REVOKE_GRACE_MS = 30_000;
 const cache = new Map<string, Promise<string>>();
 const resolved = new Map<string, string>();
+/** Mounted hooks showing each image; one in use is never revoked. */
+const users = new Map<string, number>();
 
 function cacheKey(image: ImagePointer): string {
   return `${image.url}\n${image.key}\n${image.nonce}`;
+}
+
+/** Most recently used last, so eviction walks from the front. */
+function touch(ck: string, url: string): void {
+  resolved.delete(ck);
+  resolved.set(ck, url);
+}
+
+function evict(): void {
+  for (const [ck, url] of resolved) {
+    if (resolved.size <= MAX_CACHED) break;
+    if (users.get(ck)) continue;
+    resolved.delete(ck);
+    cache.delete(ck);
+    setTimeout(() => {
+      if (resolved.get(ck) !== url) URL.revokeObjectURL(url);
+    }, REVOKE_GRACE_MS);
+  }
+  // Failed or pending decrypts aren't in `resolved`; keep their map bounded too.
+  for (const ck of cache.keys()) {
+    if (cache.size <= MAX_CACHED * 2) break;
+    if (!resolved.has(ck)) cache.delete(ck);
+  }
+}
+
+function retain(ck: string): void {
+  users.set(ck, (users.get(ck) ?? 0) + 1);
+}
+
+function release(ck: string): void {
+  const n = (users.get(ck) ?? 1) - 1;
+  if (n > 0) users.set(ck, n);
+  else users.delete(ck);
+  evict();
 }
 
 /**
@@ -32,29 +70,43 @@ export function resolveDecryptedImage(
 ): Promise<string> {
   const ck = cacheKey(image);
   const ready = resolved.get(ck);
-  if (ready) return Promise.resolve(ready);
+  if (ready) {
+    touch(ck, ready);
+    return Promise.resolve(ready);
+  }
 
   let promise = cache.get(ck);
   if (!promise) {
-    promise = decryptImagePointer(image, undefined, servers, policy);
-    cache.set(ck, promise);
-    promise
+    const pending = decryptImagePointer(image, undefined, servers, policy);
+    promise = pending;
+    cache.set(ck, pending);
+    pending
       .then((u) => {
-        resolved.set(ck, u);
-        if (resolved.size > MAX_CACHED) {
-          const oldest = resolved.keys().next().value;
-          if (oldest !== undefined && oldest !== ck) resolved.delete(oldest);
+        // Cleared (logout) or superseded while decrypting: nobody will look this one up.
+        if (cache.get(ck) !== pending) {
+          setTimeout(() => URL.revokeObjectURL(u), REVOKE_GRACE_MS);
+          return;
         }
+        touch(ck, u);
+        evict();
       })
       .catch(() => {
-        if (cache.get(ck) === promise) cache.delete(ck);
+        if (cache.get(ck) === pending) cache.delete(ck);
       });
-    if (cache.size > MAX_CACHED) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined && oldest !== ck) cache.delete(oldest);
-    }
   }
   return promise;
+}
+
+/** Drop every decrypted image and revoke its object URL (logout: the previous account's plaintext). */
+export function clearDecryptedImages(): void {
+  for (const url of resolved.values()) URL.revokeObjectURL(url);
+  resolved.clear();
+  cache.clear();
+}
+
+/** Images held and in use, for tests. */
+export function decryptedImagesHeld(): { resolved: number; inUse: number } {
+  return { resolved: resolved.size, inUse: users.size };
 }
 
 /** Returns the decrypted object URL, or null while loading / on failure. */
@@ -74,10 +126,13 @@ export function useDecryptedImage(image: ImagePointer | undefined): string | nul
       return;
     }
     const ck = cacheKey(image);
+    // Held from mount, so an image this hook shows (or is about to) is never revoked under it.
+    retain(ck);
     const ready = resolved.get(ck);
     if (ready) {
+      touch(ck, ready);
       setSrc(ready);
-      return;
+      return () => release(ck);
     }
 
     let cancelled = false;
@@ -91,6 +146,7 @@ export function useDecryptedImage(image: ImagePointer | undefined): string | nul
       });
     return () => {
       cancelled = true;
+      release(ck);
     };
     // Server list and policy are read once per resolve, not re-applied to icons on screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -12,7 +12,7 @@ vi.mock("@/concord/lib/stream", async (orig) => {
   };
 });
 
-import { clearAccessPlaneMemory, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
+import { clearAccessPlaneMemory, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
 import { accessPlane } from "@/concord/lib/delivery";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { buildRumor, sealRumor, wrapSeal } from "@/concord/lib/stream";
@@ -120,6 +120,36 @@ describe("readAccessPlanes", () => {
     serve = [forged];
     await readAccessPlanes(nostr as never, community, [channel], signal);
     expect(opens.count).toBe(1);
+  });
+
+  it("holds no more wraps than its budget, and still answers with the whole planes", async () => {
+    const other = bytesToHex(randomBytes(32));
+    const otherPlane = accessPlane(community, Buffer.from(other, "hex"));
+    const spread = (ws: NostrEvent[]) => ws.map((w, i) => ({ ...w, created_at: 1_000 + (i % 1_500) }));
+    const events = [...spread(await wraps(2_000, 1_000)), ...spread(await wraps(2_000, 1_000, otherPlane))];
+    const nostr = { relay: () => relayOver(events, []) };
+    // One relay's copies stay under the budget, so it reads what an unbounded cache would.
+    const alone = await readAccessPlanes(nostr as never, { ...community, relays: ["wss://a.test"] } as Community, [channel, other], signal);
+    expect(planeReadsHeld().wraps).toBe(alone.length);
+    clearAccessPlaneMemory();
+    // Three relays' copies of both don't fit.
+    const got = await readAccessPlanes(nostr as never, community, [channel, other], signal);
+    expect(3 * alone.length).toBeGreaterThan(PLANE_READS_MAX_WRAPS);
+    expect(new Set(got.map((g) => g.opened.wrapId)).size).toBe(alone.length);
+    expect(planeReadsHeld().wraps).toBeLessThanOrEqual(PLANE_READS_MAX_WRAPS);
+  });
+
+  it("drops a plane's held wraps once its full read has expired", async () => {
+    const other = bytesToHex(randomBytes(32));
+    const otherPlane = accessPlane(community, Buffer.from(other, "hex"));
+    const events = [...(await wraps(3, 1_000)), ...(await wraps(2, 1_000, otherPlane))];
+    const nostr = { relay: () => relayOver(events, []) };
+    await readAccessPlanes(nostr as never, community, [channel], signal);
+    expect(planeReadsHeld().planes).toBe(3);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7 * 3_600_000);
+    await readAccessPlanes(nostr as never, community, [other], signal);
+    // Only the plane just read, once per relay.
+    expect(planeReadsHeld()).toEqual({ planes: 3, wraps: 6 });
   });
 
   it("throws when no relay answered, rather than reading the planes as empty", async () => {

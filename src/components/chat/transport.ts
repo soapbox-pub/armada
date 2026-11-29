@@ -119,6 +119,25 @@ export function stableZapsFor(
  * Content equality for tally lists, so transports (which rebuild all tallies on
  * any change) can hand unchanged rows the SAME object.
  */
+/** Per-message caches kept across renders; past this the oldest entries go. */
+export const PER_MESSAGE_CACHE_MAX = 4096;
+
+/**
+ * Set `id` in a per-message cache, dropping the oldest quarter once it passes
+ * {@link PER_MESSAGE_CACHE_MAX}: these outlive a channel switch, so they would
+ * otherwise hold an entry for every message ever shown. A dropped row is rebuilt
+ * on its next render.
+ */
+export function setCapped<V>(cache: Map<string, V>, id: string, value: V): void {
+  cache.set(id, value);
+  if (cache.size <= PER_MESSAGE_CACHE_MAX) return;
+  let drop = cache.size - (PER_MESSAGE_CACHE_MAX * 3) / 4;
+  for (const key of cache.keys()) {
+    if (drop-- <= 0) break;
+    cache.delete(key);
+  }
+}
+
 export function sameReactionTallies(a: readonly ReactionTally[], b: readonly ReactionTally[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;

@@ -4,6 +4,14 @@
  * paint decrypted rows on the first frame. Cleared on reload/logout.
  */
 const plaintextById = new Map<string, string>();
+/** Past this the oldest go; a miss decrypts again through the signer's cache. */
+const PLAINTEXT_MAX = 4096;
+
+function remember(id: string, plaintext: string): void {
+  plaintextById.delete(id);
+  plaintextById.set(id, plaintext);
+  if (plaintextById.size > PLAINTEXT_MAX) plaintextById.delete(plaintextById.keys().next().value!);
+}
 
 /** In-flight decrypts, so concurrent requests for one event share a decrypt. */
 const inflightById = new Map<string, Promise<string>>();
@@ -21,7 +29,7 @@ export function hasRenderedPlaintext(id: string): boolean {
 
 /** Seed the memo (e.g. for a message we just composed/sent). */
 export function setRenderedPlaintext(id: string, plaintext: string): void {
-  plaintextById.set(id, plaintext);
+  remember(id, plaintext);
 }
 
 /**
@@ -42,7 +50,7 @@ export async function decryptCached(
 
   const pending = decrypt(counterparty, event.content)
     .then((plaintext) => {
-      plaintextById.set(event.id, plaintext);
+      remember(event.id, plaintext);
       return plaintext;
     })
     .finally(() => {

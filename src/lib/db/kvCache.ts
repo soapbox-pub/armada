@@ -21,13 +21,20 @@ interface RegisteredCache {
 /** Every cache built, so a logout can drop what they hold in memory. */
 const registry = new Set<RegisteredCache>();
 
-export interface KvPrefixCacheOpts {
+export interface KvPrefixCacheOpts<T> {
   /** KV key prefix this cache owns. Entry keys are `prefix + id`. */
   prefix: string;
+  /**
+   * For a key space that grows with traffic: past `max` entries (plus a tenth,
+   * so not every write prunes) the lowest-`rank` ones are deleted, from memory
+   * and from KV, down to `max`.
+   */
+  cap?: { max: number; rank: (value: T) => number };
 }
 
 export class KvPrefixCache<T> {
   private readonly prefix: string;
+  private readonly cap: KvPrefixCacheOpts<T>["cap"];
   private readonly entries = new Map<string, T>();
   private readonly listeners = new Set<() => void>();
   private warming?: Promise<void>;
@@ -37,8 +44,9 @@ export class KvPrefixCache<T> {
   /** Whether the memory map has been filled from KV yet. */
   warmed = false;
 
-  constructor(opts: KvPrefixCacheOpts) {
+  constructor(opts: KvPrefixCacheOpts<T>) {
     this.prefix = opts.prefix;
+    this.cap = opts.cap;
     registry.add(this);
     registerMemoryProbe(`kv:${opts.prefix}`, () => this.entries.size);
   }
@@ -61,6 +69,19 @@ export class KvPrefixCache<T> {
     this.entries.set(id, value);
     this.notify();
     void getArmadaDB().kv.set(this.prefix + id, value).catch(() => undefined);
+    this.prune();
+  }
+
+  /** Enforce {@link KvPrefixCacheOpts.cap}. */
+  private prune(): void {
+    const cap = this.cap;
+    if (!cap || this.entries.size <= cap.max + Math.ceil(cap.max / 10)) return;
+    const ranked = [...this.entries].sort((a, b) => cap.rank(a[1]) - cap.rank(b[1]));
+    const { kv } = getArmadaDB();
+    for (const [id] of ranked.slice(0, this.entries.size - cap.max)) {
+      this.entries.delete(id);
+      void kv.delete(this.prefix + id).catch(() => undefined);
+    }
   }
 
   delete(id: string): void {
@@ -93,6 +114,7 @@ export class KvPrefixCache<T> {
     }
 
     this.warmed = true;
+    this.prune();
     this.notify();
   }
 

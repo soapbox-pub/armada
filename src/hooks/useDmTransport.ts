@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from "react";
 
-import { sameReactionTallies, toChatMsg } from "@/components/chat/transport";
+import { sameReactionTallies, setCapped, toChatMsg } from "@/components/chat/transport";
 import { KIND_DM, useDirectMessages } from "@/hooks/useDirectMessages";
 import { useDm17Thread } from "@/hooks/useDm17";
 import { useDmProtocolPref } from "@/hooks/useDmProtocolPref";
@@ -344,7 +344,7 @@ export function useDmTransport(
       let fn = reactCache.current.get(id);
       if (!fn) {
         fn = dmReactFn(reactDeps, id);
-        reactCache.current.set(id, fn);
+        setCapped(reactCache.current, id, fn);
       }
       return fn;
     };
@@ -353,7 +353,7 @@ export function useDmTransport(
       const hit = reactionCache.current.get(id);
       if (hit && sameReactionTallies(hit.tallies, tallies)) return hit;
       const value: MessageReactions = { tallies, react: reactFor(id) };
-      reactionCache.current.set(id, value);
+      setCapped(reactionCache.current, id, value);
       return value;
     };
   }, [talliesById]);

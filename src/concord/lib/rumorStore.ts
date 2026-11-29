@@ -97,6 +97,7 @@ export function clearRumorStoreMemory(): void {
   snapshotSets.clear();
   snapshotSetsReady.clear();
   pendingChat.clear();
+  firstSeenPending.clear();
 }
 
 /** The ArmadaDB tenant id holding a community's opened events. */
@@ -665,6 +666,8 @@ function notePresence(communityIdHex: string, rows: OpenedChat[]): void {
       firstSeenPending.set(key, pending);
     }
     const seen = pending.get(o.author);
+    // A channel never opened never drains: past the snapshot's own cap, a new author waits for the scan.
+    if (seen === undefined && pending.size >= FIRST_SEEN_MAX_AUTHORS) continue;
     if (seen === undefined || o.ms < seen) pending.set(o.author, o.ms);
   }
 }

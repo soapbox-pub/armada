@@ -69,6 +69,9 @@ import { useWireNip29Groups } from "@/wire/useWireNip29Groups";
 
 import type { NostrEvent, NostrMetadata } from "@nostrify/nostrify";
 
+/** Event keys the foreground notifier remembers having shown, to drop relay duplicates. */
+const NOTIFIED_EVENTS_MAX = 4096;
+
 /**
  * Client-side notifier while Armada is OPEN (web/desktop; native uses its service). Turns the
  * wire's unread/mention candidates into an OS Notification, an in-app sound and a tab marker.
@@ -941,7 +944,13 @@ export function useForegroundNotifications(): void {
           continue;
         }
         lastNotified.current.set(roomKey, cand.createdAt);
-        if (eventKey) notifiedEvents.current.add(eventKey);
+        if (eventKey) {
+          notifiedEvents.current.add(eventKey);
+          // Duplicates arrive together (one per relay); the oldest keys only grow the set.
+          if (notifiedEvents.current.size > NOTIFIED_EVENTS_MAX) {
+            notifiedEvents.current.delete(notifiedEvents.current.values().next().value!);
+          }
+        }
         // Lets a read clear the accumulated body.
         if (readKey) roomReadKeys.current.set(roomKey, readKey);
 
