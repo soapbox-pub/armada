@@ -4,6 +4,31 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.14] - 2026-11-29
+
+Older channel history keeps loading as you scroll up, including on new
+installs. Turning on approval to post keeps existing members posting and also
+holds back reactions and voice from new members. Logging in through Din or
+Tenna lets you pick the account there. Memory use no longer grows over a long
+session.
+
+### Added
+- Logging in through Din or Tenna lets you pick the account in the app, and signing out hands the account back
+- Approve everyone waiting in one step, and open a waiting or newly joined member's profile card from Manage community
+- A welcome channel suggestion and a warning when approval to post is on without one
+
+### Changed
+- Turning on approval to post keeps every current member posting, and also holds back reactions and voice from new members
+- A member's call tile shows both connection icons when they are reached over a voice server and peer to peer
+- Spam flood detection is faster and judges each burst of activity on its own
+
+### Fixed
+- Older channel history stopping after about a day when scrolling up, especially on new installs
+- Channel history skipping messages in busy moments
+- The timeline jumping when scrolling through history
+- Thread and forum post composers showing for members who can't post yet
+- Memory use growing over a long session
+
 ## [0.69.13] - 2026-11-25
 
 Voice channels can now call Vector users peer to peer, with cameras and screen
