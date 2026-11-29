@@ -73,6 +73,27 @@ export class LegacyFallbackRequired extends Error {
 
 
 /**
+ * A message's react fn, built OUTSIDE the hook: a closure made in a render shares
+ * that render's context, so a cached one would pin everything the render held.
+ */
+function dmReactFn(
+  deps: {
+    readonly current: {
+      dm17React: (targetId: string, targetKind: number, content: string, emojiUrl?: string) => void;
+      dm17RemoveReaction: (reactionRumorId: string) => void;
+      dm17KindById: ReadonlyMap<string, number>;
+    };
+  },
+  id: string,
+): (input: ReactInput) => void {
+  return (input) => {
+    const d = deps.current;
+    if (input.mineEventId) d.dm17RemoveReaction(input.mineEventId);
+    else d.dm17React(id, d.dm17KindById.get(id) ?? KIND_DM_CHAT, input.content, input.emojiUrl);
+  };
+}
+
+/**
  * {@link ChatTransport} for a DM thread, merging legacy kind-4 (NIP-04) with NIP-17 rumors
  * (kind 14/15 plus in-band reactions, deletes, edits). Groups are NIP-17 only.
  * Sends prefer NIP-17; kind-4 leaks metadata, so it's never used silently — `send` throws
@@ -322,11 +343,7 @@ export function useDmTransport(
     const reactFor = (id: string) => {
       let fn = reactCache.current.get(id);
       if (!fn) {
-        fn = (input: ReactInput) => {
-          const deps = reactDeps.current;
-          if (input.mineEventId) deps.dm17RemoveReaction(input.mineEventId);
-          else deps.dm17React(id, deps.dm17KindById.get(id) ?? KIND_DM_CHAT, input.content, input.emojiUrl);
-        };
+        fn = dmReactFn(reactDeps, id);
         reactCache.current.set(id, fn);
       }
       return fn;

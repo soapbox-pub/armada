@@ -60,6 +60,53 @@ export function openedToChatMsg(m: OpenedChat): ChatMsg {
   });
 }
 
+interface ConcordReactDeps {
+  send: ReturnType<typeof useSendMessage>["mutateAsync"];
+  queryClient: ReturnType<typeof useQueryClient>;
+  channelIdHex: string | null;
+  targetById: ReadonlyMap<string, { pubkey: string; kind: number }>;
+  canReact: boolean;
+}
+
+/**
+ * A message's react fn, built OUTSIDE the hook: a closure made in a render shares
+ * that render's context, so a cached one would pin the render's whole fold.
+ */
+function concordReactFn(deps: { readonly current: ConcordReactDeps }, id: string): (input: ReactInput) => void {
+  return (input: ReactInput) => {
+    const { send, queryClient, channelIdHex, targetById, canReact } = deps.current;
+    if (input.mineEventId) {
+      // Optimistic removal: mark deleted now and strip from the query cache.
+      markReactionDeleted(input.mineEventId);
+      queryClient.setQueryData<OpenedChat[]>(channelKey(channelIdHex), (old = []) =>
+        old.filter((m) => m.rumorId !== input.mineEventId),
+      );
+      // The kind-5 delete; the store's NIP-09 handling removes it durably.
+      void send({
+        content: "",
+        kind: KIND_DELETE,
+        target: input.mineEventId,
+        targetKind: KIND_REACTION,
+      }).catch(() => {});
+    } else {
+      // Readers wouldn't count it (CORD-04 §8).
+      if (!canReact) {
+        toast({ title: t({ id: "useTransport.reactDenied", defaultMessage: "You can't react in this channel" }), variant: "destructive" });
+        return;
+      }
+      const reacted = targetById.get(id);
+      void send({
+        content: input.content,
+        kind: KIND_REACTION,
+        target: id,
+        targetKind: reacted?.kind,
+        targetPubkey: reacted?.pubkey,
+        extraTags: customEmojiReactionTags(input.content, input.emojiUrl),
+      }).catch(() => {});
+    }
+  };
+}
+
 /**
  * A {@link ChatTransport} for one Concord channel, binding Concord to the same
  * chat components NIP-29 and DMs use.
@@ -239,38 +286,7 @@ export function useTransport(
     const reactFor = (id: string) => {
       let fn = reactCache.get(id);
       if (!fn) {
-        fn = (input: ReactInput) => {
-          const { send, queryClient, channelIdHex, targetById, canReact } = reactDeps.current;
-          if (input.mineEventId) {
-            // Optimistic removal: mark deleted now and strip from the query cache.
-            markReactionDeleted(input.mineEventId);
-            queryClient.setQueryData<OpenedChat[]>(channelKey(channelIdHex), (old = []) =>
-              old.filter((m) => m.rumorId !== input.mineEventId),
-            );
-            // The kind-5 delete; the store's NIP-09 handling removes it durably.
-            void send({
-              content: "",
-              kind: KIND_DELETE,
-              target: input.mineEventId,
-              targetKind: KIND_REACTION,
-            }).catch(() => {});
-          } else {
-            // Readers wouldn't count it (CORD-04 §8).
-            if (!canReact) {
-              toast({ title: t({ id: "useTransport.reactDenied", defaultMessage: "You can't react in this channel" }), variant: "destructive" });
-              return;
-            }
-            const reacted = targetById.get(id);
-            void send({
-              content: input.content,
-              kind: KIND_REACTION,
-              target: id,
-              targetKind: reacted?.kind,
-              targetPubkey: reacted?.pubkey,
-              extraTags: customEmojiReactionTags(input.content, input.emojiUrl),
-            }).catch(() => {});
-          }
-        };
+        fn = concordReactFn(reactDeps, id);
         reactCache.set(id, fn);
       }
       return fn;

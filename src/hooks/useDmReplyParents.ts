@@ -10,6 +10,19 @@ import type { OpenedDm } from "@/lib/nip17/protocol";
 
 const EMPTY = new Map<string, ChatMsg>();
 
+/**
+ * The query's closures, built OUTSIDE the hook: a closure made in a render shares
+ * that render's context, so every cached query would pin its messages and window.
+ */
+function dmReplyParentsQuery(self: string | undefined, conversation: string, peers: readonly string[], missing: string[]) {
+  return {
+    // Keep resolved parents painted while a grown window re-keys the read.
+    placeholderData: (prev: OpenedDm[] | undefined, prevQuery?: { queryKey: readonly unknown[] }) =>
+      prevQuery?.queryKey[2] === self && prevQuery?.queryKey[3] === conversation ? prev : undefined,
+    queryFn: ({ signal }: { signal: AbortSignal }) => queryDm17Messages(self!, peers, missing, { signal }),
+  };
+}
+
 /** Inline-reply parents in a NIP-17 conversation that fell outside the loaded window, read from the local store. */
 export function useDmReplyParents<M extends { id: string }>(
   conversation: string,
@@ -29,10 +42,9 @@ export function useDmReplyParents<M extends { id: string }>(
     queryKey: ["dm17", "reply-parents", self ?? null, conversation, missing.join(",")],
     enabled: Boolean(self && peers.length > 0 && missing.length > 0),
     staleTime: 30_000,
-    // Keep resolved parents painted while a grown window re-keys the read.
-    placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[2] === self && prevQuery?.queryKey[3] === conversation ? prev : undefined,
-    queryFn: ({ signal }) => queryDm17Messages(self!, peers, missing, { signal }),
+    // Every grown window is a new key; a superseded one is never read again.
+    gcTime: 30_000,
+    ...dmReplyParentsQuery(self, conversation, peers, missing),
   });
 
   return useMemo(() => {

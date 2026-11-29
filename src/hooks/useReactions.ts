@@ -1,5 +1,5 @@
 import { useNostr } from "@nostrify/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -287,15 +287,7 @@ export function useGroupReactions(
       if (hit && hit.tallies === tallies) return hit.value;
       let fn = reactCache.current.get(id);
       if (!fn) {
-        // Resolve the target from the messages cache lazily at click time.
-        const reactFn = (input: ReactInput) => {
-          const messages =
-            queryClient.getQueryData<NostrRumor[]>(messagesKey) ?? [];
-          const target = messages.find((m) => m.id === id);
-          if (!target) return;
-          reactRef.current({ target, ...input });
-        };
-        reactCache.current.set(id, (fn = reactFn));
+        reactCache.current.set(id, (fn = nip29ReactFn(queryClient, messagesKey, reactRef, id)));
       }
       const value: MessageReactions = { tallies, react: fn };
       objCache.current.set(id, { tallies, value });
@@ -307,6 +299,25 @@ export function useGroupReactions(
   );
 
   return { reactionsFor };
+}
+
+/**
+ * A message's react fn, built OUTSIDE the hook: a closure made in a render shares
+ * that render's context, so a cached one would pin everything the render held.
+ * Resolves the target from the messages cache lazily, at click time.
+ */
+function nip29ReactFn(
+  queryClient: QueryClient,
+  messagesKey: readonly unknown[],
+  reactRef: { readonly current: (input: { target: NostrRumor } & ReactInput) => void },
+  id: string,
+): (input: ReactInput) => void {
+  return (input) => {
+    const messages = queryClient.getQueryData<NostrRumor[]>(messagesKey) ?? [];
+    const target = messages.find((m) => m.id === id);
+    if (!target) return;
+    reactRef.current({ target, ...input });
+  };
 }
 
 function groupReactionsByTarget(reactions: NostrRumor[]): Map<string, NostrRumor[]> {

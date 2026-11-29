@@ -22,6 +22,19 @@ import type { Channel, Community } from "@/concord/lib/types";
 const EMPTY = new Map<string, ChatMsg>();
 
 /**
+ * The query's closures, built OUTSIDE the hook: a closure made in a render shares
+ * that render's context, so every cached query would pin its messages and window.
+ */
+function replyParentsQuery(communityIdHex: string | undefined, channelIdHex: string | undefined, missing: string[]) {
+  return {
+    // Keep resolved parents painted while a grown window re-keys the read.
+    placeholderData: (prev: OpenedChat[] | undefined, prevQuery?: { queryKey: readonly unknown[] }) =>
+      prevQuery?.queryKey[2] === communityIdHex && prevQuery?.queryKey[3] === channelIdHex ? prev : undefined,
+    queryFn: ({ signal }: { signal: AbortSignal }) => queryReplyParents(communityIdHex!, channelIdHex!, missing, { signal }),
+  };
+}
+
+/**
  * Inline-reply parents that fell outside the loaded window, read from the local
  * store. They bypass the timeline, so its drops are repeated here: the fold
  * (bans, author edits, deletes, the Channel's own rules), mutes, and
@@ -44,10 +57,9 @@ export function useConcordReplyParents(
     queryKey: ["concord", "reply-parents", communityIdHex ?? null, channelIdHex ?? null, missing.join(",")],
     enabled: Boolean(communityIdHex && channelIdHex && missing.length > 0),
     staleTime: 30_000,
-    // Keep resolved parents painted while a grown window re-keys the read.
-    placeholderData: (prev, prevQuery) =>
-      prevQuery?.queryKey[2] === communityIdHex && prevQuery?.queryKey[3] === channelIdHex ? prev : undefined,
-    queryFn: ({ signal }) => queryReplyParents(communityIdHex!, channelIdHex!, missing, { signal }),
+    // Every grown window is a new key; a superseded one is never read again.
+    gcTime: 30_000,
+    ...replyParentsQuery(communityIdHex, channelIdHex, missing),
   });
 
   const moderation = useChatModeration(community);
