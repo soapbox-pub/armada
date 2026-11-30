@@ -18,6 +18,9 @@
  *   slow.invalid   has everything, answers 3 s late
  *   flaky.invalid  has everything, answers every third REQ with CLOSED rate-limited
  *
+ * Each connection delivers at --bandwidth KB/s (1000), so a large read takes the
+ * time it would on a phone and a page can run past the app's own timeouts.
+ *
  * Each run is a fresh install: log in as a member, accept the invite, open #general.
  * Measured: when the composer first says the posting key is on its way and when it
  * unlocks (accuracy), then REQs and bytes the relays served per idle minute (cost).
@@ -53,6 +56,8 @@ const IDLE_SEC = Number(opt("idle", "120"));
 const MEMBERS = Number(opt("members", "60"));
 const CHANNELS = Number(opt("channels", "4"));
 const FLOOD = Number(opt("flood", "1000"));
+/** What each relay connection delivers, KB/s: traffic costs time, as it does on a phone. */
+const BANDWIDTH_KBPS = Number(opt("bandwidth", "1000"));
 const OUT = resolve(root, "perf-reports");
 const WORK = resolve(tmpdir(), "armada-release-gate");
 const RELAYS = ["wss://stale.invalid", "wss://slow.invalid", "wss://flaky.invalid"];
@@ -106,7 +111,7 @@ function serve(dir, port) {
 // ── The in-page relays ───────────────────────────────────────────────────────
 
 /** Installed before the app: every wss:// socket is answered here from `/__gate-world.json`. */
-function installGateRelays() {
+function installGateRelays({ bandwidthKBps }) {
   const Native = window.WebSocket;
   let db;
   const load = () =>
@@ -147,9 +152,13 @@ function installGateRelays() {
         t.events++;
         t.bytes += data.length;
       }
+      // One link per connection: each message waits for the ones before it, then its own bytes.
+      const now = performance.now();
+      const start = Math.max(now + (this.h === "slow" ? 3000 : 0), this.busyUntil ?? 0);
+      this.busyUntil = start + data.length / bandwidthKBps;
       setTimeout(() => {
         if (this.readyState === 1) this.emit(new MessageEvent("message", { data }));
-      }, this.h === "slow" ? 3000 : 0);
+      }, this.busyUntil - now);
     }
     send(raw) {
       let msg;
@@ -215,7 +224,7 @@ async function newPage(browser, origin, holder) {
   // Nothing leaves the machine: only the build's own origin is reachable.
   await context.route(/^https?:\/\//, (route) => (route.request().url().startsWith(origin) ? route.fallback() : route.abort()));
   await context.route("**/__gate-world.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(holder.world) }));
-  await context.addInitScript(installGateRelays);
+  await context.addInitScript(installGateRelays, { bandwidthKBps: BANDWIDTH_KBPS });
   const page = await context.newPage();
   return { context, page };
 }
