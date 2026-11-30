@@ -20,6 +20,8 @@ import { buildConcordCommentTags } from "@/concord/lib/chat";
 import { withChannelCategory } from "@/concord/lib/channelCategory";
 import { withChannelView } from "@/concord/lib/channelView";
 import { mintCommunity } from "@/concord/lib/community";
+import { accessPlane } from "@/concord/lib/delivery";
+import { buildBundleEvent, buildInviteUrl, type InviteBundle } from "@/concord/lib/invite";
 import { toJoinMaterial, communityListFoldKey, type CommunityList } from "@/concord/lib/communityList";
 import {
   buildChannelEdition,
@@ -118,8 +120,34 @@ export interface ManySeedResult {
   laterAtMs: number;
 }
 
+/** `scripts/release-gate.mjs`'s world, built at HEAD and served by its relays to any build. */
+export interface GateWorldPayload {
+  /** The owner: the page is logged in as them afterwards, to turn the approval gate on. */
+  ownerSk: string;
+  /** The member the gate measures, joining on a fresh install. */
+  memberSk: string;
+  /** Members besides the measured one, each with a Join and a post in #general. */
+  members: number;
+  channels: number;
+  relays: string[];
+  /** Origin the invite link is built on. */
+  base: string;
+  lines: string[];
+}
+
+export interface GateWorldResult {
+  communityId: string;
+  channelIds: string[];
+  /** Control, Guestbook and chat wraps, plus the invite bundle. */
+  events: NostrEvent[];
+  invitePath: string;
+  /** Each channel's access plane, for the harness to flood. */
+  planes: Array<{ pk: string; sk: string }>;
+}
+
 declare global {
   interface Window {
+    __armadaGateWorld?: (payload: GateWorldPayload) => Promise<GateWorldResult>;
     __armadaSeedConcordMany?: (payload: ManySeedPayload) => Promise<ManySeedResult>;
     __armadaSeedConcord?: (payload: ConcordSeedPayload) => Promise<ConcordSeedResult>;
     __armadaSeedConcordScript?: (payload: ScriptedSeedPayload) => Promise<ScriptedSeedResult>;
@@ -222,6 +250,98 @@ async function seed(p: ConcordSeedPayload): Promise<ConcordSeedResult> {
     communityId: community.idHex,
     channelIds: [...channelIds, ...(voiceId ? [voiceId] : [])].map(bytesToHex),
     ...(p.relayHistory ? { wraps } : {}),
+  };
+}
+
+/**
+ * A ranked community the owner holds on this device, its genesis, Guestbook and a post
+ * from every member also returned as relay events, and an invite link to it. The
+ * harness then turns approval on through the owner's real UI, so the writer epochs and
+ * their deliveries are minted by the production duties, not built here.
+ */
+async function gateWorld(p: GateWorldPayload): Promise<GateWorldResult> {
+  const ownerSk = hexToBytes(p.ownerSk);
+  const signerOf = (k: Uint8Array) => ({ signEvent: async (t: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(t, k) });
+  const pkOf = (k: Uint8Array) => finalizeEvent({ kind: 1, content: "", tags: [], created_at: 0 }, k).pubkey;
+  const owner = pkOf(ownerSk);
+  localStorage.setItem(`armada:relay-prompt-shown:${owner}`, "1");
+  const nowMs = Date.now() - 60_000;
+  const span = 30 * 24 * 3600 * 1000;
+
+  const { community, generalChannelId } = mintCommunity("Gate Harbor", owner, p.relays);
+  const control = currentControlWriteGroup(community);
+  const channelIds = [generalChannelId, ...Array.from({ length: p.channels - 1 }, () => random32())];
+  const genesis = [
+    buildMetadataEdition(community.id, { name: community.name, relays: community.relays }, { actorPubkey: owner, version: 1n }),
+    ...channelIds.map((id, i) => buildChannelEdition(id, { name: i === 0 ? "general" : `channel-${i}`, private: false }, { actorPubkey: owner, version: 1n })),
+    buildEditionRumor({
+      vsk: VSK_RANKED_ROLE,
+      entityId: everyoneLocator(community.id),
+      version: 1n,
+      content: everyoneToJSON(EVERYONE_DEFAULT, channelIds.map((id) => bytesToHex(id)).sort()),
+      actorPubkey: owner,
+      binding: editionBinding(community.id),
+    }),
+  ];
+  const events: NostrEvent[] = [];
+  const controlWraps = await Promise.all(genesis.map((r) => sealEdition(r, control, signerOf(ownerSk))));
+  await writeOpened(community.idHex, controlWraps.map((w) => openWrap(w, control)), "control", { refounded: false });
+  events.push(...controlWraps);
+
+  // Joins: the owner, the measured member, then the rest, each re-signed at its own time.
+  const group = currentGuestbookGroup(community);
+  const memberKeys = [hexToBytes(p.memberSk), ...Array.from({ length: p.members }, () => random32())];
+  const joins: NostrEvent[] = [];
+  for (const [i, k] of [ownerSk, ...memberKeys].entries()) {
+    const join = buildJoinRumor(pkOf(k), Math.floor(nowMs - span + (span * i) / (memberKeys.length + 1)));
+    const w = await sealGuestbook(join, group, signerOf(k));
+    joins.push(finalizeEvent({ kind: w.kind, content: w.content, tags: w.tags, created_at: join.created_at }, group.sk));
+  }
+  for (let i = 0; i < joins.length; i += 500) await writeOpened(community.idHex, openPlaneWraps(joins.slice(i, i + 500), [group]), "guestbook");
+  events.push(...joins);
+
+  // A recent post from every member in #general, so the gate's "who keeps posting" has seen them.
+  const channelIdHex = bytesToHex(generalChannelId);
+  const chat = channelGroupKey(community.root, generalChannelId, 0);
+  const posts: OpenedChat[] = [];
+  for (const [i, k] of memberKeys.entries()) {
+    const author = pkOf(k);
+    const ms = nowMs - 3600_000 + i * 1000;
+    const content = `${p.lines[i % p.lines.length]} (#gate-${i})`;
+    const rumor = buildRumor({ kind: 9, content, tags: channelBindingTags(channelIdHex, 0n), pubkey: author, ms });
+    posts.push({ rumorId: rumor.id, author, kind: 9, content, tags: rumor.tags, ms, createdAt: rumor.created_at, channelIdHex, epoch: 0n });
+    const w = await wrapSeal(await sealRumor(rumor, KIND_SEAL_ENCRYPTED, chat, signerOf(k)), chat);
+    events.push(finalizeEvent({ kind: w.kind, content: w.content, tags: w.tags, created_at: rumor.created_at }, chat.sk));
+  }
+  for (let i = 0; i < posts.length; i += 500) await writeRumors(community.idHex, posts.slice(i, i + 500));
+  await writeMembership(community, ownerSk, owner);
+
+  // The invite, as `useInvites` mints a link: no private Channels, the community's relays.
+  const bundle: InviteBundle = {
+    community_id: community.idHex,
+    owner: community.owner,
+    owner_salt: bytesToHex(community.ownerSalt),
+    community_root: bytesToHex(community.root),
+    root_epoch: Number(community.rootEpoch),
+    ...(community.controlPk ? { control_pk: community.controlPk } : {}),
+    channels: [],
+    relays: community.relays,
+    name: community.name,
+  };
+  const token = crypto.getRandomValues(new Uint8Array(16));
+  const linkSk = random32();
+  events.push(await buildBundleEvent(bundle, token, linkSk));
+  const invite = new URL(buildInviteUrl(p.base, pkOf(linkSk), token, community.relays));
+
+  return {
+    communityId: community.idHex,
+    channelIds: channelIds.map(bytesToHex),
+    events,
+    invitePath: invite.pathname + invite.hash,
+    planes: channelIds.map((id) => {
+      const plane = accessPlane(community, id);
+      return { pk: plane.pk, sk: bytesToHex(plane.sk) };
+    }),
   };
 }
 
@@ -520,6 +640,7 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
 }
 
 window.__armadaSeedConcord = seed;
+window.__armadaGateWorld = gateWorld;
 window.__armadaSeedConcordMany = seedMany;
 window.__armadaSeedConcordScript = seedScripted;
 window.__armadaConcordCoverage = concordCoverage;

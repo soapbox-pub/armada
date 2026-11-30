@@ -64,6 +64,26 @@ npm run test               # full client suite: tsc + eslint + vitest + build
   contain broken code. (AGENTS.md: verify the client `npm run test` passes
   before committing.)
 
+### Step 1b: Release Gate (accuracy AND cost against the last release)
+
+```bash
+npm run release:gate          # working tree vs the newest tag, ~30 min
+```
+
+A fresh install joining a large community whose owner just turned on approval
+(writer keys delivered by the real duties, access planes flooded, three relays
+that disagree: one stale, one slow, one rate-limiting), on this build and on the
+last release, alternately. It fails (exit 1) when the median of any metric is
+worse than the last release's: seconds until posting unlocks, REQs or KB per
+idle minute, MB to join. See `scripts/release-gate.mjs`.
+
+- **Do not release on a failed gate** without telling the user which metric
+  regressed and by how much (`perf-reports/release-gate.json`), and getting an
+  explicit go-ahead. A fix that buys memory or speed by losing accuracy, or the
+  reverse, is exactly what this exists to catch.
+- The gate is a desktop, headless measurement. It does not cover the Android
+  native bridge or a phone's heap; say so when reporting a pass.
+
 ### Step 2: Determine What Changed
 
 Make sure you ran `git fetch --tags origin` in Step 1 first, so the local tag

@@ -158,6 +158,27 @@ app's WebView on one (channel taps and revisits, per-component renders, and the
 restyle costs below). The profiling APK installs as
 `buzz.armada.app.profile`, beside the real app, never over it.
 
+### The release gate: accuracy and cost, against the last release
+
+`npm run release:gate` (`scripts/release-gate.mjs`, ~30 min) is a fresh install
+joining a large community whose owner just turned on approval through the real
+UI, so the writer keys are minted and delivered by the production duties. Every
+Channel's access plane carries a standing flood, and the relays disagree (one
+missed the owner's gate, one is 3 s slow, one rate-limits a REQ in three). It
+runs this build and the newest tag alternately and fails when the median of any
+metric is worse: seconds until posting unlocks, REQs and KB per idle minute, MB
+to join. The world is built by the working tree's seed page and served by
+in-page relays, so any build back to the Concord protocol can be measured
+against it.
+
+It exists because fixes kept trading one for the other unseen: a memory cap
+that turned every plane re-read into a full download and left members unable
+to post (v0.69.14), tested only for holding its cap. **A cache, a cap or a
+budget is tested for what it must not break** (the reads it saves, the answer it
+gives), not only for staying within itself. The release skill runs the gate
+before tagging. It is desktop and headless: the Android bridge and a phone's
+heap still need the phone harnesses.
+
 ### Performance rules that have regressed before
 
 Measure before and after with `npm run perf:profile` (web),
