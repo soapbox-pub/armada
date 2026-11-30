@@ -95,24 +95,48 @@ function slimPlaneReads(): void {
   }
 }
 /**
- * Wraps {@link planeReads} holds across every plane (~1.5 KB each). Past it, the
- * least recently read planes go, and simply read whole again when next asked for.
+ * Whole wraps {@link planeReads} holds across every plane (ciphertext, up to ~28 KB
+ * each); only a copy whose opening isn't memoized stays whole.
  */
 export const PLANE_READS_MAX_WRAPS = 4096;
+/**
+ * Entries held in all, slim ones included (~150 B each). A plane dropped here is read
+ * WHOLE again, every page off every relay, on each hook's next refetch: a cap a busy
+ * community passes turns every minute's re-read into a full download.
+ */
+export const PLANE_READS_MAX_HELD = 131_072;
 
-/** Drop expired plane reads (a retired epoch's plane is never asked for again), then the oldest past the budget. */
-function prunePlaneReads(now: number, keep: string): void {
-  let total = 0;
+function wholeIn(read: { wraps: Map<string, HeldWrap> }): number {
+  let whole = 0;
+  for (const wrap of read.wraps.values()) if (!isSlim(wrap)) whole++;
+  return whole;
+}
+
+/**
+ * Drop expired plane reads (a retired epoch's plane is never asked for again), then the
+ * oldest past either budget. Run after a read's wraps are slimmed, never between: fresh
+ * wraps are whole until opened, and would count a big community's planes out at once.
+ */
+function prunePlaneReads(now: number, keep: ReadonlySet<string>): void {
+  let held = 0;
+  let whole = 0;
   for (const [key, read] of planeReads) {
-    if (key !== keep && now - read.fullAt >= ACCESS_FULL_READ_MS) planeReads.delete(key);
-    else total += read.wraps.size;
+    if (!keep.has(key) && now - read.fullAt >= ACCESS_FULL_READ_MS) planeReads.delete(key);
+    else {
+      held += read.wraps.size;
+      whole += wholeIn(read);
+    }
   }
-  // Insertion order is read order: a read re-inserts its key last.
+  // Insertion order is read order: a read re-inserts its key last. The planes just read
+  // are spared the count cap; whole wraps (a flood of copies no memo covers) are memory,
+  // and spare only the last plane read.
+  const last = [...planeReads.keys()].at(-1);
   for (const [key, read] of planeReads) {
-    if (total <= PLANE_READS_MAX_WRAPS) break;
-    if (key === keep) continue;
+    if (held <= PLANE_READS_MAX_HELD && whole <= PLANE_READS_MAX_WRAPS) break;
+    if (key === last || (keep.has(key) && whole <= PLANE_READS_MAX_WRAPS)) continue;
     planeReads.delete(key);
-    total -= read.wraps.size;
+    held -= read.wraps.size;
+    whole -= wholeIn(read);
   }
 }
 
@@ -231,11 +255,13 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Held
   }
 
   const wraps = delta?.wraps ?? new Map<string, HeldWrap>();
-  // A wrap already held keeps its object, and so its opening.
-  for (const [id, e] of fresh) if (!wraps.has(id)) wraps.set(id, e);
+  // A wrap already held keeps its object, and so its opening; one opened before is held slim.
+  for (const [id, e] of fresh) {
+    if (wraps.has(id)) continue;
+    wraps.set(id, memoizedOpening(e) !== undefined ? { id, pubkey: e.pubkey, slim: true } : e);
+  }
   planeReads.delete(key);
   planeReads.set(key, { fullAt: delta?.fullAt ?? now, readAt, wraps });
-  prunePlaneReads(now, key);
   return [...wraps.values()];
 }
 
@@ -319,6 +345,7 @@ export async function readAccessPlanes(
     if (o) out.push({ channelIdHex: at.id, opened: { ...o } });
   });
   slimPlaneReads();
+  prunePlaneReads(Date.now(), new Set(community.relays.flatMap((url) => [...planes.keys()].map((pk) => `${url}|${pk}`))));
   return out;
 }
 
