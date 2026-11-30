@@ -4,6 +4,22 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.15] - 2026-11-30
+
+Your key to post in a large community now arrives within seconds of joining
+instead of minutes, and the app downloads far less to get it. Android no longer
+crashes when it holds a lot of message history, and typing stays smoother while
+messages are arriving.
+
+### Changed
+- Typing and scrolling stay smoother in busy channels while new messages arrive
+- Large communities download much less while you have them open
+
+### Fixed
+- Your key to post in a community taking minutes to arrive, or never arriving, after joining or reinstalling
+- The Android app crashing for people with a lot of message history
+- Muted people and custom profile fields breaking when another app had saved them in an unexpected format
+
 ## [0.69.14] - 2026-11-29
 
 Older channel history keeps loading as you scroll up, including on new
