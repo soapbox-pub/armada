@@ -161,7 +161,8 @@ vi.mock("@capacitor/core", () => ({
   registerPlugin: () => native.plugin,
 }));
 
-const { hasNativeArmadaDB, KV_CROSSING_CHARS, KV_CROSSING_OPS, NativeArmadaDB, READ_PAGE } = await import("./NativeArmadaDB");
+const { hasNativeArmadaDB, KV_CROSSING_CHARS, KV_CROSSING_OPS, KV_LIST_PAGE, NativeArmadaDB, READ_PAGE } = await import("./NativeArmadaDB");
+const { kvPages } = await import("./kvPages");
 const { SqliteArmadaDB } = await import("./SqliteArmadaDB");
 
 /** The whole driver contract, over Node's built-in SQLite. */
@@ -530,6 +531,31 @@ describe("NativeArmadaDB", () => {
     expect(native.kvBatches.flat().filter((op) => op.op === "get")).toHaveLength(1);
     expect(await Promise.all(reads)).toEqual(Array(100).fill(0));
     expect((await listed).length).toBe(KV_CROSSING_OPS * 2 + 5);
+  });
+
+  it("lists a prefix larger than a page a page per crossing, whole and in order", async () => {
+    const keys = Array.from({ length: 300 }, (_, i) => `big:${String(i).padStart(4, "0")}`);
+    await Promise.all(keys.map((k, i) => db.kv.set(k, i)));
+    native.kvBatches.length = 0;
+
+    const all = await db.kv.list<number>({ prefix: "big:" });
+    expect(all.map((e) => e.key)).toEqual(keys);
+    const lists = native.kvBatches.flat().filter((op) => op.op === "list");
+    expect(lists.length).toBe(Math.ceil(300 / KV_LIST_PAGE));
+    expect(lists.every((op) => (op as { limit?: number }).limit! <= KV_LIST_PAGE)).toBe(true);
+
+    expect((await db.kv.list<number>({ prefix: "big:" }, { reverse: true })).map((e) => e.key)).toEqual([...keys].reverse());
+    expect((await db.kv.list<number>({ prefix: "big:" }, { limit: 200 })).map((e) => e.key)).toEqual(keys.slice(0, 200));
+    expect((await db.kv.list<number>({ prefix: "big:", start: "big:0250" })).map((e) => e.key)).toEqual(keys.slice(250));
+  });
+
+  it("walks a prefix a page at a time", async () => {
+    const keys = Array.from({ length: 70 }, (_, i) => `walk:${String(i).padStart(3, "0")}`);
+    await Promise.all(keys.map((k) => db.kv.set(k, "v")));
+    const pages: string[][] = [];
+    for await (const page of kvPages(db.kv, "walk:", 32)) pages.push(page.map((e) => e.key));
+    expect(pages.map((p) => p.length)).toEqual([32, 32, 6]);
+    expect(pages.flat()).toEqual(keys);
   });
 
   it("closes a crossing once its writes pass the size cap", async () => {

@@ -435,6 +435,8 @@ function parseStored(value: string): unknown {
   }
 }
 
+/** Entries one `list` crossing returns; a longer scan pages. */
+export const KV_LIST_PAGE = 128;
 /** Distinct ops one `kvOps` crossing carries; repeated reads of a key don't count. */
 export const KV_CROSSING_OPS = 64;
 /** Value chars one crossing writes before the rest waits for the next. */
@@ -593,8 +595,35 @@ class NativeKV implements ArmadaKV {
   ): Promise<ArmadaKVEntry<T>[]> {
     // Resolved natively (Kotlin `KvRange`); resolved here only so an invalid
     // selector throws the same TypeError on every platform.
-    if (resolveKvRange(selector).empty) return [];
+    const range = resolveKvRange(selector);
+    if (range.empty) return [];
+    if (opts.limit !== undefined && opts.limit <= KV_LIST_PAGE) return this.listPage<T>(selector, opts);
+    // A prefix whose upper bound can't be spelled leaves the range unbounded above and
+    // the prefix to filter natively; explicit bounds can't say that, so it crosses whole.
+    if (range.prefix && range.upper === undefined) return this.listPage<T>(selector, opts);
 
+    // A page per crossing: the plugin builds each answer as one string, and a whole
+    // prefix of large values (the decrypt cache) ran it out of heap. Each next page
+    // starts past the last key in the direction of the scan.
+    const out: ArmadaKVEntry<T>[] = [];
+    let lower = range.lower;
+    let upper = range.upper;
+    for (;;) {
+      const want = opts.limit === undefined ? KV_LIST_PAGE : Math.min(KV_LIST_PAGE, opts.limit - out.length);
+      const page = await this.listPage<T>(
+        { ...(lower !== undefined ? { start: lower } : {}), ...(upper !== undefined ? { end: upper } : {}) },
+        { limit: want, ...(opts.reverse ? { reverse: true } : {}) },
+      );
+      out.push(...page);
+      if (page.length < want || (opts.limit !== undefined && out.length >= opts.limit)) return out;
+      const last = page[page.length - 1]!.key;
+      if (opts.reverse) upper = last;
+      else lower = `${last}\u0000`;
+    }
+  }
+
+  /** One `list` op in the ordered queue: one crossing. */
+  private listPage<T>(selector: ArmadaKVSelector, opts: ArmadaKVListOptions): Promise<ArmadaKVEntry<T>[]> {
     return perfTime(
       "kv.list",
       () =>

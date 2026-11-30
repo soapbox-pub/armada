@@ -6,6 +6,7 @@
 import { getEventHash } from "nostr-tools/pure";
 
 import { getArmadaDB } from "@/lib/db/armadaDB";
+import { kvPages } from "@/lib/db/kvPages";
 
 /** KV key for a derived cache id (the KV namespace is shared, so prefixed). */
 export const decryptCacheKey = (id: string): string => `decrypt:${id}`;
@@ -59,46 +60,62 @@ export async function forgetDecrypt(
 }
 
 /**
+ * The cache's entries, the in-memory ones first, then the stored ones a page at a
+ * time: the stored cache holds every plaintext ever decrypted, and listing it whole
+ * crashed the Android bridge (one native string past its heap) for heavy DM users.
+ */
+async function* decryptEntries(): AsyncGenerator<Array<[string, unknown]>> {
+  yield [...recentDecrypts];
+  const prefix = decryptCacheKey("");
+  try {
+    for await (const page of kvPages<unknown>(getArmadaDB().kv, prefix)) {
+      yield page.map(({ key, value }): [string, unknown] => [key.slice(prefix.length), value]);
+    }
+  } catch {
+    // An unreadable store leaves only what memory holds to forget.
+  }
+}
+
+function parsedEvent(text: unknown): Record<string, unknown> | undefined {
+  if (typeof text !== "string" || !text.startsWith("{")) return undefined;
+  try {
+    const value = JSON.parse(text) as unknown;
+    return value && typeof value === "object" ? value as Record<string, unknown> : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Forget every cached decrypt of a removed NIP-17 message: the rumor's own
  * plaintext (matched by its computed id, since a rumor may omit `id`) and the
  * seal plaintext that would decrypt it again. Kind 4 has one decrypt, which the
  * caller forgets with {@link forgetDecrypt}.
  */
 export async function forgetDecryptsOfRumor(pubkey: string, rumor: { id: string; pubkey: string }): Promise<void> {
-  const kv = getArmadaDB().kv;
-  const stored = await kv.list<unknown>({ prefix: decryptCacheKey("") }).catch(() => []);
-  const entries: Array<[string, unknown]> = [
-    ...recentDecrypts,
-    ...stored.map(({ key, value }): [string, unknown] => [key.slice(decryptCacheKey("").length), value]),
-  ];
-  const parsed = (text: unknown): Record<string, unknown> | undefined => {
-    if (typeof text !== "string" || !text.startsWith("{")) return undefined;
-    try {
-      const value = JSON.parse(text) as unknown;
-      return value && typeof value === "object" ? value as Record<string, unknown> : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-
   const doomed = new Set<string>();
-  for (const [id, text] of entries) {
-    if (typeof text !== "string" || !text.includes(rumor.pubkey)) continue;
-    const r = parsed(text);
-    if (!r || typeof r.kind !== "number" || typeof r.content !== "string" || !Array.isArray(r.tags)) continue;
-    if (typeof r.created_at !== "number" || typeof r.pubkey !== "string") continue;
-    const hash = getEventHash({ kind: r.kind, content: r.content, tags: r.tags as string[][], created_at: r.created_at, pubkey: r.pubkey });
-    if (hash === rumor.id) doomed.add(id);
+  for await (const entries of decryptEntries()) {
+    for (const [id, text] of entries) {
+      if (typeof text !== "string" || !text.includes(rumor.pubkey)) continue;
+      const r = parsedEvent(text);
+      if (!r || typeof r.kind !== "number" || typeof r.content !== "string" || !Array.isArray(r.tags)) continue;
+      if (typeof r.created_at !== "number" || typeof r.pubkey !== "string") continue;
+      const hash = getEventHash({ kind: r.kind, content: r.content, tags: r.tags as string[][], created_at: r.created_at, pubkey: r.pubkey });
+      if (hash === rumor.id) doomed.add(id);
+    }
   }
   if (doomed.size === 0) return;
-  // The seal whose decrypt is one of those: kind 13 from the rumor's author.
-  for (const [id, text] of entries) {
-    const seal = parsed(text);
-    if (seal?.kind !== 13 || typeof seal.pubkey !== "string" || typeof seal.content !== "string") continue;
-    if (doomed.has(await decryptCacheId("nip44", pubkey, seal.pubkey, seal.content))) doomed.add(id);
+  // The seal whose decrypt is one of those: kind 13 from the rumor's author. A second
+  // pass, since the seal may sit on an earlier page than the rumor it decrypts to.
+  const rumorIds = new Set(doomed);
+  for await (const entries of decryptEntries()) {
+    for (const [id, text] of entries) {
+      const seal = parsedEvent(text);
+      if (seal?.kind !== 13 || typeof seal.pubkey !== "string" || typeof seal.content !== "string") continue;
+      if (rumorIds.has(await decryptCacheId("nip44", pubkey, seal.pubkey, seal.content))) doomed.add(id);
+    }
   }
-  for (const id of doomed) recentDecrypts.delete(id);
-  await Promise.all([...doomed].map((id) => kv.delete(decryptCacheKey(id)).catch(() => undefined)));
+  await forgetIds(doomed);
 }
 
 /**
@@ -107,24 +124,20 @@ export async function forgetDecryptsOfRumor(pubkey: string, rumor: { id: string;
  * {@link forgetDecrypt}.
  */
 export async function forgetDecryptsByAuthor(author: string): Promise<void> {
-  const kv = getArmadaDB().kv;
-  const stored = await kv.list<unknown>({ prefix: decryptCacheKey("") }).catch(() => []);
-  const entries: Array<[string, unknown]> = [
-    ...recentDecrypts,
-    ...stored.map(({ key, value }): [string, unknown] => [key.slice(decryptCacheKey("").length), value]),
-  ];
   const doomed = new Set<string>();
-  for (const [id, text] of entries) {
-    if (typeof text !== "string" || !text.startsWith("{") || !text.includes(author)) continue;
-    try {
-      const value = JSON.parse(text) as { pubkey?: unknown } | null;
-      if (value?.pubkey === author) doomed.add(id);
-    } catch {
-      // Not an event.
+  for await (const entries of decryptEntries()) {
+    for (const [id, text] of entries) {
+      if (typeof text !== "string" || !text.startsWith("{") || !text.includes(author)) continue;
+      if (parsedEvent(text)?.pubkey === author) doomed.add(id);
     }
   }
-  for (const id of doomed) recentDecrypts.delete(id);
-  await Promise.all([...doomed].map((id) => kv.delete(decryptCacheKey(id)).catch(() => undefined)));
+  await forgetIds(doomed);
+}
+
+async function forgetIds(ids: ReadonlySet<string>): Promise<void> {
+  const kv = getArmadaDB().kv;
+  for (const id of ids) recentDecrypts.delete(id);
+  await Promise.all([...ids].map((id) => kv.delete(decryptCacheKey(id)).catch(() => undefined)));
 }
 
 /** Drop every in-memory decrypt (logout: see purgeClientStorage). */
