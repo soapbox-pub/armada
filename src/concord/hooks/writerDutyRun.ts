@@ -20,7 +20,7 @@ import { CHAT_ROW_KINDS, heldWriterPostSince, queryChannelRumors } from "@/conco
 import { writerJudge } from "@/concord/lib/channelJudges";
 import { sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";
-import { heldCertifier, heldLiveSecret, mintedSecrets, postableSince, storeOwnWriter } from "@/concord/lib/writerKeys";
+import { heldCertifier, heldLiveSecret, mintedSecrets, persistWriterKeys, postableSince, storeOwnWriter, writerKeysReady } from "@/concord/lib/writerKeys";
 import {
   laneKey,
   lanePeriod,
@@ -136,6 +136,8 @@ export async function runWriterDuty(env: WriterDutyEnv): Promise<void> {
   const { community, folded } = start;
   const nip44 = env.user.signer.nip44;
   if (!community || !folded?.rankedRoster || folded.incomplete.length > 0 || !nip44) return;
+  // Planned on held keys only once they're loaded: a cold read looks keyless and mints over them.
+  if (!(await writerKeysReady())) return;
   const me = env.user.pubkey;
   const members = new Set([...start.members].filter(([, m]) => m.state === "join").map(([pk]) => pk));
   const candidates = writerCandidates(env.accessCandidates(folded), folded.ownerHex, me);
@@ -485,6 +487,8 @@ async function mint(env: WriterDutyEnv, ch: string, cut: readonly string[]): Pro
     // …or this device's own last write did.
     if (!sameLedger(await heldFold(env, folded), folded, ch) || mustStop(env)) return false;
     if (built.own) storeOwnWriter(community.idHex, ch, built.epoch, built.own.secret, built.own.cert, built.own.scoped);
+    // On disk before the ledger names it: an edition whose secret a restart lost locks every writer out.
+    await persistWriterKeys(community.idHex, ch, built.epoch);
     // The ledger goes first, so a manager that sees it moved stands down; then every part of the mint.
     await publishEdition(env.nostr, community, env.user.signer, built.edition);
     return true;

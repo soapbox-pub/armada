@@ -43,9 +43,20 @@ const heldId = (communityIdHex: string, channelIdHex: string, epoch: number) => 
 /** Since when this device could post in a Channel without its key, kept across restarts (Vector `postable_since`). */
 const postable = new KvPrefixCache<number>({ prefix: "c2wpost:" });
 
-/** Warm the store; reads before it lands miss. */
-export function writerKeysReady(): Promise<void> {
-  return held.ready();
+/**
+ * Warm the store; reads before it lands miss. True once it holds what was stored: a
+ * write before that would replace a stored record with what a cold read saw.
+ */
+export async function writerKeysReady(): Promise<boolean> {
+  await Promise.all([held.ready(), postable.ready()]);
+  return held.warmed && postable.warmed;
+}
+
+/** Wait until KV holds this device's record for writer `epoch`: before a ledger edition names a secret only it holds. */
+export async function persistWriterKeys(communityIdHex: string, channelIdHex: string, epoch: number): Promise<void> {
+  const id = heldId(communityIdHex, channelIdHex, epoch);
+  const h = held.get(id);
+  if (h) await held.setDurable(id, h);
 }
 
 /** Drop every writer and certifier secret this device holds in a Community, once it leaves it (CORD-03 §1). */
@@ -330,6 +341,8 @@ export async function adoptWriterDeliveries(
   me: string,
   decrypt: (deliverer: string, wrapped: string) => Promise<string>,
 ): Promise<boolean> {
+  // Not before the store warms: a record written from a cold read would replace the stored one.
+  if (!(await writerKeysReady())) return false;
   const need = writerNeeds(control, communityId, channelIdHex, me);
   const ledger = control.writers?.get(channelIdHex);
   if (!need || !ledger) return false;

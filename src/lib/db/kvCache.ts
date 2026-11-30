@@ -72,6 +72,17 @@ export class KvPrefixCache<T> {
     this.prune();
   }
 
+  /**
+   * Write `id` and wait until KV holds it, for a value that must outlive a crash
+   * before anything else depends on it. Rejects when the write fails.
+   */
+  async setDurable(id: string, value: T): Promise<void> {
+    this.entries.set(id, value);
+    this.notify();
+    this.prune();
+    await getArmadaDB().kv.set(this.prefix + id, value);
+  }
+
   /** Enforce {@link KvPrefixCacheOpts.cap}. */
   private prune(): void {
     const cap = this.cap;

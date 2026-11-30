@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
-const h = vi.hoisted(() => ({ editions: [] as NostrRumor[], halted: false, rows: [] as unknown[], order: [] as string[] }));
+const h = vi.hoisted(() => ({ editions: [] as NostrRumor[], halted: false, rows: [] as unknown[], order: [] as string[], atLedger: undefined as (() => Promise<void>) | undefined }));
 vi.mock("@/concord/lib/rumorStore", async (orig) => ({
   ...(await orig<typeof import("@/concord/lib/rumorStore")>()),
   queryChannelRumors: async () => h.rows,
@@ -22,6 +22,7 @@ vi.mock("@/sync/syncManager", async (orig) => ({
 vi.mock("@/concord/hooks/useControlPlane", async (orig) => ({
   ...(await orig<typeof import("@/concord/hooks/useControlPlane")>()),
   publishEdition: async (_n: unknown, _c: unknown, _s: unknown, rumor: NostrRumor) => {
+    await h.atLedger?.();
     h.editions.push(rumor);
     h.order.push("ledger");
   },
@@ -36,8 +37,9 @@ const { foldControlState, openControlWraps } = await import("@/concord/lib/contr
 const { accessPlane, parseDelivery } = await import("@/concord/lib/delivery");
 const { controlGroupKey, hex32 } = await import("@/concord/lib/derive");
 const { openWrap } = await import("@/concord/lib/stream");
-const { heldLiveSecret, writerKeysReady } = await import("@/concord/lib/writerKeys");
+const { forgetWriterKeys, heldLiveSecret, writerKeysReady } = await import("@/concord/lib/writerKeys");
 const { parseLedger } = await import("@/concord/lib/writers");
+const { getArmadaDB } = await import("@/lib/db/armadaDB");
 const actors = (await import("@/concord/lib/fixtures/cord25/writer_duty.actors.json")).default;
 const fixture = (await import("@/concord/lib/fixtures/cord25/writer_duty.json")).default;
 
@@ -140,6 +142,37 @@ describe("running the writer duty as a member who manages nothing", () => {
       signal: new AbortController().signal,
     });
     expect(asked).toEqual([]);
+  });
+});
+
+describe("a mint and a restart", () => {
+  it("has the minted secret on disk before the ledger edition naming it goes out", async () => {
+    await writerKeysReady();
+    h.editions = [];
+    const { c, run } = setup();
+    await forgetWriterKeys(c.id);
+    const kv = getArmadaDB().kv;
+    const realSet = kv.set.bind(kv);
+    // A slow store: a write not waited for hasn't landed when the ledger is published.
+    const spy = vi.spyOn(kv, "set").mockImplementation(async (key, value) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return realSet(key, value);
+    });
+    let onDisk: Record<string, string> | undefined;
+    h.atLedger = async () => {
+      onDisk = (await kv.get<Record<string, string>>(`c2writer:${c.id}:${actors.general}:1`)) ?? undefined;
+    };
+    try {
+      await run();
+    } finally {
+      h.atLedger = undefined;
+      spy.mockRestore();
+    }
+    expect(h.editions).toHaveLength(1);
+    const spell = parseLedger(h.editions[0].content)!.entries[0].spell as { pk: string };
+    expect(onDisk?.minted).toMatch(/^[0-9a-f]{64}$/);
+    expect(onDisk?.secret).toBe(onDisk?.minted);
+    expect(heldLiveSecret(c.id, parseLedger(h.editions[0].content)!)?.pk).toBe(spell.pk);
   });
 });
 
