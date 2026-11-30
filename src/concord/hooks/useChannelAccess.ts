@@ -256,14 +256,17 @@ async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: 
 /**
  * Every delivery wrap on the access planes of `channelIds`, opened, each plane paged per
  * relay since any root holder can write a plane and bury one page (Vector
- * `fetch_plane_deliveries`). Throws when no relay read the planes: an unread plane is
- * not an empty one, and the duties deliver to whoever a read finds unserved.
+ * `fetch_plane_deliveries`). Throws when no majority read the planes: an unread plane is
+ * not an empty one, and the duties deliver to whoever a read finds unserved. `partial`
+ * is for a member collecting what was delivered to it: every delivery is checked on its
+ * own, so one relay's answer is enough, and only none throws (Vector `plane_wraps_paged`).
  */
 export async function readAccessPlanes(
   nostr: NPool,
   community: Community,
   channelIds: readonly string[],
   signal: AbortSignal,
+  opts?: { partial?: boolean },
 ): Promise<Array<{ channelIdHex: string; opened: OpenedEvent }>> {
   const planes = new Map(channelIds.map((id) => [accessPlane(community, hex32(id)).pk, { id, plane: accessPlane(community, hex32(id)) }]));
   const groups = [...planes.values()].map((p) => p.plane);
@@ -279,7 +282,8 @@ export async function readAccessPlanes(
   // The relay that answers first is often the one holding nothing: absence is only
   // evidence once a majority has read the planes to their end.
   const answered = results.filter((r) => r !== undefined).length;
-  if (planes.size > 0 && answered < majorityOf(community.relays.length)) {
+  const needed = opts?.partial ? 1 : majorityOf(community.relays.length);
+  if (planes.size > 0 && answered < needed) {
     throw new Error(`access planes read on ${answered} of ${community.relays.length} relay(s)`);
   }
   const out: Array<{ channelIdHex: string; opened: OpenedEvent }> = [];
@@ -354,7 +358,7 @@ export function useChannelAccess(community: Community | undefined): void {
     // Not paused in the background: Vector's member reads every 60 s whatever has focus.
     refetchInterval: 60_000,
     refetchIntervalInBackground: true,
-    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, owed, signal),
+    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, owed, signal, { partial: true }),
   });
   const refetch = useCoalescedRefetch(query.refetch);
 
@@ -511,7 +515,7 @@ export function useHistoryAccess(community: Community | undefined): void {
     staleTime: HISTORY_COLLECT_MS,
     refetchInterval: HISTORY_COLLECT_MS,
     refetchIntervalInBackground: false,
-    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, reads, signal),
+    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, reads, signal, { partial: true }),
   });
 
   // Holders send history behind the key, so it lands after the read the key started:
@@ -547,7 +551,7 @@ export function useHistoryAccess(community: Community | undefined): void {
     queryKey: ["concord", "history-gaps", community?.idHex ?? null, community?.rootEpoch.toString() ?? null, gapsKey],
     // Read only when the owed reread asks.
     enabled: false,
-    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, gaps, signal),
+    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, gaps, signal, { partial: true }),
   });
   const refetchGaps = useCoalescedRefetch(gapQuery.refetch);
   useOwedReread({

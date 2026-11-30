@@ -19,6 +19,7 @@ import { rereadOnBackoff } from "@/concord/lib/quorum";
 import type { Community } from "@/concord/lib/types";
 import { adoptWriterDeliveries, canPostIn, canReactIn, subscribeWriterKeys, writerKeysReady, writerNeeds } from "@/concord/lib/writerKeys";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { logSync } from "@/lib/syncLog";
 
 let warmedSig = 0;
 const bumpOnWarm = (l: () => void) => {
@@ -64,7 +65,11 @@ export function useWriterAccess(community: Community | undefined): void {
     staleTime: 15_000,
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
-    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, owed, signal),
+    queryFn: ({ signal }) =>
+      readAccessPlanes(nostr, community!, owed, signal, { partial: true }).catch((err: unknown) => {
+        logSync("writers", `${community!.idHex.slice(0, 8)}: reading owed writer keys failed: ${err instanceof Error ? err.message : String(err)}`);
+        throw err;
+      }),
   });
   const refetch = useCoalescedRefetch(query.refetch);
   const planePks = useMemo(
@@ -106,12 +111,15 @@ export function useWriterAccess(community: Community | undefined): void {
       else byChannel.set(channelIdHex, [d]);
     }
     void (async () => {
-      for (const [channelIdHex, deliveries] of byChannel) {
-        await adoptWriterDeliveries(deliveries, folded, community.id, channelIdHex, me, (pk, wrapped) => nip44.decrypt(pk, wrapped)).catch(() => false);
+      for (const { id: channelIdHex, need } of needs) {
+        const deliveries = byChannel.get(channelIdHex) ?? [];
+        const took = await adoptWriterDeliveries(deliveries, folded, community.id, channelIdHex, me, (pk, wrapped) => nip44.decrypt(pk, wrapped)).catch(() => false);
+        // Only while the key itself is owed: a manager may lack the certifier for good.
+        if (need.key) logSync("writers", `${community.idHex.slice(0, 8)} #${channelIdHex.slice(0, 8)}: writer key e${need.epoch} owed; ${deliveries.length} delivery(ies) read, ${took ? "took what was mine" : "none usable for me yet"}`);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [community?.idHex, folded, me, query.data]);
+  }, [community?.idHex, folded, me, query.data, owedKey]);
 }
 
 /** Whether this member may post in the Channel now (Vector `can_post`), re-read as writer keys land. */

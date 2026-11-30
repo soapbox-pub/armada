@@ -185,6 +185,15 @@ describe("readAccessPlanes", () => {
     await expect(readAccessPlanes(nostr as never, community, [channel], signal)).rejects.toThrow(/1 of 3/);
   });
 
+  it("hands a member what a minority of relays served, and still throws when none answered", async () => {
+    const plane = await wraps(2, 1_000);
+    const fails = { query: async () => Promise.reject(new Error("timeout")) };
+    const minority = { relay: (url: string) => (url === "wss://a.test" ? relayOver(plane, []) : fails) };
+    expect(await readAccessPlanes(minority as never, community, [channel], signal, { partial: true })).toHaveLength(2);
+    clearAccessPlaneMemory();
+    await expect(readAccessPlanes({ relay: () => fails } as never, community, [channel], signal, { partial: true })).rejects.toThrow(/0 of 3/);
+  });
+
   it("reads again only what is new, and still answers with the whole plane", async () => {
     const now = Math.floor(Date.now() / 1000);
     const plane = await wraps(5, now - 86_400);
