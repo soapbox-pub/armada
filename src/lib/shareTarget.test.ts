@@ -10,6 +10,7 @@ import {
   discardShare,
   onShareStashChanged,
   pendingSharePreview,
+  shareMonogram,
   shortcutShareRoute,
   stashShare,
   type SharePayload,
@@ -157,5 +158,23 @@ describe("shortcutShareRoute", () => {
 
     expect(shortcutShareRoute(`/dm/${peer}`)).toBe(`/dm/${nip19.npubEncode(peer)}`);
     expect(shortcutShareRoute(`/dm/${peer}`)).toBe(chatRoute({ kind: "dm", peer }));
+  });
+});
+
+describe("shareMonogram", () => {
+  it("is a person's first letter", () => {
+    expect(shareMonogram("alice", "person")).toBe("A");
+    expect(shareMonogram("  émile", "person")).toBe("É");
+    expect(shareMonogram("", "person")).toBe("?");
+  });
+
+  it("is a room's first two letters, from the community half of its label", () => {
+    expect(shareMonogram("Soapbox #armada", "room")).toBe("SO");
+    expect(shareMonogram("general chat", "room")).toBe("GE");
+  });
+
+  it("is a hash for a channel with no community name", () => {
+    expect(shareMonogram("#armada", "room")).toBe("#");
+    expect(shareMonogram("", "room")).toBe("#");
   });
 });

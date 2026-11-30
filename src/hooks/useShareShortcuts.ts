@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
+import { readIconThumb } from "@/concord/lib/iconThumbs";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDm17Conversations } from "@/hooks/useDm17";
 import { useEventStore } from "@/hooks/useEventStore";
@@ -12,6 +13,7 @@ import {
   hasShareTarget,
   maxShareShortcuts,
   ShareTarget,
+  shareMonogram,
   type ShareShortcutItem,
 } from "@/lib/shareTarget";
 import { sentRooms, subscribeSentRooms, warmSentRooms } from "@/lib/shareTargets";
@@ -19,6 +21,15 @@ import { sentRooms, subscribeSentRooms, warmSentRooms } from "@/lib/shareTargets
 import type { Dm17Conversation } from "@/hooks/useDm17";
 import { plainProfilePicture } from "@/lib/profileImeta";
 import type { NostrMetadata } from "@nostrify/nostrify";
+
+/**
+ * A Concord channel's community icon, as the rail's decrypted thumbnail (a data: URL):
+ * the image at its URL is encrypted, so it can't be handed over to be fetched.
+ */
+function concordIconThumb(route: string): string | undefined {
+  const parsed = parseChatRoute(route);
+  return parsed?.kind === "concord" ? readIconThumb(parsed.communityId)?.url : undefined;
+}
 
 /** Keep it off the boot path. */
 const PUBLISH_DELAY_MS = 5000;
@@ -39,7 +50,8 @@ interface Candidate {
  * Android Direct Share suggestions, ranked by newest OUTGOING message across DMs, Concord and
  * NIP-29. The single writer of the set; the notification service must not publish these.
  * Sources: `Dm17Conversation.mineAt` and the local `shareTargets` ledger (newer wins). Avatars are
- * fetched natively (`ShareTargetPlugin.fetchIcon`) to avoid CORS.
+ * fetched natively (`ShareTargetPlugin.fetchIcon`) to avoid CORS; one with none gets the
+ * app's round monogram there.
  */
 export function useShareShortcuts(): void {
   const { user } = useCurrentUser();
@@ -130,13 +142,15 @@ export function useShareShortcuts(): void {
         // getDisplayName's chain without its "Anonymous" fallback, which the npub replaces.
         // Anyone's kind 0: only a string name can be a native shortcut label.
         const text = (v: unknown) => (typeof v === "string" ? v : undefined);
-        const label =
-          text(metadata?.name) || text(metadata?.display_name) || `${nip19.npubEncode(c.peer).slice(0, 12)}…`;
+        const name = text(metadata?.name) || text(metadata?.display_name);
+        const label = name || `${nip19.npubEncode(c.peer).slice(0, 12)}…`;
         const iconUrl = mediaSrc(metadata?.picture, mediaPolicyRef.current);
-        shortcuts.push({ id: c.id, label, ...(iconUrl ? { iconUrl } : {}) });
+        const monogram = name ? shareMonogram(name, "person") : "?";
+        shortcuts.push({ id: c.id, label, monogram, ...(iconUrl ? { iconUrl } : {}) });
       } else if (c.label) {
-        const iconUrl = mediaSrc(c.iconUrl, mediaPolicyRef.current);
-        shortcuts.push({ id: c.id, label: c.label, ...(iconUrl ? { iconUrl } : {}) });
+        const iconUrl = mediaSrc(c.iconUrl ?? concordIconThumb(c.id), mediaPolicyRef.current);
+        const monogram = shareMonogram(c.label, "room");
+        shortcuts.push({ id: c.id, label: c.label, monogram, ...(iconUrl ? { iconUrl } : {}) });
       }
     }
     if (shortcuts.length > 0) await ShareTarget.publishShortcuts({ shortcuts });

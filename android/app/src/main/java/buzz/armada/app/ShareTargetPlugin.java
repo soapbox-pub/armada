@@ -218,9 +218,10 @@ public class ShareTargetPlugin extends Plugin {
 
     /**
      * Publish the ranked Direct Share conversation suggestions, replacing the
-     * previous set. Input: {shortcuts: [{id, label, iconUrl?}]} in rank order
-     * (best first). The id is the conversation's in-app route; iconUrl is the
-     * avatar to fetch — fetched HERE (native, like the notification service's
+     * previous set. Input: {shortcuts: [{id, label, iconUrl?, monogram?}]} in rank
+     * order (best first). The id is the conversation's in-app route; monogram is
+     * the initials drawn when there is no icon; iconUrl is the avatar to fetch
+     * (or an inline data: image) — fetched HERE (native, like the notification service's
      * avatar fetches) because a WebView fetch of an arbitrary avatar host dies
      * on CORS.
      *
@@ -256,10 +257,10 @@ public class ShareTargetPlugin extends Plugin {
                         .setCategories(new HashSet<>(Arrays.asList(
                                 CATEGORY_CONVERSATION, CATEGORY_SHARE_TARGET)));
                 String iconUrl = item.getString("iconUrl");
-                if (iconUrl != null && !iconUrl.isEmpty()) {
-                    IconCompat icon = fetchIcon(iconUrl);
-                    if (icon != null) sb.setIcon(icon);
-                }
+                IconCompat icon = iconUrl != null && !iconUrl.isEmpty() ? fetchIcon(iconUrl) : null;
+                // A share sheet paints an icon-less target as a blank disc.
+                if (icon == null) icon = monogramIcon(item.getString("monogram"));
+                sb.setIcon(icon);
                 ShortcutManagerCompat.pushDynamicShortcut(getContext(), sb.build());
                 keep.add(id);
                 published++;
@@ -354,9 +355,58 @@ public class ShareTargetPlugin extends Plugin {
         return new File(iconDir(), hex + ".png");
     }
 
+    /** An http(s) avatar's bytes, or null past {@link #ICON_MAX_BYTES}. */
+    private static byte[] download(String url) throws java.io.IOException {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
+        java.net.HttpURLConnection conn =
+                (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(5000);
+        conn.setInstanceFollowRedirects(true);
+        try (InputStream in = conn.getInputStream();
+             java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream()) {
+            byte[] chunk = new byte[16 * 1024];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                if (buf.size() + n > ICON_MAX_BYTES) return null;
+                buf.write(chunk, 0, n);
+            }
+            return buf.toByteArray();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /** The app's round placeholder for a target with no picture. */
+    private IconCompat monogramIcon(String initials) {
+        String key = "mono:" + Monogram.normalize(initials);
+        IconCompat cached = iconCache.get(key);
+        if (cached != null) return cached;
+        IconCompat icon = IconCompat.createWithBitmap(Monogram.draw(initials, ICON_PX));
+        iconCache.put(key, icon);
+        return icon;
+    }
+
     /**
-     * Fetch + downscale + circle-crop an avatar into a shortcut icon.
-     * Best-effort: null on any failure, and the shortcut ships icon-less.
+     * An inline {@code data:} image's bytes, else null. A Concord community's
+     * icon is encrypted at its URL, so JS hands over its decrypted thumbnail.
+     */
+    static byte[] inlineImageBytes(String url) {
+        if (url == null || !url.startsWith("data:image/")) return null;
+        int comma = url.indexOf(',');
+        if (comma < 0 || !url.substring(0, comma).endsWith(";base64")) return null;
+        // Base64 is 4 chars per 3 bytes.
+        if ((long) (url.length() - comma) * 3 / 4 > ICON_MAX_BYTES) return null;
+        try {
+            return android.util.Base64.decode(url.substring(comma + 1), android.util.Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Fetch (or decode an inline {@code data:} image) + downscale + circle-crop
+     * an avatar into a shortcut icon. Best-effort: null on any failure.
      */
     private IconCompat fetchIcon(String url) {
         IconCompat cached = iconCache.get(url);
@@ -369,24 +419,9 @@ public class ShareTargetPlugin extends Plugin {
                 iconCache.put(url, icon);
                 return icon;
             }
-            java.net.HttpURLConnection conn =
-                    (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
-            conn.setInstanceFollowRedirects(true);
-            byte[] data;
-            try (InputStream in = conn.getInputStream();
-                 java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream()) {
-                byte[] chunk = new byte[16 * 1024];
-                int n;
-                while ((n = in.read(chunk)) > 0) {
-                    if (buf.size() + n > ICON_MAX_BYTES) return null;
-                    buf.write(chunk, 0, n);
-                }
-                data = buf.toByteArray();
-            } finally {
-                conn.disconnect();
-            }
+            byte[] data = inlineImageBytes(url);
+            if (data == null) data = download(url);
+            if (data == null) return null;
             Bitmap src = BitmapFactory.decodeByteArray(data, 0, data.length);
             if (src == null) return null;
             Bitmap out = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);

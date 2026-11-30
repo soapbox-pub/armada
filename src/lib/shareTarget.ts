@@ -37,6 +37,19 @@ export interface ShareShortcutItem {
   id: string;
   label: string;
   iconUrl?: string;
+  /** Initials drawn on the app's round placeholder when there is no icon. */
+  monogram?: string;
+}
+
+/**
+ * The placeholder initials for a share target, as the app draws them: a person's first
+ * letter, or a room's first two (from the community name of a "Community #channel" label).
+ */
+export function shareMonogram(label: string, kind: "person" | "room"): string {
+  const name = kind === "room" && !label.startsWith("#") ? label.split(" #")[0] : label;
+  const chars = [...name.trim()];
+  if (kind === "person") return chars[0]?.toUpperCase() ?? "?";
+  return name.startsWith("#") || chars.length === 0 ? "#" : chars.slice(0, 2).join("").toUpperCase();
 }
 
 /** One row of {@link dumpShareShortcuts}. */
