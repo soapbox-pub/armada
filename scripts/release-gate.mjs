@@ -56,6 +56,8 @@ const IDLE_SEC = Number(opt("idle", "120"));
 const MEMBERS = Number(opt("members", "60"));
 const CHANNELS = Number(opt("channels", "4"));
 const FLOOD = Number(opt("flood", "1000"));
+/** Each flood wrap's payload, KB: a real plane delivery runs tens of KB. */
+const FLOOD_KB = Number(opt("flood-kb", "20"));
 /** What each relay connection delivers, KB/s: traffic costs time, as it does on a phone. */
 const BANDWIDTH_KBPS = Number(opt("bandwidth", "1000"));
 const OUT = resolve(root, "perf-reports");
@@ -115,8 +117,10 @@ function installGateRelays({ bandwidthKBps }) {
   const Native = window.WebSocket;
   let db;
   const load = () =>
-    (db ??= fetch("/__gate-world.json").then((r) => r.json()).then((w) => ({ events: w.events, notOnStale: new Set(w.notOnStale) })));
-  const stats = (window.__gateStats = { byHost: {}, published: [] });
+    (db ??= fetch("/__gate-world.json").then((r) => r.json()).then((w) => ({ events: w.events, notOnStale: new Set(w.notOnStale), pool: w.pool ?? [] })));
+  /** A pooled payload's event as sent: its real content. */
+  const expand = (e, pool) => (typeof e.content === "string" && e.content.startsWith("\u0000pool:") ? { ...e, content: pool[Number(e.content.slice(6))] } : e);
+  const stats = (window.__gateStats = { byHost: {}, byAuthor: {}, published: [] });
   const host = (url) => new URL(url).hostname.split(".")[0];
   const tally = (h) => (stats.byHost[h] ??= { reqs: 0, closed: 0, events: 0, bytes: 0 });
   const matches = (e, f) =>
@@ -151,6 +155,8 @@ function installGateRelays({ bandwidthKBps }) {
         const t = tally(this.h);
         t.events++;
         t.bytes += data.length;
+        const a = msg[2]?.pubkey;
+        if (a) stats.byAuthor[a] = (stats.byAuthor[a] ?? 0) + data.length;
       }
       // One link per connection: each message waits for the ones before it, then its own bytes.
       const now = performance.now();
@@ -184,7 +190,7 @@ function installGateRelays({ bandwidthKBps }) {
             if (f.limit !== undefined) evs = evs.slice(0, f.limit);
             for (const e of evs) out.set(e.id, e);
           }
-          for (const e of out.values()) this.reply(["EVENT", sub, e]);
+          for (const e of out.values()) this.reply(["EVENT", sub, expand(e, d.pool)]);
           this.reply(["EOSE", sub]);
         });
       } else if (msg[0] === "EVENT") {
@@ -254,6 +260,13 @@ const until = async (fn, ms, step = 500) => {
 
 // ── The world ────────────────────────────────────────────────────────────────
 
+/** `n` random bytes (getRandomValues caps one call at 64 KB). */
+function randomBytesOf(n) {
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i += 65_536) crypto.getRandomValues(out.subarray(i, Math.min(n, i + 65_536)));
+  return out;
+}
+
 async function buildWorld(browser, origin) {
   const ownerSk = generateSecretKey();
   const memberSk = generateSecretKey();
@@ -313,20 +326,25 @@ async function buildWorld(browser, origin) {
   // A standing flood on every Channel's access plane, from the two days before: a whole
   // read pages through it, a read of what's new never sees it. (Future-dated junk would
   // land in every incremental read's window, which no relay serves.)
+  // Signed over one of a few shared payloads, and carried as a reference to it: the page
+  // expands it only as it sends, so the wire is real and the renderer holds a few.
+  const pool = Array.from({ length: 8 }, () => Buffer.from(randomBytesOf(FLOOD_KB * 1024)).toString("base64"));
   const flood = [];
   for (const plane of seeded.planes) {
     const sk = Uint8Array.from(Buffer.from(plane.sk, "hex"));
     for (let i = 0; i < FLOOD; i++) {
-      const content = Buffer.from(crypto.getRandomValues(new Uint8Array(2200))).toString("base64");
-      flood.push(finalizeEvent({ kind: 1059, content, tags: [["p", getPublicKey(generateSecretKey())]], created_at: gateAt - 2 * 86_400 + Math.floor((i * 2 * 86_400) / FLOOD) }, sk));
+      const k = i % pool.length;
+      const e = finalizeEvent({ kind: 1059, content: pool[k], tags: [["p", getPublicKey(generateSecretKey())]], created_at: gateAt - 2 * 86_400 + Math.floor((i * 2 * 86_400) / FLOOD) }, sk);
+      flood.push({ ...e, content: `\u0000pool:${k}` });
     }
   }
   return {
-    world: { events: [...seeded.events, ...published, ...flood], notOnStale: published.map((e) => e.id) },
+    world: { events: [...seeded.events, ...published, ...flood], notOnStale: published.map((e) => e.id), pool },
     memberSk: hex(memberSk),
     communityId: seeded.communityId,
     generalId: seeded.channelIds[0],
     invitePath: seeded.invitePath,
+    planes: seeded.planes.map((p) => p.pk),
   };
 }
 
@@ -362,9 +380,19 @@ async function run(browser, origin, w, label) {
   }, WINDOW_SEC * 1000);
   const joined = await page.evaluate(() => window.__gateStats.byHost);
 
-  await page.evaluate(() => (window.__gateStats.byHost = {}));
+  await page.evaluate(() => {
+    window.__gateStats.byHost = {};
+    window.__gateStats.byAuthor = {};
+  });
   await page.waitForTimeout(IDLE_SEC * 1000);
   const idle = await page.evaluate(() => window.__gateStats.byHost);
+  const byAuthor = await page.evaluate(() => window.__gateStats.byAuthor);
+  // What the idle bytes were: each access plane by Channel, anything else by author.
+  const planeOf = new Map(w.planes.map((pk, i) => [pk, `plane ${i}`]));
+  const idleByAuthor = Object.entries(byAuthor)
+    .map(([pk, bytes]) => [planeOf.get(pk) ?? pk.slice(0, 8), Math.round((bytes * 60) / IDLE_SEC / 1000)])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
   await context.close();
 
   const sum = (by, k) => Object.values(by).reduce((s, h) => s + h[k], 0);
@@ -378,8 +406,10 @@ async function run(browser, origin, w, label) {
     idleReqsPerMin: perMin(sum(idle, "reqs")),
     idleKBPerMin: perMin(Math.round(sum(idle, "bytes") / 1e3)),
     idleByHost: idle,
+    idleKBPerMinByAuthor: idleByAuthor,
     errors: errors.slice(0, 5),
   };
+  console.log(`    idle KB/min by author: ${idleByAuthor.map(([k, v]) => `${k} ${v}`).join(", ")}`);
   console.log(`  ${label}: key pending ${r.keyPendingSec ?? "never"}s, posting unlocked ${r.postUnlockedSec ?? `NEVER (${WINDOW_SEC}s)`}s; join ${r.joinReqs} REQs ${r.joinMB} MB; idle ${r.idleReqsPerMin} REQs/min ${r.idleKBPerMin} KB/min`);
   return r;
 }
