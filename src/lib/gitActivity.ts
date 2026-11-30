@@ -19,6 +19,12 @@ export const GIT_STATUS_APPLIED_KIND = 1631;
 export const GIT_STATUS_CLOSED_KIND = 1632;
 /** NIP-34 draft status. */
 export const GIT_STATUS_DRAFT_KIND = 1633;
+/** NIP-34 patch (`git format-patch` output). */
+export const GIT_PATCH_KIND = 1617;
+/** NIP-34 pull request update (a new tip for an open PR). */
+export const GIT_PULL_REQUEST_UPDATE_KIND = 1619;
+/** NIP-34 repository state (branch and tag refs). */
+export const GIT_REPOSITORY_STATE_KIND = 30618;
 /** NIP-22 comment. */
 export const NIP22_COMMENT_KIND = 1111;
 /** NIP-09 deletion request. */

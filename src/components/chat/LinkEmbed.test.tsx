@@ -43,6 +43,13 @@ vi.mock("@/hooks/useEvent", async (importOriginal) => ({
 }));
 
 vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }));
+vi.mock("@/components/chat/ProfilePreviewCard", () => ({
+  ProfilePreviewCard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock("@/hooks/useGitEventStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useGitEventStatus")>()),
+  useGitEventStatus: () => undefined,
+}));
 
 vi.mock("@/hooks/useMediaPolicy", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useMediaPolicy")>()),

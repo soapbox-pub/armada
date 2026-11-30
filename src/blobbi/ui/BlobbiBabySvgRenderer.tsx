@@ -1,0 +1,115 @@
+/**
+ * BlobbiBabySvgRenderer — Pure SVG rendering component for baby Blobbi.
+ *
+ * This component is the leaf node of the visual pipeline. It:
+ *   1. Resolves the base SVG for the baby
+ *   2. Customizes colors and unique IDs
+ *   3. Adds eye animation infrastructure (blink clip-paths, gaze groups)
+ *   4. Applies visual recipe or emotion preset
+ *   5. Applies manual body effects (when no recipe is provided)
+ *   6. Sanitizes the SVG
+ *   7. Renders via dangerouslySetInnerHTML
+ *
+ * It does NOT know about:
+ *   - Eye tracking hooks (useBlobbiEyes / useExternalEyeOffset)
+ *   - Render mode (page vs companion)
+ *   - Reaction CSS classes (sway / bounce)
+ *   - Companion runtime (drag, float, position)
+ */
+
+import { useMemo } from 'react';
+
+import { resolveBabySvg, customizeBabySvgFromBlobbi } from '@/blobbi/baby-blobbi';
+
+import { addEyeAnimation } from './lib/eye-animation';
+import { resolveVisualRecipe, applyVisualRecipe, type BlobbiVisualRecipe } from './lib/recipe';
+import type { BlobbiEmotion } from './lib/emotion-types';
+import { applyBodyEffects, type BodyEffectsSpec } from './lib/bodyEffects';
+import { debugBlobbi } from './lib/debug';
+import { buildInstanceSvg } from './lib/svg/instanceSvgCache';
+import { useRecipeFingerprint } from './hooks/useFillLevelUpdate';
+import { useBlobbiInstanceId } from './hooks/useBlobbiInstanceId';
+import type { Blobbi } from '@blobbi-kit/core/types/blobbi';
+
+export interface BlobbiBabySvgRendererProps {
+  /** The Blobbi data */
+  blobbi: Blobbi;
+  /** Whether the Blobbi is sleeping */
+  isSleeping: boolean;
+  /** Pre-resolved visual recipe. Takes precedence over `emotion`. */
+  recipe?: BlobbiVisualRecipe;
+  /** Label for the recipe (used in CSS class names). */
+  recipeLabel?: string;
+  /** Named emotion preset. Ignored when `recipe` is provided. Default: 'neutral' */
+  emotion?: BlobbiEmotion;
+  /** Body-level visual effects (manual/external use only — not from status reaction). */
+  bodyEffects?: BodyEffectsSpec;
+  /** Additional CSS classes for the container */
+  className?: string;
+}
+
+/**
+ * Pure SVG renderer for baby Blobbi.
+ *
+ * IMPORTANT: This component must remain a pure rendering leaf. It must NOT:
+ * - Run eye-tracking hooks (those belong in the Visual wrapper)
+ * - Know about render modes or companion runtime
+ * - Apply reaction CSS classes (those belong on an outer wrapper)
+ *
+ * The parent Visual wrapper owns the DOM query boundary (containerRef)
+ * that eye hooks use to find SVG elements via querySelector.
+ */
+export function BlobbiBabySvgRenderer({
+  blobbi,
+  isSleeping: _isSleeping,
+  recipe: recipeProp,
+  recipeLabel,
+  emotion = 'neutral',
+  bodyEffects,
+  className,
+}: BlobbiBabySvgRendererProps) {
+  const recipeFingerprint = useRecipeFingerprint(recipeProp);
+
+  const instanceId = useBlobbiInstanceId(blobbi.id);
+
+  const safeSvg = useMemo(() => buildInstanceSvg(
+    // Everything the build reads besides the instance ID.
+    JSON.stringify(['baby', blobbi, recipeProp ?? null, recipeLabel ?? null, emotion, bodyEffects ?? null]),
+    instanceId,
+    (instanceId) => {
+      debugBlobbi('svg-rebuild', 'baby customizedSvg rebuild');
+
+      // Always use the base (awake) SVG — sleeping is a recipe overlay, not an asset swap
+      const baseSvg = resolveBabySvg(blobbi, { isSleeping: false });
+      const colorizedSvg = customizeBabySvgFromBlobbi(baseSvg, blobbi, false);
+
+      let animatedSvg = addEyeAnimation(colorizedSvg, { baseColor: blobbi.baseColor, instanceId });
+
+      if (recipeProp) {
+        animatedSvg = applyVisualRecipe(animatedSvg, recipeProp, recipeLabel ?? 'status', 'baby', undefined, instanceId);
+      } else if (emotion !== 'neutral') {
+        const resolved = resolveVisualRecipe(emotion);
+        animatedSvg = applyVisualRecipe(animatedSvg, resolved, emotion, 'baby', undefined, instanceId);
+      }
+
+      if (bodyEffects && !recipeProp) {
+        animatedSvg = applyBodyEffects(animatedSvg, { ...bodyEffects, idPrefix: bodyEffects.idPrefix ?? instanceId });
+      }
+
+      return animatedSvg;
+    },
+  ),
+  // Deps use stable primitives from blobbi (not the object reference) and
+  // recipeFingerprint (not recipeProp) so that level-only changes and
+  // upstream reference churn do NOT trigger full SVG rebuilds. The closure
+  // captures the current blobbi/recipeProp for the rare structural rebuilds.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [blobbi.id, blobbi.baseColor, blobbi.secondaryColor, blobbi.eyeColor, blobbi.seed, instanceId, recipeFingerprint, recipeLabel, emotion, bodyEffects]);
+
+  return (
+    <div
+      className={className}
+      dangerouslySetInnerHTML={{ __html: safeSvg }}
+    />
+  );
+}

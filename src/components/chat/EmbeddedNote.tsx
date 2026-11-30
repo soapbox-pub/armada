@@ -1,10 +1,10 @@
 import {
-  Award, BookOpen, Brain, CalendarDays, Check, Copy, Eye, EyeOff, ExternalLink, FileDigit,
-  FileQuestion, FileText, Film, FolderGit2, Gem, Highlighter, Image as ImageIcon, Layers, List, MapPin,
+  Award, BookOpen, Brain, CalendarDays, Check, CircleDot, Copy, Egg, Eye, EyeOff, ExternalLink, FileDiff, FileDigit,
+  FileQuestion, FileText, Film, FolderGit2, Gem, GitBranch, GitPullRequest, GitPullRequestArrow, Highlighter, Image as ImageIcon, Layers, List, MapPin,
   Mic, Mountain, Music, Newspaper, Package, Palette, RotateCw, Server, Shield, Sparkles, Swords,
   Tag, User, Users, Zap,
 } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
 
 import type { ComponentType, ReactNode } from "react";
 
@@ -16,7 +16,10 @@ import { CalendarEventMessageCard } from "@/components/chat/CalendarEventCard";
 import { BannedTombstone } from "@/components/chat/BannedTombstone";
 import { ChatContent } from "@/components/chat/ChatContent";
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
+import { EmbeddedGitEventCard } from "@/components/chat/EmbeddedGitEventCard";
 import { EmojiPackCard } from "@/components/chat/EmojiPackCard";
+import { OcarinaSongCard } from "@/components/chat/OcarinaSongCard";
+import { OcarinaIcon } from "@/components/icons/OcarinaIcon";
 import { MagazineCover } from "@/components/chat/MagazineCover";
 import { Lightbox, type LightboxItem } from "@/components/chat/Lightbox";
 import { PollView } from "@/components/chat/PollView";
@@ -33,8 +36,23 @@ import { toast } from "@/hooks/useToast";
 import { useIsUserBanned } from "@/lib/blocklistStore";
 import { parseCalendarEvent, type RsvpTally } from "@/lib/calendar";
 import { writeClipboardText } from "@/lib/clipboard";
-import { GIT_REPOSITORY_ANNOUNCEMENT_KIND, parseGitRepositoryAnnouncement } from "@/lib/gitActivity";
-import { gitworkshopRepositoryUrl, ngitCloneUrl } from "@/lib/gitworkshopUrl";
+import {
+  GIT_ISSUE_KIND,
+  GIT_PATCH_KIND,
+  GIT_PULL_REQUEST_KIND,
+  GIT_PULL_REQUEST_UPDATE_KIND,
+  GIT_REPOSITORY_ANNOUNCEMENT_KIND,
+  GIT_REPOSITORY_STATE_KIND,
+  GIT_STATUS_APPLIED_KIND,
+  GIT_STATUS_CLOSED_KIND,
+  GIT_STATUS_DRAFT_KIND,
+  GIT_STATUS_OPEN_KIND,
+  parseGitRepositoryAnnouncement,
+} from "@/lib/gitActivity";
+import { GIT_EVENT_CARD_KINDS, GIT_KIND_LABELS } from "@/lib/gitEventKinds";
+import { gitworkshopEventUrl, gitworkshopRepositoryUrl, ngitCloneUrl } from "@/lib/gitworkshopUrl";
+import { BLOBBI_KIND } from "@/lib/blobbiKind";
+import { OCARINA_SONG_KIND } from "@/lib/ocarinaSong";
 import { getCustomEmojiUrl, isCustomEmoji, isRenderableReactionKey } from "@/lib/customEmoji";
 import { dittoEventUrl, dittoHashtagUrl, dittoNip19Url } from "@/lib/dittoUrl";
 import { faviconUrl } from "@/lib/faviconUrl";
@@ -59,6 +77,9 @@ import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
 
 const NO_AUTHOR_TAGS: string[][] = [];
+
+/** The pet's renderer is large; only a Blobbi card loads it. */
+const BlobbiStateCard = lazy(() => import("@/blobbi/BlobbiStateCard").then((m) => ({ default: m.BlobbiStateCard })));
 
 interface EmbeddedNoteProps {
   eventId: string;
@@ -114,6 +135,8 @@ const KIND_LABELS = defineMessages({
   magazine: { id: "embeddedNote.kind.magazine", defaultMessage: "Magazine" },
   magazineIssue: { id: "embeddedNote.kind.magazineIssue", defaultMessage: "Magazine issue" },
   ebook: { id: "embeddedNote.kind.ebook", defaultMessage: "Ebook" },
+  ocarinaSong: { id: "embeddedNote.kind.ocarinaSong", defaultMessage: "Ocarina song" },
+  blobbi: { id: "embeddedNote.kind.blobbi", defaultMessage: "Blobbi" },
 });
 
 const KIND_META: Record<number, KindMeta> = {
@@ -138,7 +161,18 @@ const KIND_META: Record<number, KindMeta> = {
   30054: { label: KIND_LABELS.podcast, Icon: Mic },
   30055: { label: KIND_LABELS.podcastTrailer, Icon: Mic },
   30402: { label: KIND_LABELS.listing, Icon: Tag },
+  [OCARINA_SONG_KIND]: { label: KIND_LABELS.ocarinaSong, Icon: OcarinaIcon },
+  [GIT_PATCH_KIND]: { label: GIT_KIND_LABELS.patch, Icon: FileDiff },
+  [GIT_PULL_REQUEST_KIND]: { label: GIT_KIND_LABELS.pullRequest, Icon: GitPullRequest },
+  [GIT_PULL_REQUEST_UPDATE_KIND]: { label: GIT_KIND_LABELS.pullRequestUpdate, Icon: GitPullRequestArrow },
+  [GIT_ISSUE_KIND]: { label: GIT_KIND_LABELS.issue, Icon: CircleDot },
+  [GIT_STATUS_OPEN_KIND]: { label: GIT_KIND_LABELS.status, Icon: CircleDot },
+  [GIT_STATUS_APPLIED_KIND]: { label: GIT_KIND_LABELS.status, Icon: CircleDot },
+  [GIT_STATUS_CLOSED_KIND]: { label: GIT_KIND_LABELS.status, Icon: CircleDot },
+  [GIT_STATUS_DRAFT_KIND]: { label: GIT_KIND_LABELS.status, Icon: CircleDot },
   30617: { label: KIND_LABELS.repository, Icon: FolderGit2 },
+  [GIT_REPOSITORY_STATE_KIND]: { label: GIT_KIND_LABELS.repositoryState, Icon: GitBranch },
+  [BLOBBI_KIND]: { label: KIND_LABELS.blobbi, Icon: Egg },
   31922: { label: KIND_LABELS.calendarEvent, Icon: CalendarDays },
   31923: { label: KIND_LABELS.calendarEvent, Icon: CalendarDays },
   [EBOOK_KIND]: { label: KIND_LABELS.ebook, Icon: BookOpen },
@@ -279,7 +313,9 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
   // A source from another host takes the footer's lead slot; ditto.pub doesn't
   // count (it's the DittoLink off-ramp already). A repository's is GitWorkshop.
   const safeSource = externalUrl(
-    sourceUrl ?? (repository && gitworkshopRepositoryUrl(repository.owner, repository.identifier, repository.relays[0])),
+    sourceUrl
+      ?? (repository && gitworkshopRepositoryUrl(repository.owner, repository.identifier, repository.relays[0]))
+      ?? (GIT_EVENT_CARD_KINDS.has(event.kind) ? gitworkshopEventUrl(event) : undefined),
   );
   const externalSource = safeSource && displayHost(safeSource) !== "ditto.pub" ? safeSource : undefined;
 
@@ -359,6 +395,14 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
           <MagazineCover event={event} />
         ) : repository ? (
           <EmbeddedRepositoryCard repository={repository} />
+        ) : GIT_EVENT_CARD_KINDS.has(event.kind) ? (
+          <EmbeddedGitEventCard event={event} />
+        ) : event.kind === OCARINA_SONG_KIND ? (
+          <OcarinaSongCard event={event} />
+        ) : event.kind === BLOBBI_KIND ? (
+          <Suspense fallback={<Skeleton className="h-48 w-full rounded-xl" />}>
+            <BlobbiStateCard event={event} fallback={<TagPreviewCard event={event} meta={meta!} />} />
+          </Suspense>
         ) : meta ? (
           <TagPreviewCard event={event} meta={meta} />
         ) : (

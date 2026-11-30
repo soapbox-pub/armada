@@ -442,5 +442,6 @@
   "src/wire/watched.ts#listeners": "unreviewed",
   "src/wire/WireSync.tsx#catchUpsInFlight": "unreviewed",
   "src/wire/WireSync.tsx#purgedChannels": "unreviewed",
-  "src/wire/WireSync.tsx#replayedRelays": "unreviewed"
+  "src/wire/WireSync.tsx#replayedRelays": "unreviewed",
+  "src/lib/gitEventKinds.ts#GIT_EVENT_CARD_KINDS": "Constant: the NIP-34 kinds with a card, fixed at module load."
 }

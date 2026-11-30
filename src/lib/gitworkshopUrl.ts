@@ -1,7 +1,17 @@
 import { nip19 } from "nostr-tools";
 
-import { GIT_REPOSITORY_ANNOUNCEMENT_KIND, type GitTicket } from "@/lib/gitActivity";
+import {
+  GIT_ISSUE_KIND,
+  GIT_PATCH_KIND,
+  GIT_PULL_REQUEST_KIND,
+  GIT_REPOSITORY_ANNOUNCEMENT_KIND,
+  GIT_REPOSITORY_STATE_KIND,
+  parseGitRepositoryAddress,
+  type GitTicket,
+} from "@/lib/gitActivity";
 import { normalizeRelayUrl, routeParamToRelay } from "@/lib/platform";
+
+import type { NostrRumor } from "@/lib/nostrRumor";
 
 const GITWORKSHOP_ORIGIN = "https://gitworkshop.dev";
 
@@ -49,6 +59,30 @@ export function gitworkshopTicketUrl(ticket: GitTicket): string | undefined {
     );
     const collection = ticket.type === "issue" ? "issues" : "prs";
     return `${GITWORKSHOP_ORIGIN}${repositoryPath}${collection}/${event}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * GitWorkshop page for a NIP-34 event: an issue, PR or patch's own page
+ * (patches are listed with PRs), else the repository it names.
+ */
+export function gitworkshopEventUrl(event: Pick<NostrRumor, "id" | "kind" | "pubkey" | "tags">): string | undefined {
+  const aTag = event.tags.find(([name, value]) => name === "a" && parseGitRepositoryAddress(value));
+  const address = parseGitRepositoryAddress(aTag?.[1]);
+  const identifier = address?.identifier ?? (event.kind === GIT_REPOSITORY_STATE_KIND ? event.tags.find(([n]) => n === "d")?.[1] : undefined);
+  if (!identifier) return undefined;
+  const owner = address?.owner ?? event.pubkey;
+  const relayHint = aTag?.[2] || undefined;
+  const collection = event.kind === GIT_ISSUE_KIND ? "issues"
+    : event.kind === GIT_PULL_REQUEST_KIND || event.kind === GIT_PATCH_KIND ? "prs"
+    : undefined;
+  try {
+    const repositoryPath = gitworkshopRepositoryPath(nip19.npubEncode(owner), identifier, relayHint);
+    if (!collection) return `${GITWORKSHOP_ORIGIN}${repositoryPath}`;
+    const nevent = nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind });
+    return `${GITWORKSHOP_ORIGIN}${repositoryPath}${collection}/${nevent}`;
   } catch {
     return undefined;
   }

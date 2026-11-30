@@ -2,6 +2,7 @@ import { Check, Copy, ExternalLink, Loader2, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmbeddedEventCard } from "@/components/chat/EmbeddedNote";
 import { InstagramEmbed } from "@/components/chat/InstagramEmbed";
 import { Lightbox, type LightboxItem } from "@/components/chat/Lightbox";
 import { TweetEmbed } from "@/components/chat/TweetEmbed";
@@ -236,8 +237,9 @@ const GITWORKSHOP_VIEW_LABELS = {
 } satisfies Record<GitworkshopView, MessageDescriptor>;
 
 /**
- * A GitWorkshop page is NIP-34 data, so its card is drawn from the URL and the
- * events it names rather than the site's generic og:image page card.
+ * A GitWorkshop page is NIP-34 data, so its card is the event it names (the
+ * repository, issue, PR or patch) rather than the site's og:image page card,
+ * with one drawn from the URL while that loads or if it can't be found.
  */
 function GitworkshopPreview({ url, target, className }: { url: string; target: GitworkshopTarget; className?: string }) {
   const intl = useIntl();
@@ -272,6 +274,10 @@ function GitworkshopPreview({ url, target, className }: { url: string; target: G
       images: [],
     };
   }, [intl, target, repository, ticket, author]);
+
+  // Once the event the page shows is in hand, it gets its full card; the URL's card until then.
+  const shown = target.ticket ? ticketEvent : target.view === "repository" ? announcementEvent : undefined;
+  if (shown) return <EmbeddedEventCard event={shown} sourceUrl={url} className={className} />;
 
   return <PreviewCard url={url} embed={embed} isLoading={false} className={className} />;
 }

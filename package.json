@@ -29,6 +29,8 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@blobbi-kit/core": "^0.4.0",
+    "@blobbi-kit/react": "^0.4.0",
     "@capacitor-community/safe-area": "^8.0.1",
     "@capacitor/android": "^8.5.3",
     "@capacitor/app": "^8.0.0",
@@ -81,6 +83,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.0.0",
     "date-fns": "^3.6.0",
+    "dompurify": "^3.5.0",
     "emoji-mart": "^5.6.0",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
