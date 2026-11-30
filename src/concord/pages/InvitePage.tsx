@@ -1,4 +1,4 @@
-import { Ban, Loader2, ShieldCheck } from "lucide-react";
+import { Ban, Check, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -13,6 +13,8 @@ import {
   type InvitePreview,
 } from "@/concord/hooks/useCommunityActions";
 import { CommunityBlocked } from "@/concord/components/CommunityBlocked";
+import { CommunityPreview } from "@/concord/components/CommunityPreview";
+import { INVITE_PREVIEW_PARAM } from "@/concord/lib/inviteDiscovery";
 import { useCommunity } from "@/concord/hooks/useCommunityList";
 import { InviteDetail } from "@/concord/pages/InvitesPage";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -51,6 +53,13 @@ export function InvitePage() {
 
   const fragment = (location.hash || window.location.hash).replace(/^#/, "").trim();
   const invite = naddr && fragment ? parseInviteRoute(naddr, fragment) : undefined;
+  // In the URL, so Back leaves the preview for the consent surface.
+  const previewing = new URLSearchParams(location.search).has(INVITE_PREVIEW_PARAM);
+  const openPreview = () => navigate({ search: `?${INVITE_PREVIEW_PARAM}=1`, hash: location.hash });
+  const closePreview = () => {
+    if (location.key !== "default") navigate(-1);
+    else navigate({ search: "", hash: location.hash }, { replace: true });
+  };
 
   // A link to a community already held opens it: Accept would never re-key it.
   const held = useCommunity(resolved?.communityId);
@@ -164,11 +173,49 @@ export function InvitePage() {
     );
   }
 
+  const signInSlot = user ? undefined : (
+    <JoinButton
+      size="lg"
+      className="h-12 min-w-0 flex-1 clip-corner-lg text-base font-medium"
+    >
+      <FormattedMessage id="invitePage.signInToAccept" defaultMessage="Sign in to accept" />
+    </JoinButton>
+  );
+
+  if (previewing) {
+    return (
+      <>
+        <ServerRail />
+        <main className="flex flex-1 min-w-0 flex-col bg-background h-full">
+          <CommunityPreview
+            bundle={resolved.bundle}
+            communityId={resolved.communityId}
+            name={resolved.name}
+            onBack={closePreview}
+            joinSlot={
+              user ? (
+                <Button className="h-9 touch:h-11 clip-corner" onClick={() => void handleAccept()} disabled={isJoining}>
+                  {isJoining ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                  <FormattedMessage id="invitePage.preview.join" defaultMessage="Join" />
+                </Button>
+              ) : (
+                <JoinButton className="h-9 touch:h-11 clip-corner">
+                  <FormattedMessage id="invitePage.preview.signInToJoin" defaultMessage="Sign in to join" />
+                </JoinButton>
+              )
+            }
+          />
+        </main>
+      </>
+    );
+  }
+
   return (
     <>
       <ServerRail />
       <main className="flex flex-1 min-w-0 flex-col bg-background h-full">
         <InviteDetail
+          onPreview={openPreview}
           bundle={resolved.bundle}
           communityId={resolved.communityId}
           name={resolved.name}
@@ -176,16 +223,7 @@ export function InvitePage() {
           declining={false}
           onAccept={handleAccept}
           onDecline={() => navigate("/")}
-          signInSlot={
-            user ? undefined : (
-              <JoinButton
-                size="lg"
-                className="h-12 min-w-0 flex-1 clip-corner-lg text-base font-medium"
-              >
-                <FormattedMessage id="invitePage.signInToAccept" defaultMessage="Sign in to accept" />
-              </JoinButton>
-            )
-          }
+          signInSlot={signInSlot}
         />
       </main>
     </>

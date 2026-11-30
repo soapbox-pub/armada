@@ -315,6 +315,18 @@ export function announcementsForLinks(
  * Convert an invite URL to a local route (`/invite/<naddr>#…`) so "Join" stays
  * in-app instead of navigating to the origin baked into a native link.
  */
+/** The `/invite/…` query flag that opens the link as a read-only preview. */
+export const INVITE_PREVIEW_PARAM = "preview";
+
+/** {@link inviteUrlToLocalRoute}, opening the preview rather than the consent surface. */
+export function invitePreviewRoute(url: string): string {
+  const route = inviteUrlToLocalRoute(url);
+  const hashAt = route.indexOf("#");
+  const path = hashAt < 0 ? route : route.slice(0, hashAt);
+  const hash = hashAt < 0 ? "" : route.slice(hashAt);
+  return `${path}?${INVITE_PREVIEW_PARAM}=1${hash}`;
+}
+
 export function inviteUrlToLocalRoute(url: string): string {
   const trimmed = url.trim();
   try {

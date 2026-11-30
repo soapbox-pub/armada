@@ -1,6 +1,6 @@
 import { useNostr } from "@nostrify/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BadgeCheck, Check, Copy, Loader2, MoreHorizontal, RefreshCw, ShieldCheck, Skull, Trash2, Waypoints } from "lucide-react";
+import { ArrowRight, BadgeCheck, Check, Copy, Eye, Loader2, MoreHorizontal, RefreshCw, ShieldCheck, Skull, Trash2, Waypoints } from "lucide-react";
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -38,6 +38,7 @@ import {
 } from "@/concord/lib/discoverControlPeek";
 import {
   entryListingIds,
+  invitePreviewRoute,
   inviteUrlToLocalRoute,
   linkCreator,
   listingAuthorized,
@@ -430,6 +431,7 @@ const ListingCard = memo(function ListingCard({
   }, [listed, bundle, publicChannelIdHexes, linkSigner, onActivityTarget]);
 
   const onJoin = () => navigate(inviteUrlToLocalRoute(entry.inviteUrl));
+  const onPreview = () => navigate(invitePreviewRoute(entry.inviteUrl));
   const onOpen = () => navigate(`/c/${encodeURIComponent(bundle!.community_id)}`);
   const onUpdateKeys = async () => {
     try {
@@ -633,10 +635,16 @@ const ListingCard = memo(function ListingCard({
               <FormattedMessage id="communityListingCard.open" defaultMessage="Open" />
             </Button>
           ) : (
-            <Button className="min-w-0 flex-1 clip-corner-lg" onClick={onJoin}>
-              <FormattedMessage id="communityListingCard.join" defaultMessage="Join" />
-              <ArrowRight className="size-4" />
-            </Button>
+            <>
+              <Button variant="secondary" className="min-w-0 flex-1 clip-corner-lg" onClick={onPreview}>
+                <Eye className="size-4" />
+                <FormattedMessage id="communityListingCard.preview" defaultMessage="Preview" />
+              </Button>
+              <Button className="min-w-0 flex-1 clip-corner-lg" onClick={onJoin}>
+                <FormattedMessage id="communityListingCard.join" defaultMessage="Join" />
+                <ArrowRight className="size-4" />
+              </Button>
+            </>
           )}
           {!husk && (
             <Button
