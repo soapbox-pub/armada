@@ -102,7 +102,7 @@ import { useDmCall } from "@/contexts/DmCallContext";
 import { useDmCallReach } from "@/hooks/useDmCallReach";
 import { useTypedRecently } from "@/hooks/useTypedRecently";
 import { useFollowSearch, useSearchProfiles, type SearchProfile } from "@/hooks/useSearchProfiles";
-import { dmReadKey, useReadState } from "@/hooks/useReadState";
+import { dmReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { useNotifLevels, dmScopeKey, type NotifLevel } from "@/hooks/useNotifLevels";
 import { MuteDropdownItems } from "@/components/MuteMenu";
@@ -708,7 +708,7 @@ const Conversation = memo(function Conversation({
     () => new Set(botCommandEntries.map((e) => e.command.name)),
     [botCommandEntries],
   );
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   // Covered by Settings or by the mobile list: mounted but not being read.
   const settingsCovered = usePageCovered();
   const listCovered = useContext(PaneCoveredContext);
@@ -2159,7 +2159,7 @@ export function ConversationList({
   className?: string;
 }) {
   const { user } = useCurrentUser();
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
   const { registerCallBarSlot, activeCall } = useCall();
   const { config } = useAppContext();
   const muteUser = useMuteUser();
@@ -3056,7 +3056,7 @@ export function DMsPage() {
   );
 
   // Mark conversations read where the peer sent the latest (both planes; stamps are monotonic).
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const hasUnreadDms = useHasUnreadDMs();
   // Requests are skipped: don't quietly triage an unseen pile.
   const markAllDmsRead = useCallback(() => {

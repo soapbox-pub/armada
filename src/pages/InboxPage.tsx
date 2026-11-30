@@ -19,7 +19,7 @@ import { useEvent } from "@/hooks/useEvent";
 import { useGroupMembership } from "@/hooks/useGroupMembership";
 import { useGroupReactions } from "@/hooks/useReactions";
 import { useGroupThreads, useSendThreadReply } from "@/hooks/useThread";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox, type InboxItem } from "@/hooks/useRelayInbox";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
@@ -171,7 +171,7 @@ export function InboxPage() {
   const intl = useIntl();
   const navigate = useNavigate();
   const { user } = useCurrentUser();
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 

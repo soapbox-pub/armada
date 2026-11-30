@@ -31,6 +31,7 @@ vi.mock("@/hooks/useCurrentUser", () => ({
 }));
 vi.mock("@/hooks/useReadState", () => ({
   useReadState: () => ({ getLastRead: () => 0, markRead: () => {} }),
+  useReadStateActions: () => ({ getLastRead: () => 0, markRead: () => {} }),
   dmReadKey: (peer: string) => `dm:${peer}`,
 }));
 vi.mock("@/hooks/useCall", () => ({

@@ -6,7 +6,7 @@ import { useDm17Conversations } from "@/hooks/useDm17";
 import { KIND_DM, useDMConversations } from "@/hooks/useDirectMessages";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
-import { dmReadKey, useReadState } from "@/hooks/useReadState";
+import { dmReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { countUnreadDm17Messages } from "@/lib/nip17/dm17Store";
 import { dmAt } from "@/lib/nip17/protocol";
 import {
@@ -96,7 +96,7 @@ export function useDmActivity(): {
   isLoading: boolean;
 } {
   const { user } = useCurrentUser();
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
   const eventStore = useEventStore();
   const { isKnown, displayLoading: trustLoading } = useKnownDmPeers();
   const legacy = useDMConversations();

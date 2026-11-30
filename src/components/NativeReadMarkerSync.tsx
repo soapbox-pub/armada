@@ -3,12 +3,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import {
-  channelReadKey,
-  concordReadKey,
-  dmReadKey,
-  useReadState,
-} from "@/hooks/useReadState";
+import { channelReadKey, concordReadKey, dmReadKey, useReadState, useReadStateActions } from "@/hooks/useReadState";
 import { ArmadaNotification } from "@/lib/nativeNotifications";
 import { dismissReadWebNotifications } from "@/lib/webNotificationDismiss";
 
@@ -19,7 +14,7 @@ import { dismissReadWebNotifications } from "@/lib/webNotificationDismiss";
  */
 export function NativeReadMarkerSync() {
   const { user } = useCurrentUser();
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
 
   useEffect(() => {
     if (Capacitor.getPlatform() !== "android" || !user) return;

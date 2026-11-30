@@ -39,7 +39,7 @@ import type { InviteBundle } from "@/concord/lib/invite";
 import type { Community, ImagePointer } from "@/concord/lib/types";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useFollowList } from "@/hooks/useFollowList";
-import { concordInviteReadKey, useReadState } from "@/hooks/useReadState";
+import { concordInviteReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { toast } from "@/hooks/useToast";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 import { relativeTime, shortTimeAgo } from "@/lib/formatTime";
@@ -846,7 +846,7 @@ function InboxInviteDetail({
  */
 export function InvitesPage() {
   const { items, requests, unreadCount } = useInviteInbox();
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const [selectedWrapId, setSelectedWrapId] = useState<string | undefined>(undefined);
   // Collapsed until asked, even when there is nothing else: strangers' invites are where spam lands.
   const [requestsOpen, setRequestsOpen] = useState(false);

@@ -237,6 +237,8 @@ import { authorsByRecency, threadSummary } from "@/components/chat/transport";
 import type { ChatMsg, MessageCalendar, MessagePoll, MessageReactions, MessageZaps, OnchainZapAnnouncement, SendStatus, ZapPayment } from "@/components/chat/transport";
 import { ThumbImg } from "@/components/ui/ThumbImg";
 import { lazyWithReload } from "@/lib/chunkReload";
+import { useStableCallback } from "@/hooks/useStableCallback";
+import type { NostrRumor } from "@/lib/nostrRumor";
 
 // Off the channel's first paint: each is a pane, a dialog or a state the page opens into rarely.
 const CommunitySettingsView = lazy(lazyWithReload(() => import("@/concord/components/CommunitySettingsView").then((m) => ({ default: m.CommunitySettingsView }))));
@@ -255,6 +257,8 @@ const LAST_CHANNEL_SETTLE_MS = 1500;
 
 /** Stable empty replies array so a thread-less row keeps a constant prop. */
 const EMPTY_REPLIES: ChatMsg[] = [];
+/** The composer's own message list: Concord passes mentions and authors separately. */
+const NO_COMPOSER_MESSAGES: NostrRumor[] = [];
 const NO_MEMBER_ACTIONS: MemberActionItem[] = [];
 
 /** Shared empty feed, so a chat-presented channel keeps a stable reference. */
@@ -3079,6 +3083,12 @@ function ConcordCommunityPage() {
     timelineRef.current = (channel && timelineHandles.current.get(channel.idHex)?.current) || null;
   });
 
+  // The composer's handlers keep one identity, so a page render (several per message
+  // that arrives) doesn't re-render the composer under the reader's typing.
+  const handleSendRef = useRef<(content: string, tags: string[][]) => Promise<void>>(async () => undefined);
+  const sendFromComposer = useStableCallback((content: string, tags: string[][]) => handleSendRef.current(content, tags));
+  const cancelReply = useCallback(() => setReplyTo(undefined), []);
+
   if (!communityId) return <Navigate to="/" replace />;
   // Render NOTHING of the community to a non-member; placed before all of it.
   if (noAccess) {
@@ -3091,7 +3101,7 @@ function ConcordCommunityPage() {
     return <CommunityNoAccess communityId={communityId} />;
   }
 
-  const handleSend = async (content: string, tags: string[][]) => {
+  const handleSend = async (content: string, tags: string[][]): Promise<void> => {
     // Composer tags are sealed verbatim; `h` and stray `e` always dropped. INLINE
     // replies keep NIP-C7 `q` (+ `p`); thread replies use `sendThreadReply` (kind 1111).
     const isReply = Boolean(replyTo);
@@ -3103,6 +3113,8 @@ function ConcordCommunityPage() {
     // Sending means "I'm at the present": drop any parked message location.
     clearMessageFocus();
   };
+  handleSendRef.current = handleSend;
+
 
   const handleLeave = async () => {
     try {
@@ -4298,7 +4310,7 @@ function ConcordCommunityPage() {
                         <ChatComposer
                           relayUrl="dm"
                           groupId={channel.idHex}
-                          messages={[]}
+                          messages={NO_COMPOSER_MESSAGES}
                           // The canonical share address, not the current location.
                           shareRoute={channelRoute && chatRoute(channelRoute)}
                           mentionPubkeys={memberPubkeys}
@@ -4336,12 +4348,12 @@ function ConcordCommunityPage() {
                           // the community image is encrypted and the OS fetches
                           // shortcut avatars over plain HTTP.
                           shareLabel={community?.name ? `${community.name} #${channel.name}` : `#${channel.name}`}
-                          sendOverride={handleSend}
+                          sendOverride={sendFromComposer}
                           canSend={composerCanSend}
                           onPollSubmit={transport.sendPoll}
                           replyTo={replyTo}
                           sealed
-                          onCancelReply={() => setReplyTo(undefined)}
+                          onCancelReply={cancelReply}
                           onJumpToReply={jumpWithinChannel}
                           onTyping={publishTyping}
                           encryptAttachments

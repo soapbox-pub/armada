@@ -7,7 +7,7 @@ import { assertNotBanned, assertNotBlocked, assertNotDissolved, bundleToEntry } 
 import { useCommunityList, useUpdateCommunityList } from "@/concord/hooks/useCommunityList";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
-import { concordInviteReadKey, useReadState } from "@/hooks/useReadState";
+import { concordInviteReadKey, useReadStateActions } from "@/hooks/useReadState";
 import {
   catchUpChannelIds,
   directInviteExpired,
@@ -396,7 +396,7 @@ export function splitInviteInbox(
  */
 export function useInviteInbox(): InviteInbox {
   const { data: invites } = useDirectInvites();
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
   const { isKnown, mutedPeers } = useKnownDmPeers();
   const isBlocked = useIsBlocked();
   const verdicts = useSyncExternalStore(subscribeCatchUpVerdicts, catchUpVerdictsVersion);

@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { useReadState } from "@/hooks/useReadState";
+import { useReadStateActions } from "@/hooks/useReadState";
 
 export interface ReadableTimelineEntry {
   id: string;
@@ -21,7 +21,7 @@ export function useNewMessagesDivider(
   selfPubkey?: string,
   hasOlder = false,
 ): string | undefined {
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
 
   const stateRef = useRef<{
     key: string;

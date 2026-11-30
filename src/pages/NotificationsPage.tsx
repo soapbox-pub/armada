@@ -16,12 +16,7 @@ import { PillTabs, type PillTab } from "@/components/ui/pill-tabs";
 import { useAuthor } from "@/hooks/useAuthor";
 import { FormattedMessage, defineMessages, useIntl } from "@/i18n";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
-import {
-  channelReadKey,
-  concordInviteReadKey,
-  concordMentionReadKey,
-  useReadState,
-} from "@/hooks/useReadState";
+import { channelReadKey, concordInviteReadKey, concordMentionReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox } from "@/hooks/useRelayInbox";
 import { useRelayInfo } from "@/hooks/useRelayInfo";
@@ -129,7 +124,7 @@ function ConcordNotificationSource({
   const { data: folded } = useControlFold(community, false);
   const channels = useChannels(community, false);
   const { mentions } = useConcordMentions(community, channels);
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
   const nameById = useMemo(
     () => new Map(channels.map((channel) => [channel.idHex, channel.name])),
     [channels],
@@ -228,7 +223,7 @@ function NotificationRow({ item, onOpen }: { item: CenterItem; onOpen: (item: Ce
 export function NotificationsPage() {
   const intl = useIntl();
   const navigate = useNavigate();
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const servers = useNip29Servers();
   const communities = useLiveCommunities();
   const { items: invites } = useInviteInbox();

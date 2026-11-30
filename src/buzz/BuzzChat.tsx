@@ -55,7 +55,7 @@ import { useNostrPublish, useRepublish } from "@/hooks/useNostrPublish";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import { useMessagePermalink } from "@/hooks/useMessagePermalink";
 import { useNewMessagesDivider } from "@/hooks/useNewMessagesDivider";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { toast } from "@/hooks/useToast";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
@@ -445,7 +445,7 @@ export function BuzzChat({
   const { mutateAsync: editMessage } = useBuzzEditMessage(relayUrl, channelId);
   const { mutate: deleteOwnMessage } = useDeleteOwnMessage(relayUrl, channelId);
   const { mutateAsync: publish } = useNostrPublish();
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const covered = usePageCovered();
   const { typers, publishTyping } = useBuzzTyping(relayUrl, channelId);
 

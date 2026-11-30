@@ -9,7 +9,7 @@ import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useDmRelaysFor } from "@/hooks/useDmRelayList";
-import { dmReadKey, useReadState } from "@/hooks/useReadState";
+import { dmReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useTimelineSnapshotWriter } from "@/hooks/useTimelineSnapshot";
 import { effectiveDmRelays } from "@/contexts/AppContext";
 import { decryptCached, getRenderedPlaintext, hasRenderedPlaintext, setRenderedPlaintext, type DecryptFn } from "@/hooks/dmRenderCache";
@@ -806,7 +806,7 @@ export function useHasUnreadDMs(): boolean {
   const { conversations } = useDMConversations();
   const { conversations: dm17Conversations } = useDm17Conversations();
   const { isKnown } = useKnownDmPeers();
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
 
   return useMemo(() => {
     if (!user) return false;
@@ -827,7 +827,7 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
   const { user } = useCurrentUser();
   const { conversations } = useDMConversations();
   const { conversations: dm17Conversations } = useDm17Conversations();
-  const { getLastRead } = useReadState();
+  const { getLastRead } = useReadStateActions();
 
   return useMemo(() => {
     if (!user || !peer) return false;

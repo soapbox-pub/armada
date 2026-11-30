@@ -507,9 +507,9 @@ const PickerToggleButton = memo(function PickerToggleButton({
  * leaks. Every render's closures share one V8 context, so a memoized callback kept
  * from an earlier render retains that render, and its kept callbacks the one before.
  */
-export function ChatComposer(props: ChatComposerProps) {
+export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   return <ChatComposerBody key={composerDraftKey(props)} {...props} />;
-}
+});
 
 /** No prefix in the id: the cache adds `draft:`. */
 function composerDraftKey({ relayUrl, groupId, draftScope }: Pick<ChatComposerProps, "relayUrl" | "groupId" | "draftScope">): string {

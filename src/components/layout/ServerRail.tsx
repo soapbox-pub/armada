@@ -46,7 +46,7 @@ import { useRailDms } from "@/hooks/useRailDms";
 import { NotifLevelMenu } from "@/components/NotifLevelMenu";
 import { useSwipeLayout } from "@/components/layout/SwipeReveal";
 import { restoreRailScroll, trackRailScroll } from "@/components/layout/railScroll";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInfo } from "@/hooks/useRelayInfo";
 import { useRelayUnread } from "@/hooks/useRelayUnread";
@@ -505,7 +505,7 @@ const ServerButton = memo(function ServerButton({
   const { data: groups } = useRelayGroups(user ? url : undefined);
   const groupIds = useMemo(() => (groups ?? []).map((g) => g.id), [groups]);
   const { byGroup, anyUnread, anyMention } = useRelayUnread(user ? url : undefined, groupIds);
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const { chosen, setLevel: setNotifLevel, muteUntil, setMute, unmute } = useNotifLevels();
   const { isRemovable, removeServer } = useServerActions(url);
   const host = relayHost(url);

@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/hooks/useReadState", () => ({ useReadState: () => ({ getLastRead: () => 100 }) }));
+vi.mock("@/hooks/useReadState", () => ({ useReadStateActions: () => ({ getLastRead: () => 100 }) }));
 
 import { useNewMessagesDivider } from "./useNewMessagesDivider";
 

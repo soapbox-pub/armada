@@ -32,7 +32,7 @@ import { useGroupThreads, useSendThreadReply } from "@/hooks/useThread";
 import { useRepublish } from "@/hooks/useNostrPublish";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import { useNewMessagesDivider } from "@/hooks/useNewMessagesDivider";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useTimelineFocus } from "@/hooks/useTimelineFocus";
@@ -287,7 +287,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
   const { isPinned, pin, unpin } = usePinnedMessages(relayUrl, groupId);  const { mutateAsync: republish } = useRepublish();
   const { mutateAsync: editMessage } = useEditMessage(relayUrl, groupId);
   const { mutate: deleteOwnMessage } = useDeleteOwnMessage(relayUrl, groupId);
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const covered = usePageCovered();
   // Captured before markRead stamps the channel; frozen until the channel changes.
   const newDividerId = useNewMessagesDivider(

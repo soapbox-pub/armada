@@ -32,7 +32,7 @@ import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { useGroup } from "@/hooks/useGroup";
 import { useLivekitParticipants, useRelayLivekitSupport } from "@/hooks/useLivekit";
 import { useNotifLevels, channelScopeKey } from "@/hooks/useNotifLevels";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox } from "@/hooks/useRelayInbox";
 import { useRelayUnread, type GroupUnread } from "@/hooks/useRelayUnread";
@@ -67,7 +67,7 @@ function ChannelLink({
   const { user } = useCurrentUser();
   const { activeCall } = useCall();
   const { speakingPubkeys, mutedPubkeys, streamingPubkeys, voiceRoomPubkeys } = useVoiceActivity();
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const { channelLevel, chosen, setLevel, muteUntil, setMute, unmute } = useNotifLevels();
   const muted = channelLevel(group.relay, group.id) === "nothing";
   const scopeKey = channelScopeKey(group.relay, group.id);
@@ -307,7 +307,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
   const { unreadCount: inboxUnread } = useRelayInbox(relayUrl, groupIds);
 
   // Monotonic, so already-read channels no-op.
-  const { markRead } = useReadState();
+  const { markRead } = useReadStateActions();
   const hasUnread = Object.keys(byGroup).length > 0;
   const markAllRead = useCallback(() => {
     for (const [groupId, unread] of Object.entries(byGroup)) {
