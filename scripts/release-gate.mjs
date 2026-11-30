@@ -23,7 +23,9 @@
  *
  * Each run is a fresh install: log in as a member, accept the invite, open #general.
  * Measured: when the composer first says the posting key is on its way and when it
- * unlocks (accuracy), then REQs and bytes the relays served per idle minute (cost).
+ * unlocks (accuracy); what the relays served in the first --settle seconds (300) after
+ * the invite opened, the same span on every build; then REQs and bytes per idle minute
+ * after it (cost).
  * Builds alternate run by run; a metric worse at the median than the base by more than
  * its tolerance fails the gate (exit 1). Reports go to perf-reports/release-gate*.json.
  *
@@ -53,6 +55,8 @@ const HEAD = opt("head", "working tree");
 const RUNS = Number(opt("runs", "2"));
 const WINDOW_SEC = Number(opt("window", "240"));
 const IDLE_SEC = Number(opt("idle", "120"));
+/** Idle is measured only from this long after the invite opened: the first sync is over, on any build. */
+const SETTLE_SEC = Number(opt("settle", "300"));
 const MEMBERS = Number(opt("members", "60"));
 const CHANNELS = Number(opt("channels", "4"));
 const FLOOD = Number(opt("flood", "1000"));
@@ -378,6 +382,8 @@ async function run(browser, origin, w, label) {
     if (open && pendingAt !== undefined) openAt = Date.now() - t0;
     return openAt !== undefined;
   }, WINDOW_SEC * 1000);
+  // The same span on every build, however soon it could post: what the first minutes cost.
+  await page.waitForTimeout(Math.max(0, t0 + SETTLE_SEC * 1000 - Date.now()));
   const joined = await page.evaluate(() => window.__gateStats.byHost);
 
   await page.evaluate(() => {
@@ -401,8 +407,8 @@ async function run(browser, origin, w, label) {
     label,
     keyPendingSec: pendingAt === undefined ? null : Math.round(pendingAt / 100) / 10,
     postUnlockedSec: openAt === undefined ? null : Math.round(openAt / 100) / 10,
-    joinReqs: sum(joined, "reqs"),
-    joinMB: Math.round(sum(joined, "bytes") / 1e5) / 10,
+    settleReqs: sum(joined, "reqs"),
+    settleMB: Math.round(sum(joined, "bytes") / 1e5) / 10,
     idleReqsPerMin: perMin(sum(idle, "reqs")),
     idleKBPerMin: perMin(Math.round(sum(idle, "bytes") / 1e3)),
     idleByHost: idle,
@@ -410,7 +416,7 @@ async function run(browser, origin, w, label) {
     errors: errors.slice(0, 5),
   };
   console.log(`    idle KB/min by author: ${idleByAuthor.map(([k, v]) => `${k} ${v}`).join(", ")}`);
-  console.log(`  ${label}: key pending ${r.keyPendingSec ?? "never"}s, posting unlocked ${r.postUnlockedSec ?? `NEVER (${WINDOW_SEC}s)`}s; join ${r.joinReqs} REQs ${r.joinMB} MB; idle ${r.idleReqsPerMin} REQs/min ${r.idleKBPerMin} KB/min`);
+  console.log(`  ${label}: key pending ${r.keyPendingSec ?? "never"}s, posting unlocked ${r.postUnlockedSec ?? `NEVER (${WINDOW_SEC}s)`}s; first ${SETTLE_SEC}s ${r.settleReqs} REQs ${r.settleMB} MB; idle ${r.idleReqsPerMin} REQs/min ${r.idleKBPerMin} KB/min`);
   return r;
 }
 
@@ -427,7 +433,7 @@ const CHECKS = [
   ["posting unlocked (s)", (r) => r.postUnlockedSec ?? WINDOW_SEC * 2, 1.25, 5],
   ["idle REQs/min", (r) => r.idleReqsPerMin, 1.25, 10],
   ["idle KB/min", (r) => r.idleKBPerMin, 1.25, 200],
-  ["join MB", (r) => r.joinMB, 1.25, 2],
+  [`MB in the first ${SETTLE_SEC}s`, (r) => r.settleMB, 1.25, 2],
 ];
 
 // The world is always built by the working tree's seed page; the builds measured are any two refs.

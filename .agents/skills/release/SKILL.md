@@ -74,8 +74,8 @@ A fresh install joining a large community whose owner just turned on approval
 (writer keys delivered by the real duties, access planes flooded, three relays
 that disagree: one stale, one slow, one rate-limiting), on this build and on the
 last release, alternately. It fails (exit 1) when the median of any metric is
-worse than the last release's: seconds until posting unlocks, REQs or KB per
-idle minute, MB to join. See `scripts/release-gate.mjs`.
+worse than the last release's: seconds until posting unlocks, MB served in the
+first five minutes, REQs or KB per idle minute after them. See `scripts/release-gate.mjs`.
 
 - **Do not release on a failed gate** without telling the user which metric
   regressed and by how much (`perf-reports/release-gate.json`), and getting an

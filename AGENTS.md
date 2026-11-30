@@ -166,8 +166,8 @@ UI, so the writer keys are minted and delivered by the production duties. Every
 Channel's access plane carries a standing flood, and the relays disagree (one
 missed the owner's gate, one is 3 s slow, one rate-limits a REQ in three). It
 runs this build and the newest tag alternately and fails when the median of any
-metric is worse: seconds until posting unlocks, REQs and KB per idle minute, MB
-to join. The world is built by the working tree's seed page and served by
+metric is worse: seconds until posting unlocks, MB served in the first five
+minutes, REQs and KB per idle minute after them. The world is built by the working tree's seed page and served by
 in-page relays, so any build back to the Concord protocol can be measured
 against it.
 
