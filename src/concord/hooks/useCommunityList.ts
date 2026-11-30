@@ -41,6 +41,7 @@ import {
   serializeFragList,
   type FragList,
 } from "@/concord/lib/listFrag";
+import { useCommunityPreview } from "@/concord/lib/communityPreview";
 import { hydratePendingJoins, pendingJoinEntriesFor, subscribePendingJoins } from "@/concord/lib/pendingJoins";
 import { KIND_COMMUNITY_LIST_FRAG, KIND_COMMUNITY_LIST_RETIRED } from "@/concord/lib/kinds";
 import type { Community } from "@/concord/lib/types";
@@ -1446,15 +1447,29 @@ export function cachedCommunity(queryClient: QueryClient, pubkey: string, idHex:
 export function useCommunityEntry(idHex: string | undefined): CommunityListEntry | undefined {
   const { data } = useCommunityList();
   const pending = usePendingJoins();
+  const preview = useCommunityPreview(idHex)?.entry;
   return useMemo(() => {
     if (!idHex) return undefined;
     if (data && isLive(data.list, idHex)) {
       return data.list.entries.find((e) => e.community_id === idHex);
     }
     // A pending join resolves like a live entry, checked AFTER the live one; it only
-    // exists between a Join click and its chain settling.
-    return pending.find((e) => e.community_id === idHex);
-  }, [data, pending, idHex]);
+    // exists between a Join click and its chain settling. A preview comes last.
+    return pending.find((e) => e.community_id === idHex) ?? preview;
+  }, [data, pending, preview, idHex]);
+}
+
+/**
+ * Whether `idHex` is open only as a preview: no live or pending membership. The
+ * page reads it to hold every write and member duty back.
+ */
+export function useIsPreviewOnly(idHex: string | undefined): boolean {
+  const { data } = useCommunityList();
+  const pending = usePendingJoins();
+  const preview = useCommunityPreview(idHex);
+  if (!idHex || !preview) return false;
+  if (data && isLive(data.list, idHex)) return false;
+  return !pending.some((e) => e.community_id === idHex);
 }
 
 /**

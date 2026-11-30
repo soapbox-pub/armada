@@ -26,6 +26,7 @@ import { useOnboardingActive } from "@/hooks/useOnboarding";
 import { useMeshTransport } from "@/hooks/useMeshTransport";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
+import { useCommunityPreview } from "@/concord/lib/communityPreview";
 import { useIsBlocked } from "@/lib/blocklistStore";
 import { firstRailRoute, homeSkippedOf, type HomeLandingState } from "@/lib/railLayout";
 import { parseJoinLink, setPendingJoin } from "@/lib/joinLink";
@@ -200,6 +201,14 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** {@link RequireAuth}, letting through the community an invite is previewing. */
+function RequireAuthOrPreview({ children }: { children: ReactNode }) {
+  const { communityId } = useParams<{ communityId: string }>();
+  const preview = useCommunityPreview(communityId);
+  if (preview) return <>{children}</>;
+  return <RequireAuth>{children}</RequireAuth>;
+}
+
 /**
  * With `config.dmsDisabled`, send stale DM deep links to `/`. Wraps
  * `RequireAuth` so a signed-out hit still bounces to the landing first.
@@ -340,16 +349,16 @@ function AppRoutes() {
             <Route path="/s/:server/:groupId/m/:messageId" element={<GroupPage />} />
             <Route path="/s/:server/:groupId/t/:threadRoot" element={<GroupPage />} />
             <Route path="/s/:server/:groupId/t/:threadRoot/m/:messageId" element={<GroupPage />} />
-            {/* Membership is a key the account holds, so there's no signed-out view. */}
-            <Route path="/c/:communityId" element={<RequireAuth><ConcordPage /></RequireAuth>} />
+            {/* Membership is a key the account holds, so the only signed-out view is a preview. */}
+            <Route path="/c/:communityId" element={<RequireAuthOrPreview><ConcordPage /></RequireAuthOrPreview>} />
             <Route path="/c/:communityId/history" element={<RequireAuth><HistoryAuditPage /></RequireAuth>} />
             {CONCORD2_PANES.map((pane) => (
-              <Route key={pane} path={`/c/:communityId/${pane}`} element={<RequireAuth><ConcordPage /></RequireAuth>} />
+              <Route key={pane} path={`/c/:communityId/${pane}`} element={<RequireAuthOrPreview><ConcordPage /></RequireAuthOrPreview>} />
             ))}
-            <Route path="/c/:communityId/:channelId" element={<RequireAuth><ConcordPage /></RequireAuth>} />
-            <Route path="/c/:communityId/:channelId/m/:messageId" element={<RequireAuth><ConcordPage /></RequireAuth>} />
-            <Route path="/c/:communityId/:channelId/t/:threadRoot" element={<RequireAuth><ConcordPage /></RequireAuth>} />
-            <Route path="/c/:communityId/:channelId/t/:threadRoot/m/:messageId" element={<RequireAuth><ConcordPage /></RequireAuth>} />
+            <Route path="/c/:communityId/:channelId" element={<RequireAuthOrPreview><ConcordPage /></RequireAuthOrPreview>} />
+            <Route path="/c/:communityId/:channelId/m/:messageId" element={<RequireAuthOrPreview><ConcordPage /></RequireAuthOrPreview>} />
+            <Route path="/c/:communityId/:channelId/t/:threadRoot" element={<RequireAuthOrPreview><ConcordPage /></RequireAuthOrPreview>} />
+            <Route path="/c/:communityId/:channelId/t/:threadRoot/m/:messageId" element={<RequireAuthOrPreview><ConcordPage /></RequireAuthOrPreview>} />
             {/* Concord invites carry an naddr (CORD-05); Buzz invite codes never do. */}
             <Route path="/invite/:naddr" element={<InviteRoute />} />
             {/* Armada Ultra gifts; signed out too, so a gift doubles as an invite. */}

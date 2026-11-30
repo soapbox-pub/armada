@@ -142,6 +142,7 @@
   "src/concord/lib/outgoing.ts#confirmedBeforeWarm": "unreviewed",
   "src/concord/lib/outgoing.ts#lastRows": "unreviewed",
   "src/concord/lib/outgoing.ts#lastStatus": "unreviewed",
+  "src/concord/lib/communityPreview.ts#listeners": "Subscribers of the one previewed community: one per mounted reader, removed on unmount.",
   "src/concord/lib/outgoing.ts#listeners": "unreviewed",
   "src/concord/lib/outgoing.ts#live": "unreviewed",
   "src/concord/lib/outgoing.ts#signingGrace": "unreviewed",

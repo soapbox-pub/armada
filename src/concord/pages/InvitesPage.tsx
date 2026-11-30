@@ -32,12 +32,12 @@ import {
   type InviteInboxItem,
   type ParkedInvite,
 } from "@/concord/hooks/useDirectInvites";
-import { CommunityPreview } from "@/concord/components/CommunityPreview";
 import { InviteTide } from "@/concord/components/InviteTide";
 import { CommunityAvatar } from "@/concord/components/CommunityAvatar";
 import { communityHue, communityWash } from "@/concord/lib/communityArt";
 import { useGuestbook } from "@/concord/hooks/useGuestbook";
 import { rehydrateCommunity } from "@/concord/lib/communityList";
+import { startCommunityPreview } from "@/concord/lib/communityPreview";
 import { directInviteExpired } from "@/concord/lib/directInvite";
 import type { InviteBundle } from "@/concord/lib/invite";
 import type { Community } from "@/concord/lib/types";
@@ -375,7 +375,7 @@ export function InviteDetail({
   onDecline: () => void;
   /** The mobile master→list back arrow; omitted where there is no list. */
   onBack?: () => void;
-  /** Look inside without joining ({@link CommunityPreview}); omitted where there's nothing new to see. */
+  /** Look inside without joining (a read-only look at the community page); omitted where there's nothing new to see. */
   onPreview?: () => void;
   /** Replaces the Accept button when signed out (a sign-in call to action). */
   signInSlot?: React.ReactNode;
@@ -741,13 +741,6 @@ function InboxInviteDetail({
   const { mutateAsync: decline, isPending: declining } = useDeclineDirectInvite();
   const navigate = useNavigate();
   const isCatchUp = Boolean(invite.catchUp);
-  const [previewing, setPreviewing] = useState(false);
-  // A different invite selected closes the preview.
-  const [previewFor, setPreviewFor] = useState(invite.wrapId);
-  if (previewFor !== invite.wrapId) {
-    setPreviewFor(invite.wrapId);
-    setPreviewing(false);
-  }
 
   const handleDecline = async () => {
     // A CATCH-UP must NOT tombstone (that would leave the community).
@@ -793,22 +786,10 @@ function InboxInviteDetail({
     }
   };
 
-  if (previewing) {
-    return (
-      <CommunityPreview
-        bundle={invite.bundle}
-        communityId={invite.communityId}
-        name={invite.name}
-        onBack={() => setPreviewing(false)}
-        joinSlot={
-          <Button className="h-9 touch:h-11 clip-corner" onClick={() => void handleAccept()} disabled={accepting || declining}>
-            {accepting ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-            <FormattedMessage id="invitesPage.preview.join" defaultMessage="Join" />
-          </Button>
-        }
-      />
-    );
-  }
+  const handlePreview = () => {
+    startCommunityPreview({ entry: bundleToEntry(invite.bundle), source: { kind: "direct", invite } });
+    navigate(`/c/${encodeURIComponent(invite.communityId)}`);
+  };
 
   return (
     <InviteDetail
@@ -825,7 +806,7 @@ function InboxInviteDetail({
       onDecline={handleDecline}
       onBack={onBack}
       // A stranger's invite opens nothing of theirs until accepted, as its art.
-      onPreview={isRequest ? undefined : () => setPreviewing(true)}
+      onPreview={isRequest ? undefined : handlePreview}
     />
   );
 }

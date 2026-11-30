@@ -173,7 +173,9 @@ import { NotifLevelMenu } from "@/components/NotifLevelMenu";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { CommunityNoAccess } from "@/concord/components/CommunityNoAccess";
-import { useCommunity, useCommunityList, useIsExcluded } from "@/concord/hooks/useCommunityList";
+import { useCommunity, useCommunityList, useIsExcluded, useIsPreviewOnly } from "@/concord/hooks/useCommunityList";
+import { holdCommunityPreview } from "@/concord/lib/communityPreview";
+import { PreviewBanner, PreviewJoinBar } from "@/concord/components/PreviewJoinBar";
 import { channelDecodeDeadEnd } from "@/concord/lib/channelSync";
 import { activateScope, concordScope } from "@/wire/activation";
 import { useCommunityManagement, useStrandedRecovery } from "@/concord/hooks/useCommunityActions";
@@ -1312,7 +1314,11 @@ function ConcordCommunityPage() {
   const communityId = route?.communityId;
   const routeChannelId = route?.channelId;
   const routePane = route?.pane;
-  const { user } = useCurrentUser();
+  const { user: signedIn } = useCurrentUser();
+  // A preview acts as nobody: every write, read stamp and call below is gated on `user`.
+  const previewing = useIsPreviewOnly(communityId);
+  const user = previewing ? undefined : signedIn;
+  useEffect(() => (previewing && communityId ? holdCommunityPreview(communityId) : undefined), [previewing, communityId]);
   // Stable across navigations: it's passed to every message row, and
   // `useNavigate` changes identity per location.
   const navigateTo = useStableNavigate();
@@ -1330,6 +1336,8 @@ function ConcordCommunityPage() {
   }, [communityId]);
 
   const baseCommunity = useCommunity(communityId);
+  // What the member duties (rekey, recovery, the Guestbook Join) run for: none in a preview.
+  const memberCommunity = previewing ? undefined : baseCommunity;
   const { data: folded } = useControlFold(baseCommunity);
   // What `useSendMessage` stamps messages with, so their attachments can expire alongside.
   const messageTimer = messageExpirationOf(folded?.metadata);
@@ -1513,11 +1521,11 @@ function ConcordCommunityPage() {
   useRegisterChannelStreamKeys(communityId);
 
   // Base-rekey rotations. `stranded`: a stale invite left us on a superseded epoch.
-  const { stranded } = useRekeyWatch(baseCommunity);
+  const { stranded } = useRekeyWatch(memberCommunity);
   // The open community's background watchers are `CommunityWatchers`; key, history and
   // writer collection and the duties run app-wide (`CommunityDuties`).
   // Stranded self-heal: re-resolve our invite link until its bundle is refreshed.
-  const { canRecover, checking: recoveryChecking, checkNow: recoveryCheckNow } = useStrandedRecovery(baseCommunity, stranded);
+  const { canRecover, checking: recoveryChecking, checkNow: recoveryCheckNow } = useStrandedRecovery(memberCommunity, stranded);
 
   // Kicked/banned: stays on the rail but read-only; clears if re-included.
   const excluded = useIsExcluded(communityId);
@@ -1760,7 +1768,7 @@ function ConcordCommunityPage() {
   const { setTier, setMemberRoles } = useRoles(community);
   const { rekeyChannel, canRekeyChannel } = useChannelRekey(community);
   const { pause: communityPause, setPaused, clearPause } = useCommunityPause(community);
-  const pendingJoin = usePendingGuestbookJoin(baseCommunity);
+  const pendingJoin = usePendingGuestbookJoin(memberCommunity);
   const ownerHex = folded?.ownerHex ?? community?.owner;
   const messageMentionsEveryone = useCallback(
     (message: ChatMsg) => {
@@ -3359,13 +3367,13 @@ function ConcordCommunityPage() {
           type="button"
           className="group flex w-full items-center gap-1 min-w-0 text-left cursor-pointer rounded outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default"
           onClick={() => community && setCommunityMenuOpen((v) => !v)}
-          disabled={!community}
+          disabled={!community || previewing}
           aria-label={intl.formatMessage({ id: "concordPage.communityMenu.label", defaultMessage: "Community menu" })}
           aria-expanded={communityMenuOpen}
         >
           <TitleIcon icon={folded?.metadata?.icon} />
           <span className="flex-1 truncate">{community?.name ?? "…"}</span>
-          {community && (
+          {community && !previewing && (
             <ChevronDown
               className={cn(
                 "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
@@ -3742,7 +3750,8 @@ function ConcordCommunityPage() {
     <ChannelNavContext.Provider value={channelNav}>
       {/* Member kind-0s often live only on the community's own relays. */}
       <ProfileRelayHints relays={community?.relays} />
-      <CommunityWatchers baseCommunity={baseCommunity} community={community} onSelfRemoved={onSelfRemoved} />
+      {/* Always mounted, so the hosts beside it keep their places; a preview runs no duties. */}
+      <CommunityWatchers baseCommunity={memberCommunity} community={previewing ? undefined : community} onSelfRemoved={onSelfRemoved} />
       {unreadHost}
       {mentionsHost}
       {threadsHost}
@@ -3786,7 +3795,7 @@ function ConcordCommunityPage() {
               topic={paneHeader ? undefined : channel?.topic}
               avatar={<TitleAvatar icon={folded?.metadata?.icon} name={community?.name} />}
               context={community?.name ?? "…"}
-              onContextClick={community ? () => selectPane("settings") : undefined}
+              onContextClick={community && !previewing ? () => selectPane("settings") : undefined}
               contextLabel={intl.formatMessage({ id: "concordPage.pane.communitySettings", defaultMessage: "Community settings" })}
               indicator={(className) => <SyncStatusIndicator priorityScope={channelScope} className={className} />}
             />
@@ -3959,6 +3968,7 @@ function ConcordCommunityPage() {
               chatColumnClass,
               openTicket && ticketExpanded && "thread:flex-none thread:w-0 thread:opacity-0 thread:overflow-hidden thread:pointer-events-none",
             )}>
+              {previewing && <PreviewBanner />}
               {view === "all" ? (
                 <div className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-contain scrollbar-stable pb-safe">
                   <AllMessagesView
@@ -4237,7 +4247,9 @@ function ConcordCommunityPage() {
                   )}
 
                   {presentation !== "feed" && typingPubkeys.length > 0 && <TypingIndicator pubkeys={typingPubkeys} />}
-                  {dissolved ? (
+                  {previewing && communityId ? (
+                    <PreviewJoinBar communityId={communityId} />
+                  ) : dissolved ? (
                     <div className="mx-gutter mb-[max(0.75rem,var(--bottom-chrome-pad))] sidebar:mb-3 mt-1 px-3 py-3 clip-corner-lg bg-destructive/10 flex items-center gap-3">
                       <Trash2 className="size-5 shrink-0 text-destructive" />
                       <div className="min-w-0 flex-1 text-sm">

@@ -1,4 +1,4 @@
-import { Ban, Check, Loader2, ShieldCheck } from "lucide-react";
+import { Ban, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
@@ -9,13 +9,14 @@ import {
   BannedFromCommunityError,
   BlockedCommunityError,
   DissolvedCommunityError,
+  bundleToEntry,
   useCommunityActions,
   type InvitePreview,
 } from "@/concord/hooks/useCommunityActions";
 import { CommunityBlocked } from "@/concord/components/CommunityBlocked";
-import { CommunityPreview } from "@/concord/components/CommunityPreview";
 import { INVITE_PREVIEW_PARAM } from "@/concord/lib/inviteDiscovery";
-import { useCommunity } from "@/concord/hooks/useCommunityList";
+import { useCommunity, useIsPreviewOnly } from "@/concord/hooks/useCommunityList";
+import { startCommunityPreview } from "@/concord/lib/communityPreview";
 import { InviteDetail } from "@/concord/pages/InvitesPage";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toast } from "@/hooks/useToast";
@@ -53,19 +54,29 @@ export function InvitePage() {
 
   const fragment = (location.hash || window.location.hash).replace(/^#/, "").trim();
   const invite = naddr && fragment ? parseInviteRoute(naddr, fragment) : undefined;
-  // In the URL, so Back leaves the preview for the consent surface.
-  const previewing = new URLSearchParams(location.search).has(INVITE_PREVIEW_PARAM);
+  const previewRequested = new URLSearchParams(location.search).has(INVITE_PREVIEW_PARAM);
   const openPreview = () => navigate({ search: `?${INVITE_PREVIEW_PARAM}=1`, hash: location.hash });
-  const closePreview = () => {
-    if (location.key !== "default") navigate(-1);
-    else navigate({ search: "", hash: location.hash }, { replace: true });
-  };
 
   // A link to a community already held opens it: Accept would never re-key it.
   const held = useCommunity(resolved?.communityId);
+  const previewOnly = useIsPreviewOnly(resolved?.communityId);
+  const member = Boolean(held) && !previewOnly;
   useEffect(() => {
-    if (resolved && held) navigate(`/c/${encodeURIComponent(resolved.communityId)}`, { replace: true });
-  }, [resolved, held, navigate]);
+    if (resolved && member) navigate(`/c/${encodeURIComponent(resolved.communityId)}`, { replace: true });
+  }, [resolved, member, navigate]);
+
+  // A preview opens the community page itself on the bundle, held in memory only.
+  // Replacing this entry keeps Back on the consent surface (or wherever came before).
+  useEffect(() => {
+    if (!resolved || member || !previewRequested || !invite) return;
+    startCommunityPreview({
+      entry: bundleToEntry(resolved.bundle),
+      source: { kind: "link", invite, bundle: resolved.bundle },
+    });
+    navigate(`/c/${encodeURIComponent(resolved.communityId)}`, { replace: true });
+    // `invite` is re-parsed each render from the route this effect already keys on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolved, member, previewRequested, navigate]);
 
   // Resolve the bundle even before sign-in, so the consent surface can paint.
   useEffect(() => {
@@ -159,7 +170,8 @@ export function InvitePage() {
     );
   }
 
-  if (!resolved) {
+  // A requested preview opens the community page next; don't flash the consent surface first.
+  if (!resolved || previewRequested) {
     return (
       <>
         <ServerRail />
@@ -181,34 +193,6 @@ export function InvitePage() {
       <FormattedMessage id="invitePage.signInToAccept" defaultMessage="Sign in to accept" />
     </JoinButton>
   );
-
-  if (previewing) {
-    return (
-      <>
-        <ServerRail />
-        <main className="flex flex-1 min-w-0 flex-col bg-background h-full">
-          <CommunityPreview
-            bundle={resolved.bundle}
-            communityId={resolved.communityId}
-            name={resolved.name}
-            onBack={closePreview}
-            joinSlot={
-              user ? (
-                <Button className="h-9 touch:h-11 clip-corner" onClick={() => void handleAccept()} disabled={isJoining}>
-                  {isJoining ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                  <FormattedMessage id="invitePage.preview.join" defaultMessage="Join" />
-                </Button>
-              ) : (
-                <JoinButton className="h-9 touch:h-11 clip-corner">
-                  <FormattedMessage id="invitePage.preview.signInToJoin" defaultMessage="Sign in to join" />
-                </JoinButton>
-              )
-            }
-          />
-        </main>
-      </>
-    );
-  }
 
   return (
     <>

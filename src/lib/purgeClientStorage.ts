@@ -32,6 +32,7 @@ import { clearOutgoingMemory } from "@/concord/lib/outgoing";
 import { clearChannelSealMemo } from "@/concord/lib/channelSeal";
 import { clearOutgoingVerifyMemory } from "@/concord/lib/outgoingVerify";
 import { clearPendingGuestbookJoinMemory } from "@/concord/lib/pendingGuestbookJoin";
+import { clearCommunityPreview } from "@/concord/lib/communityPreview";
 import { clearPendingJoins } from "@/concord/lib/pendingJoins";
 import { clearRumorStoreMemory } from "@/concord/lib/rumorStore";
 import { clearGuestbookExtrasMemory } from "@/concord/lib/guestbookExtras";
@@ -240,6 +241,7 @@ export async function purgeClientStorage(): Promise<void> {
   clearIconThumbMemory();
   clearAudioMetadata();
   clearPendingJoins();
+  clearCommunityPreview();
   clearSightingsMemory();
   clearOutgoingMemory();
   clearChannelSealMemo();
@@ -280,6 +282,7 @@ export async function purgeClientStorage(): Promise<void> {
   clearIconThumbMemory();
   clearAudioMetadata();
   clearPendingJoins();
+  clearCommunityPreview();
   clearSightingsMemory();
   clearOutgoingMemory();
   clearChannelSealMemo();
