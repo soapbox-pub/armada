@@ -140,53 +140,6 @@ export async function peekDiscoverControl(
   bundle: InviteBundle,
   signal?: AbortSignal,
 ): Promise<DiscoverControlPeek | null> {
-  const timeout = AbortSignal.any(
-    [AbortSignal.timeout(PEEK_TIMEOUT_MS), ...(signal ? [signal] : [])],
-  );
-  const read = await foldBundleControl(nostr, bundle, timeout);
-  if (!read) return null;
-
-  const epoch = bundle.root_epoch;
-  const { folded, relays } = read;
-  if (!folded) {
-    // Empty plane and silent relay look identical: report, never persist.
-    return { channelCount: 0, publicChannelIdHexes: [], epoch };
-  }
-
-  const staff = new Set([folded.ownerHex]);
-  for (const g of folded.roster.grants) if (isStaff(folded.roster, g.member, folded.ownerHex)) staff.add(g.member);
-  const peek: DiscoverControlPeek = {
-    ...summarizeDiscoverChannels(folded.channels.values()),
-    epoch,
-    staff: [...staff].sort(),
-    rotated: await refoundedPast(nostr, relays, bundle, folded, timeout),
-  };
-  // Cache only a COMPLETE read with a metadata head: a truncated plane under-counts,
-  // and a missing metadata head means a Refounding's compaction (CORD-06 §3) is
-  // still mid-roll.
-  if (read.complete && folded.metadata) writeCachedControlPeek(bundle.community_id, peek);
-  return peek;
-}
-
-/** A bundle's Control Plane, read and folded in memory. */
-export interface BundleControlRead {
-  /** Undefined when no relay returned a wrap (an empty plane reads the same as a silent relay). */
-  folded?: FoldedControl;
-  /** Every relay was paged to exhaustion. */
-  complete: boolean;
-  /** The bundle's relays, normalized. */
-  relays: string[];
-}
-
-/**
- * Fetch, open and fold the Control Plane an invite bundle's keys reach, writing
- * nothing. Null when the bundle names no usable relay or key.
- */
-export async function foldBundleControl(
-  nostr: PeekNostr,
-  bundle: InviteBundle,
-  signal: AbortSignal,
-): Promise<BundleControlRead | null> {
   const view = controlViewFromBundle(bundle);
   if (!view) return null;
 
@@ -206,11 +159,33 @@ export async function foldBundleControl(
     return null;
   }
 
-  const read = await fetchControlWraps(nostr, relays, view.pk, signal);
-  if (read.wraps.length === 0) return { complete: read.complete, relays };
+  const timeout = AbortSignal.any(
+    [AbortSignal.timeout(PEEK_TIMEOUT_MS), ...(signal ? [signal] : [])],
+  );
+
+  const epoch = bundle.root_epoch;
+  const read = await fetchControlWraps(nostr, relays, view.pk, timeout);
+  if (read.wraps.length === 0) {
+    // Empty plane and silent relay look identical: report, never persist.
+    return { channelCount: 0, publicChannelIdHexes: [], epoch };
+  }
+
   const opened = await openPlaneWrapsChunked(read.wraps, [view]);
-  const folded = foldControlState(openControlEditions(opened), communityId, bundle.owner);
-  return { folded, complete: read.complete, relays };
+  const editions = openControlEditions(opened);
+  const folded = foldControlState(editions, communityId, bundle.owner);
+  const staff = new Set([folded.ownerHex]);
+  for (const g of folded.roster.grants) if (isStaff(folded.roster, g.member, folded.ownerHex)) staff.add(g.member);
+  const peek: DiscoverControlPeek = {
+    ...summarizeDiscoverChannels(folded.channels.values()),
+    epoch,
+    staff: [...staff].sort(),
+    rotated: await refoundedPast(nostr, relays, bundle, folded, timeout),
+  };
+  // Cache only a COMPLETE read with a metadata head: a truncated plane under-counts,
+  // and a missing metadata head means a Refounding's compaction (CORD-06 §3) is
+  // still mid-roll.
+  if (read.complete && folded.metadata) writeCachedControlPeek(bundle.community_id, peek);
+  return peek;
 }
 
 /** Rekey wraps read at the next epoch's base address; a Refounding is a handful of chunks. */

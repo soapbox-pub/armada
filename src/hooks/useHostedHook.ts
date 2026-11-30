@@ -1,4 +1,4 @@
-import { createElement, useCallback, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { createElement, useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
 /**
  * Run a hook in a child component that renders nothing, and hand its result to
@@ -17,7 +17,10 @@ import { createElement, useCallback, useLayoutEffect, useRef, useState, type Rea
 export function useHostedHook<R extends object>(use: () => R, initial: R): [R, ReactElement] {
   const [value, setValue] = useState(initial);
   const report = useCallback((next: R) => setValue(next), []);
-  return [value, createElement(HookHost<R>, { key: "host", use, report })];
+  // Unique per caller: hosts are rendered side by side, and a shared key lets React
+  // hand one host's hooks to another.
+  const key = useId();
+  return [value, createElement(HookHost<R>, { key, use, report })];
 }
 
 function HookHost<R extends object>({ use, report }: { use: () => R; report: (value: R) => void }): null {
