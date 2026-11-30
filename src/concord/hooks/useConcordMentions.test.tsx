@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
   folded: undefined as { banned: Set<string>; roster: unknown; ownerHex: string } | undefined,
   queryMentionRumors: vi.fn(),
   held: new Set<string>(),
+  scopeHandlers: [] as Array<(scopes: ReadonlySet<string>) => void>,
 }));
 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubkey: ME } }) }));
@@ -49,7 +50,9 @@ vi.mock("@/hooks/useReadState", async (importOriginal) => ({
   useReadStateSelect: (select: (map: Record<string, number>) => unknown) => select(h.readState),
   useReadStateActions: () => ({ getLastRead: (k: string) => h.readState[k] ?? 0, markRead: vi.fn() }),
 }));
-vi.mock("@/wire/useWireScopes", () => ({ useWireScopes: () => undefined }));
+vi.mock("@/wire/useWireScopes", () => ({
+  useWireScopes: (handler: (scopes: ReadonlySet<string>) => void) => void h.scopeHandlers.push(handler),
+}));
 vi.mock("@/concord/hooks/useChannelRules", () => ({
   useChannelRules: () => () => ({ hold: (m: OpenedChat) => h.held.has(m.author) }),
 }));
@@ -138,5 +141,27 @@ describe("useConcordMentions — a channel's own rules", () => {
     await waitFor(() => expect(r.result.current.isLoading).toBe(false));
     expect(ids(r)).toEqual(["A"]);
     expect(r.result.current.hasNew).toBe(false);
+  });
+});
+
+describe("useConcordMentions — re-scans on arrivals", () => {
+  it("re-scans once at once and once trailing for a burst of arrivals, not once per message", async () => {
+    const r = render();
+    await waitFor(() => expect(h.queryMentionRumors).toHaveBeenCalledTimes(1));
+    const ring = h.scopeHandlers.at(-1)!;
+    for (let i = 0; i < 20; i++) ring(new Set([`c2:${CH}`]));
+    await waitFor(() => expect(h.queryMentionRumors).toHaveBeenCalledTimes(2));
+    // The trailing scan sees what arrived after the first one.
+    h.rumors = [mention("late", X, 100)];
+    await waitFor(() => expect(ids(r)).toEqual(["late"]), { timeout: 4000 });
+    expect(h.queryMentionRumors).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores writes to channels outside its scope", async () => {
+    render();
+    await waitFor(() => expect(h.queryMentionRumors).toHaveBeenCalledTimes(1));
+    h.scopeHandlers.at(-1)!(new Set([`c2:${"9".repeat(64)}`]));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.queryMentionRumors).toHaveBeenCalledTimes(1);
   });
 });

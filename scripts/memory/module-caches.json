@@ -55,6 +55,7 @@
   "src/concord/hooks/useCommunityList.ts#reconcilePublishes": "unreviewed",
   "src/concord/hooks/useCommunityRumors.ts#EMPTY": "unreviewed",
   "src/concord/hooks/useCommunityRumors.ts#pendingDeltas": "unreviewed",
+  "src/concord/hooks/useConcordMentions.ts#rescanTimers": "one per joined community and account, a timestamp and at most one pending timer",
   "src/concord/hooks/useConcordUnread.ts#NO_GIT": "unreviewed",
   "src/concord/hooks/useControlPlane.ts#aliveMemo": "unreviewed",
   "src/concord/hooks/useControlPlane.ts#controlPlaneRev": "unreviewed",

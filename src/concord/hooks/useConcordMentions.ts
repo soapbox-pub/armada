@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
@@ -42,6 +42,40 @@ const MENTION_LIMIT = 200;
 const NO_MENTIONS: ChatMsg[] = [];
 const NO_ROWS: OpenedChat[] = [];
 const NO_ROLES = emptyRoles();
+
+/** The least time between two re-scans of one community's mentions. */
+export const MENTION_RESCAN_MS = 2_000;
+/** A trailing re-scan waiting out {@link MENTION_RESCAN_MS}, by community and reader. */
+const rescanTimers = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
+
+/**
+ * Re-scan the mention index after a write lands in one of the community's channels:
+ * at once, then at most once per {@link MENTION_RESCAN_MS}, with a trailing scan so
+ * the last write is always seen. Every arrival rang this, and every mounted probe
+ * (the rail's and the page's) re-scanned on its own, so a busy channel cost two
+ * index scans per message while the reader typed.
+ */
+function rescanMentions(queryClient: QueryClient, communityIdHex: string, pubkey: string): void {
+  const key = `${communityIdHex}:${pubkey}`;
+  const run = () => {
+    const entry = rescanTimers.get(key);
+    if (entry) {
+      entry.last = Date.now();
+      entry.timer = undefined;
+    }
+    void queryClient.invalidateQueries({ queryKey: ["concord-mentions", communityIdHex, pubkey] });
+  };
+  const entry = rescanTimers.get(key);
+  if (!entry) {
+    rescanTimers.set(key, { last: Date.now() });
+    void queryClient.invalidateQueries({ queryKey: ["concord-mentions", communityIdHex, pubkey] });
+    return;
+  }
+  if (entry.timer) return;
+  const wait = entry.last + MENTION_RESCAN_MS - Date.now();
+  if (wait <= 0) run();
+  else entry.timer = setTimeout(run, wait);
+}
 
 /**
  * The current user's mentions across a community: every cached kind-9 (and
@@ -159,12 +193,8 @@ export function useConcordMentions(
   }, [allMentions, mutedPubkeys, banned, communityIdHex, channelIds, memoryRev, rulesFor, pubkey]);
 
   useWireScopes((scopes) => {
-    for (const idHex of channelIds) {
-      if (scopes.has(`c2:${idHex}`)) {
-        void queryClient.invalidateQueries({ queryKey: ["concord-mentions", communityIdHex ?? null, pubkey] });
-        return;
-      }
-    }
+    if (!communityIdHex || !pubkey) return;
+    if (channelIds.some((idHex) => scopes.has(`c2:${idHex}`))) rescanMentions(queryClient, communityIdHex, pubkey);
   });
 
   const readKey = communityIdHex ? concordMentionReadKey(communityIdHex) : undefined;
