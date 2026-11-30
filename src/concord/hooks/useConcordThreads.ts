@@ -88,7 +88,11 @@ export function useConcordThreads(community: Community | undefined, channels: Ch
         out.push(...scanChannelCached(idHex, rumors, moderation, rulesFor(idHex), pubkey, mutedPubkeys));
       }
       out.sort((a, b) => b.lastReplyAt - a.lastReplyAt);
-      if (!cancelled) setScan({ key: communityIdHex, value: out });
+      // Every arriving message re-scans its channel, and almost none changes a thread:
+      // the same threads keep the previous list, so nothing downstream re-renders.
+      if (!cancelled) {
+        setScan((prev) => (prev?.key === communityIdHex && prev.value && sameThreads(prev.value, out) ? prev : { key: communityIdHex, value: out }));
+      }
     };
     const handle = setTimeout(() => void run(), 0);
     return () => {
@@ -157,6 +161,21 @@ interface ScannedThread {
 }
 
 const NO_SCANNED: ScannedThread[] = [];
+
+/** Whether two scans list the same threads in the same state (scans rebuild the objects). */
+function sameThreads(a: readonly ScannedThread[], b: readonly ScannedThread[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.rootId !== y.rootId || x.root.content !== y.root.content || x.root.created_at !== y.root.created_at || x.channelIdHex !== y.channelIdHex ||
+      x.replyCount !== y.replyCount || x.lastReplyAt !== y.lastReplyAt ||
+      x.newestReplyAuthor !== y.newestReplyAuthor || x.participants.join() !== y.participants.join()
+    ) return false;
+  }
+  return true;
+}
 
 /** Max unbroken scan time before yielding to the page. */
 const SCAN_SLICE_MS = 8;

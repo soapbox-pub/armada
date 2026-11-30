@@ -162,7 +162,7 @@ import { useSyncTaskInScope } from "@/hooks/useSyncActivity";
 import { useSyncTopicState } from "@/sync/useSyncTopic";
 import { concordChannelMuteKey, useMutes } from "@/hooks/useMutes";
 import { useNotifLevels, concordChannelScopeKey } from "@/hooks/useNotifLevels";
-import { concordThreadReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";
+import { concordReadKey, concordThreadReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
 import { useIsBlocked } from "@/lib/blocklistStore";
 import { rememberLastChannel, useLastChannels } from "@/lib/lastChannel";
@@ -239,6 +239,7 @@ import { ThumbImg } from "@/components/ui/ThumbImg";
 import { lazyWithReload } from "@/lib/chunkReload";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { useHostedHook } from "@/hooks/useHostedHook";
 
 // Off the channel's first paint: each is a pane, a dialog or a state the page opens into rarely.
 const CommunitySettingsView = lazy(lazyWithReload(() => import("@/concord/components/CommunitySettingsView").then((m) => ({ default: m.CommunitySettingsView }))));
@@ -257,6 +258,11 @@ const LAST_CHANNEL_SETTLE_MS = 1500;
 
 /** Stable empty replies array so a thread-less row keeps a constant prop. */
 const EMPTY_REPLIES: ChatMsg[] = [];
+/** What a hosted hook shows before its host first runs (see useHostedHook). */
+const NO_UNREAD: { byChannel: Record<string, ConcordUnread> } = { byChannel: {} };
+const noop = () => undefined;
+const NO_MENTIONS_PANE: ReturnType<typeof useConcordMentions> = { mentions: [], isLoading: true, hasNew: false, markRead: noop, markAllRead: noop };
+const NO_THREADS_PANE: ReturnType<typeof useConcordThreads> = { threads: [], isLoading: true, hasNew: false, markRead: noop, markAllRead: noop };
 /** The composer's own message list: Concord passes mentions and authors separately. */
 const NO_COMPOSER_MESSAGES: NostrRumor[] = [];
 const NO_MEMBER_ACTIONS: MemberActionItem[] = [];
@@ -1455,7 +1461,16 @@ function ConcordCommunityPage() {
   );
   // Per-channel unread badges from the local rumor cache. `active`: the open
   // community is the one mount that resolves moderation over the network.
-  const { byChannel: unreadByChannel, markRead: markChannelRead } = useConcordUnread(community, channels, communityGitActivity.byChannel, true);
+  // Hosted (useHostedHook): its rumor re-reads and read stamps move with every message,
+  // while the badges themselves rarely do.
+  function useUnreadBadges() {
+    return { byChannel: useConcordUnread(community, channels, communityGitActivity.byChannel, true).byChannel };
+  }
+  const [{ byChannel: unreadByChannel }, unreadHost] = useHostedHook(useUnreadBadges, NO_UNREAD);
+  const { markRead: markReadKey } = useReadStateActions();
+  const markChannelRead = useCallback((channelIdHex: string, timestamp: number) => {
+    if (timestamp > 0) markReadKey(concordReadKey(channelIdHex), timestamp);
+  }, [markReadKey]);
 
   // "Mark all as read" (stamps are monotonic, so read channels no-op).
   const markAllChannelsRead = useCallback(() => {
@@ -1466,25 +1481,33 @@ function ConcordCommunityPage() {
 
   // "@ Mentions" from the local cache, with its OWN read state so opening the tab
   // clears it.
-  const {
+  // Hosted: a re-scan per burst of messages usually finds the same mentions.
+  function useMentionsPane() {
+    return useConcordMentions(community, channels, true);
+  }
+  const [{
     mentions,
     isLoading: mentionsLoading,
     hasNew: hasUnreadMention,
     markRead: markMentionsRead,
     markAllRead: markAllMentionsRead,
-  } = useConcordMentions(community, channels, true);
+  }, mentionsHost] = useHostedHook(useMentionsPane, NO_MENTIONS_PANE);
 
   // "All messages" reads the store only while open (see `useCommunityFeed`).
   const feed = useCommunityFeed(community, channels, routePane === "all");
 
   // "Threads" the user participated in; opening the pane marks them read.
-  const {
+  // Hosted, as mentions.
+  function useThreadsPane() {
+    return useConcordThreads(community, channels, true);
+  }
+  const [{
     threads,
     isLoading: threadsLoading,
     hasNew: hasNewThreadReplies,
     markRead: markThreadRead,
     markAllRead: markAllThreadsRead,
-  } = useConcordThreads(community, channels, true);
+  }, threadsHost] = useHostedHook(useThreadsPane, NO_THREADS_PANE);
 
   // NIP-42 auth as per-channel stream keys (plane keys are registered in MainLayout).
   useRegisterChannelStreamKeys(communityId);
@@ -3720,6 +3743,9 @@ function ConcordCommunityPage() {
       {/* Member kind-0s often live only on the community's own relays. */}
       <ProfileRelayHints relays={community?.relays} />
       <CommunityWatchers baseCommunity={baseCommunity} community={community} onSelfRemoved={onSelfRemoved} />
+      {unreadHost}
+      {mentionsHost}
+      {threadsHost}
       <MemberRolesContext.Provider value={memberRolesValue}>
       <CommunityNicknamesContext.Provider value={nicknames}>
       <MemberActionsContext.Provider value={memberActionsValue}>
