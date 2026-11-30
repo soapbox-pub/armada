@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useCommunityEntry, useUpdateCommunityList } from "@/concord/hooks/useCommunityList";
 import { useControlFold } from "@/concord/hooks/useControlPlane";
 import { accessDeliveryAdmits, accessKeyRefuted, accessPlane, parseDelivery } from "@/concord/lib/delivery";
-import { bytesToHex, hex32 } from "@/concord/lib/derive";
+import { bytesToHex, hex32, type GroupKey } from "@/concord/lib/derive";
 import { KIND_WRAP } from "@/concord/lib/kinds";
 import { base64ToBytes, decodeWrappedKey, myLocator } from "@/concord/lib/rekey";
 import { isEntitled, readsHistory } from "@/concord/lib/channelAccess";
@@ -172,6 +172,26 @@ function memoizedOpening(wrap: NostrEvent): OpenedEvent | null | undefined {
   const hit = openedPlaneWraps.get(wrap.id);
   return hit && hit.pk === wrap.pubkey && idIsHash(wrap) ? hit.opened : undefined;
 }
+/**
+ * Open plane wraps, memoizing each whose id is its hash; `null` for one that doesn't
+ * open. One already memoized (opened by an earlier page or read) is answered from the memo.
+ */
+async function openPlaneWraps(items: ReadonlyArray<{ wrap: NostrEvent; at: { plane: GroupKey } }>): Promise<Array<OpenedEvent | null>> {
+  const out: Array<OpenedEvent | null | undefined> = items.map(({ wrap }) => memoizedOpening(wrap));
+  const todo = items.flatMap((item, i) => (out[i] === undefined ? [{ item, i }] : []));
+  if (todo.length > 0) {
+    const opened = await openWrapsBatched(todo.map(({ item }) => ({ wrap: item.wrap, stream: item.at.plane })), (seals) => verifyEventsOnce(seals, ecVerifyBatch), OPEN_SLICE_MS, ecDecryptBatch);
+    todo.forEach(({ item: { wrap }, i }, j) => {
+      const o = withoutSeal(opened[j]);
+      out[i] = o;
+      if (!idIsHash(wrap)) return;
+      if (openedPlaneWraps.size >= OPENED_PLANE_WRAPS_MAX) openedPlaneWraps.delete(openedPlaneWraps.keys().next().value!);
+      openedPlaneWraps.set(wrap.id, { pk: wrap.pubkey, opened: o });
+    });
+  }
+  return out.map((o) => o ?? null);
+}
+
 /** Max unbroken decrypt time before yielding (as `openPlaneWrapsChunked`). */
 const OPEN_SLICE_MS = 5;
 
@@ -196,18 +216,29 @@ export function queryRelayStrict(nostr: NPool, url: string, filter: NostrFilter,
 
 /** Plane reads in flight, by `url|pk`: every hook re-reading a plane shares one. */
 const planeReadsInFlight = new Map<string, Promise<HeldWrap[]>>();
+/** Who wants each page of an in-flight plane read as it arrives, by `url|pk`. */
+const planePageListeners = new Map<string, Set<(wraps: NostrEvent[]) => void>>();
 /** Planes read at once off one relay. */
 const PLANES_AT_ONCE = 4;
 
-function readPlaneFrom(nostr: NPool, url: string, pk: string): Promise<HeldWrap[]> {
+function readPlaneFrom(nostr: NPool, url: string, pk: string, onPage?: (wraps: NostrEvent[]) => void): Promise<HeldWrap[]> {
   const key = `${url}|${pk}`;
+  let listeners = planePageListeners.get(key);
+  if (onPage) {
+    if (!listeners) planePageListeners.set(key, (listeners = new Set()));
+    listeners.add(onPage);
+  }
   let read = planeReadsInFlight.get(key);
   if (!read) {
     // No caller's signal: one caller leaving must not fail the read for the rest.
     read = readPlaneNow(nostr, url, pk).finally(() => planeReadsInFlight.delete(key));
     planeReadsInFlight.set(key, read);
   }
-  return read;
+  if (!onPage) return read;
+  return read.finally(() => {
+    listeners!.delete(onPage);
+    if (listeners!.size === 0 && planePageListeners.get(key) === listeners) planePageListeners.delete(key);
+  });
 }
 
 /**
@@ -232,13 +263,15 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Held
     queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ...(since !== undefined ? { since } : {}), ...bounds }, never);
   const fresh = new Map<string, NostrEvent>();
   const take = (got: NostrEvent[]) => {
-    let added = 0;
+    const added: NostrEvent[] = [];
     for (const e of got) {
       if (fresh.has(e.id)) continue;
       fresh.set(e.id, e);
-      added++;
+      added.push(e);
     }
-    return added;
+    // A member's key sits on the first page of a flooded plane: hand it on now, not after the walk.
+    if (added.length > 0) for (const l of planePageListeners.get(key) ?? []) l(added);
+    return added.length;
   };
 
   let until: number | undefined;
@@ -266,13 +299,13 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Held
 }
 
 /** `pks` off one relay, a few at a time; throws if any plane went unread. */
-async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: AbortSignal): Promise<HeldWrap[]> {
+async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: AbortSignal, onPage?: (wraps: NostrEvent[]) => void): Promise<HeldWrap[]> {
   const out: HeldWrap[] = [];
   const queue = [...pks];
   const worker = async () => {
     for (let pk = queue.shift(); pk !== undefined; pk = queue.shift()) {
       if (signal.aborted) throw signal.reason;
-      out.push(...(await readPlaneFrom(nostr, url, pk)));
+      out.push(...(await readPlaneFrom(nostr, url, pk, onPage)));
     }
   };
   await Promise.all(Array.from({ length: Math.min(PLANES_AT_ONCE, queue.length) }, worker));
@@ -286,22 +319,41 @@ async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: 
  * not an empty one, and the duties deliver to whoever a read finds unserved. `partial`
  * is for a member collecting what was delivered to it: every delivery is checked on its
  * own, so one relay's answer is enough, and only none throws (Vector `plane_wraps_paged`).
+ * For the same reason `onOpened` may take each page's deliveries as it arrives: a key on
+ * the first page of a flooded plane is usable minutes before the walk ends. Never for the
+ * duties, which judge absence and so need the read whole.
  */
 export async function readAccessPlanes(
   nostr: NPool,
   community: Community,
   channelIds: readonly string[],
   signal: AbortSignal,
-  opts?: { partial?: boolean },
+  opts?: { partial?: boolean; onOpened?: (opened: Array<{ channelIdHex: string; opened: OpenedEvent }>) => void },
 ): Promise<Array<{ channelIdHex: string; opened: OpenedEvent }>> {
   const planes = new Map(channelIds.map((id) => [accessPlane(community, hex32(id)).pk, { id, plane: accessPlane(community, hex32(id)) }]));
   const groups = [...planes.values()].map((p) => p.plane);
   // On an auth-gating relay a plane is read AS the plane key (Vector `fetch_plane`).
   registerStreamKeys(groups, community.relays);
+  const onOpened = opts?.onOpened;
+  const onPage = onOpened
+    ? (wraps: NostrEvent[]) => {
+        const listed = wraps.flatMap((wrap) => {
+          const at = planes.get(wrap.pubkey);
+          return at ? [{ wrap, at }] : [];
+        });
+        void openPlaneWraps(listed).then((opened) => {
+          const out = listed.flatMap(({ at }, i) => {
+            const o = opened[i];
+            return o ? [{ channelIdHex: at.id, opened: { ...o } }] : [];
+          });
+          if (out.length > 0) onOpened(out);
+        }).catch(() => undefined);
+      }
+    : undefined;
   const results = await quorum(
     community.relays.map(async (url) => {
       await whenAuthSettled(url, () => groups);
-      return readPlanesFrom(nostr, url, [...planes.keys()], signal);
+      return readPlanesFrom(nostr, url, [...planes.keys()], signal, onPage);
     }),
     ACCESS_QUORUM_GRACE_MS,
   );
@@ -331,15 +383,9 @@ export async function readAccessPlanes(
     if (isSlim(wrap)) throw new Error("an access plane's opening was dropped mid-read");
     fresh.push({ wrap, at });
   });
-  const opened = await openWrapsBatched(fresh.map(({ wrap, at }) => ({ wrap, stream: at.plane })), (seals) => verifyEventsOnce(seals, ecVerifyBatch), OPEN_SLICE_MS, ecDecryptBatch);
+  const opened = await openPlaneWraps(fresh);
   const freshOpenings = new Map<HeldWrap, OpenedEvent | null>();
-  fresh.forEach(({ wrap }, i) => {
-    const o = withoutSeal(opened[i]);
-    freshOpenings.set(wrap, o);
-    if (!idIsHash(wrap)) return;
-    if (openedPlaneWraps.size >= OPENED_PLANE_WRAPS_MAX) openedPlaneWraps.delete(openedPlaneWraps.keys().next().value!);
-    openedPlaneWraps.set(wrap.id, { pk: wrap.pubkey, opened: o });
-  });
+  fresh.forEach(({ wrap }, i) => freshOpenings.set(wrap, opened[i]));
   listed.forEach(({ wrap, at }, i) => {
     const o = openings[i] ?? freshOpenings.get(wrap);
     if (o) out.push({ channelIdHex: at.id, opened: { ...o } });

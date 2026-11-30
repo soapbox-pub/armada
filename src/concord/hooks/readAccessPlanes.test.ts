@@ -174,6 +174,28 @@ describe("readAccessPlanes", () => {
     expect(opens.count).toBe(0);
   }, 60_000);
 
+  it("hands a member each page's deliveries while the rest of a flooded plane is still read", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const at = (i: number) => now - 86_400 + i;
+    // 450 wraps: three pages, the first of them answered at once, the rest held back.
+    const events = await realWraps(450, at);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const filters: NostrFilter[] = [];
+    const served = relayOver(events, filters);
+    const nostr = { relay: () => ({ query: async (fs: NostrFilter[]) => (fs[0].until !== undefined ? held.then(() => served.query(fs)) : served.query(fs)) }) };
+    const early: string[] = [];
+    let settled = false;
+    const read = readAccessPlanes(nostr as never, community, [channel], signal, { partial: true, onOpened: (batch) => early.push(...batch.map((b) => b.opened.wrapId ?? "")) })
+      .finally(() => (settled = true));
+    await vi.waitFor(() => expect(early.length).toBeGreaterThanOrEqual(200), { timeout: 20_000 });
+    expect(settled).toBe(false);
+    // The newest page: what a delivery just made lands on.
+    expect(new Set(early)).toEqual(new Set(events.slice(-200).map((e) => e.id)));
+    release();
+    expect(await read).toHaveLength(450);
+  }, 60_000);
+
   it("drops a plane's held wraps once its full read has expired", async () => {
     const other = bytesToHex(randomBytes(32));
     const otherPlane = accessPlane(community, Buffer.from(other, "hex"));
