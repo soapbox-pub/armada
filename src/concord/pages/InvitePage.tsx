@@ -176,7 +176,7 @@ export function InvitePage() {
   const signInSlot = user ? undefined : (
     <JoinButton
       size="lg"
-      className="h-12 min-w-0 flex-1 clip-corner-lg text-base font-medium"
+      className="h-12 min-w-0 sm:flex-1 clip-corner-lg text-base font-medium"
     >
       <FormattedMessage id="invitePage.signInToAccept" defaultMessage="Sign in to accept" />
     </JoinButton>

@@ -671,7 +671,7 @@ export function InviteDetail({
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row">
             <Button
               variant="ghost"
-              className="h-12 min-w-0 flex-1 clip-corner-lg text-base"
+              className="h-12 min-w-0 sm:flex-1 clip-corner-lg text-base"
               onClick={onDecline}
               disabled={busy}
             >
@@ -685,7 +685,7 @@ export function InviteDetail({
             {onPreview && !isCatchUp && (
               <Button
                 variant="secondary"
-                className="h-12 min-w-0 flex-1 clip-corner-lg text-base"
+                className="h-12 min-w-0 sm:flex-1 clip-corner-lg text-base"
                 onClick={onPreview}
                 disabled={busy || expired}
               >
@@ -695,7 +695,7 @@ export function InviteDetail({
             )}
             {signInSlot ?? (
               <Button
-                className="h-12 min-w-0 flex-1 clip-corner-lg text-base font-medium"
+                className="h-12 min-w-0 sm:flex-1 clip-corner-lg text-base font-medium"
                 onClick={onAccept}
                 disabled={busy || expired}
               >
