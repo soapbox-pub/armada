@@ -1575,12 +1575,24 @@ try {
         if (w) await page.evaluate((e) => window.__armadaRelayPush([e]), w);
         await page.waitForTimeout(1500);
         const b = await metrics(cdp);
-        out.push({ busyMs: Math.round((b.TaskDuration - a.TaskDuration) * 1000), scriptMs: Math.round((b.ScriptDuration - a.ScriptDuration) * 1000), wallMs: Date.now() - t });
+        out.push({
+          busyMs: Math.round((b.TaskDuration - a.TaskDuration) * 1000),
+          scriptMs: Math.round((b.ScriptDuration - a.ScriptDuration) * 1000),
+          styleMs: Math.round((b.RecalcStyleDuration - a.RecalcStyleDuration) * 1000),
+          layoutMs: Math.round((b.LayoutDuration - a.LayoutDuration) * 1000),
+          wallMs: Date.now() - t,
+        });
       }
       return out;
     };
     const median = (xs) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)];
-    const summary = (xs) => ({ medianBusyMs: median(xs.map((x) => x.busyMs)), medianScriptMs: median(xs.map((x) => x.scriptMs)), busyMs: xs.map((x) => x.busyMs).join(" ") });
+    const summary = (xs) => ({
+      medianBusyMs: median(xs.map((x) => x.busyMs)),
+      medianScriptMs: median(xs.map((x) => x.scriptMs)),
+      medianStyleMs: median(xs.map((x) => x.styleMs)),
+      medianLayoutMs: median(xs.map((x) => x.layoutMs)),
+      busyMs: xs.map((x) => x.busyMs).join(" "),
+    });
     /** The open channel's cached rows, as KB of query data. */
     const channelKB = () => page.evaluate(() => window.__armadaPerf.memory?.()?.queries?.find((q) => q.family === "concord/channel/…")?.dataKB ?? null);
     const toBottom = async () => {
