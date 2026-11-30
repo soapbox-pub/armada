@@ -89,6 +89,26 @@ const MAX_PUSHDOWN = 100;
 
 const BACKFILL_PAGE = 500;
 
+/** Fixed part of what a rumor costs an answer (id, pubkey, kind, time, JSON). */
+const ROW_CHARS_BASE = 160;
+
+/**
+ * What a stored row costs a read's answer, in UTF-16 units: its content and its
+ * STORED tags text, so every engine reading the file counts the same. A budgeted
+ * read stops once its rows reach `maxChars` (see `queryTenant`, `queryTenantPage`).
+ */
+function rowChars(row: SqlRow): number {
+  return ROW_CHARS_BASE + String(row.content).length + String(row.tags).length;
+}
+
+/** A `queryTenant` answer that would pass its `maxChars`: page its filters instead. */
+export class ReadTooLarge extends Error {
+  constructor() {
+    super("ArmadaDB: read exceeds its size budget");
+    this.name = "ReadTooLarge";
+  }
+}
+
 const RUMOR_COLUMNS = "id, kind, pubkey, created_at, tags, content";
 
 const R_RUMOR_COLUMNS = "r.id, r.kind, r.pubkey, r.created_at, r.tags, r.content";
@@ -669,12 +689,13 @@ export class SqliteArmadaDB implements ArmadaDB {
 
   /**
    * Rumors in `tenant` matching the filters (OR'd together), newest-first,
-   * de-duplicated by id, each filter's `limit` respected.
+   * de-duplicated by id, each filter's `limit` respected. With `maxChars`, throws
+   * {@link ReadTooLarge} as soon as the rows read reach it, rather than holding them.
    */
   async queryTenant(
     tenant: string,
     filters: NostrFilter[],
-    opts?: { signal?: AbortSignal },
+    opts?: { signal?: AbortSignal; maxChars?: number },
   ): Promise<NostrRumor[]> {
     await this.ready;
     await this.awaitTerms(tenant, filters);
@@ -685,12 +706,15 @@ export class SqliteArmadaDB implements ArmadaDB {
     const byId = new Map<string, NostrRumor>();
     const prefix = `t${ord}`;
 
+    const maxChars = opts?.maxChars;
+    let used = 0;
     // Sequential: one connection.
     for (const filter of filters) {
       const parsed = new ParsedFilter(filter);
-      for (const rumor of (await this.queryFilter(ord, prefix, tenant, parsed, opts?.signal)).rumors) {
-        byId.set(rumor.id, rumor);
-      }
+      const read = await this.queryFilter(ord, prefix, tenant, parsed, opts?.signal, undefined, maxChars === undefined ? undefined : maxChars - used);
+      if (read.full) throw new ReadTooLarge();
+      used += read.chars;
+      for (const rumor of read.rumors) byId.set(rumor.id, rumor);
     }
 
     return [...byId.values()].sort(compareNewest);
@@ -701,12 +725,14 @@ export class SqliteArmadaDB implements ArmadaDB {
    * the `next` cursor a further page resumes from (absent once read to the end).
    * A filter's matches can share one second without bound, which no `until` can
    * step through; a `seq` can. Not for `distinct:`, whose groups span pages.
+   * With `maxChars`, a page also ends at the row that brings it to that size
+   * (always at least one row), with `next` set as for a full page.
    */
   async queryTenantPage(
     tenant: string,
     filter: NostrFilter,
     before?: number,
-    opts?: { signal?: AbortSignal },
+    opts?: { signal?: AbortSignal; maxChars?: number },
   ): Promise<{ rumors: NostrRumor[]; next?: number }> {
     await this.ready;
     const parsed = new ParsedFilter(filter);
@@ -716,7 +742,8 @@ export class SqliteArmadaDB implements ArmadaDB {
     const ord = await this.tenantOrd(tenant);
     if (ord === undefined) return { rumors: [] };
 
-    return await this.queryFilter(ord, `t${ord}`, tenant, parsed, opts?.signal, { before });
+    const { rumors, next } = await this.queryFilter(ord, `t${ord}`, tenant, parsed, opts?.signal, { before }, opts?.maxChars);
+    return { rumors, ...(next !== undefined ? { next } : {}) };
   }
 
   private async queryFilter(
@@ -727,18 +754,22 @@ export class SqliteArmadaDB implements ArmadaDB {
     signal?: AbortSignal,
     /** Present for a paged read: resume below `before`, and report where this one stopped. */
     page?: { before?: number },
-  ): Promise<{ rumors: NostrRumor[]; next?: number }> {
-    if (filter.neverMatch) return { rumors: [] };
+    /** Stop once the rows kept reach this many chars (`rowChars`), and say so in `full`. */
+    budget?: number,
+  ): Promise<{ rumors: NostrRumor[]; next?: number; chars: number; full: boolean }> {
+    if (filter.neverMatch) return { rumors: [], chars: 0, full: false };
 
     const limit = filter.limit ?? Infinity;
-    if (limit <= 0) return { rumors: [] };
+    if (limit <= 0) return { rumors: [], chars: 0, full: false };
 
     signal?.throwIfAborted();
 
     const plan = this.planScan(ord, prefix, filter);
 
     if (plan.ids) {
-      return { rumors: await this.queryIds(ord, plan.ids, filter, limit) };
+      // Bounded by its id list, so read whole; the budget only reports it.
+      const { rumors, chars } = await this.queryIds(ord, plan.ids, filter, limit);
+      return { rumors, chars, full: budget !== undefined && chars >= budget };
     }
 
     // Collapse not grouped by the index is applied here; `limit` still counts
@@ -747,15 +778,22 @@ export class SqliteArmadaDB implements ArmadaDB {
 
     // A single complete plan IS the answer: run it once.
     if (!collapse && plan.cursors.length === 1 && plan.sqlOnly) {
-      const rows = await this.readPage(
+      const { rows, cut } = await this.readPage(
         plan.cursors[0],
         page?.before,
         limit === Infinity ? undefined : limit,
         page !== undefined,
+        budget,
       );
       const found = rows.map((row) => row.rumor);
       found.sort(compareNewest);
-      return { rumors: found, ...(page && rows.length >= limit ? { next: rows[rows.length - 1].seq } : {}) };
+      const chars = rows.reduce((sum, row) => sum + row.chars, 0);
+      return {
+        rumors: found,
+        chars,
+        full: cut,
+        ...(page && rows.length > 0 && (rows.length >= limit || cut) ? { next: rows[rows.length - 1].seq } : {}),
+      };
     }
 
     const collected: NostrRumor[] = [];
@@ -768,16 +806,19 @@ export class SqliteArmadaDB implements ArmadaDB {
 
     let before = page?.before;
     let last: number | undefined;
+    let chars = 0;
+    let full = false;
 
-    while (collected.length < limit) {
+    while (collected.length < limit && !full) {
       signal?.throwIfAborted();
 
-      const rows = await this.scanPage(plan, before, pageSize);
+      // A scan holds no more than what the budget has left (and at least a row).
+      const { rows, cut } = await this.scanPage(plan, before, pageSize, budget === undefined ? undefined : budget - chars);
       if (rows.length === 0) break;
 
       before = rows[rows.length - 1].seq;
 
-      for (const { rumor, seq } of rows) {
+      for (const { rumor, seq, chars: size } of rows) {
         if (collected.length >= limit) break;
         if (seen.has(rumor.id)) continue;
         seen.add(rumor.id);
@@ -793,16 +834,27 @@ export class SqliteArmadaDB implements ArmadaDB {
 
         collected.push(rumor);
         last = seq;
+        chars += size;
+        if (budget !== undefined && chars >= budget) {
+          full = true;
+          break;
+        }
       }
 
-      if (rows.length < pageSize) break;
+      // Short and not cut by the budget: the scan is exhausted.
+      if (!cut && rows.length < pageSize) break;
 
       // Conditions are selective: widen geometrically.
       pageSize = Math.min(pageSize * 4, MAX_PAGE);
     }
 
     collected.sort(compareNewest);
-    return { rumors: collected, ...(page && collected.length >= limit && last !== undefined ? { next: last } : {}) };
+    return {
+      rumors: collected,
+      chars,
+      full,
+      ...(page && (collected.length >= limit || full) && last !== undefined ? { next: last } : {}),
+    };
   }
 
   private async queryIds(
@@ -810,8 +862,9 @@ export class SqliteArmadaDB implements ArmadaDB {
     ids: string[],
     filter: ParsedFilter,
     limit: number,
-  ): Promise<NostrRumor[]> {
+  ): Promise<{ rumors: NostrRumor[]; chars: number }> {
     const rumors: NostrRumor[] = [];
+    const sizes = new Map<NostrRumor, number>();
 
     for (const chunk of batch(ids, MAX_PARAMS - 16)) {
       const conditions = ["tenant = ?", memberOf("id", chunk)];
@@ -839,31 +892,44 @@ export class SqliteArmadaDB implements ArmadaDB {
       ) {
         const rumor = rowRumor(row);
         // SQL already applied ids byte-exactly; see `matches`.
-        if (filter.matches(rumor, false, true)) rumors.push(rumor);
+        if (!filter.matches(rumor, false, true)) continue;
+        sizes.set(rumor, rowChars(row));
+        rumors.push(rumor);
       }
     }
 
     rumors.sort(compareNewest);
-    return rumors.length > limit ? rumors.slice(0, limit) : rumors;
+    const kept = rumors.length > limit ? rumors.slice(0, limit) : rumors;
+    return { rumors: kept, chars: kept.reduce((sum, rumor) => sum + (sizes.get(rumor) ?? 0), 0) };
   }
 
+  /**
+   * The plan's next rows across its cursors. A cursor the budget cut has read
+   * nothing below its last row, so the merge keeps only rows at or above the
+   * highest such cut: the next scan resumes below them and misses nothing.
+   */
   private async scanPage(
     plan: ScanPlan,
     before: number | undefined,
     pageSize: number,
-  ): Promise<Candidate[]> {
+    budget?: number,
+  ): Promise<{ rows: Candidate[]; cut: boolean }> {
     if (plan.cursors.length === 1) {
-      return await this.readPage(plan.cursors[0], before, pageSize);
+      return await this.readPage(plan.cursors[0], before, pageSize, true, budget);
     }
 
     const merged: Candidate[] = [];
+    let frontier: number | undefined;
 
     for (const cursor of plan.cursors) {
-      merged.push(...await this.readPage(cursor, before, pageSize));
+      const { rows, cut } = await this.readPage(cursor, before, pageSize, true, budget);
+      merged.push(...rows);
+      if (cut) frontier = Math.max(frontier ?? -Infinity, rows[rows.length - 1].seq);
     }
 
     merged.sort((a, b) => b.seq - a.seq);
-    return merged.slice(0, pageSize);
+    const kept = frontier === undefined ? merged : merged.filter((row) => row.seq >= frontier);
+    return { rows: kept.slice(0, pageSize), cut: frontier !== undefined };
   }
 
   /**
@@ -879,7 +945,9 @@ export class SqliteArmadaDB implements ArmadaDB {
     before: number | undefined,
     limit: number | undefined,
     keys = true,
-  ): Promise<Candidate[]> {
+    /** Stop after the row that brings the rows read to this many chars; `cut` says it did. */
+    budget?: number,
+  ): Promise<{ rows: Candidate[]; cut: boolean }> {
     let sql: string;
     const params: SqlValue[] = [];
 
@@ -912,10 +980,15 @@ export class SqliteArmadaDB implements ArmadaDB {
 
     const rows = await this.all(sql.replace(/\s+/g, " "), params);
 
-    return rows.map((row) => ({
-      seq: keys ? Number(row.seq) : 0,
-      rumor: rowRumor(row),
-    }));
+    const out: Candidate[] = [];
+    let chars = 0;
+    for (const row of rows) {
+      const size = rowChars(row);
+      out.push({ seq: keys ? Number(row.seq) : 0, rumor: rowRumor(row), chars: size });
+      chars += size;
+      if (budget !== undefined && chars >= budget) return { rows: out, cut: true };
+    }
+    return { rows: out, cut: false };
   }
 
   /**
@@ -1501,7 +1574,8 @@ class SqliteRumorStore implements NRumorStore {
     return this.db.putRumor(this.id, event);
   }
 
-  query(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrRumor[]> {
+  /** `maxChars`: see {@link SqliteArmadaDB.queryTenant}. */
+  query(filters: NostrFilter[], opts?: { signal?: AbortSignal; maxChars?: number }): Promise<NostrRumor[]> {
     return this.db.queryTenant(this.id, filters, opts);
   }
 
@@ -1797,6 +1871,8 @@ interface PendingWrite {
 interface Candidate {
   seq: number;
   rumor: NostrRumor;
+  /** {@link rowChars}. */
+  chars: number;
 }
 
 /** Either a full-text match over a rowid window, or a b-tree scan. */

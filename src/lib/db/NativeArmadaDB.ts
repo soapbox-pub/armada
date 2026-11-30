@@ -33,14 +33,19 @@ import { WrittenIds } from "./writtenIds";
 
 /** The native surface, as `ArmadaDbPlugin.kt` exposes it. */
 export interface ArmadaDBPlugin {
-  /** Rumors matching any filter, newest-first, as a JSON array string. */
-  query(options: { tenant: string; filters: string }): Promise<{ rumors: string }>;
+  /**
+   * Rumors matching any filter, newest-first, as a JSON array string. With
+   * `maxChars`, `overflow` instead once the rows read reach it (older desktop
+   * shells ignore it and answer whole).
+   */
+  query(options: { tenant: string; filters: string; maxChars?: number }): Promise<{ rumors?: string; overflow?: boolean }>;
   /**
    * One filter's next `limit` rows in the store's own order, below the `before`
-   * cursor, and the `next` one to resume from, absent at the end. Cursors are
-   * decimal text. Absent from desktop shells that predate it.
+   * cursor, and the `next` one to resume from, absent at the end. A page also
+   * ends at the row that reaches `maxChars`. Cursors are decimal text. Absent
+   * from desktop shells that predate it.
    */
-  queryPage?(options: { tenant: string; filter: string; before?: string }): Promise<{ rumors: string; next?: string }>;
+  queryPage?(options: { tenant: string; filter: string; before?: string; maxChars?: number }): Promise<{ rumors: string; next?: string }>;
   /** Store a JSON array of rumors in one transaction. */
   event(options: { tenant: string; rumors: string }): Promise<void>;
   count(options: { tenant: string; filters: string }): Promise<{ count: number; approximate: boolean }>;
@@ -160,13 +165,26 @@ export class NativeArmadaDB implements ArmadaDB {
 export const READ_PAGE = 2000;
 
 /**
+ * Most an answer carries, in chars of stored content and tags (the engines'
+ * `rowChars`): rows near NIP-44's 64 KB made a page of {@link READ_PAGE} too
+ * big for a phone's Java heap to build. A page stops here; a read that would
+ * pass it reports an overflow and is re-read a page at a time.
+ */
+export const READ_CHARS = 4_000_000;
+
+/**
  * Whether a filter could answer more than {@link READ_PAGE} rows and can be
  * walked by `until`. Not `ids` (bounded by its list) nor a `distinct:` read,
  * whose one-per-group collapse would repeat groups across pages.
  */
 function needsPaging(filter: NostrFilter): boolean {
-  if (filter.ids !== undefined) return false;
   if (filter.limit !== undefined && filter.limit <= READ_PAGE) return false;
+  return canPage(filter);
+}
+
+/** Whether a filter can be walked a page at a time at all. */
+function canPage(filter: NostrFilter): boolean {
+  if (filter.ids !== undefined) return false;
   return !(typeof filter.search === "string" && /(^|\s)distinct:/.test(filter.search));
 }
 
@@ -214,15 +232,54 @@ class NativeRumorStore implements NRumorStore {
   async query(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrRumor[]> {
     // Read-your-writes: commit writes queued before this read.
     await this.settleWrites(opts?.signal);
+    const signal = opts?.signal;
     const paged = filters.filter(needsPaging);
-    if (paged.length === 0) return this.read(filters, opts?.signal);
     const direct = filters.filter((f) => !needsPaging(f));
     const byId = new Map<string, NostrRumor>();
-    if (direct.length > 0) for (const row of await this.read(direct, opts?.signal)) byId.set(row.id, row);
+    if (direct.length > 0) {
+      const rows = await this.readWithin(direct, signal);
+      if (rows && paged.length === 0) return rows;
+      if (rows) for (const row of rows) byId.set(row.id, row);
+      else {
+        // Too big for one answer: each filter on its own, in pieces where it can be.
+        for (const filter of direct) {
+          if (canPage(filter)) paged.push(filter);
+          else for (const row of await this.readWhole(filter, signal)) byId.set(row.id, row);
+        }
+      }
+    }
     for (const filter of paged) {
-      for (const row of await this.readPaged(filter, opts?.signal)) byId.set(row.id, row);
+      for (const row of await this.readPaged(filter, signal)) byId.set(row.id, row);
     }
     return [...byId.values()].sort(newestFirst);
+  }
+
+  /** One crossing within {@link READ_CHARS}; null when the answer would pass it. */
+  private async readWithin(filters: NostrFilter[], signal?: AbortSignal): Promise<NostrRumor[] | null> {
+    signal?.throwIfAborted();
+    const answer = await perfTime(`db.query ${this.label}`, () =>
+      this.bridge.query({ tenant: this.id, filters: JSON.stringify(filters), maxChars: READ_CHARS }),
+    );
+    signal?.throwIfAborted();
+    if (answer.overflow) return null;
+    return this.parse(answer.rumors ?? "[]");
+  }
+
+  /**
+   * A filter no cursor can page: `ids` halved until each half fits (one id is
+   * read whole), and a `distinct:` read, whose answer is one row per group, whole.
+   */
+  private async readWhole(filter: NostrFilter, signal?: AbortSignal): Promise<NostrRumor[]> {
+    if (filter.ids === undefined || filter.ids.length <= 1) return this.read([filter], signal);
+    const half = Math.ceil(filter.ids.length / 2);
+    const byId = new Map<string, NostrRumor>();
+    for (const ids of [filter.ids.slice(0, half), filter.ids.slice(half)]) {
+      const part = { ...filter, ids };
+      // Each half keeps the limit: the newest `limit` of the whole are among theirs.
+      for (const row of await this.readWithin([part], signal) ?? await this.readWhole(part, signal)) byId.set(row.id, row);
+    }
+    const rows = [...byId.values()].sort(newestFirst);
+    return filter.limit !== undefined && filter.limit < rows.length ? rows.slice(0, filter.limit) : rows;
   }
 
   /** One crossing. */
@@ -234,6 +291,10 @@ class NativeRumorStore implements NRumorStore {
       this.bridge.query({ tenant: this.id, filters: JSON.stringify(filters) }),
     );
     signal?.throwIfAborted();
+    return this.parse(rumors ?? "[]");
+  }
+
+  private parse(rumors: string): Promise<NostrRumor[]> {
     return perfTime(
       `db.parse ${this.label}`,
       async () => JSON.parse(rumors) as NostrRumor[],
@@ -265,7 +326,12 @@ class NativeRumorStore implements NRumorStore {
       signal?.throwIfAborted();
       const limit = Math.min(READ_PAGE, want - rows.length);
       const page = await perfTime(`db.queryPage ${this.label}`, () =>
-        this.bridge.queryPage!({ tenant: this.id, filter: JSON.stringify({ ...filter, limit }), ...(before !== undefined && { before }) }),
+        this.bridge.queryPage!({
+          tenant: this.id,
+          filter: JSON.stringify({ ...filter, limit }),
+          maxChars: READ_CHARS,
+          ...(before !== undefined && { before }),
+        }),
       );
       crossed();
       signal?.throwIfAborted();

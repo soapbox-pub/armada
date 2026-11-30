@@ -102,7 +102,11 @@ class ArmadaDbPlugin : Plugin() {
     private fun family(subject: String): String =
         subject.replace(Regex("[0-9a-f]{16,}"), "…").replace(Regex("wss?://[^/]+"), "<relay>").take(40)
 
-    /** Rumors matching any of the filters, newest-first, as a JSON array. */
+    /**
+     * Rumors matching any of the filters, newest-first, as a JSON array. With
+     * `maxChars`, `overflow: true` instead once the rows read reach it, so no
+     * answer outgrows the heap it is built in (the WebView pages it instead).
+     */
     @PluginMethod
     fun query(call: PluginCall) = onDbThread(call) { profiled(call, "query") { queryNow(call) } }
 
@@ -110,8 +114,12 @@ class ArmadaDbPlugin : Plugin() {
         val tenant = call.getString("tenant") ?: return call.reject("tenant is required")
         val filters = parseFilters(call) ?: return
 
+        val maxChars = call.getInt("maxChars")
+
         try {
-            call.resolve(JSObject().put("rumors", rumorsJson(db.query(tenant, filters))))
+            call.resolve(JSObject().put("rumors", rumorsJson(db.query(tenant, filters, maxChars))))
+        } catch (_: SqliteArmadaDb.ReadTooLarge) {
+            call.resolve(JSObject().put("overflow", true))
         } catch (error: Exception) {
             call.reject(error.message, error)
         }
@@ -134,7 +142,7 @@ class ArmadaDbPlugin : Plugin() {
         val before = call.getString("before")?.let { it.toLongOrNull() ?: return call.reject("before is not a cursor") }
 
         try {
-            val page = db.queryPage(tenant, filter, before)
+            val page = db.queryPage(tenant, filter, before, call.getInt("maxChars"))
             val result = JSObject().put("rumors", rumorsJson(page.rumors))
             page.next?.let { result.put("next", it.toString()) }
             call.resolve(result)

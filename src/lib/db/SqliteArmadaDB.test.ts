@@ -9,7 +9,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SqliteArmadaDB } from "./SqliteArmadaDB";
+import { ReadTooLarge, SqliteArmadaDB } from "./SqliteArmadaDB";
 
 import type { SqliteArmadaDBOpts } from "./SqliteArmadaDB";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -364,6 +364,85 @@ describe("SqliteArmadaDB — scans", () => {
       const { rumors } = await pageAll(db, "t", filter, 70);
       expect(rumors.map((r) => r.id).sort()).toEqual(whole.map((r) => r.id).sort());
     }
+  });
+
+  describe("size budget", () => {
+    /** 1000 chars of content and `[]` tags: 1162 chars a row, so 5000 cuts at the fifth. */
+    const BODY = "x".repeat(1000);
+    const ROW = 1162;
+
+    async function pageBudget(db: SqliteArmadaDB, filter: object, maxChars: number) {
+      const pages: NostrRumor[][] = [];
+      let before: number | undefined;
+      do {
+        const page = await db.queryTenantPage("t", { ...filter, limit: 100 }, before, { maxChars });
+        pages.push(page.rumors);
+        before = page.next;
+      } while (before !== undefined);
+      return pages;
+    }
+
+    it("ends a page at the row that reaches the budget, and loses no row across pages", async () => {
+      const { db } = makeDb();
+      const store = db.tenant("t");
+      await Promise.all(Array.from({ length: 23 }, () => store.event(rumor({ content: BODY }))));
+
+      const pages = await pageBudget(db, {}, 5 * ROW - 1);
+      expect(pages.map((p) => p.length)).toEqual([5, 5, 5, 5, 3]);
+      expect(pages.flat()).toEqual(await store.query([{}]));
+    });
+
+    it("hands out a row larger than the budget on its own", async () => {
+      const { db } = makeDb();
+      const store = db.tenant("t");
+      await Promise.all([store.event(rumor({ content: BODY.repeat(10) })), store.event(rumor({ content: BODY.repeat(10) }))]);
+
+      // A page cut on its last row has a cursor, as a full one does: one empty page follows.
+      const pages = await pageBudget(db, {}, ROW);
+      expect(pages.map((p) => p.length)).toEqual([1, 1, 0]);
+    });
+
+    // The last plan reads two statements and drops half their rows in memory: only
+    // the cut frontier keeps a page from resuming below rows one statement never read.
+    it("pages post-filtered, term and multi-statement plans by size without losing a row", async () => {
+      const { db } = makeDb();
+      const store = db.tenant("t");
+      const authors = Array.from({ length: 600 }, (_, i) => `pk-${i}`);
+      const writes: Promise<void>[] = [];
+      for (let i = 0; i < 120; i++) {
+        writes.push(store.event(rumor({
+          created_at: 7000 + (i % 7),
+          kind: i % 2 === 0 ? 1 : 7,
+          pubkey: authors[(i * 37) % 600],
+          content: `shared ${BODY}`,
+          tags: [["channel", "c1"]],
+        })));
+      }
+      await Promise.all(writes);
+
+      const kinds = [1, ...Array.from({ length: 200 }, (_, i) => 1000 + i)];
+      for (const filter of [{ "#channel": ["c1"], kinds }, { search: "shared" }, { authors }, { authors, kinds: [7, ...kinds.slice(1)] }]) {
+        const whole = await store.query([filter]);
+        const pages = await pageBudget(db, filter, 4 * ROW);
+        expect(pages.length).toBeGreaterThan(5);
+        const ids = pages.flat().map((r) => r.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        expect(ids.sort()).toEqual(whole.map((r) => r.id).sort());
+      }
+    });
+
+    it("refuses a whole read that would reach the budget, and answers one below it", async () => {
+      const { db } = makeDb();
+      const store = db.tenant("t");
+      await Promise.all(Array.from({ length: 10 }, (_, i) => store.event(rumor({ content: BODY, kind: i < 5 ? 1 : 7 }))));
+
+      await expect(db.queryTenant("t", [{}], { maxChars: 10 * ROW })).rejects.toBeInstanceOf(ReadTooLarge);
+      // Counted across filters, as one answer.
+      await expect(db.queryTenant("t", [{ kinds: [1] }, { kinds: [7] }], { maxChars: 8 * ROW })).rejects.toBeInstanceOf(ReadTooLarge);
+      await expect(db.queryTenant("t", [{ ids: (await store.query([{}])).map((r) => r.id) }], { maxChars: 8 * ROW })).rejects.toBeInstanceOf(ReadTooLarge);
+      expect(await db.queryTenant("t", [{}], { maxChars: 10 * ROW + 1 })).toHaveLength(10);
+      expect(await db.queryTenant("t", [{ limit: 3 }], { maxChars: 4 * ROW })).toHaveLength(3);
+    });
   });
 
   it("refuses to page a distinct read", async () => {

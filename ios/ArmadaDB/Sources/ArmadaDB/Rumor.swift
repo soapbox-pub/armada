@@ -112,6 +112,13 @@ public final class Rumor {
         out.append(UInt8(ascii: "}"))
     }
 
+    /// What this stored row costs a read's answer, in UTF-16 units: its content
+    /// and STORED tags text, so every engine reading the file counts the same
+    /// (`rowChars` in SqliteArmadaDB.ts). Only meaningful for a row read from the store.
+    func rowChars() -> Int {
+        160 + content.utf16.count + (storedTags?.utf16.count ?? 2)
+    }
+
     /// How many bytes `appendJson` will write, to presize a buffer.
     ///
     /// Exact for a rumor whose strings need no escaping, which is the ordinary

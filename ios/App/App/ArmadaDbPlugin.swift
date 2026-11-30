@@ -66,7 +66,11 @@ public class ArmadaDbPlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         do {
-            call.resolve(["rumors": try db().query(tenant: tenant, filters: filters)])
+            if let rumors = try db().query(tenant: tenant, filters: filters, maxChars: call.getInt("maxChars")) {
+                call.resolve(["rumors": rumors])
+            } else {
+                call.resolve(["overflow": true])
+            }
         } catch {
             call.reject("\(error)")
         }
@@ -81,7 +85,8 @@ public class ArmadaDbPlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         do {
-            let page = try db().queryPage(tenant: tenant, filter: filter, before: call.getString("before"))
+            let page = try db().queryPage(
+                tenant: tenant, filter: filter, before: call.getString("before"), maxChars: call.getInt("maxChars"))
             var result: [String: Any] = ["rumors": page.rumors]
             if let next = page.next { result["next"] = next }
             call.resolve(result)

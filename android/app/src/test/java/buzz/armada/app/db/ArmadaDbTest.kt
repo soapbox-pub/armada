@@ -1513,6 +1513,94 @@ class ArmadaDbTest {
         }
     }
 
+    // ── Size budget (SqliteArmadaDB.test.ts "size budget") ─────────────────────
+
+    /** 1000 chars of content and `[]` tags: 1162 chars a row, so 5000 cuts at the fifth. */
+    private val body = "x".repeat(1000)
+    private val rowSize = 1162
+
+    private fun pageBudget(db: SqliteArmadaDb, filter: String, maxChars: Int): List<List<Rumor>> {
+        val pages = ArrayList<List<Rumor>>()
+        var before: Long? = null
+        do {
+            val page = db.queryPage("t", JSONObject(filter).put("limit", 100), before, maxChars)
+            pages.add(page.rumors)
+            before = page.next
+        } while (before != null)
+        return pages
+    }
+
+    @Test
+    fun `ends a page at the row that reaches the budget, and loses no row across pages`() {
+        val db = open()
+        for (i in 0 until 23) db.event("t", rumor(id = "b%04d".format(i), createdAt = 1000L + i, content = body))
+
+        val pages = pageBudget(db, "{}", 5 * rowSize - 1)
+        assertEquals(listOf(5, 5, 5, 5, 3), pages.map { it.size })
+        assertEquals(db.query("t", filters("{}")).map { it.id }, pages.flatten().map { it.id })
+    }
+
+    @Test
+    fun `hands out a row larger than the budget on its own`() {
+        val db = open()
+        db.event("t", rumor(id = "a", createdAt = 1000, content = body.repeat(10)))
+        db.event("t", rumor(id = "b", createdAt = 1001, content = body.repeat(10)))
+
+        // A page cut on its last row has a cursor, as a full one does: one empty page follows.
+        assertEquals(listOf(1, 1, 0), pageBudget(db, "{}", rowSize).map { it.size })
+    }
+
+    // The last plan reads two statements and drops half their rows in memory: only
+    // the cut frontier keeps a page from resuming below rows one statement never read.
+    @Test
+    fun `pages post-filtered, term and multi-statement plans by size without losing a row`() {
+        val db = open()
+        val authors = (0 until 600).map { "pk-$it" }
+        for (i in 0 until 120) {
+            db.event("t", rumor(
+                id = "m%04d".format(i),
+                pubkey = authors[(i * 37) % 600],
+                createdAt = 7000L + (i % 7),
+                kind = if (i % 2 == 0) 1 else 7,
+                tags = listOf(listOf("channel", "c1")),
+                content = "shared $body",
+            ))
+        }
+        val kinds = listOf(1) + (0 until 200).map { 1000 + it }
+        val plans = listOf(
+            JSONObject().put("#channel", JSONArray(listOf("c1"))).put("kinds", JSONArray(kinds)),
+            JSONObject().put("search", "shared"),
+            JSONObject().put("authors", JSONArray(authors)),
+            JSONObject().put("authors", JSONArray(authors)).put("kinds", JSONArray(listOf(7) + kinds.drop(1))),
+        ).map { it.toString() }
+        for (filter in plans) {
+            val whole = db.query("t", filters(filter))
+            val pages = pageBudget(db, filter, 4 * rowSize)
+            assertTrue(pages.size > 5)
+            val ids = pages.flatten().map { it.id }
+            assertEquals(ids.size, ids.toSet().size)
+            assertEquals(whole.map { it.id }.sorted(), ids.sorted())
+        }
+    }
+
+    @Test
+    fun `refuses a whole read that would reach the budget, and answers one below it`() {
+        val db = open()
+        for (i in 0 until 10) db.event("t", rumor(id = "w%02d".format(i), createdAt = 1000L + i, kind = if (i < 5) 1 else 7, content = body))
+        val ids = JSONArray(db.query("t", filters("{}")).map { it.id })
+
+        assertThrows(SqliteArmadaDb.ReadTooLarge::class.java) { db.query("t", filters("{}"), 10 * rowSize) }
+        // Counted across filters, as one answer.
+        assertThrows(SqliteArmadaDb.ReadTooLarge::class.java) {
+            db.query("t", filters("{\"kinds\":[1]}", "{\"kinds\":[7]}"), 8 * rowSize)
+        }
+        assertThrows(SqliteArmadaDb.ReadTooLarge::class.java) {
+            db.query("t", listOf(JSONObject().put("ids", ids)), 8 * rowSize)
+        }
+        assertEquals(10, db.query("t", filters("{}"), 10 * rowSize + 1).size)
+        assertEquals(3, db.query("t", filters("{\"limit\":3}"), 4 * rowSize).size)
+    }
+
     @Test
     fun `refuses to page a distinct read`() {
         val db = open()

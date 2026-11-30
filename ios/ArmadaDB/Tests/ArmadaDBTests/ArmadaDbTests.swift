@@ -1422,6 +1422,98 @@ final class ArmadaDbTests: XCTestCase {
         }
     }
 
+    // MARK: Size budget (SqliteArmadaDB.test.ts "size budget")
+
+    /// 1000 chars of content and `[]` tags: 1162 chars a row, so 5000 cuts at the fifth.
+    private let body = String(repeating: "x", count: 1000)
+    private let rowSize = 1162
+
+    private func pageBudget(_ db: SqliteArmadaDb, _ filter: [String: Any], _ maxChars: Int) throws -> [[Rumor]] {
+        var pages = [[Rumor]]()
+        var before: Int64?
+        var limited = filter
+        limited["limit"] = 100
+        repeat {
+            let page = try db.queryPage(tenant: "t", filter: limited, before: before, maxChars: maxChars)
+            pages.append(page.rumors)
+            before = page.next
+        } while before != nil
+        return pages
+    }
+
+    func testEndsAPageAtTheRowThatReachesTheBudgetAndLosesNoRowAcrossPages() throws {
+        let db = try open()
+        for i in 0..<23 {
+            try db.event(tenant: "t", rumor: rumor(id: String(format: "b%04d", i), createdAt: 1000 + Int64(i), content: body))
+        }
+
+        let pages = try pageBudget(db, [:], 5 * rowSize - 1)
+        XCTAssertEqual(pages.map(\.count), [5, 5, 5, 5, 3])
+        XCTAssertEqual(pages.flatMap { $0 }.map(\.id), try db.query(tenant: "t", filters: filters("{}")).map(\.id))
+    }
+
+    func testHandsOutARowLargerThanTheBudgetOnItsOwn() throws {
+        let db = try open()
+        let big = String(repeating: body, count: 10)
+        try db.event(tenant: "t", rumor: rumor(id: "a", createdAt: 1000, content: big))
+        try db.event(tenant: "t", rumor: rumor(id: "b", createdAt: 1001, content: big))
+
+        // A page cut on its last row has a cursor, as a full one does: one empty page follows.
+        XCTAssertEqual(try pageBudget(db, [:], rowSize).map(\.count), [1, 1, 0])
+    }
+
+    // The last plan reads two statements and drops half their rows in memory: only
+    // the cut frontier keeps a page from resuming below rows one statement never read.
+    func testPagesPostFilteredTermAndMultiStatementPlansBySizeWithoutLosingARow() throws {
+        let db = try open()
+        let authors = (0..<600).map { "pk-\($0)" }
+        for i in 0..<120 {
+            try db.event(
+                tenant: "t",
+                rumor: rumor(
+                    id: String(format: "m%04d", i), pubkey: authors[(i * 37) % 600], createdAt: 7000 + Int64(i % 7),
+                    kind: i % 2 == 0 ? 1 : 7, tags: [["channel", "c1"]], content: "shared \(body)")
+            )
+        }
+        let kinds = [1] + (0..<200).map { 1000 + $0 }
+        let plans: [[String: Any]] = [
+            ["#channel": ["c1"], "kinds": kinds],
+            ["search": "shared"],
+            ["authors": authors],
+            ["authors": authors, "kinds": [7] + kinds.dropFirst()],
+        ]
+        for filter in plans {
+            let whole = try db.query(tenant: "t", filters: [filter])
+            let pages = try pageBudget(db, filter, 4 * rowSize)
+            XCTAssertGreaterThan(pages.count, 5)
+            let ids = pages.flatMap { $0 }.map(\.id)
+            XCTAssertEqual(Set(ids).count, ids.count)
+            XCTAssertEqual(ids.sorted(), whole.map(\.id).sorted())
+        }
+    }
+
+    func testRefusesAWholeReadThatWouldReachTheBudgetAndAnswersOneBelowIt() throws {
+        let db = try open()
+        for i in 0..<10 {
+            try db.event(
+                tenant: "t",
+                rumor: rumor(id: String(format: "w%02d", i), createdAt: 1000 + Int64(i), kind: i < 5 ? 1 : 7, content: body))
+        }
+        let ids = try db.query(tenant: "t", filters: filters("{}")).map(\.id)
+        func tooLarge(_ filters: [[String: Any]], _ maxChars: Int) {
+            XCTAssertThrowsError(try db.query(tenant: "t", filters: filters, maxChars: maxChars)) { error in
+                guard case ArmadaDbError.readTooLarge = error else { return XCTFail("\(error)") }
+            }
+        }
+
+        tooLarge(filters("{}"), 10 * rowSize)
+        // Counted across filters, as one answer.
+        tooLarge(filters(#"{"kinds":[1]}"#, #"{"kinds":[7]}"#), 8 * rowSize)
+        tooLarge([["ids": ids]], 8 * rowSize)
+        XCTAssertEqual(try db.query(tenant: "t", filters: filters("{}"), maxChars: 10 * rowSize + 1).count, 10)
+        XCTAssertEqual(try db.query(tenant: "t", filters: filters(#"{"limit":3}"#), maxChars: 4 * rowSize).count, 3)
+    }
+
     func testRefusesToPageADistinctRead() throws {
         let db = try open()
         XCTAssertThrowsError(try db.queryPage(tenant: "t", filter: ["search": "distinct:conv", "limit": 5], before: nil))

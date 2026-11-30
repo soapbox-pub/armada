@@ -46,6 +46,9 @@ final class ArmadaDbBridgeTests: XCTestCase {
         )
 
         let rumors = try decodeArray(try bridge.query(tenant: "t", filters: "[{}]"))
+        // Past its budget, the answer is withheld for the WebView to page.
+        XCTAssertNil(try bridge.query(tenant: "t", filters: "[{}]", maxChars: 1))
+        XCTAssertEqual(try bridge.query(tenant: "t", filters: "[{}]", maxChars: 1 << 20), try bridge.query(tenant: "t", filters: "[{}]"))
         XCTAssertEqual(rumors.count, 2)
 
         let first = try XCTUnwrap(rumors[0] as? [String: Any])

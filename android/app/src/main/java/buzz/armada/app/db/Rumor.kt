@@ -94,6 +94,13 @@ class Rumor private constructor(
      * writes more and costs the builder a resize, which is the cheap direction
      * to be wrong in.
      */
+    /**
+     * What this stored row costs a read's answer: its content and STORED tags
+     * text, so every engine reading the file counts the same (`rowChars` in
+     * SqliteArmadaDB.ts). Only meaningful for a row read from the store.
+     */
+    internal fun rowChars(): Int = ROW_CHARS_BASE + content.length + (storedTags?.length ?: 2)
+
     internal fun jsonSizeHint(): Int =
         JSON_OVERHEAD + id.length + pubkey.length + content.length + (storedTags?.length ?: 2)
 
@@ -128,6 +135,7 @@ class Rumor private constructor(
          * 20 characters) and `kind` (an Int, up to 11).
          */
         private const val JSON_OVERHEAD = 64 + 20 + 11
+        private const val ROW_CHARS_BASE = 160
 
         /** Parse a rumor, or null if it isn't structurally one. */
         fun parse(json: String): Rumor? =

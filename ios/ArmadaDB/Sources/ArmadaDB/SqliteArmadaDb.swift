@@ -818,8 +818,9 @@ public final class SqliteArmadaDb {
     // MARK: - Read path
 
     /// Rumors in `tenant` matching the filters (OR'd together), newest-first,
-    /// de-duplicated by id, each filter's `limit` respected.
-    public func query(tenant: String, filters: [[String: Any]]) throws -> [Rumor] {
+    /// de-duplicated by id, each filter's `limit` respected. With `maxChars`,
+    /// throws `ArmadaDbError.readTooLarge` as soon as the rows read reach it.
+    public func query(tenant: String, filters: [[String: Any]], maxChars: Int? = nil) throws -> [Rumor] {
         lock.lock()
         defer { lock.unlock() }
 
@@ -833,8 +834,12 @@ public final class SqliteArmadaDb {
 
         var byId = [String: Rumor]()
 
+        var used = 0
         for filter in parsed {
-            for rumor in try queryFilter(ord, prefix, tenant, filter).rumors {
+            let read = try queryFilter(ord, prefix, tenant, filter, budget: maxChars.map { $0 - used })
+            if read.full { throw ArmadaDbError.readTooLarge }
+            used += read.chars
+            for rumor in read.rumors {
                 byId[rumor.id] = rumor
             }
         }
@@ -842,16 +847,22 @@ public final class SqliteArmadaDb {
         return byId.values.sorted(by: Self.newestFirst)
     }
 
-    /// One page of a read, and the cursor a further page resumes below; nil once read to the end.
+    /// One page of a read, and the cursor a further page resumes below; nil once
+    /// read to the end. `chars` is what its rows cost (`Rumor.rowChars`); `full`,
+    /// that they reached the read's budget.
     public struct QueryPage {
         public let rumors: [Rumor]
         public let next: Int64?
+        public var chars = 0
+        public var full = false
     }
 
     /// One filter's next `limit` rows in the store's own order, below `before`.
     /// A filter's matches can share one second without bound, which no `until`
     /// can step through; a `seq` can. Not for `distinct:`, whose groups span pages.
-    public func queryPage(tenant: String, filter: [String: Any], before: Int64?) throws -> QueryPage {
+    /// With `maxChars`, a page also ends at the row that brings it to that size
+    /// (always at least one row), with `next` set as for a full page.
+    public func queryPage(tenant: String, filter: [String: Any], before: Int64?, maxChars: Int? = nil) throws -> QueryPage {
         lock.lock()
         defer { lock.unlock() }
 
@@ -859,7 +870,7 @@ public final class SqliteArmadaDb {
         if parsed.distinct != nil { throw ArmadaDbError.unusable("a distinct read does not page") }
         awaitTerms(tenant, [parsed])
         guard let ord = try tenantOrd(tenant) else { return QueryPage(rumors: [], next: nil) }
-        return try queryFilter(ord, "t\(ord)", tenant, parsed, paged: true, start: before)
+        return try queryFilter(ord, "t\(ord)", tenant, parsed, paged: true, start: before, budget: maxChars)
     }
 
     /// Run a single parsed filter through the planner; `paged` resumes below `start` and reports where it stopped.
@@ -869,7 +880,9 @@ public final class SqliteArmadaDb {
         _ tenant: String,
         _ filter: ParsedFilter,
         paged: Bool = false,
-        start: Int64? = nil
+        start: Int64? = nil,
+        /// Stop once the rows kept reach this many chars, and say so in `full`.
+        budget: Int? = nil
     ) throws -> QueryPage {
         if filter.neverMatch { return QueryPage(rumors: [], next: nil) }
 
@@ -879,7 +892,12 @@ public final class SqliteArmadaDb {
         let plan = planScan(ord, prefix, filter)
 
         // ids plans are lookups by key, not scans.
-        if let ids = plan.ids { return QueryPage(rumors: try queryIds(ord, ids, filter, limit), next: nil) }
+        // Bounded by its id list, so read whole; the budget only reports it.
+        if let ids = plan.ids {
+            let rumors = try queryIds(ord, ids, filter, limit)
+            let chars = rumors.reduce(0) { $0 + $1.rowChars() }
+            return QueryPage(rumors: rumors, next: nil, chars: chars, full: budget.map { chars >= $0 } ?? false)
+        }
 
         // A collapse the index couldn't group is applied here instead: the rows
         // come back in order and the first of each group survives. `limit` still
@@ -891,14 +909,17 @@ public final class SqliteArmadaDb {
         // applied after them, so a single complete plan IS the answer: run it
         // once and read the rumor bodies straight out of it.
         if !collapse && plan.cursors.count == 1 && plan.sqlOnly {
-            let rows = try readPage(
+            let (rows, cut) = try readPage(
                 plan.cursors[0],
                 before: start,
                 limit: limit == Int.max ? nil : limit,
-                keys: paged
+                keys: paged,
+                budget: budget
             )
-            let next = paged && rows.count >= limit ? rows[rows.count - 1].seq : nil
-            return QueryPage(rumors: rows.map { $0.rumor }.sorted(by: Self.newestFirst), next: next)
+            let next = paged && !rows.isEmpty && (rows.count >= limit || cut) ? rows[rows.count - 1].seq : nil
+            let chars = rows.reduce(0) { $0 + $1.rumor.rowChars() }
+            return QueryPage(
+                rumors: rows.map { $0.rumor }.sorted(by: Self.newestFirst), next: next, chars: chars, full: cut)
         }
 
         var collected = [Rumor]()
@@ -914,9 +935,12 @@ public final class SqliteArmadaDb {
         var pageSize = plan.sqlOnly && !collapse ? min(limit, Self.maxPage) : Self.chunkSize
         var before: Int64? = start
         var last: Int64?
+        var chars = 0
+        var full = false
 
-        while collected.count < limit {
-            let page = try scanPage(plan, before, pageSize)
+        while collected.count < limit && !full {
+            // A scan holds no more than what the budget has left (and at least a row).
+            let (page, cut) = try scanPage(plan, before, pageSize, budget.map { $0 - chars })
             if page.isEmpty { break }
 
             before = page[page.count - 1].seq
@@ -939,10 +963,15 @@ public final class SqliteArmadaDb {
 
                 collected.append(candidate.rumor)
                 last = candidate.seq
+                chars += candidate.rumor.rowChars()
+                if let budget, chars >= budget {
+                    full = true
+                    break
+                }
             }
 
-            // A short page means the scan is exhausted.
-            if page.count < pageSize { break }
+            // A short page not cut by the budget means the scan is exhausted.
+            if !cut && page.count < pageSize { break }
 
             // Still short of the limit after a full page, so the conditions are
             // rejecting more than they're keeping. Widening geometrically bounds
@@ -950,8 +979,8 @@ public final class SqliteArmadaDb {
             pageSize = min(pageSize * 4, Self.maxPage)
         }
 
-        let next = paged && collected.count >= limit ? last : nil
-        return QueryPage(rumors: collected.sorted(by: Self.newestFirst), next: next)
+        let next = paged && (collected.count >= limit || full) ? last : nil
+        return QueryPage(rumors: collected.sorted(by: Self.newestFirst), next: next, chars: chars, full: full)
     }
 
     /// Fetch rumors by id, applying whatever else the filter asks for.
@@ -1002,21 +1031,27 @@ public final class SqliteArmadaDb {
         return sorted.count > limit ? Array(sorted.prefix(limit)) : sorted
     }
 
-    /// Read one page of rumors, newest-first, merging the plan's cursors.
-    private func scanPage(_ plan: ScanPlan, _ before: Int64?, _ pageSize: Int) throws
-        -> [Candidate]
+    /// Read one page of rumors, newest-first, merging the plan's cursors. A cursor
+    /// the budget cut has read nothing below its last row, so the merge keeps only
+    /// rows at or above the highest such cut: the next scan misses nothing.
+    private func scanPage(_ plan: ScanPlan, _ before: Int64?, _ pageSize: Int, _ budget: Int? = nil) throws
+        -> (rows: [Candidate], cut: Bool)
     {
         if plan.cursors.count == 1 {
-            return try readPage(plan.cursors[0], before: before, limit: pageSize)
+            return try readPage(plan.cursors[0], before: before, limit: pageSize, budget: budget)
         }
 
         var merged = [Candidate]()
+        var frontier: Int64?
         for cursor in plan.cursors {
-            merged.append(contentsOf: try readPage(cursor, before: before, limit: pageSize))
+            let (rows, cut) = try readPage(cursor, before: before, limit: pageSize, budget: budget)
+            merged.append(contentsOf: rows)
+            if cut, let lowest = rows.last?.seq { frontier = max(frontier ?? Int64.min, lowest) }
         }
 
         merged.sort { $0.seq > $1.seq }
-        return Array(merged.prefix(pageSize))
+        let kept = frontier.map { f in merged.filter { $0.seq >= f } } ?? merged
+        return (Array(kept.prefix(pageSize)), frontier != nil)
     }
 
     /// Read one cursor's next rows, newest-first.
@@ -1037,8 +1072,10 @@ public final class SqliteArmadaDb {
         _ cursor: ScanCursor,
         before: Int64?,
         limit: Int?,
-        keys: Bool = true
-    ) throws -> [Candidate] {
+        keys: Bool = true,
+        /// Stop after the row that brings the rows read to this many chars; `cut` says it did.
+        budget: Int? = nil
+    ) throws -> (rows: [Candidate], cut: Bool) {
         var params = [SqlValue]()
         let sql: String
 
@@ -1080,12 +1117,22 @@ public final class SqliteArmadaDb {
 
         if let limit { params.append(.int(Int64(limit))) }
 
-        return try db.query(sql.collapsedWhitespace, params) { row in
-            Candidate(
-                seq: keys ? row.int(0) : 0,
-                rumor: try Self.rumorFromRow(row, keys ? 1 : 0)
-            )
-        }
+        var rows = [Candidate]()
+        var chars = 0
+        var cut = false
+        do {
+            _ = try db.query(sql.collapsedWhitespace, params) { row in
+                let candidate = Candidate(seq: keys ? row.int(0) : 0, rumor: try Self.rumorFromRow(row, keys ? 1 : 0))
+                rows.append(candidate)
+                chars += candidate.rumor.rowChars()
+                // Stops the statement mid-walk, so the rows past the budget are never read.
+                if let budget, chars >= budget {
+                    cut = true
+                    throw StopRead()
+                }
+            }
+        } catch is StopRead {}
+        return (rows, cut)
     }
 
     /// Reassemble a rumor from a row's `rumorColumns`, starting at `offset`.
@@ -2274,6 +2321,9 @@ private struct Candidate {
     let seq: Int64
     let rumor: Rumor
 }
+
+/// Thrown out of a row reader to end a budgeted read; the driver resets the statement.
+private struct StopRead: Error {}
 
 /// One scan: either a full-text match over a window of rowids, or a b-tree scan
 /// over the rumors table.

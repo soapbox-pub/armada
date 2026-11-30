@@ -31,9 +31,18 @@ public final class ArmadaDbBridge {
         Self.json(try db.query(tenant: tenant, filters: Self.parseFilters(filters)))
     }
 
+    /// `query`, or nil once the rows read reach `maxChars`: the WebView pages it.
+    public func query(tenant: String, filters: String, maxChars: Int?) throws -> String? {
+        do {
+            return Self.json(try db.query(tenant: tenant, filters: Self.parseFilters(filters), maxChars: maxChars))
+        } catch ArmadaDbError.readTooLarge {
+            return nil
+        }
+    }
+
     /// One filter's next page in the store's own order, below the `before`
     /// cursor, with the `next` one to resume from. Cursors cross as decimal text.
-    public func queryPage(tenant: String, filter: String, before: String?) throws -> (
+    public func queryPage(tenant: String, filter: String, before: String?, maxChars: Int? = nil) throws -> (
         rumors: String, next: String?
     ) {
         guard let decoded = try? JSONSerialization.jsonObject(with: Data(filter.utf8)),
@@ -46,7 +55,7 @@ public final class ArmadaDbBridge {
             guard let parsed = Int64(before) else { throw ArmadaDbError.unusable("before is not a cursor") }
             cursor = parsed
         }
-        let page = try db.queryPage(tenant: tenant, filter: object, before: cursor)
+        let page = try db.queryPage(tenant: tenant, filter: object, before: cursor, maxChars: maxChars)
         return (Self.json(page.rumors), page.next.map { String($0) })
     }
 

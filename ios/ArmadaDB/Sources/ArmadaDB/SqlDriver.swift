@@ -89,6 +89,8 @@ public enum ArmadaDbError: Error, CustomStringConvertible {
     /// The file is structurally unusable — a schema version this build predates,
     /// or a row that cannot be a rumor.
     case unusable(String)
+    /// A `query` answer that would pass its `maxChars`: page its filters instead.
+    case readTooLarge
 
     public var description: String {
         switch self {
@@ -98,6 +100,8 @@ public enum ArmadaDbError: Error, CustomStringConvertible {
             return "ArmadaDB: driver is closed"
         case let .unusable(reason):
             return "ArmadaDB: \(reason)"
+        case .readTooLarge:
+            return "ArmadaDB: read exceeds its size budget"
         }
     }
 }

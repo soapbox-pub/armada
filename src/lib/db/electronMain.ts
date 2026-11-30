@@ -7,7 +7,7 @@
  * Must stay free of Electron imports: `main.js` owns the IPC channel and passes
  * the file path in.
  */
-import { SqliteArmadaDB } from "./SqliteArmadaDB";
+import { ReadTooLarge, SqliteArmadaDB } from "./SqliteArmadaDB";
 import { tenantOptsFor } from "./termPolicies";
 import { NodeSqlDriver } from "./nodeSqlDriver";
 
@@ -102,20 +102,27 @@ export function openArmadaDbServer(file: string): ArmadaDbServer {
   }
 
   const handlers: Record<string, (payload: Record<string, unknown>) => Promise<unknown>> = {
-    async query({ tenant, filters }) {
-      const rumors = await storeFor(String(tenant)).query(
-        JSON.parse(String(filters)) as NostrFilter[],
-      );
-      return { rumors: JSON.stringify(rumors) };
+    async query({ tenant, filters, maxChars }) {
+      const parsed = JSON.parse(String(filters)) as NostrFilter[];
+      try {
+        // Looked up for its term policy, which a term read waits on.
+        storeFor(String(tenant));
+        const rumors = await db.queryTenant(String(tenant), parsed, typeof maxChars === "number" ? { maxChars } : undefined);
+        return { rumors: JSON.stringify(rumors) };
+      } catch (error) {
+        if (error instanceof ReadTooLarge) return { overflow: true };
+        throw error;
+      }
     },
 
-    async queryPage({ tenant, filter, before }) {
+    async queryPage({ tenant, filter, before, maxChars }) {
       // Looked up for its term policy, which a term read waits on.
       storeFor(String(tenant));
       const { rumors, next } = await db.queryTenantPage(
         String(tenant),
         JSON.parse(String(filter)) as NostrFilter,
         before === undefined ? undefined : Number(before),
+        typeof maxChars === "number" ? { maxChars } : undefined,
       );
       return { rumors: JSON.stringify(rumors), ...(next !== undefined ? { next: String(next) } : {}) };
     },

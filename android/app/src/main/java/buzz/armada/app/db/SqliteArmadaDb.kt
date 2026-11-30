@@ -749,7 +749,7 @@ class SqliteArmadaDb(
      * Rumors in [tenant] matching the filters (OR'd together), newest-first,
      * de-duplicated by id, each filter's `limit` respected.
      */
-    fun query(tenant: String, filters: List<JSONObject>): List<Rumor> = lock.withLock {
+    fun query(tenant: String, filters: List<JSONObject>, maxChars: Int? = null): List<Rumor> = lock.withLock {
         val parsed = filters.map { ParsedFilter(it) }
         awaitTerms(tenant, parsed)
 
@@ -760,8 +760,12 @@ class SqliteArmadaDb(
 
         val byId = LinkedHashMap<String, Rumor>()
 
+        var used = 0L
         for (filter in parsed) {
-            for (rumor in queryFilter(ord, prefix, tenant, filter).rumors) {
+            val read = queryFilter(ord, prefix, tenant, filter, budget = maxChars?.let { it - used })
+            if (read.full) throw ReadTooLarge()
+            used += read.chars
+            for (rumor in read.rumors) {
                 byId[rumor.id] = rumor
             }
         }
@@ -769,20 +773,27 @@ class SqliteArmadaDb(
         byId.values.sortedWith(NEWEST_FIRST)
     }
 
-    /** One page of a read, and the cursor a further page resumes below; null once read to the end. */
-    class QueryPage(val rumors: List<Rumor>, val next: Long?)
+    /**
+     * One page of a read, and the cursor a further page resumes below; null once
+     * read to the end. [chars] is what its rows cost (`Rumor.rowChars`); [full],
+     * that they reached the read's budget.
+     */
+    class QueryPage(val rumors: List<Rumor>, val next: Long?, val chars: Long = 0, val full: Boolean = false)
+
+    /** A [query] answer that would pass its `maxChars`: page its filters instead. */
+    class ReadTooLarge : RuntimeException("ArmadaDB: read exceeds its size budget")
 
     /**
      * One filter's next `limit` rows in the store's own order, below [before].
      * A filter's matches can share one second without bound, which no `until`
      * can step through; a `seq` can. Not for `distinct:`, whose groups span pages.
      */
-    fun queryPage(tenant: String, filter: JSONObject, before: Long?): QueryPage = lock.withLock {
+    fun queryPage(tenant: String, filter: JSONObject, before: Long?, maxChars: Int? = null): QueryPage = lock.withLock {
         val parsed = ParsedFilter(filter)
         require(parsed.distinct == null) { "ArmadaDB: a distinct read does not page" }
         awaitTerms(tenant, listOf(parsed))
         val ord = tenantOrd(tenant) ?: return@withLock QueryPage(emptyList(), null)
-        queryFilter(ord, "t$ord", tenant, parsed, paged = true, start = before)
+        queryFilter(ord, "t$ord", tenant, parsed, paged = true, start = before, budget = maxChars?.toLong())
     }
 
     /** Run a single parsed filter through the planner; [paged] resumes below [start] and reports where it stopped. */
@@ -793,6 +804,8 @@ class SqliteArmadaDb(
         filter: ParsedFilter,
         paged: Boolean = false,
         start: Long? = null,
+        /** Stop once the rows kept reach this many chars, and say so in `full`. */
+        budget: Long? = null,
     ): QueryPage {
         if (filter.neverMatch) return QueryPage(emptyList(), null)
 
@@ -802,7 +815,12 @@ class SqliteArmadaDb(
         val plan = planScan(ord, prefix, filter)
 
         // ids plans are lookups by key, not scans.
-        plan.ids?.let { return QueryPage(queryIds(ord, it, filter, limit), null) }
+        // Bounded by its id list, so read whole; the budget only reports it.
+        plan.ids?.let {
+            val rumors = queryIds(ord, it, filter, limit)
+            val chars = rumors.sumOf { rumor -> rumor.rowChars().toLong() }
+            return QueryPage(rumors, null, chars, budget != null && chars >= budget)
+        }
 
         // A collapse the index couldn't group is applied here instead: the rows
         // come back in order and the first of each group survives. `limit` still
@@ -814,14 +832,16 @@ class SqliteArmadaDb(
         // applied after them, so a single complete plan IS the answer: run it
         // once and read the rumor bodies straight out of it.
         if (!collapse && plan.cursors.size == 1 && plan.sqlOnly) {
-            val rows = readPage(
+            val (rows, cut) = readPage(
                 plan.cursors[0],
                 before = start,
                 limit = if (limit == Int.MAX_VALUE) null else limit,
                 keys = paged,
+                budget = budget,
             )
-            val next = if (paged && rows.size >= limit) rows.last().seq else null
-            return QueryPage(rows.map { it.rumor }.sortedWith(NEWEST_FIRST), next)
+            val next = if (paged && rows.isNotEmpty() && (rows.size >= limit || cut)) rows.last().seq else null
+            val chars = rows.sumOf { it.rumor.rowChars().toLong() }
+            return QueryPage(rows.map { it.rumor }.sortedWith(NEWEST_FIRST), next, chars, cut)
         }
 
         val collected = ArrayList<Rumor>()
@@ -837,9 +857,12 @@ class SqliteArmadaDb(
         var pageSize = if (plan.sqlOnly && !collapse) minOf(limit, MAX_PAGE) else CHUNK_SIZE
         var before: Long? = start
         var last: Long? = null
+        var chars = 0L
+        var full = false
 
-        while (collected.size < limit) {
-            val page = scanPage(plan, before, pageSize)
+        while (collected.size < limit && !full) {
+            // A scan holds no more than what the budget has left (and at least a row).
+            val (page, cut) = scanPage(plan, before, pageSize, budget?.let { it - chars })
             if (page.isEmpty()) break
 
             before = page.last().seq
@@ -859,10 +882,15 @@ class SqliteArmadaDb(
 
                 collected.add(candidate.rumor)
                 last = candidate.seq
+                chars += candidate.rumor.rowChars()
+                if (budget != null && chars >= budget) {
+                    full = true
+                    break
+                }
             }
 
-            // A short page means the scan is exhausted.
-            if (page.size < pageSize) break
+            // A short page not cut by the budget means the scan is exhausted.
+            if (!cut && page.size < pageSize) break
 
             // Still short of the limit after a full page, so the conditions are
             // rejecting more than they're keeping. Widening geometrically bounds
@@ -870,8 +898,8 @@ class SqliteArmadaDb(
             pageSize = minOf(pageSize * 4, MAX_PAGE)
         }
 
-        val next = if (paged && collected.size >= limit) last else null
-        return QueryPage(collected.sortedWith(NEWEST_FIRST), next)
+        val next = if (paged && (collected.size >= limit || full)) last else null
+        return QueryPage(collected.sortedWith(NEWEST_FIRST), next, chars, full)
     }
 
     /** Fetch rumors by id, applying whatever else the filter asks for. */
@@ -919,15 +947,25 @@ class SqliteArmadaDb(
         return if (sorted.size > limit) sorted.take(limit) else sorted
     }
 
-    /** Read one page of rumors, newest-first, merging the plan's cursors. */
-    private fun scanPage(plan: ScanPlan, before: Long?, pageSize: Int): List<Candidate> {
-        if (plan.cursors.size == 1) return readPage(plan.cursors[0], before, pageSize)
+    /**
+     * Read one page of rumors, newest-first, merging the plan's cursors. A cursor
+     * the budget cut has read nothing below its last row, so the merge keeps only
+     * rows at or above the highest such cut: the next scan misses nothing.
+     */
+    private fun scanPage(plan: ScanPlan, before: Long?, pageSize: Int, budget: Long? = null): ScanRead {
+        if (plan.cursors.size == 1) return readPage(plan.cursors[0], before, pageSize, budget = budget)
 
         val merged = ArrayList<Candidate>()
-        for (cursor in plan.cursors) merged.addAll(readPage(cursor, before, pageSize))
+        var frontier: Long? = null
+        for (cursor in plan.cursors) {
+            val (rows, cut) = readPage(cursor, before, pageSize, budget = budget)
+            merged.addAll(rows)
+            if (cut) frontier = maxOf(frontier ?: Long.MIN_VALUE, rows.last().seq)
+        }
 
         merged.sortByDescending { it.seq }
-        return merged.take(pageSize)
+        val kept = frontier?.let { f -> merged.filter { it.seq >= f } } ?: merged
+        return ScanRead(kept.take(pageSize), frontier != null)
     }
 
     /**
@@ -951,7 +989,9 @@ class SqliteArmadaDb(
         before: Long?,
         limit: Int?,
         keys: Boolean = true,
-    ): List<Candidate> {
+        /** Stop after the row that brings the rows read to this many chars; `cut` says it did. */
+        budget: Long? = null,
+    ): ScanRead {
         val params = ArrayList<Any?>()
 
         val sql = when (cursor) {
@@ -992,10 +1032,22 @@ class SqliteArmadaDb(
 
         if (limit != null) params.add(limit)
 
-        return db.query(sql.collapseWhitespace(), params) { row ->
-            val seq = if (keys) row.long(0) else 0L
-            Candidate(seq, rumorFromRow(row, if (keys) 1 else 0))
-        }
+        val rows = ArrayList<Candidate>()
+        var chars = 0L
+        var cut = false
+        try {
+            db.query(sql.collapseWhitespace(), params) { row ->
+                val candidate = Candidate(if (keys) row.long(0) else 0L, rumorFromRow(row, if (keys) 1 else 0))
+                rows.add(candidate)
+                chars += candidate.rumor.rowChars()
+                // Stops the statement mid-walk, so the rows past the budget are never read.
+                if (budget != null && chars >= budget) {
+                    cut = true
+                    throw StopRead
+                }
+            }
+        } catch (_: StopRead) { /* cut */ }
+        return ScanRead(rows, cut)
     }
 
     /**
@@ -2078,6 +2130,15 @@ internal data class KvRange(
 
 /** A row a scan produced: the rumor, and the rowid a later page resumes from. */
 private class Candidate(val seq: Long, val rumor: Rumor)
+
+/** A scan's rows, and whether the size budget ended it. */
+private data class ScanRead(val rows: List<Candidate>, val cut: Boolean)
+
+/** Thrown out of a row mapper to end a budgeted read; the driver resets the statement. */
+private object StopRead : RuntimeException() {
+    private fun readResolve(): Any = StopRead
+    override fun fillInStackTrace(): Throwable = this
+}
 
 /**
  * One scan: either a full-text match over a window of rowids, or a b-tree scan
