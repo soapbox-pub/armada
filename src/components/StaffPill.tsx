@@ -1,4 +1,7 @@
 import { Crown, Shield } from 'lucide-react';
+import { useContext } from 'react';
+
+import { AppContext } from '@/contexts/AppContext';
 
 import { useStaffRole, useStaffTier } from '@/hooks/useMemberRoles';
 import { defineMessages, FormattedMessage, useIntl } from '@/i18n';
@@ -25,7 +28,12 @@ const TINT = {
  * tier is labelled with the Role that earns it, as the profile card names it.
  * Renders nothing outside a community scope or for a regular member.
  */
-export function StaffPill({ pubkey, className }: { pubkey: string; className?: string }) {
+export function StaffPill(props: { pubkey: string; className?: string }) {
+  const show = useContext(AppContext)?.config.showStaffBadges ?? true;
+  return show ? <StaffPillInner {...props} /> : null;
+}
+
+function StaffPillInner({ pubkey, className }: { pubkey: string; className?: string }) {
   const intl = useIntl();
   const tier = useStaffTier(pubkey);
   const role = useStaffRole(tier && tier !== 'owner' ? pubkey : undefined);

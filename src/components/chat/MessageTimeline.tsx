@@ -108,14 +108,16 @@ function NewMessagesDivider() {
   const intl = useIntl();
   return (
     <div
-      className="flex items-center px-2 py-1 select-none"
+      className="relative flex items-center gap-2 py-0.5 pl-3 pr-2 select-none"
       role="separator"
       aria-label={intl.formatMessage({ id: "messageTimeline.newMessages", defaultMessage: "New messages" })}
     >
-      <div className="h-px flex-1 bg-destructive/70" />
-      <span className="pl-1.5 text-3xs font-semibold uppercase tracking-wider text-destructive">
+      {/* The gutter tick at rest: unlit, so the boundary stays quieter than a day separator. */}
+      <span className="absolute left-0 top-1/2 h-2 w-0.5 -translate-y-1/2 rounded-full bg-primary/60" aria-hidden />
+      <span className="text-3xs font-semibold uppercase tracking-wider text-primary/70">
         <FormattedMessage id="messageTimeline.new" defaultMessage="New" />
       </span>
+      <div className="h-px flex-1 bg-gradient-to-r from-primary/20 to-transparent to-45%" aria-hidden />
     </div>
   );
 }

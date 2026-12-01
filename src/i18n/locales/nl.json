@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Verzenden met Enter",
   "chatSettings.sendWithEnterDesktop": "Enter verzendt; Shift+Enter voor een nieuwe regel. Uit: Ctrl/Cmd+Enter verzendt.",
   "chatSettings.sendWithEnterTouch": "Enter verzendt het bericht. Uit: Enter maakt een nieuwe regel en je verzendt met de knop.",
+  "chatSettings.showStaffBadges": "Teambadges tonen",
+  "chatSettings.showStaffBadgesDescription": "Toont de badges Eigenaar, Beheerder en Mod naast namen in community’s.",
   "chatSettings.spamExemptBridged": "Gebridgede berichten altijd tonen",
   "chatSettings.spamExemptBridgedDescription": "Berichten die een bridge doorstuurt uit Discord, Matrix, Telegram en andere netwerken nooit samenvouwen. Een bridge die opnieuw verbindt kan er veel tegelijk plaatsen vanaf nieuwe accounts.",
   "chatSettings.spamFilter.footer": "Verandert alleen wat dit apparaat toont. Samengevouwen berichten worden nooit verwijderd en kunnen altijd worden uitgeklapt.",

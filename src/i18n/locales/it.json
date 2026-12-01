@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Invia con Invio",
   "chatSettings.sendWithEnterDesktop": "Invio invia; Shift+Invio per andare a capo. Se disattivato, invia con Ctrl/Cmd+Invio.",
   "chatSettings.sendWithEnterTouch": "Invio invia il messaggio. Se disattivato, Invio va a capo e invii con il pulsante.",
+  "chatSettings.showStaffBadges": "Mostra i badge dello staff",
+  "chatSettings.showStaffBadgesDescription": "Mostra i badge Proprietario, Admin e Mod accanto ai nomi nelle community.",
   "chatSettings.spamExemptBridged": "Mostra sempre i messaggi da bridge",
   "chatSettings.spamExemptBridgedDescription": "Non raggruppare mai i messaggi che un bridge inoltra da Discord, Matrix, Telegram e altre reti. Un bridge che si riconnette può pubblicarne molti insieme da account nuovi.",
   "chatSettings.spamFilter.footer": "Cambia solo ciò che mostra questo dispositivo. I messaggi raggruppati non vengono mai eliminati e si possono sempre espandere.",

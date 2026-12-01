@@ -297,6 +297,8 @@ export interface AppConfig {
   absoluteTimestamps: boolean;
   /** Whether the timeline floats the date of the messages in view while scrolling (default on). Synced. */
   floatingDates: boolean;
+  /** Whether Community bylines show the Owner/Admin/Mod pill (default on). Display only. Synced. */
+  showStaffBadges: boolean;
   /** Whether the rail shows the Discover button (default on). Display only; /discover still opens. Synced. */
   showDiscover: boolean;
   /**
@@ -401,6 +403,7 @@ export const METADATA_CONFIG_KEYS = [
   "hideSilencedPosts",
   "absoluteTimestamps",
   "floatingDates",
+  "showStaffBadges",
   "showDiscover",
   "currencyDisplay",
   "defaultZapMethod",
@@ -515,6 +518,7 @@ export const defaultConfig: AppConfig = {
   hideSilencedPosts: false,
   absoluteTimestamps: false,
   floatingDates: true,
+  showStaffBadges: true,
   showDiscover: true,
   meshIncognito: true,
   meshEnabled: false,

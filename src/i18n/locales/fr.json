@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Envoyer avec Entrée",
   "chatSettings.sendWithEnterDesktop": "Entrée envoie ; Shift+Entrée pour une nouvelle ligne. Désactivé, Ctrl/Cmd+Entrée envoie.",
   "chatSettings.sendWithEnterTouch": "Entrée envoie le message. Désactivé, Entrée crée une nouvelle ligne et vous envoyez avec le bouton.",
+  "chatSettings.showStaffBadges": "Afficher les badges d’équipe",
+  "chatSettings.showStaffBadgesDescription": "Affiche les badges Propriétaire, Admin et Modo à côté des noms dans les communautés.",
   "chatSettings.spamExemptBridged": "Toujours afficher les messages relayés",
   "chatSettings.spamExemptBridgedDescription": "Ne jamais regrouper les messages qu’une passerelle relaie depuis Discord, Matrix, Telegram et d’autres réseaux. Une passerelle qui se reconnecte peut en publier beaucoup d’un coup depuis de nouveaux comptes.",
   "chatSettings.spamFilter.footer": "Ne change que ce qu’affiche cet appareil. Les messages regroupés ne sont jamais supprimés et peuvent toujours être dépliés.",

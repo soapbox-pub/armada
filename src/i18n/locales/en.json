@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Send with Enter",
   "chatSettings.sendWithEnterDesktop": "Enter sends; Shift+Enter for a new line. Off, Ctrl/Cmd+Enter sends.",
   "chatSettings.sendWithEnterTouch": "Enter sends the message. Off, Enter is a new line and you send with the button.",
+  "chatSettings.showStaffBadges": "Show staff badges",
+  "chatSettings.showStaffBadgesDescription": "Show the Owner, Admin and Mod badges beside names in communities.",
   "chatSettings.spamExemptBridged": "Always show bridged messages",
   "chatSettings.spamExemptBridgedDescription": "Never fold messages a bridge relays from Discord, Matrix, Telegram and other networks. A bridge reconnecting can post many at once from new accounts.",
   "chatSettings.spamFilter.footer": "Only changes what this device shows. Folded messages are never deleted and can always be expanded.",

@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Enter で送信",
   "chatSettings.sendWithEnterDesktop": "Enter で送信、Shift+Enter で改行します。オフの場合は Ctrl/Cmd+Enter で送信します。",
   "chatSettings.sendWithEnterTouch": "Enter でメッセージを送信します。オフの場合、Enter は改行になり、ボタンで送信します。",
+  "chatSettings.showStaffBadges": "スタッフバッジを表示",
+  "chatSettings.showStaffBadgesDescription": "コミュニティで名前の横にオーナー・管理者・モデレーターのバッジを表示します。",
   "chatSettings.spamExemptBridged": "ブリッジされたメッセージを常に表示",
   "chatSettings.spamExemptBridgedDescription": "Discord、Matrix、Telegram などからブリッジが中継したメッセージをまとめません。再接続したブリッジは新しいアカウントから一度に多数投稿することがあります。",
   "chatSettings.spamFilter.footer": "このデバイスの表示だけが変わります。まとめたメッセージは削除されず、いつでも展開できます。",

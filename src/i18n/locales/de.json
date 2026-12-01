@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Mit Enter senden",
   "chatSettings.sendWithEnterDesktop": "Enter sendet; Shift+Enter für eine neue Zeile. Wenn aus, sendet Ctrl/Cmd+Enter.",
   "chatSettings.sendWithEnterTouch": "Enter sendet die Nachricht. Wenn aus, erzeugt Enter eine neue Zeile und du sendest mit dem Button.",
+  "chatSettings.showStaffBadges": "Team-Abzeichen anzeigen",
+  "chatSettings.showStaffBadgesDescription": "Zeigt die Abzeichen Eigentümer, Admin und Mod neben Namen in Communities.",
   "chatSettings.spamExemptBridged": "Überbrückte Nachrichten immer zeigen",
   "chatSettings.spamExemptBridgedDescription": "Nachrichten, die eine Bridge aus Discord, Matrix, Telegram und anderen Netzwerken weiterleitet, nie zusammenfassen. Eine Bridge, die sich neu verbindet, kann viele auf einmal von neuen Konten posten.",
   "chatSettings.spamFilter.footer": "Ändert nur, was dieses Gerät anzeigt. Zusammengefasste Nachrichten werden nie gelöscht und lassen sich immer aufklappen.",

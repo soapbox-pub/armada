@@ -135,6 +135,16 @@ export function ChatSettings() {
               updateConfig((current) => ({ ...current, floatingDates }))}
           />
         </SettingsRow>
+        <SettingsRow
+          label={intl.formatMessage({ id: "chatSettings.showStaffBadges", defaultMessage: "Show staff badges" })}
+          description={intl.formatMessage({ id: "chatSettings.showStaffBadgesDescription", defaultMessage: "Show the Owner, Admin and Mod badges beside names in communities." })}
+        >
+          <Switch
+            checked={config.showStaffBadges}
+            onCheckedChange={(showStaffBadges) =>
+              updateConfig((current) => ({ ...current, showStaffBadges }))}
+          />
+        </SettingsRow>
         {Capacitor.getPlatform() === "android" && (
           // Per-device: leave the app vs. walk history from the revealed list pane.
           <SettingsRow

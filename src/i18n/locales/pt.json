@@ -957,6 +957,8 @@
   "chatSettings.sendWithEnter": "Enviar com Enter",
   "chatSettings.sendWithEnterDesktop": "Enter envia; Shift+Enter para nova linha. Desativado, Ctrl/Cmd+Enter envia.",
   "chatSettings.sendWithEnterTouch": "Enter envia a mensagem. Desativado, Enter cria uma nova linha e você envia pelo botão.",
+  "chatSettings.showStaffBadges": "Mostrar selos da equipe",
+  "chatSettings.showStaffBadgesDescription": "Mostra os selos de Dono, Admin e Mod ao lado dos nomes nas comunidades.",
   "chatSettings.spamExemptBridged": "Sempre mostrar mensagens de pontes",
   "chatSettings.spamExemptBridgedDescription": "Nunca agrupar mensagens que uma ponte traz do Discord, Matrix, Telegram e outras redes. Uma ponte que se reconecta pode postar muitas de uma vez a partir de contas novas.",
   "chatSettings.spamFilter.footer": "Só muda o que este dispositivo mostra. Mensagens agrupadas nunca são apagadas e sempre podem ser expandidas.",
