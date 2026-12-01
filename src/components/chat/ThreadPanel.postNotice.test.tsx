@@ -33,7 +33,11 @@ vi.mock("@/components/chat/mentionRoster", async (orig) => ({
   ...(await orig<typeof import("@/components/chat/mentionRoster")>()),
   useMentionRoster: () => [],
 }));
-vi.mock("@/components/chat/ChatComposer", () => ({ ChatComposer: () => <div data-testid="composer" /> }));
+vi.mock("@/components/chat/ChatComposer", () => ({
+  ChatComposer: ({ mentionRoles }: { mentionRoles?: readonly { id: string; name: string }[] }) => (
+    <div data-testid="composer" data-roles={(mentionRoles ?? []).map((r) => r.name).join(",")} />
+  ),
+}));
 
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
 
@@ -46,7 +50,12 @@ const root = {
   tags: [],
 } as ChatMsg;
 
-const transport = { messages: [root], canWrite: true, threadRepliesFor: () => [] } as unknown as ChatTransport;
+const transport = {
+  messages: [root],
+  canWrite: true,
+  threadRepliesFor: () => [],
+  mentionRoles: [{ id: "d".repeat(64), name: "Moderator" }],
+} as unknown as ChatTransport;
 
 function panel(props: { canWrite: boolean; postNotice?: string }) {
   return render(
@@ -67,6 +76,11 @@ describe("ThreadPanel's composer", () => {
   it("is there for a member who can post", () => {
     panel({ canWrite: true });
     expect(screen.getByTestId("composer")).toBeInTheDocument();
+  });
+
+  it("offers the Roles the channel's composer may ping", () => {
+    panel({ canWrite: true });
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-roles", "Moderator");
   });
 
   it("gives way to the reason a member who reads here can't post", () => {
