@@ -12,6 +12,9 @@ import {
   type PaymentTarget,
 } from '@/lib/paymentTargets';
 
+/** One identity for "none yet": callers seed state from `targets` in an effect. */
+const NO_TARGETS: readonly PaymentTarget[] = [];
+
 /** A pubkey's NIP-A3 payment targets (kind 10133): validated, one per type, registry order. */
 export function usePaymentTargets(pubkey: string | undefined) {
   const { nostr } = useNostr();
@@ -31,7 +34,7 @@ export function usePaymentTargets(pubkey: string | undefined) {
   });
 
   return {
-    targets: query.data ?? [],
+    targets: (query.data ?? NO_TARGETS) as PaymentTarget[],
     isLoading: query.isLoading,
   };
 }

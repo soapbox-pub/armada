@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useUpdatePaymentTargets } from "@/hooks/usePaymentTargets";
+import { usePaymentTargets, useUpdatePaymentTargets } from "@/hooks/usePaymentTargets";
 import { PAYMENT_TARGETS_KIND, type PaymentTarget } from "@/lib/paymentTargets";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -173,5 +173,18 @@ describe("useUpdatePaymentTargets", () => {
     ).rejects.toThrow("relay down");
 
     expect(client.getQueryData<PaymentTarget[]>(key)).toEqual(existing);
+  });
+});
+
+describe("usePaymentTargets", () => {
+  it("keeps one empty list across renders while there's no data", () => {
+    // PaymentTargetsEditor seeds state from `targets` in an effect: a fresh []
+    // per render re-renders forever ("Maximum update depth exceeded").
+    const client = new QueryClient();
+    const { result, rerender } = renderHook(() => usePaymentTargets(undefined), { wrapper: wrapper(client) });
+    const first = result.current.targets;
+    rerender();
+    expect(result.current.targets).toBe(first);
+    expect(first).toEqual([]);
   });
 });
