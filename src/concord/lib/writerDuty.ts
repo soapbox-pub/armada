@@ -236,12 +236,26 @@ export interface WriterDutyInput {
 }
 
 /** One pass of the writer duty for one Channel (Vector `duty_for`). */
+/** Whether `h` may manage Channels, as {@link planWriterDuty} judges it. */
+function managesChannels(control: FoldedControl, h: string): boolean {
+  return h === control.ownerHex || (!control.banned.has(h) && hasPermission(control.roster, h, Permissions.MANAGE_CHANNELS));
+}
+
+/**
+ * Whether {@link planWriterDuty} can plan anything for `me`: a member who neither manages
+ * Channels nor holds the live epoch's certifier always plans `none`, so its duty need not
+ * read the access planes at all (a majority read of every restricted Channel's plane).
+ */
+export function writerDutyMayAct(control: FoldedControl, me: string, holdsCertifier: boolean): boolean {
+  return holdsCertifier || managesChannels(control, me);
+}
+
 export function planWriterDuty(i: WriterDutyInput): WriterPlan {
   const { control, me, channelIdHex: ch, nowMs: now } = i;
   const owner = control.ownerHex;
   const none: WriterPlan = { kind: "none" };
   const posters = postersOf(control, i.members, ch);
-  const manager = (h: string) => h === owner || (!control.banned.has(h) && hasPermission(control.roster, h, Permissions.MANAGE_CHANNELS));
+  const manager = (h: string) => managesChannels(control, h);
   const mayManage = manager(me);
   const restrict = restrictsChannel(control, ch);
   const ledger = control.writers?.get(ch);

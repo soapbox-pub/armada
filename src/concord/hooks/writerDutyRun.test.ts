@@ -125,6 +125,24 @@ describe("running the writer duty", () => {
   });
 });
 
+describe("running the writer duty as a member who manages nothing", () => {
+  it("reads no access plane: nothing it could find would give it anything to do", async () => {
+    await writerKeysReady();
+    const { fold, community } = setup();
+    const asked: unknown[] = [];
+    const nostr = { relay: () => ({ query: async (f: unknown) => (asked.push(f), []), event: async () => undefined }) };
+    const members = new Map([actors.owner, actors.member].map((pk) => [pk, { pubkey: pk, state: "join" as const, ms: 0, rumorId: "", fromSnapshot: false }]));
+    await runWriterDuty({
+      nostr: nostr as never,
+      user: { pubkey: actors.member, signer: { signEvent: async () => { throw new Error("unused"); }, nip44: { encrypt: async () => "" } } },
+      now: () => ({ community: community as never, folded: fold.current, members, walked: true }),
+      accessCandidates: (f) => accessCandidates(f, members),
+      signal: new AbortController().signal,
+    });
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("running the writer duty, cut short", () => {
   it("publishes nothing and keeps no key once logout halts it mid-mint", async () => {
     await writerKeysReady();
