@@ -172,7 +172,7 @@ function AuditRowItem({ row, community }: { row: AuditRow; community: Community 
       ) : (
         <ContextMenu>
           <ContextMenuTrigger asChild>{item}</ContextMenuTrigger>
-          <ContextMenuContent className="w-52">
+          <ContextMenuContent className="min-w-52">
             <ContextMenuItem onSelect={() => setJsonOpen(true)}>
               <Braces className="mr-2 size-4" />
               <FormattedMessage id="auditLogView.viewEventJson" defaultMessage="View event JSON" />

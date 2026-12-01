@@ -74,7 +74,7 @@ export function ChannelCategoryHeading({
       {/* Radix handles both right-click and press-and-hold. */}
       <ContextMenuTrigger asChild>{heading}</ContextMenuTrigger>
       <ContextMenuContent
-        className="w-52"
+        className="min-w-52"
         sheetIdentity={{ lead: <MenuSheetTile><Folder /></MenuSheetTile>, title: name }}
       >
         {onRename && (

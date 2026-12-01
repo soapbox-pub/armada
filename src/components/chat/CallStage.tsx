@@ -386,7 +386,7 @@ function VolumeMenu({
           {children}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56 p-3">
+      <DropdownMenuContent align="start" className="min-w-56 p-3">
         <div className="flex items-center justify-between gap-2 mb-2">
           <span className="text-sm font-medium truncate">
             {target === "screenShare" ? (

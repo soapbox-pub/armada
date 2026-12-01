@@ -427,7 +427,7 @@ export function ScreenShareButton({
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
-          className="w-56"
+          className="min-w-56"
           portalContainer={portalContainer}
         >
           <DropdownMenuItem onSelect={() => setQualityOpen(true)}>

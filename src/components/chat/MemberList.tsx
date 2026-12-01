@@ -137,7 +137,7 @@ function MemberMenuButton({ label, renderItems }: { label: string; renderItems: 
           <MoreVertical className="size-3.5" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="min-w-56">
         {renderItems()}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -374,7 +374,7 @@ const MemberRow = memo(function MemberRow({
     </div>
     </ContextMenuTrigger>
     <ContextMenuContent
-      className="w-56"
+      className="min-w-56"
       sheetIdentity={{
         lead: (
           <UserAvatar

@@ -335,7 +335,7 @@ const ConversationRow = memo(function ConversationRow({
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent
-        className="w-44"
+        className="min-w-44"
         sheetIdentity={{
           lead: <DmAvatar peers={peers} selfPubkey={selfPubkey} sizePx={40} className="size-10" anonymous={request} />,
           title: noteToSelf || group ? name : <DisplayName pubkey={peers[0]} name={name} />,
@@ -1058,7 +1058,7 @@ const Conversation = memo(function Conversation({
               <MoreVertical className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-64" onCloseAutoFocus={keepItemFocus}>
+          <DropdownMenuContent align="end" className="min-w-64" onCloseAutoFocus={keepItemFocus}>
             <DropdownMenuItem onClick={() => setSearchOpen(true)}>
               <Search className="size-4" />
               <FormattedMessage id="dmsPage.searchMessages" defaultMessage="Search messages" />
@@ -1083,7 +1083,7 @@ const Conversation = memo(function Conversation({
                 })()}
                 <FormattedMessage id="dmsPage.notifications" defaultMessage="Notifications" />
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-56">
+              <DropdownMenuSubContent className="min-w-56">
                 <DropdownMenuRadioGroup
                   value={chosen.dmLevel(conversation)}
                   onValueChange={(v) => setNotifLevel(dmScopeKey(conversation), v as NotifLevel)}
@@ -1118,7 +1118,7 @@ const Conversation = memo(function Conversation({
                 )}
                 <FormattedMessage id="dmsPage.encryption" defaultMessage="Encryption" />
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-64">
+              <DropdownMenuSubContent className="min-w-64">
                 <DropdownMenuRadioGroup
                   value={dmProtocol}
                   onValueChange={(v) => setDmProtocol(v as "auto" | "nip17" | "nip04")}
@@ -1186,7 +1186,7 @@ const Conversation = memo(function Conversation({
                     )}
                   </div>
                 </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-56">
+                <DropdownMenuSubContent className="min-w-56">
                   <p className="px-2 py-1.5 text-xs text-muted-foreground">
                     <FormattedMessage
                       id="dmsPage.disappearing.description"

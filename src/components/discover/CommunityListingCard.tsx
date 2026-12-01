@@ -591,7 +591,7 @@ const ListingCard = memo(function ListingCard({
                     {removing ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuContent align="end" className="min-w-48">
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"
                     onSelect={() => void onRemove()}

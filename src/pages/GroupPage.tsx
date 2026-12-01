@@ -511,7 +511,7 @@ export function GroupPage() {
             )}
             <DropdownMenu touchSheet>
               <ChatHeaderMenuTrigger />
-              <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={keepItemFocus}>
+              <DropdownMenuContent align="end" className="min-w-52" onCloseAutoFocus={keepItemFocus}>
                 <ChatHeaderViewItems
                   onSearch={() => setSearchOpen(true)}
                   onMembers={() => setMembersOpen(true)}

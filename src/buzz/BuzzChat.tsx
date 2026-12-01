@@ -338,7 +338,7 @@ function BuzzForumPost({ event, transport, votes, onVote, isAgent }: BuzzForumPo
                     <MoreHorizontal className="size-4" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuContent align="end" className="min-w-44">
                   <DropdownMenuItem onSelect={() => writeClipboardText(event.content).catch(() => undefined)}>
                     <Copy className="mr-2 size-4" /> <FormattedMessage id="buzzChat.copyText" defaultMessage="Copy text" />
                   </DropdownMenuItem>

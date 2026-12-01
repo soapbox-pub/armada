@@ -57,7 +57,7 @@ export function NotifLevelMenu(props: {
         )}
         {label}
       </ContextMenuSubTrigger>
-      <ContextMenuSubContent className="w-56">
+      <ContextMenuSubContent className="min-w-56">
         <ContextMenuRadioGroup value={level} onValueChange={(v) => onChange(v as NotifLevel)}>
           <ContextMenuRadioItem value="all">
             <Bell className="mr-2 size-4" /> <FormattedMessage id="notifLevelMenu.all" defaultMessage="All messages" />

@@ -230,7 +230,7 @@ export function VoiceUserContextMenu({
       <ContextMenuTrigger asChild onContextMenu={(e) => e.stopPropagation()}>
         {children}
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-56">
+      <ContextMenuContent className="min-w-56">
         {renderMenuItems({
           Item: ContextMenuItem,
           CheckboxItem: ContextMenuCheckboxItem,
@@ -291,7 +291,7 @@ export function VoiceUserMenuButton({
           <MoreVertical className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
+      <DropdownMenuContent align="end" className="min-w-56">
         {renderMenuItems({
           Item: DropdownMenuItem,
           CheckboxItem: DropdownMenuCheckboxItem,

@@ -106,7 +106,7 @@ export function ServerPage() {
                   <MoreVertical className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuContent align="end" className="min-w-56">
                 {user && (
                   <DropdownMenuItem onClick={() => setProfileOpen(true)}>
                     <IdCard className="size-4" />

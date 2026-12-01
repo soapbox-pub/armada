@@ -140,7 +140,7 @@ const ForumPostRow = memo(function ForumPostRow({
             <MoreHorizontal className="size-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuContent align="end" className="min-w-48">
           <DropdownMenuItem onSelect={() => onOpen(post)}>
             <SquareArrowOutUpRight className="size-4" />
             <FormattedMessage id="forumFeed.openPost" defaultMessage="Open post" />

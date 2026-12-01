@@ -987,7 +987,7 @@ function LightboxImage({
     <ContextMenu>
       <ContextMenuTrigger asChild>{inner}</ContextMenuTrigger>
       {/* Above the lightbox's own z-[200] backdrop, or it opens behind it. */}
-      <ContextMenuContent className="w-48" style={{ zIndex: 210 }}>
+      <ContextMenuContent className="min-w-48" style={{ zIndex: 210 }}>
         {actions.map((action) => (
           <ContextMenuItem key={action.id} onSelect={action.onSelect}>
             <action.icon className="size-4" />

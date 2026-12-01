@@ -444,7 +444,7 @@ const DesktopPlusMenu = memo(function DesktopPlusMenu({
         sideOffset={8}
         // Items like Poll/Commands focus the textarea themselves; don't clobber it.
         onCloseAutoFocus={preventCloseAutoFocus}
-        className="w-52"
+        className="min-w-52"
       >
         {actions.map((action, i) => (
           <div key={action.id}>

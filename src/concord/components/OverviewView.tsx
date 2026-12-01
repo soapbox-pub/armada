@@ -361,7 +361,7 @@ function MemberReviewRow({
               <ChevronDown className="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuContent align="end" className="min-w-52">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
               <FormattedMessage id="overviewView.approveAs" defaultMessage="Give them" />
             </DropdownMenuLabel>
@@ -392,7 +392,7 @@ function MemberReviewRow({
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuContent align="end" className="min-w-48">
             {revokeUrl && (
               <DropdownMenuItem disabled={revoking} onSelect={() => void revokeLink()}>
                 <LinkIcon className="size-4" />

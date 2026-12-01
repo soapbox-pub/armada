@@ -779,7 +779,7 @@ export const ChannelRow = memo(function ChannelRow({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent
-        className="w-52"
+        className="min-w-52"
         sheetIdentity={{
           lead: (
             <MenuSheetTile>
@@ -832,7 +832,7 @@ export const ChannelRow = memo(function ChannelRow({
               <Folder className="size-4" />
               <FormattedMessage id="concordPage.channelRow.moveToCategory" defaultMessage="Move to category" />
             </ContextMenuSubTrigger>
-            <ContextMenuSubContent className="w-52">
+            <ContextMenuSubContent className="min-w-52">
               {(categories ?? []).map((name) => (
                 <ContextMenuItem
                   key={name}
@@ -3846,7 +3846,7 @@ function ConcordCommunityPage() {
 
               <DropdownMenu touchSheet>
                 <ChatHeaderMenuTrigger />
-                <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={keepItemFocus}>
+                <DropdownMenuContent align="end" className="min-w-52" onCloseAutoFocus={keepItemFocus}>
                   <ChatHeaderViewItems
                     onSearch={view === "channel" && channel ? () => setSearchOpen(true) : undefined}
                     onMembers={() => setMembersOpen(true)}

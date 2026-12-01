@@ -161,7 +161,7 @@ function ProfilePreviewBody({
                 <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuContent align="end" className="min-w-52">
               {!isSelf && isFollowing && (
                 <DropdownMenuItem disabled={followPending} onSelect={() => void toggleFollow()}>
                   <UserMinus className="size-4" />
@@ -174,7 +174,7 @@ function ProfilePreviewBody({
                     <UserCog className="size-4" />
                     <FormattedMessage id="profilePreviewCard.roles" defaultMessage="Roles" />
                   </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-56 max-h-72 overflow-y-auto">
+                  <DropdownMenuSubContent className="min-w-56 max-h-72 overflow-y-auto">
                     <RolePickerItems
                       CheckboxItem={DropdownMenuCheckboxItem}
                       pubkey={pubkey}

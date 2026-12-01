@@ -144,7 +144,7 @@ function ChannelLink({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent
-        className="w-52"
+        className="min-w-52"
         sheetIdentity={{
           lead: <MenuSheetTile><Icon /></MenuSheetTile>,
           title: buzzDm

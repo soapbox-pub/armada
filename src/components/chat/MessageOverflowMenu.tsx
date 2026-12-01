@@ -35,7 +35,7 @@ export function MessageOverflowMenu({ actions }: { actions: MessageActionItem[] 
           {intl.formatMessage({ id: "messageOverflowMenu.moreActions", defaultMessage: "More actions" })}
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end" className="w-52" onCloseAutoFocus={pointerOpened.onCloseAutoFocus}>
+      <DropdownMenuContent align="end" className="min-w-52" onCloseAutoFocus={pointerOpened.onCloseAutoFocus}>
         <MessageMenuItems actions={actions} />
       </DropdownMenuContent>
     </DropdownMenu>

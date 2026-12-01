@@ -437,7 +437,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                               <MoreHorizontal className="size-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-52">
+                          <DropdownMenuContent align="end" className="min-w-52">
                             {canGift && (
                               <>
                                 <DropdownMenuItem onSelect={() => giftUltra(pubkey)}>
