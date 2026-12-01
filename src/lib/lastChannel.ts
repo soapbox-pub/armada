@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import { getActivePubkey, subscribeActivePubkey } from "@/lib/activeAccount";
 
@@ -64,6 +64,43 @@ function subscribe(listener: () => void): () => void {
 /** {@link getLastChannels}, re-rendering only the callers when it changes. */
 export function useLastChannels(): Readonly<Record<string, string>> {
   return useSyncExternalStore(subscribe, getLastChannels, getLastChannels);
+}
+
+/** How long a channel must stay open before it becomes the remembered one. */
+export const LAST_CHANNEL_SETTLE_MS = 1500;
+
+/**
+ * Remember `channel` in `scope` once it has stayed open {@link LAST_CHANNEL_SETTLE_MS}
+ * (a write re-renders the callers). The pending write is flushed on leaving the
+ * scope, unmounting, and when the page is hidden or unloaded: a closed tab never
+ * unmounts, and a hidden one throttles the timer.
+ */
+export function useRememberLastChannel(scope: string | undefined, channel: string | undefined): void {
+  const pending = useRef<((() => void) & { scope?: string }) | undefined>(undefined);
+  useEffect(() => {
+    if (!scope || !channel) return;
+    if (pending.current && pending.current.scope !== scope) pending.current();
+    const write = () => {
+      pending.current = undefined;
+      rememberLastChannel(scope, channel);
+    };
+    pending.current = Object.assign(write, { scope });
+    const timer = setTimeout(write, LAST_CHANNEL_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [scope, channel]);
+  useEffect(() => {
+    const flush = () => pending.current?.();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
+  }, []);
 }
 
 /** Test seam. */

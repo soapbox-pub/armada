@@ -165,7 +165,7 @@ import { useNotifLevels, concordChannelScopeKey } from "@/hooks/useNotifLevels";
 import { concordReadKey, concordThreadReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
 import { useIsBlocked } from "@/lib/blocklistStore";
-import { rememberLastChannel, useLastChannels } from "@/lib/lastChannel";
+import { useLastChannels, useRememberLastChannel } from "@/lib/lastChannel";
 import { homeSkippedOf, type HomeLandingState } from "@/lib/railLayout";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { MuteDropdownItem, MutePanelItems } from "@/components/MuteMenu";
@@ -254,9 +254,6 @@ const paneLoading = (
     <Loader2 className="size-5 animate-spin text-muted-foreground" />
   </div>
 );
-
-/** How long a channel must stay open before it becomes the remembered one. */
-const LAST_CHANNEL_SETTLE_MS = 1500;
 
 /** Stable empty replies array so a thread-less row keeps a constant prop. */
 const EMPTY_REPLIES: ChatMsg[] = [];
@@ -1725,24 +1722,7 @@ function ConcordCommunityPage() {
   const channelMutedUntil = channelMuteKey ? mutedUntil(channelMuteKey) : undefined;
   const communityMutedUntil = communityMuteKey ? mutedUntil(communityMuteKey) : undefined;
 
-  // Remember the channel once settled (a write re-renders this page). Leaving the
-  // community flushes the pending write.
-  const channelIdToRemember = channel?.idHex;
-  const pendingLastChannel = useRef<((() => void) & { key?: string }) | undefined>(undefined);
-  useEffect(() => {
-    if (!lastChannelKey || !channelIdToRemember) return;
-    if (pendingLastChannel.current && pendingLastChannel.current.key !== lastChannelKey) {
-      pendingLastChannel.current();
-    }
-    const write = () => {
-      pendingLastChannel.current = undefined;
-      rememberLastChannel(lastChannelKey, channelIdToRemember);
-    };
-    pendingLastChannel.current = Object.assign(write, { key: lastChannelKey });
-    const timer = setTimeout(write, LAST_CHANNEL_SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [channelIdToRemember, lastChannelKey]);
-  useEffect(() => () => pendingLastChannel.current?.(), []);
+  useRememberLastChannel(lastChannelKey, channel?.idHex);
 
   // Canonicalize `/c/<id>` to name the resolved default channel, so the URL and
   // copied links are accurate. `replace` so Back doesn't bounce. Pane routes are
