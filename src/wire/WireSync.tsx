@@ -30,7 +30,7 @@ import { KIND_MESSAGE } from "@/concord/lib/kinds";
 import { warmupCommunities } from "@/concord/lib/loginWarmup";
 import { openPlaneWrapsChunked } from "@/concord/lib/planeSync";
 import { ackPendingWraps, peekPendingWraps, queryRumorsByChannel, writeOpened, writeRumors } from "@/concord/lib/rumorStore";
-import { registerStreamKeys } from "@/concord/lib/streamAuth";
+import { authorGateVersion, authorsReadableOn, onAuthorGateChange, registerStreamKeys } from "@/concord/lib/streamAuth";
 import { channelReadKey, concordReadKey, useReadStateGetter } from "@/hooks/useReadState";
 import { NIP29_ACTIVITY_KINDS } from "@/hooks/useRelayUnread";
 import { effectiveDmRelays } from "@/contexts/AppContext";
@@ -60,6 +60,7 @@ import { registerCandidateRecheck, registerPushedEventIngest } from "@/wire/noti
 import { verifyEventOnce } from "@/lib/verifyCache";
 import { bootLedgers, isLedgerFilter, partitionByLedger, recordLedger, type BootLedger } from "@/wire/bootLedger";
 import { filtersWiden, PROBE_FILTER, PROBE_TIMEOUT_MS, roundWatch, settleDue } from "@/wire/roundWatch";
+import { relayFrameAt } from "@/lib/relayActivity";
 import { buildWireSpec, stampRoundSince, type WireSpec } from "@/wire/spec";
 import type { GitRepositoryWireInput } from "@/wire/spec";
 
@@ -82,6 +83,20 @@ const CURSOR_OVERLAP_SECONDS = 60;
 const replayedRelays = new Set<string>();
 /** How often a round's silence is re-checked against roundWatch's deadlines. */
 const WATCHDOG_TICK_MS = 5_000;
+
+/**
+ * `filters` as `relay` can answer them: on a relay gating reads by author, a wrap
+ * filter names only stream addresses this device can AUTH as (one it can't would
+ * get the whole round CLOSED, every round), and is dropped if that leaves none.
+ */
+function readableFilters(relay: string, filters: NostrFilter[]): NostrFilter[] {
+  return filters.flatMap((f) => {
+    if (!f.authors || !f.kinds?.includes(1059)) return [f];
+    const authors = authorsReadableOn(relay, f.authors);
+    if (authors.length === f.authors.length) return [f];
+    return authors.length > 0 ? [{ ...f, authors }] : [];
+  });
+}
 /**
  * Max pre-EOSE replay events batched into one ingest call (per-event awaits
  * defeat the store's burst batching). Post-EOSE live events ingest immediately.
@@ -810,6 +825,8 @@ function WireSyncInner() {
   const quiet = useSyncExternalStore(onBackgroundQuiet, isBackgroundQuiet, () => false);
   // Relays that never connect are left alone until their cooldown ends (relayHealth.ts).
   const healthVersion = useSyncExternalStore(onRelayHealthChange, relayHealthVersion, () => 0);
+  // A relay found to gate reads by author takes narrower filters (authorsReadableOn).
+  const authorGates = useSyncExternalStore(onAuthorGateChange, authorGateVersion, () => 0);
   const loopsRef = useRef(new Map<string, { sig: string; filters: NostrFilter[]; stop: () => void; bump: () => void }>());
   const loopsOwnerRef = useRef<{ nostr: unknown; pubkey?: string } | null>(null);
   // The filters each relay should carry now, for a loop that starts after a wait.
@@ -902,7 +919,7 @@ function WireSyncInner() {
           let rotated = false;
           let probing = false;
           const watchdog = setInterval(() => {
-            const action = roundWatch(Date.now(), started, lastMsgAt, sawAnything, probing);
+            const action = roundWatch(Date.now(), started, lastMsgAt, sawAnything, probing, relayFrameAt(relay));
             if (action === "reissue") {
               logSync("wire", `${relay}: round yielded nothing in ${Math.round((Date.now() - lastMsgAt) / 1000)}s — presumed swallowed, re-REQ`);
               round.abort();
@@ -918,6 +935,8 @@ function WireSyncInner() {
                   probing = false;
                   // Any answer (EOSE, even CLOSED) proves the socket; the standing sub rides it.
                   if (!probeSignal.aborted) lastMsgAt = Date.now();
+                  // Unanswered behind other traffic still arriving: queued, not half-open.
+                  else if (Date.now() - relayFrameAt(relay) < PROBE_TIMEOUT_MS) lastMsgAt = Date.now();
                   else if (!roundSignal.aborted) {
                     logSync("wire", `${relay}: liveness probe unanswered — re-REQ`);
                     rotated = true;
@@ -1024,7 +1043,7 @@ function WireSyncInner() {
     // restarts from cursors losslessly (backgroundQuiet.ts).
     const desired = new Map<string, NostrFilter[]>(
       user && !quiet
-        ? spec.subs.filter(({ relay }) => !isRelayUnreachable(relay)).map(({ relay, filters }) => [relay, filters])
+        ? spec.subs.filter(({ relay }) => !isRelayUnreachable(relay)).map(({ relay, filters }) => [relay, readableFilters(relay, filters)])
         : [],
     );
     desiredRef.current = desired;
@@ -1066,7 +1085,7 @@ function WireSyncInner() {
     }
     // Loops outlive this effect (the teardown effect owns them).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nostr, user?.pubkey, spec.sig, quiet, healthVersion, settleTick]);
+  }, [nostr, user?.pubkey, spec.sig, quiet, healthVersion, authorGates, settleTick]);
 
   // Throttled background tabs stretch the watchdog to minutes: kick every
   // relay's round when the tab becomes visible (socket reopens do the same per

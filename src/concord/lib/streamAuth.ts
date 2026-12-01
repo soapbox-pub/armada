@@ -253,6 +253,48 @@ export function clearStreamAuthRegistry(): void {
   registry.clear();
   relayAuth.clear();
   refusingRelays.clear();
+  authorGated.clear();
+}
+
+/**
+ * Relays seen refusing a REQ until every `authors` entry is authenticated
+ * (`auth-required: all authors … must be authenticated`). One entry per such relay.
+ */
+const authorGated = new Set<string>();
+const gateListeners = new Set<() => void>();
+let gateVersion = 0;
+
+/** A relay's CLOSED reason: one naming authors as what needs AUTH marks the relay as gating them. */
+export function noteAuthRefusal(url: string, reason: string): void {
+  if (!/^auth-required:/i.test(reason) || !/\bauthors?\b/i.test(reason)) return;
+  const key = normalizeRelayUrl(url) ?? url;
+  if (authorGated.has(key)) return;
+  authorGated.add(key);
+  gateVersion++;
+  for (const l of [...gateListeners]) l();
+}
+
+export function onAuthorGateChange(listener: () => void): () => void {
+  gateListeners.add(listener);
+  return () => gateListeners.delete(listener);
+}
+
+export function authorGateVersion(): number {
+  return gateVersion;
+}
+
+/**
+ * The `authors` a REQ to `url` can name. On a relay gating reads by author, a stream
+ * address this device can't sign AUTH for (registered without its secret: another
+ * epoch's writer address, a split `control_pk`) refuses the whole REQ every time, and
+ * is left to the relays that serve it; anything unregistered is kept.
+ */
+export function authorsReadableOn(url: string, authors: readonly string[]): string[] {
+  if (!authorGated.has(normalizeRelayUrl(url) ?? url)) return [...authors];
+  return authors.filter((pk) => {
+    const entry = registry.get(pk);
+    return entry === undefined || entry.sk !== undefined;
+  });
 }
 
 /** Test seam. */

@@ -10,6 +10,12 @@ import type { NostrFilter } from "@nostrify/nostrify";
  */
 export const SILENT_REQ_TIMEOUT_MS = 30_000;
 /**
+ * A round's first answer can queue behind megabytes another subscription is still
+ * receiving on the same socket, so while the socket delivers frames a silent round
+ * is given this long instead: re-issuing it restarts a replay the relay is answering.
+ */
+export const SILENT_REQ_BUSY_CEILING_MS = 3 * 60_000;
+/**
  * Quiet this long, an established round's socket is probed with a REQ that
  * matches nothing: a half-open socket never answers it, and the round is
  * re-issued. Cheaper than re-issuing on a timer, which re-sends every filter
@@ -31,15 +37,20 @@ export const PROBE_FILTER: NostrFilter = { ids: ["0".repeat(64)], limit: 1 };
 export type RoundWatch = "none" | "reissue" | "rotate" | "probe";
 
 /**
- * The round watchdog's decision: a round that never answered is re-issued; an
- * established one quiet past {@link QUIET_PROBE_MS} gets a liveness probe, and
- * one that has also run past {@link QUIET_ROTATE_MS} is rotated instead.
+ * The round watchdog's decision: a round that never answered is re-issued once its
+ * socket has gone quiet too (or past {@link SILENT_REQ_BUSY_CEILING_MS} regardless); an
+ * established one quiet past {@link QUIET_PROBE_MS} gets a liveness probe unless its
+ * socket is still delivering frames, and one that has also run past
+ * {@link QUIET_ROTATE_MS} is rotated instead. `socketAt` is the socket's last frame.
  */
-export function roundWatch(now: number, startedAt: number, lastMsgAt: number, sawAnything: boolean, probing: boolean): RoundWatch {
+export function roundWatch(now: number, startedAt: number, lastMsgAt: number, sawAnything: boolean, probing: boolean, socketAt = 0): RoundWatch {
   const silentFor = now - lastMsgAt;
-  if (!sawAnything) return silentFor >= SILENT_REQ_TIMEOUT_MS ? "reissue" : "none";
+  const socketSilentFor = now - Math.max(lastMsgAt, socketAt);
+  if (!sawAnything) return socketSilentFor >= SILENT_REQ_TIMEOUT_MS || silentFor >= SILENT_REQ_BUSY_CEILING_MS ? "reissue" : "none";
   if (silentFor < QUIET_PROBE_MS) return "none";
   if (now - startedAt >= QUIET_ROTATE_MS) return "rotate";
+  // Frames still arriving prove the socket isn't half-open; the sub rides it.
+  if (socketSilentFor < QUIET_PROBE_MS) return "none";
   return probing ? "none" : "probe";
 }
 

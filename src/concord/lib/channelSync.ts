@@ -15,6 +15,7 @@ import { openChatBatch } from "@/concord/lib/chat";
 import { SealWalk } from "@/concord/lib/sealWalk";
 import { KIND_WRAP } from "@/concord/lib/kinds";
 import { notePlaneWrapsSeen, unseenPlaneWraps, whenAuthSettled } from "@/concord/lib/planeSync";
+import { authorsReadableOn } from "@/concord/lib/streamAuth";
 import {
   CHAT_ROW_KINDS,
   clearStreamExhausted,
@@ -120,14 +121,19 @@ interface PageFilters {
  */
 function pageFilters(
   channel: Channel,
-  opts: { limit: number; cursor?: number; since?: number; freezeRetired?: boolean },
+  opts: { limit: number; cursor?: number; since?: number; freezeRetired?: boolean; relay?: string },
 ): PageFilters {
   const gate = channel.readGate;
-  const reads: string[] = [];
-  const others: string[] = [];
+  let reads: string[] = [];
+  let others: string[] = [];
   for (const s of channel.streams) {
     if (s.retiredAt !== undefined && opts.freezeRetired) continue;
     (gate && !s.writer ? reads : others).push(s.group.pk);
+  }
+  // A relay gating reads by author refuses a page naming one this device can't AUTH as.
+  if (opts.relay !== undefined) {
+    reads = authorsReadableOn(opts.relay, reads);
+    others = authorsReadableOn(opts.relay, others);
   }
   const filter = (authors: string[], until: number | undefined, since: number | undefined): NostrFilter => ({
     kinds: [KIND_WRAP],
@@ -220,6 +226,7 @@ export async function backfillStore(
           cursor: relay.cursor,
           since: opts.since,
           freezeRetired: opts.freezeRetired,
+          relay: relay.url,
         });
         const tie = relay.tie;
         const filters =
