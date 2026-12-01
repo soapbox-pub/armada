@@ -59,7 +59,7 @@ interface CommunityListingCardProps {
   /** Where this community was listed, across all its links; the entry's own by default. */
   origins?: ListingOrigins;
   className?: string;
-  /** Matched against the RESOLVED name, since the announcement has no metadata. Non-matches render nothing. */
+  /** Matched against the RESOLVED name and description, since the announcement has no metadata. Non-matches render nothing. */
   filter?: string;
   /** Here only for a boost (a stranger's listing): rendered only once a voucher other than the owner is confirmed. */
   needsBoost?: boolean;
@@ -367,6 +367,8 @@ const ListingCard = memo(function ListingCard({
 
   // Unlisted cards must stop being probed, or the REQ keeps asking about them.
   const needle = filter?.trim().toLowerCase();
+  // Searched in the resolved name and description: the announcement itself carries neither.
+  const matches = !needle || name.toLowerCase().includes(needle) || description.toLowerCase().includes(needle);
   const listed =
     !suppressed
     && !retired
@@ -377,7 +379,7 @@ const ListingCard = memo(function ListingCard({
     && !dissolved
     && !blocked
     && authorized
-    && (!needle || name.toLowerCase().includes(needle));
+    && matches;
   // A dissolved community stays visible to its listing author as a remove-only husk.
   const husk =
     dissolved
@@ -385,7 +387,7 @@ const ListingCard = memo(function ListingCard({
     && !bundleLoading
     && !bundleError
     && !!bundle
-    && (!needle || name.toLowerCase().includes(needle));
+    && matches;
 
   // Cleanup withdraws the target: on unmount that's the prune; on dep change
   // it's batched with the re-report.

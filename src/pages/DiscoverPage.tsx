@@ -772,7 +772,7 @@ function CommunitiesTab({ query, scope }: { query: string; scope: DiscoverScope 
     <DiscoverBoostsContext.Provider value={boostContext}>
     <div className={STRIP_GRID}>
       <CreateCommunityCard />
-      {/* Search matches each card's RESOLVED name; misses render nothing. */}
+      {/* Search matches each card's RESOLVED name and description; misses render nothing. */}
       {(ordered ?? []).map((entry) => (
         <CommunityRow
           key={entry.linkSigner}
