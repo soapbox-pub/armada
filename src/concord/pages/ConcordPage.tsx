@@ -165,7 +165,7 @@ import { useNotifLevels, concordChannelScopeKey } from "@/hooks/useNotifLevels";
 import { concordReadKey, concordThreadReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
 import { useIsBlocked } from "@/lib/blocklistStore";
-import { useLastChannels, useRememberLastChannel } from "@/lib/lastChannel";
+import { lastViewWasAllPane, rememberAllPane, useLastChannels, useRememberLastChannel } from "@/lib/lastChannel";
 import { homeSkippedOf, type HomeLandingState } from "@/lib/railLayout";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { MuteDropdownItem, MutePanelItems } from "@/components/MuteMenu";
@@ -1250,9 +1250,6 @@ export function ConcordPage() {
   return <ConcordCommunityPage key={communityId} />;
 }
 
-/** Communities last left from the All messages pane, this session. */
-const lastAllPaneCommunities = new Set<string>();
-
 /**
  * A Concord community rehydrated from the Community List and rendered through
  * the same chat components as NIP-29/DMs.
@@ -1729,13 +1726,13 @@ function ConcordCommunityPage() {
   // left alone.
   useEffect(() => {
     if (!communityId) return;
-    if (routePane === "all") lastAllPaneCommunities.add(communityId);
-    else if (routeChannelId || routePane) lastAllPaneCommunities.delete(communityId);
-  }, [communityId, routeChannelId, routePane]);
+    if (routePane === "all") rememberAllPane(lastChannelKey, true);
+    else if (routeChannelId || routePane) rememberAllPane(lastChannelKey, false);
+  }, [communityId, lastChannelKey, routeChannelId, routePane]);
   useEffect(() => {
     if (!communityId || routeChannelId || routePane) return;
     // Left from All messages: a bare `/c/<id>` (the rail) goes back there, not to a channel.
-    if (lastAllPaneCommunities.has(communityId)) {
+    if (lastViewWasAllPane(lastChannelKey)) {
       navigateTo(chatRoute({ kind: "concord", communityId, pane: "all" }), { replace: true });
       return;
     }
@@ -1743,7 +1740,7 @@ function ConcordCommunityPage() {
     navigateTo(chatRoute({ kind: "concord", communityId, channelId: channel.idHex }), {
       replace: true,
     });
-  }, [communityId, routeChannelId, routePane, channel, navigateTo]);
+  }, [communityId, lastChannelKey, routeChannelId, routePane, channel, navigateTo]);
 
   const { setTier, setMemberRoles } = useRoles(community);
   const { rekeyChannel, canRekeyChannel } = useChannelRekey(community);

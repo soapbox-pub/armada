@@ -202,7 +202,6 @@
   "src/concord/lib/streamAuth.ts#registry": "unreviewed",
   "src/concord/lib/streamAuth.ts#relayAuth": "unreviewed",
   "src/concord/lib/writers.ts#certVerdicts": "unreviewed",
-  "src/concord/pages/ConcordPage.tsx#lastAllPaneCommunities": "unreviewed",
   "src/contexts/ChatImageMenuContext.ts#COPYABLE_PROTOCOLS": "unreviewed",
   "src/contexts/MutedPubkeysContext.ts#NO_MUTES": "unreviewed",
   "src/contexts/PaneCoveredContext.ts#covered": "unreviewed",

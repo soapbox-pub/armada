@@ -7,6 +7,8 @@ import {
   _resetLastChannelsForTests,
   getLastChannels,
   LAST_CHANNEL_SETTLE_MS,
+  lastViewWasAllPane,
+  rememberAllPane,
   rememberLastChannel,
   useRememberLastChannel,
 } from "@/lib/lastChannel";
@@ -41,6 +43,25 @@ describe("lastChannel", () => {
     localStorage.setItem(`armada:last-channel:${"c".repeat(64)}`, "{not json");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(getLastChannels()).toEqual({});
+  });
+
+  it("remembers leaving a community on All messages across a restart, beside its channel", () => {
+    setActivePubkey("e".repeat(64));
+    rememberLastChannel("c2:one", "ch1");
+    rememberAllPane("c2:one", true);
+    const marked = getLastChannels();
+    rememberAllPane("c2:one", true);
+    expect(getLastChannels()).toBe(marked);
+
+    _resetLastChannelsForTests();
+    expect(lastViewWasAllPane("c2:one")).toBe(true);
+    expect(lastViewWasAllPane("c2:two")).toBe(false);
+    expect(getLastChannels()["c2:one"]).toBe("ch1");
+
+    rememberAllPane("c2:one", false);
+    _resetLastChannelsForTests();
+    expect(lastViewWasAllPane("c2:one")).toBe(false);
+    expect(getLastChannels()).toEqual({ "c2:one": "ch1" });
   });
 
   describe("useRememberLastChannel", () => {

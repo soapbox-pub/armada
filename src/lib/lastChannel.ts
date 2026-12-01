@@ -37,12 +37,8 @@ export function getLastChannels(): Readonly<Record<string, string>> {
   return value;
 }
 
-/** Remember `channel` as the last open in `scope`. A no-op when it already is. */
-export function rememberLastChannel(scope: string, channel: string): void {
-  const current = getLastChannels();
-  if (current[scope] === channel) return;
+function write(value: Readonly<Record<string, string>>): void {
   const pubkey = getActivePubkey();
-  const value = { ...current, [scope]: channel };
   cached = { pubkey, value };
   try {
     localStorage.setItem(keyFor(pubkey), JSON.stringify(value));
@@ -50,6 +46,32 @@ export function rememberLastChannel(scope: string, channel: string): void {
     // Quota/private mode: remembered for this session only.
   }
   for (const listener of [...listeners]) listener();
+}
+
+/** Remember `channel` as the last open in `scope`. A no-op when it already is. */
+export function rememberLastChannel(scope: string, channel: string): void {
+  const current = getLastChannels();
+  if (current[scope] === channel) return;
+  write({ ...current, [scope]: channel });
+}
+
+/** The entry marking `scope` as last left on its All messages pane; never a channel scope. */
+const allPaneKey = (scope: string) => `all:${scope}`;
+
+/** Whether `scope` was last left on its All messages pane. */
+export function lastViewWasAllPane(scope: string): boolean {
+  return getLastChannels()[allPaneKey(scope)] === "1";
+}
+
+/** Record whether `scope` is being left on its All messages pane. A no-op when unchanged. */
+export function rememberAllPane(scope: string, on: boolean): void {
+  const current = getLastChannels();
+  const key = allPaneKey(scope);
+  if ((current[key] === "1") === on) return;
+  const value = { ...current };
+  if (on) value[key] = "1";
+  else delete value[key];
+  write(value);
 }
 
 function subscribe(listener: () => void): () => void {
