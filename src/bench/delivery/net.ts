@@ -29,6 +29,7 @@ export const newTraffic = (): Traffic => ({ reqs: 0, bytes: 0, abandonedBytes: 0
 
 interface Transfer {
   relay: string;
+  progress?: () => void;
   left: number;
   total: number;
   done: () => void;
@@ -42,10 +43,11 @@ class Link {
   private last = 0;
   constructor(private readonly model: LinkModel) {}
 
-  send(relay: string, bytes: number, signal: AbortSignal | undefined, traffic: Traffic): Promise<void> {
+  send(relay: string, bytes: number, signal: AbortSignal | undefined, traffic: Traffic, progress?: () => void): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const t: Transfer = {
         relay,
+        progress,
         left: bytes,
         total: bytes,
         done: () => {
@@ -118,6 +120,8 @@ class Link {
         const t = queue.shift()!;
         const took = Math.min(each, t.left);
         t.left -= took;
+        // Events arrive as bytes do: the reader hears from the relay.
+        if (took > 0) t.progress?.();
         give -= took;
         if (t.left <= 0) t.done();
       }
@@ -152,10 +156,16 @@ export class Relays {
 
   /** The NPool surface the app's readers use: `relay(url).query`. */
   pool(): { relay: (url: string) => { query: (f: NostrFilter[], o?: { signal?: AbortSignal }) => Promise<NostrEvent[]> } } {
-    return { relay: (url) => ({ query: (filters, opts) => this.query(url, filters, opts?.signal) }) };
+    return {
+      relay: (url) => ({
+        query: (filters, opts) => this.query(url, filters, opts?.signal),
+        queryStrict: (filters: NostrFilter[], opts?: { signal?: AbortSignal; idleMs?: number }) => this.query(url, filters, opts?.signal, opts?.idleMs),
+      }),
+    };
   }
 
-  async query(url: string, filters: NostrFilter[], signal?: AbortSignal): Promise<NostrEvent[]> {
+  /** `idleMs`: fail after that long with nothing arriving (the app's strict query), else only on `signal`. */
+  async query(url: string, filters: NostrFilter[], signal?: AbortSignal, idleMs?: number): Promise<NostrEvent[]> {
     this.traffic.reqs++;
     const store = this.stores.get(url) ?? [];
     const out: NostrEvent[] = [];
@@ -168,9 +178,20 @@ export class Relays {
     this.traffic.bytes += bytes;
     this.traffic.events += out.length;
     if (this.link) {
+      const idle = idleMs !== undefined ? new AbortController() : undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const touch = () => {
+        if (!idle) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => idle.abort(new DOMException("idle", "TimeoutError")), idleMs);
+      };
+      touch();
+      const both = idle ? (signal ? AbortSignal.any([signal, idle.signal]) : idle.signal) : signal;
       try {
-        await this.link.send(url, bytes, signal, this.traffic);
+        await this.link.send(url, bytes, both, this.traffic, touch);
+        clearTimeout(timer);
       } catch (e) {
+        clearTimeout(timer);
         if (String((e as Error)?.name ?? e).includes("Timeout")) this.traffic.timeouts++;
         throw e;
       }

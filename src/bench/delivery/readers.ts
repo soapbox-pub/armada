@@ -222,8 +222,12 @@ async function attempt(m: Mechanism, ctx: ReadCtx, out: ReadOutcome, t0: number,
     const data = await readAccessPlanes(relays.pool() as never, w.community, owedNow, new AbortController().signal, {
       partial: true,
       onOpened: (batch) => {
-        pending.push(handle(batch.map((b) => b.opened), (o) => batch.find((b) => b.opened === o)?.channelIdHex));
+        const p = handle(batch.map((b) => b.opened), (o) => batch.find((b) => b.opened === o)?.channelIdHex);
+        pending.push(p);
+        return p;
       },
+      // As useWriterAccess: a Channel is wanted while its key is still owed.
+      wanted: (ch) => !out.unlockedAt.has(ch),
     });
     out.openMs += performance.now() - t;
     out.wrapsOpened += data.length;

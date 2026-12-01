@@ -49,7 +49,10 @@ const WORLDS: Record<string, { members: number; channels: number; history: numbe
   small: { members: 60, channels: 10, history: 3 },
   soapbox: { members: 586, channels: 18, history: 3 },
   "soapbox+flood": { members: 586, channels: 18, history: 3, floodPerPlane: 200, floodKB: 20 },
+  // The release gate's hard case: the first relay never got the deliveries, only the flood.
+  "soapbox+stale+flood": { members: 586, channels: 18, history: 3, floodPerPlane: 200, floodKB: 20 },
 };
+const staleFirst = (world: string) => world.includes("stale");
 const PROFILES: Record<string, LinkModel> = {
   // The release gate's: per-connection only, so five relays get five times the pipe.
   "gate-like": { rttMs: 100, perConnKBps: 1000, deviceKBps: Infinity },
@@ -170,7 +173,10 @@ async function run(b: Built, worldName: string, o: { mech: Mech; storage: Storag
   freshAppDB();
   restart();
   const relays = new Relays(RELAYS);
-  relays.publish(b.base[o.mech]);
+  const reach = staleFirst(worldName) ? RELAYS.slice(1) : RELAYS;
+  const flood = b.base[o.mech].slice(-b.sizes.floodWraps || b.base[o.mech].length);
+  relays.publish(staleFirst(worldName) ? b.base[o.mech].slice(0, -b.sizes.floodWraps || undefined) : b.base[o.mech], reach);
+  if (staleFirst(worldName) && b.sizes.floodWraps) relays.publish(flood, RELAYS);
   const store = o.storage === "memory" ? undefined : await freshStore(o.engine);
   const access = store ? new AccessStore(store.db, o.storage as Exclude<Storage, "memory">) : undefined;
   const signer = o.signer === "local" ? localSigner(world.meSk) : bunkerSigner(world.meSk, 300);
@@ -183,7 +189,7 @@ async function run(b: Built, worldName: string, o: { mech: Mech; storage: Storag
     await collect(o.mech, ctx(world.rotations[h - 1], 0));
     signer.failing.on = false;
     if (o.scenario !== "rotation-open") restart();
-    if (o.scenario.startsWith("rotation")) relays.publish(b.next[o.mech]);
+    if (o.scenario.startsWith("rotation")) relays.publish(b.next[o.mech], reach);
   }
   const live = o.scenario.startsWith("rotation") ? world.rotations[h] : world.rotations[h - 1];
   relays.setLink(o.profile ? PROFILES[o.profile] : undefined);
@@ -295,19 +301,20 @@ it("delivery and storage", { timeout: 6 * 3600_000 }, async () => {
   }
 
   if (PARTS.includes("timed")) {
-    const b = await get(process.env.BENCH_TIMED_WORLD ?? "soapbox");
+    const timedWorld = process.env.BENCH_TIMED_WORLD ?? "soapbox";
+    const b = await get(timedWorld);
     const deadlineMs = Number(process.env.BENCH_DEADLINE_S ?? 180) * 1000;
     const rows: Row[] = [];
     for (const profile of (process.env.BENCH_PROFILES ?? "gate-like,phone,phone-poor").split(",")) {
-      for (const scenario of ["cold", "rotation-closed"] as const) {
-        for (const c of [COMBOS[0], COMBOS[1], COMBOS[4], COMBOS[6]]) {
-          rows.push(await run(b, "soapbox", { ...c, engine: "sqlite", signer: "local", scenario, profile, deadlineMs }));
+      for (const scenario of SCENARIOS.filter((x) => x === "cold" || x === "rotation-closed")) {
+        for (const c of [COMBOS[0], COMBOS[1], COMBOS[4], COMBOS[6]].filter((c) => !comboFilter || comboFilter.has(`${c.mech}:${c.storage}`))) {
+          rows.push(await run(b, timedWorld, { ...c, engine: "sqlite", signer: "local", scenario, profile, deadlineMs }));
           console.log("[bench] timed", JSON.stringify(rows.at(-1)));
         }
       }
       // A bunker's latency on top, where it differs: per-Channel decrypts vs one keyring.
-      for (const c of [COMBOS[0], COMBOS[4]]) {
-        rows.push(await run(b, "soapbox", { ...c, engine: "sqlite", signer: "bunker", scenario: "cold", profile, deadlineMs }));
+      for (const c of process.env.BENCH_BUNKER === "0" ? [] : [COMBOS[0], COMBOS[4]]) {
+        rows.push(await run(b, timedWorld, { ...c, engine: "sqlite", signer: "bunker", scenario: "cold", profile, deadlineMs }));
         console.log("[bench] timed", JSON.stringify(rows.at(-1)));
       }
       report.rows.push(...rows.splice(0));
