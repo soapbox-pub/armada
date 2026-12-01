@@ -466,6 +466,12 @@ export function notePlaneWrapsSeen(ids: string[]): void {
   for (const id of ids) if (!seenCompleteWraps.has(id)) noteSeen(id);
 }
 
+/** A check for wraps already processed (their rumors stored), once the persisted memo is loaded. */
+export async function processedPlaneWraps(): Promise<(wrapId: string) => boolean> {
+  await loadSeenWraps();
+  return (wrapId) => seenCompleteWraps.has(wrapId);
+}
+
 /** The subset of `wraps` not yet processed (loads the persisted memo first). */
 export async function unseenPlaneWraps(wraps: NostrEvent[]): Promise<NostrEvent[]> {
   await loadSeenWraps();

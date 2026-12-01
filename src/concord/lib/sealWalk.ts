@@ -91,6 +91,8 @@ async function loadPage(nostr: RelayClient, relays: readonly string[], channel: 
 export interface SealStep {
   wraps: NostrEvent[];
   bottomMs?: number;
+  /** Ids handed out but not fetched, since this device already stored them (`known`). */
+  known: number;
 }
 
 /** A reader's place in a seal, newest first. */
@@ -110,8 +112,13 @@ export class SealWalk {
     return this.next === undefined && (this.page === undefined || this.given >= this.page.page.ids.length);
   }
 
-  /** The next `n` sealed wraps, newest first, opening pages only as far as they reach. */
-  async step(nostr: RelayClient, relays: readonly string[], channel: Channel, n: number, signal: AbortSignal): Promise<SealStep> {
+  /**
+   * The next `n` sealed wraps, newest first, opening pages only as far as they reach. An id
+   * `known` says this device already stored is handed out but not fetched again: a round
+   * re-walks the seal from its head (ids carry no dates to resume by), and each walk would
+   * otherwise download every sealed wrap anew.
+   */
+  async step(nostr: RelayClient, relays: readonly string[], channel: Channel, n: number, signal: AbortSignal, known?: (wrapId: string) => boolean): Promise<SealStep> {
     const ids: string[] = [];
     let bottomMs: number | undefined;
     while (ids.length < n) {
@@ -142,14 +149,15 @@ export class SealWalk {
       if (parked.size >= PAGE_CACHE_MAX) parked.clear();
       parked.set(`${channel.idHex}:${this.pageId}`, { at: Math.floor(this.page.page.oldest / 1000), given: this.given });
     }
-    if (ids.length === 0) return { wraps: [], ...(bottomMs !== undefined ? { bottomMs } : {}) };
+    if (ids.length === 0) return { wraps: [], known: 0, ...(bottomMs !== undefined ? { bottomMs } : {}) };
     noteSealed(channel.idHex, ids);
+    const fetch = known ? ids.filter((id) => !known(id)) : ids;
     const wraps: NostrEvent[] = [];
-    for (let i = 0; i < ids.length; i += IDS_PER_FETCH) {
-      const got = await queryAll(nostr, relays, { ids: ids.slice(i, i + IDS_PER_FETCH) }, signal);
+    for (let i = 0; i < fetch.length; i += IDS_PER_FETCH) {
+      const got = await queryAll(nostr, relays, { ids: fetch.slice(i, i + IDS_PER_FETCH) }, signal);
       if (!got) throw new Error("no relay answered a sealed history read");
       wraps.push(...got);
     }
-    return { wraps, ...(bottomMs !== undefined ? { bottomMs } : {}) };
+    return { wraps, known: ids.length - fetch.length, ...(bottomMs !== undefined ? { bottomMs } : {}) };
   }
 }
