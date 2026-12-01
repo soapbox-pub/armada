@@ -48,10 +48,14 @@ const ACCESS_PAGE = 200;
 /** Limit for the one wide ask that drains a same-second wall (as the plane sweeps' `wallPage`). */
 const ACCESS_WALL = 10_000;
 /**
- * Per-page deadline, as generous as the plane sweeps' (Tor, a busy phone: the page's
- * EOSE queues behind every event the socket delivered before it).
+ * A page fails after this long with nothing arriving (Tor, a busy phone: the page's
+ * EOSE queues behind every event the socket delivered before it). Silence, not total
+ * time: a plane's deliveries run ~55 KB a wrap, and on a phone every relay's pages
+ * share one radio, so a page still arriving can take minutes.
  */
 const PLANE_PAGE_TIMEOUT_MS = 25_000;
+/** What a page may take in all, still arriving: only a relay trickling forever reaches it. */
+const PLANE_PAGE_CEILING_MS = 5 * 60_000;
 /** How long a read waits for a majority once one relay has answered: past a page's timeout. */
 export const ACCESS_QUORUM_GRACE_MS = PLANE_PAGE_TIMEOUT_MS + 5_000;
 
@@ -241,10 +245,10 @@ export function clearAccessPlaneMemory(): void {
  */
 export function queryRelayStrict(nostr: NPool, url: string, filter: NostrFilter, signal: AbortSignal): Promise<NostrEvent[]> {
   const relay = nostr.relay(url) as ReturnType<NPool["relay"]> & {
-    queryStrict?: (filters: NostrFilter[], opts?: { signal?: AbortSignal }) => Promise<NostrEvent[]>;
+    queryStrict?: (filters: NostrFilter[], opts?: { signal?: AbortSignal; idleMs?: number }) => Promise<NostrEvent[]>;
   };
-  const opts = { signal: AbortSignal.any([signal, AbortSignal.timeout(PLANE_PAGE_TIMEOUT_MS)]) };
-  return relay.queryStrict ? relay.queryStrict([filter], opts) : relay.query([filter], opts);
+  if (!relay.queryStrict) return relay.query([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(PLANE_PAGE_TIMEOUT_MS)]) });
+  return relay.queryStrict([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(PLANE_PAGE_CEILING_MS)]), idleMs: PLANE_PAGE_TIMEOUT_MS });
 }
 
 /** Plane reads in flight, by `url|pk`: every hook re-reading a plane shares one. */
@@ -253,6 +257,64 @@ const planeReadsInFlight = new Map<string, Promise<HeldWrap[]>>();
 const planePageListeners = new Map<string, Set<(wraps: NostrEvent[]) => void>>();
 /** Planes read at once off one relay. */
 const PLANES_AT_ONCE = 4;
+
+/**
+ * A member's collection (`wanted`) pages a plane in growing pages and stops once nothing
+ * on it is owed: its key is the plane's newest delivery (a minting delivery to ~600
+ * members is 13 parts), and a ~55 KB wrap shares the radio with every relay's. As deep
+ * in all as a whole read.
+ */
+const PARTIAL_PAGE_SIZES = [16, 50];
+const partialPageSize = (depth: number) => PARTIAL_PAGE_SIZES[depth] ?? ACCESS_PAGE;
+const PARTIAL_DEPTH = ACCESS_PAGES * ACCESS_PAGE;
+/**
+ * Pages a member's collection asks for at once across every relay, shallowest first and
+ * then by relay: every relay's first page comes before anyone's second, so one relay
+ * missing a delivery (or slow, or flooded) costs a round, while a page a relay answered
+ * lets the rest skip that plane.
+ */
+const PARTIAL_PAGES_AT_ONCE = 6;
+/** Pages waiting for a slot; only asks in flight, each removed as it starts. */
+const partialWaiting: Array<{ depth: number; rank: number; seq: number; start: () => void }> = [];
+let partialRunning = 0;
+let partialSeq = 0;
+
+async function partialSlot(depth: number, rank: number): Promise<() => void> {
+  if (partialRunning >= PARTIAL_PAGES_AT_ONCE) {
+    await new Promise<void>((start) => {
+      partialWaiting.push({ depth, rank, seq: partialSeq++, start });
+      partialWaiting.sort((a, b) => a.depth - b.depth || a.rank - b.rank || a.seq - b.seq);
+    });
+  } else partialRunning++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const next = partialWaiting.shift();
+    if (next) next.start();
+    else partialRunning--;
+  };
+}
+
+/** The read of `key` a re-read may extend from `since`, when still whole and fresh. */
+function deltaOf(key: string, now: number) {
+  const held = planeReads.get(key);
+  // A slimmed wrap whose opening the memo has since dropped can only be read again whole.
+  const intact = held !== undefined && [...held.wraps.values()].every((w) => !isSlim(w) || slimOpening(w) !== undefined);
+  return held && intact && now - held.fullAt < ACCESS_FULL_READ_MS ? held : undefined;
+}
+
+function recordPlaneRead(key: string, delta: ReturnType<typeof deltaOf>, fresh: Map<string, NostrEvent>, now: number, readAt: number): Map<string, HeldWrap> {
+  const wraps = delta?.wraps ?? new Map<string, HeldWrap>();
+  // A wrap already held keeps its object, and so its opening; one opened before is held slim.
+  for (const [id, e] of fresh) {
+    if (wraps.has(id)) continue;
+    wraps.set(id, memoizedOpening(e) !== undefined ? { id, pubkey: e.pubkey, slim: true } : e);
+  }
+  planeReads.delete(key);
+  planeReads.set(key, { fullAt: delta?.fullAt ?? now, readAt, wraps });
+  return wraps;
+}
 
 function readPlaneFrom(nostr: NPool, url: string, pk: string, onPage?: (wraps: NostrEvent[]) => void): Promise<HeldWrap[]> {
   const key = `${url}|${pk}`;
@@ -284,11 +346,8 @@ function readPlaneFrom(nostr: NPool, url: string, pk: string, onPage?: (wraps: N
  */
 async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<HeldWrap[]> {
   const key = `${url}|${pk}`;
-  const held = planeReads.get(key);
   const now = Date.now();
-  // A slimmed wrap whose opening the memo has since dropped can only be read again whole.
-  const intact = held !== undefined && [...held.wraps.values()].every((w) => !isSlim(w) || slimOpening(w) !== undefined);
-  const delta = held && intact && now - held.fullAt < ACCESS_FULL_READ_MS ? held : undefined;
+  const delta = deltaOf(key, now);
   const since = delta ? delta.readAt - ACCESS_OVERLAP_SECS : undefined;
   const readAt = nowSecs();
   const never = new AbortController().signal;
@@ -319,26 +378,93 @@ async function readPlaneNow(nostr: NPool, url: string, pk: string): Promise<Held
     }
     until = Math.min(...got.map((e) => e.created_at));
   }
+  return [...recordPlaneRead(key, delta, fresh, now, readAt).values()];
+}
 
-  const wraps = delta?.wraps ?? new Map<string, HeldWrap>();
-  // A wrap already held keeps its object, and so its opening; one opened before is held slim.
-  for (const [id, e] of fresh) {
-    if (wraps.has(id)) continue;
-    wraps.set(id, memoizedOpening(e) !== undefined ? { id, pubkey: e.pubkey, slim: true } : e);
+/**
+ * A member's read of one plane off one relay: newest first in growing pages, each through
+ * a shared slot ({@link partialSlot}) and taken before the next is asked for, ending once
+ * `wanted` says nothing on the plane is owed. Joins a whole read already under way; only
+ * a walk that reached the plane's end is recorded as a read of it.
+ */
+async function readPlaneWanted(
+  nostr: NPool,
+  url: string,
+  pk: string,
+  rank: number,
+  onPage: ((wraps: NostrEvent[]) => Promise<void>) | undefined,
+  wanted: () => boolean,
+): Promise<HeldWrap[]> {
+  const key = `${url}|${pk}`;
+  if (planeReadsInFlight.has(key)) return readPlaneFrom(nostr, url, pk, onPage && ((w) => void onPage(w)));
+  const now = Date.now();
+  const delta = deltaOf(key, now);
+  const since = delta ? delta.readAt - ACCESS_OVERLAP_SECS : undefined;
+  const readAt = nowSecs();
+  const never = new AbortController().signal;
+  const fresh = new Map<string, NostrEvent>();
+  /** One ask through a slot, its page taken before the slot is let go. */
+  const page = async (depth: number, bounds: { limit: number; until?: number; since?: number }) => {
+    const release = await partialSlot(depth, rank);
+    try {
+      if (!wanted()) return undefined;
+      const got = await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ...(since !== undefined ? { since } : {}), ...bounds }, never);
+      const added = got.filter((e) => !fresh.has(e.id));
+      for (const e of added) fresh.set(e.id, e);
+      if (added.length > 0) await onPage?.(added);
+      return { got, added: added.length };
+    } finally {
+      release();
+    }
+  };
+  let until: number | undefined;
+  let ended = false;
+  for (let depth = 0, covered = 0; covered < PARTIAL_DEPTH; depth++) {
+    const limit = partialPageSize(depth);
+    const r = await page(depth, { limit, ...(until !== undefined ? { until } : {}) });
+    if (!r) break;
+    covered += limit;
+    if (r.got.length < limit) {
+      ended = true;
+      break;
+    }
+    if (r.added === 0 && until !== undefined) {
+      if (!(await page(depth, { limit: ACCESS_WALL, since: Math.max(until, since ?? 0), until }))) break;
+      until -= 1;
+      continue;
+    }
+    until = Math.min(...r.got.map((e) => e.created_at));
   }
-  planeReads.delete(key);
-  planeReads.set(key, { fullAt: delta?.fullAt ?? now, readAt, wraps });
-  return [...wraps.values()];
+  if (ended) return [...recordPlaneRead(key, delta, fresh, now, readAt).values()];
+  return [...(delta?.wraps.values() ?? []), ...[...fresh.values()].filter((e) => !delta?.wraps.has(e.id))];
 }
 
 /** `pks` off one relay, a few at a time; throws if any plane went unread. */
-async function readPlanesFrom(nostr: NPool, url: string, pks: string[], signal: AbortSignal, onPage?: (wraps: NostrEvent[]) => void): Promise<HeldWrap[]> {
+async function readPlanesFrom(
+  nostr: NPool,
+  url: string,
+  pks: string[],
+  signal: AbortSignal,
+  onPage?: (wraps: NostrEvent[]) => Promise<void>,
+  collect?: { rank: number; wanted: (pk: string) => boolean },
+): Promise<HeldWrap[]> {
   const out: HeldWrap[] = [];
+  if (collect) {
+    // A member's collection: every plane at once, each page through the shared slots and
+    // skipped once any relay has handed over what the plane owed.
+    await Promise.all(
+      pks.map(async (pk) => {
+        if (signal.aborted) throw signal.reason;
+        out.push(...(await readPlaneWanted(nostr, url, pk, collect.rank, onPage, () => !signal.aborted && collect.wanted(pk))));
+      }),
+    );
+    return out;
+  }
   const queue = [...pks];
   const worker = async () => {
     for (let pk = queue.shift(); pk !== undefined; pk = queue.shift()) {
       if (signal.aborted) throw signal.reason;
-      out.push(...(await readPlaneFrom(nostr, url, pk, onPage)));
+      out.push(...(await readPlaneFrom(nostr, url, pk, onPage && ((w) => void onPage(w)))));
     }
   };
   await Promise.all(Array.from({ length: Math.min(PLANES_AT_ONCE, queue.length) }, worker));
@@ -361,7 +487,16 @@ export async function readAccessPlanes(
   community: Community,
   channelIds: readonly string[],
   signal: AbortSignal,
-  opts?: { partial?: boolean; onOpened?: (opened: Array<{ channelIdHex: string; opened: OpenedEvent }>) => void },
+  opts?: {
+    partial?: boolean;
+    /** Awaited when it returns a promise, before a `wanted` read asks for the next page. */
+    onOpened?: (opened: Array<{ channelIdHex: string; opened: OpenedEvent }>) => unknown;
+    /**
+     * With `partial`: whether anything on this Channel's plane is still owed. Planes are
+     * then read a page at a time, the first relay first, and left once nothing is.
+     */
+    wanted?: (channelIdHex: string) => boolean;
+  },
 ): Promise<Array<{ channelIdHex: string; opened: OpenedEvent }>> {
   const planes = new Map(channelIds.map((id) => [accessPlane(community, hex32(id)).pk, { id, plane: accessPlane(community, hex32(id)) }]));
   const groups = [...planes.values()].map((p) => p.plane);
@@ -369,24 +504,25 @@ export async function readAccessPlanes(
   registerStreamKeys(groups, community.relays);
   const onOpened = opts?.onOpened;
   const onPage = onOpened
-    ? (wraps: NostrEvent[]) => {
+    ? (wraps: NostrEvent[]): Promise<void> => {
         const listed = wraps.flatMap((wrap) => {
           const at = planes.get(wrap.pubkey);
           return at ? [{ wrap, at }] : [];
         });
-        void openPlaneWraps(listed).then((opened) => {
+        return openPlaneWraps(listed).then(async (opened) => {
           const out = listed.flatMap(({ at }, i) => {
             const o = opened[i];
             return o ? [{ channelIdHex: at.id, opened: { ...o } }] : [];
           });
-          if (out.length > 0) onOpened(out);
+          if (out.length > 0) await onOpened(out);
         }).catch(() => undefined);
       }
     : undefined;
+  const wanted = opts?.partial ? opts.wanted : undefined;
   const results = await quorum(
-    community.relays.map(async (url) => {
+    community.relays.map(async (url, rank) => {
       await whenAuthSettled(url, () => groups);
-      return readPlanesFrom(nostr, url, [...planes.keys()], signal, onPage);
+      return readPlanesFrom(nostr, url, [...planes.keys()], signal, onPage, wanted && { rank, wanted: (pk) => wanted(planes.get(pk)!.id) });
     }),
     ACCESS_QUORUM_GRACE_MS,
   );

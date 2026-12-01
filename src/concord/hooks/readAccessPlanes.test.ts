@@ -209,6 +209,35 @@ describe("readAccessPlanes", () => {
     expect(new Set(handed)).toEqual(new Set(events.map((e) => e.id)));
   }, 60_000);
 
+  it("collects past a first relay that lacks the delivery, and stops reading a plane once nothing is owed", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    // Two days of junk on every relay; the delivery, newest, only on the second and third.
+    const junk = await realWraps(400, (i) => now - 2 * 86_400 + i);
+    const [delivery] = await realWraps(1, now - 60);
+    const asked = new Map<string, NostrFilter[]>();
+    const served = new Map<string, ReturnType<typeof relayOver>>();
+    const relays = ["wss://stale.test", "wss://b.test", "wss://c.test"];
+    for (const url of relays) {
+      asked.set(url, []);
+      served.set(url, relayOver(url === relays[0] ? junk : [...junk, delivery], asked.get(url)!));
+    }
+    const three = { ...community, relays } as Community;
+    let owed = true;
+    const read = await readAccessPlanes({ relay: (url: string) => served.get(url)! } as never, three, [channel], signal, {
+      partial: true,
+      onOpened: (batch) => {
+        if (batch.some((b) => b.opened.wrapId === delivery.id)) owed = false;
+      },
+      wanted: () => owed,
+    });
+    expect(owed).toBe(false);
+    expect(read.some((r) => r.opened.wrapId === delivery.id)).toBe(true);
+    // The stale relay is asked for its first page, not walked through its flood.
+    expect(asked.get(relays[0])!.length).toBeLessThanOrEqual(2);
+    // A relay that handed the delivery over is asked once.
+    expect(Math.min(asked.get(relays[1])!.length, asked.get(relays[2])!.length)).toBeLessThanOrEqual(1);
+  }, 60_000);
+
   it("drops a plane's held wraps once its full read has expired", async () => {
     const other = bytesToHex(randomBytes(32));
     const otherPlane = accessPlane(community, Buffer.from(other, "hex"));
