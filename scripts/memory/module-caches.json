@@ -44,6 +44,7 @@
   "src/concord/hooks/useChannel.ts#ROW_KINDS": "unreviewed",
   "src/concord/hooks/useChannel.ts#TIMEOUT_REFUSED_KINDS": "unreviewed",
   "src/concord/hooks/useChannelAccess.ts#openedPlaneWraps": "FIFO 32768 openings, held without the seal; cleared on logout",
+  "src/concord/hooks/useChannelAccess.ts#openingPlaneWraps": "openings under way only, each deleted when it settles",
   "src/concord/hooks/useChannelAccess.ts#planeReads": "expired planes dropped, 4096 wraps across all planes, a wrap slimmed to its id once opened; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#planeReadsInFlight": "in-flight reads only, deleted when each settles",
   "src/concord/hooks/useChannelAccess.ts#planePageListeners": "one entry per in-flight plane read with a page listener, removed when that read settles",

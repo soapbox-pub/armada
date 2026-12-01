@@ -161,6 +161,8 @@ export function planeReadsHeld(): { planes: number; wraps: number; whole: number
  */
 const openedPlaneWraps = new Map<string, { pk: string; opened: OpenedEvent | null }>();
 const OPENED_PLANE_WRAPS_MAX = 32_768;
+/** Openings under way, by wrap id: a copy arriving meanwhile waits for it. Settled ones are deleted. */
+const openingPlaneWraps = new Map<string, { pk: string; opened: Promise<OpenedEvent | null> }>();
 
 function withoutSeal(opened: OpenedWireEvent | undefined): OpenedEvent | null {
   if (!opened) return null;
@@ -178,9 +180,37 @@ function memoizedOpening(wrap: NostrEvent): OpenedEvent | null | undefined {
  */
 async function openPlaneWraps(items: ReadonlyArray<{ wrap: NostrEvent; at: { plane: GroupKey } }>): Promise<Array<OpenedEvent | null>> {
   const out: Array<OpenedEvent | null | undefined> = items.map(({ wrap }) => memoizedOpening(wrap));
-  const todo = items.flatMap((item, i) => (out[i] === undefined ? [{ item, i }] : []));
+  // Every relay hands over its copy of a page at once, and the read's last pass follows
+  // before those are memoized: a wrap already being opened is waited for, not reopened.
+  const joined: Array<Promise<void>> = [];
+  const todo: Array<{ item: (typeof items)[number]; i: number }> = [];
+  /** A repeat within this batch: slot `i` takes what `todo[j]` opens. */
+  const repeats: Array<{ i: number; j: number }> = [];
+  const firstAt = new Map<string, number>();
+  items.forEach((item, i) => {
+    if (out[i] !== undefined) return;
+    const { wrap } = item;
+    const pending = openingPlaneWraps.get(wrap.id);
+    const j = firstAt.get(wrap.id);
+    if (pending && pending.pk === wrap.pubkey && idIsHash(wrap)) joined.push(pending.opened.then((o) => void (out[i] = o)));
+    else if (j !== undefined && idIsHash(wrap) && idIsHash(todo[j].item.wrap)) repeats.push({ i, j });
+    else {
+      firstAt.set(wrap.id, todo.length);
+      todo.push({ item, i });
+    }
+  });
   if (todo.length > 0) {
-    const opened = await openWrapsBatched(todo.map(({ item }) => ({ wrap: item.wrap, stream: item.at.plane })), (seals) => verifyEventsOnce(seals, ecVerifyBatch), OPEN_SLICE_MS, ecDecryptBatch);
+    const run = openWrapsBatched(todo.map(({ item }) => ({ wrap: item.wrap, stream: item.at.plane })), (seals) => verifyEventsOnce(seals, ecVerifyBatch), OPEN_SLICE_MS, ecDecryptBatch);
+    for (const [j, { item: { wrap } }] of todo.entries()) {
+      // Only a copy whose id is its hash may stand in for another (as for the memo).
+      if (!idIsHash(wrap)) continue;
+      const entry = { pk: wrap.pubkey, opened: run.then((all) => withoutSeal(all[j]), () => null) };
+      openingPlaneWraps.set(wrap.id, entry);
+      void entry.opened.finally(() => {
+        if (openingPlaneWraps.get(wrap.id) === entry) openingPlaneWraps.delete(wrap.id);
+      });
+    }
+    const opened = await run;
     todo.forEach(({ item: { wrap }, i }, j) => {
       const o = withoutSeal(opened[j]);
       out[i] = o;
@@ -188,7 +218,9 @@ async function openPlaneWraps(items: ReadonlyArray<{ wrap: NostrEvent; at: { pla
       if (openedPlaneWraps.size >= OPENED_PLANE_WRAPS_MAX) openedPlaneWraps.delete(openedPlaneWraps.keys().next().value!);
       openedPlaneWraps.set(wrap.id, { pk: wrap.pubkey, opened: o });
     });
+    for (const { i, j } of repeats) out[i] = out[todo[j].i];
   }
+  await Promise.all(joined);
   return out.map((o) => o ?? null);
 }
 
@@ -199,6 +231,7 @@ const OPEN_SLICE_MS = 5;
 export function clearAccessPlaneMemory(): void {
   planeReads.clear();
   openedPlaneWraps.clear();
+  openingPlaneWraps.clear();
   planeReadsInFlight.clear();
 }
 

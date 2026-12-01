@@ -196,6 +196,19 @@ describe("readAccessPlanes", () => {
     expect(await read).toHaveLength(450);
   }, 60_000);
 
+  it("opens each wrap once when every relay hands its page over at once", async () => {
+    const events = await realWraps(30, (i) => Math.floor(Date.now() / 1000) - 86_400 + i);
+    const filters: NostrFilter[] = [];
+    const served = relayOver(events, filters);
+    const five = { ...community, relays: ["wss://a.test", "wss://b.test", "wss://c.test", "wss://d.test", "wss://e.test"] } as Community;
+    opens.count = 0;
+    const handed: string[] = [];
+    const read = await readAccessPlanes({ relay: () => served } as never, five, [channel], signal, { partial: true, onOpened: (batch) => handed.push(...batch.map((b) => b.opened.wrapId ?? "")) });
+    expect(read).toHaveLength(30);
+    expect(opens.count).toBe(30);
+    expect(new Set(handed)).toEqual(new Set(events.map((e) => e.id)));
+  }, 60_000);
+
   it("drops a plane's held wraps once its full read has expired", async () => {
     const other = bytesToHex(randomBytes(32));
     const otherPlane = accessPlane(community, Buffer.from(other, "hex"));
