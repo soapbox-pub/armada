@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Sharing Shortcuts declaration: a dynamic shortcut carrying the
-     buzz.armada.app.category.SHARE_TARGET category (pushed by
-     ShareTargetPlugin.publishShortcuts and the notification service's
-     pushConversationShortcut) appears as a Direct Share target in other
+     buzz.armada.app.category.SHARE_TARGET category (set only by
+     ShareTargetPlugin.publishShortcuts; the notification service's
+     pushConversationShortcut keeps it on a room that has it) appears as a Direct Share target in other
      apps' share sheets, delivering ACTION_SEND to MainActivity with
      EXTRA_SHORTCUT_ID identifying the conversation. The shortcut id IS the
      in-app route (/dm/<peer>, /c/<community>/<channel>, /s/<relay>/<group>),

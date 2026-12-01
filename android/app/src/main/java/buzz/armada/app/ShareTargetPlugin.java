@@ -67,7 +67,8 @@ public class ShareTargetPlugin extends Plugin {
      * INCOMING message, which is the wrong signal for "where do I share to" —
      * it would suggest whichever rooms happened to notify rather than the ones
      * the user writes in. Ranking suggestions is `useShareShortcuts`'s job, and
-     * this plugin is the single writer of the share-target set.
+     * this plugin is the single writer of the share-target set; the service
+     * only carries the category (and rank) over when it updates a room that has it.
      */
     static final String CATEGORY_SHARE_TARGET = "buzz.armada.app.category.SHARE_TARGET";
 

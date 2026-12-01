@@ -7927,12 +7927,12 @@ public class NotificationRelayService extends Service {
      * Signal group chat's group avatar). Best-effort: a failed push (rate
      * limit, OEM quirks) just means the notification renders the ordinary way.
      *
-     * <p>These are NOT share targets. The category that would make them one is
-     * deliberately absent (see ShareTargetPlugin.CATEGORY_SHARE_TARGET): this
-     * fires on an incoming message, so it would rank suggestions by who
-     * messages the user rather than whom the user messages. They also carry a
-     * rank floor, so that when the shortcut list fills, the eviction takes one
-     * of these rather than a suggestion.
+     * <p>This never makes a room a share target (see
+     * ShareTargetPlugin.CATEGORY_SHARE_TARGET): it fires on an incoming message,
+     * so it would rank suggestions by who messages the user rather than whom
+     * the user messages. A room that already is one keeps its category and
+     * rank; any other carries a rank floor, so that when the shortcut list
+     * fills, the eviction takes one of these rather than a suggestion.
      */
     private void pushConversationShortcut(RoomNotif room, Person sender, Bitmap avatar) {
         try {
@@ -7958,6 +7958,13 @@ public class NotificationRelayService extends Service {
             // match ShareTargetPlugin.publishShortcuts, which pushes the same
             // ids — so a room the user also shares to has ONE shortcut that
             // both writers update in place, rather than two that evict.
+            // A push REPLACES the shortcut, so a room ShareTargetPlugin made a
+            // share target keeps that category and its rank: dropping them
+            // takes it out of the share sheet until the app next republishes.
+            ShortcutInfoCompat shareTarget = existingShareTarget(id);
+            java.util.Set<String> categories = new java.util.HashSet<>(
+                    java.util.Collections.singletonList(ShareTargetPlugin.CATEGORY_CONVERSATION));
+            if (shareTarget != null) categories.add(ShareTargetPlugin.CATEGORY_SHARE_TARGET);
             ShortcutInfoCompat.Builder sb = new ShortcutInfoCompat.Builder(this, id)
                     .setShortLabel(label)
                     .setLongLived(true)
@@ -7965,9 +7972,8 @@ public class NotificationRelayService extends Service {
                     // open the room, not scroll to whatever message last
                     // notified.
                     .setIntent(deepLinkIntent(conversationRoute(room.url)))
-                    .setRank(ShareTargetPlugin.SERVICE_RANK_FLOOR)
-                    .setCategories(new java.util.HashSet<>(java.util.Collections.singletonList(
-                            ShareTargetPlugin.CATEGORY_CONVERSATION)));
+                    .setRank(shareTarget != null ? shareTarget.getRank() : ShareTargetPlugin.SERVICE_RANK_FLOOR)
+                    .setCategories(categories);
             // The shortcut icon is what the conversation layout paints on the
             // left; without it (avatar not fetched yet) the app icon shows until
             // the silent avatar re-post refreshes the shortcut.
@@ -7978,6 +7984,16 @@ public class NotificationRelayService extends Service {
         } catch (Exception e) {
             if (BuildConfig.DEBUG) Log.w(TAG, "pushConversationShortcut failed", e);
         }
+    }
+
+    /** The dynamic shortcut {@code id} if ShareTargetPlugin published it as a share target. */
+    private ShortcutInfoCompat existingShareTarget(String id) {
+        for (ShortcutInfoCompat s : ShortcutManagerCompat.getDynamicShortcuts(this)) {
+            if (!id.equals(s.getId())) continue;
+            java.util.Set<String> categories = s.getCategories();
+            return categories != null && categories.contains(ShareTargetPlugin.CATEGORY_SHARE_TARGET) ? s : null;
+        }
+        return null;
     }
 
     /**
