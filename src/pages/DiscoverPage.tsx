@@ -525,6 +525,8 @@ function DiscoverScopeMenu({
 }
 
 const GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch";
+/** Communities are wide strips, two across. */
+const STRIP_GRID = "grid gap-4 md:grid-cols-2 items-stretch";
 
 /** Infinite-scroll sentinel after a grid ({@link useInfiniteScroll}); spinner while fetching. */
 function LoadMore({
@@ -728,7 +730,7 @@ function CommunitiesTab({ query, scope }: { query: string; scope: DiscoverScope 
 
   if (isLoading && !entries) {
     return (
-      <div className={GRID}>
+      <div className={STRIP_GRID}>
         <CreateCommunityCard />
         {Array.from({ length: 11 }, (_, i) => (
           <CommunityListingCardSkeleton key={i} />
@@ -742,7 +744,7 @@ function CommunitiesTab({ query, scope }: { query: string; scope: DiscoverScope 
   if (!entries || entries.length === 0) {
     return (
       <div className="space-y-4">
-        <div className={GRID}>
+        <div className={STRIP_GRID}>
           <CreateCommunityCard />
         </div>
         <TabState icon={Users}>
@@ -768,7 +770,7 @@ function CommunitiesTab({ query, scope }: { query: string; scope: DiscoverScope 
   }
   return (
     <DiscoverBoostsContext.Provider value={boostContext}>
-    <div className={GRID}>
+    <div className={STRIP_GRID}>
       <CreateCommunityCard />
       {/* Search matches each card's RESOLVED name; misses render nothing. */}
       {(ordered ?? []).map((entry) => (

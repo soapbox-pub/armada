@@ -225,6 +225,50 @@ function useKvQuerySeed<T>(kvKey: string, queryKey: QueryKey | undefined): void 
   }, [kvKey, keyString, queryClient]);
 }
 
+/**
+ * A warm-load seed that only stands for the exact query it was read under: the
+ * key is stored beside the value, so a seed read for other relays or another web
+ * of trust is never painted. `decode` rebuilds what the query returns.
+ */
+interface KeyedSeed<T> {
+  key: string;
+  value: T;
+}
+
+function useKeyedSeed<T, D>(kvKey: string, queryKey: QueryKey | undefined, decode: (value: T) => D): void {
+  const queryClient = useQueryClient();
+  const keyString = queryKey ? JSON.stringify(queryKey) : "";
+  useEffect(() => {
+    if (!keyString) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const stored = await getArmadaDB().kv.get<KeyedSeed<T>>(kvKey);
+        if (cancelled || stored?.key !== keyString) return;
+        const key = JSON.parse(keyString) as QueryKey;
+        if (queryClient.getQueryData(key) !== undefined) return;
+        queryClient.setQueryData(key, decode(stored.value), { updatedAt: 0 });
+      } catch {
+        // Best-effort, as useKvQuerySeed.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [kvKey, keyString, queryClient, decode]);
+}
+
+function writeKeyedSeed(kvKey: string, queryKey: QueryKey, value: unknown): void {
+  getArmadaDB().kv.set(kvKey, { key: JSON.stringify(queryKey), value } satisfies KeyedSeed<unknown>).catch(() => undefined);
+}
+
+/** Boost label and deletion events, refolded on load so the window still applies. */
+const foldSeededBoosts = (events: NostrRumor[]): BoostsByListing => foldBoosts(events);
+const sameInvites = (invites: DiscoveredInvite[]): DiscoveredInvite[] => invites;
+const BOOSTS_SEED_KV = "discover:seed:boosts";
+const BOOSTED_LISTINGS_SEED_KV = "discover:seed:boosted-listings";
+const SHOWN_BOOSTS_SEED_KV = "discover:seed:shown-boosts";
+
 function writeSeed(kvKey: string, value: unknown[]): void {
   if (value.length === 0) return; // an empty read may be a miss — keep the last good seed
   getArmadaDB().kv.set(kvKey, value).catch(() => undefined);
@@ -857,12 +901,18 @@ export function useDiscoverCommunities(scope: DiscoverScope): DiscoverFeed<Disco
 
   // Once a listing is on screen, every boost on it (or on an older copy of its link) counts toward its total.
   const shownIds = useMemo(() => (data?.invites ?? NO_INVITES).flatMap(listingIdsOf).sort(), [data]);
+  const shownKey = useMemo(() => ["discover", "shown-boosts", relays, listSig(shownIds)], [relays, shownIds]);
+  useKeyedSeed(SHOWN_BOOSTS_SEED_KV, shownIds.length > 0 ? shownKey : undefined, foldSeededBoosts);
   const shownBoosts = useQuery<BoostsByListing>({
-    queryKey: ["discover", "shown-boosts", relays, listSig(shownIds)],
+    queryKey: shownKey,
     enabled: relays.length > 0 && shownIds.length > 0,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
-    queryFn: async ({ signal }) => (await fetchDiscoverBoosts(nostr, relays, signal, { listings: shownIds })).boosts,
+    queryFn: async ({ signal }) => {
+      const { boosts, labels, deletions } = await fetchDiscoverBoosts(nostr, relays, signal, { listings: shownIds });
+      if (labels.length > 0) writeKeyedSeed(SHOWN_BOOSTS_SEED_KV, shownKey, [...labels, ...deletions]);
+      return boosts;
+    },
   });
   const boosts = shownBoosts.data ?? vouchedBoosts;
 
@@ -906,20 +956,34 @@ function useDiscoverBoosts(
   }, [authors, mutedPubkeys]);
   const voucherList = useMemo(() => (vouchers ? [...vouchers].sort() : null), [vouchers]);
 
+  // Seeded from last session so a warm load ranks, and shows boosted listings, from the start.
+  const readKey = useMemo(() => ["discover", "boosts", relays, listSig(voucherList)], [relays, voucherList]);
+  const readOn = relays.length > 0 && !authorsLoading && readsAnyone(voucherList);
+  useKeyedSeed(BOOSTS_SEED_KV, readOn ? readKey : undefined, foldSeededBoosts);
   const read = useQuery<BoostsByListing>({
-    queryKey: ["discover", "boosts", relays, listSig(voucherList)],
-    enabled: relays.length > 0 && !authorsLoading && readsAnyone(voucherList),
+    queryKey: readKey,
+    enabled: readOn,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
-    queryFn: async ({ signal }) => (await fetchDiscoverBoosts(nostr, relays, signal, { authors: voucherList })).boosts,
+    queryFn: async ({ signal }) => {
+      const { boosts, labels, deletions } = await fetchDiscoverBoosts(nostr, relays, signal, { authors: voucherList });
+      if (labels.length > 0) writeKeyedSeed(BOOSTS_SEED_KV, readKey, [...labels, ...deletions]);
+      return boosts;
+    },
   });
   const ids = useMemo(() => [...(read.data ?? NO_BOOSTS).keys()].sort(), [read.data]);
+  const listingsKey = useMemo(() => ["discover", "boosted-listings", relays, listSig(ids)], [relays, ids]);
+  useKeyedSeed(BOOSTED_LISTINGS_SEED_KV, ids.length > 0 ? listingsKey : undefined, sameInvites);
   const listings = useQuery<DiscoveredInvite[]>({
-    queryKey: ["discover", "boosted-listings", relays, listSig(ids)],
+    queryKey: listingsKey,
     enabled: relays.length > 0 && ids.length > 0,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
-    queryFn: ({ signal }) => fetchAnnouncementsById(nostr, relays, ids, signal),
+    queryFn: async ({ signal }) => {
+      const found = await fetchAnnouncementsById(nostr, relays, ids, signal);
+      if (found.length > 0) writeKeyedSeed(BOOSTED_LISTINGS_SEED_KV, listingsKey, found);
+      return found;
+    },
   });
   return {
     vouchedBoosts: readsAnyone(voucherList) ? read.data ?? NO_BOOSTS : NO_BOOSTS,

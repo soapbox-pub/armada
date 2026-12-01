@@ -1,18 +1,15 @@
 import { useNostr } from "@nostrify/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BadgeCheck, Check, Copy, Eye, Loader2, MoreHorizontal, RefreshCw, ShieldCheck, Skull, Trash2, Waypoints } from "lucide-react";
+import { ArrowRight, Check, Copy, Eye, Loader2, MoreHorizontal, RefreshCw, Skull, Trash2 } from "lucide-react";
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { DisplayName } from "@/components/DisplayName";
-import { VectorMark } from "@/components/brand/VectorMark";
-import { UserAvatar } from "@/components/UserAvatar";
 import { ThumbImg } from "@/components/ui/ThumbImg";
 import { AVATAR_LOOPS } from "@/components/ui/avatarLoops";
 import { observeIntersection } from "@/lib/sharedIntersection";
 import { BoostedBy } from "@/components/discover/BoostedBy";
+import { CommunitySea } from "@/components/discover/CommunitySea";
 import { DiscoverBoostsContext } from "@/components/discover/discoverBoosts";
-import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -47,9 +44,7 @@ import {
   type ListingStanding,
 } from "@/concord/lib/inviteDiscovery";
 import { parseInviteLink } from "@/concord/lib/invite";
-import { VECTOR_HUB_PAGE } from "@/concord/lib/vectorHub";
 import { isStaff } from "@/concord/lib/roles";
-import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toast } from "@/hooks/useToast";
 import { defineMessage, FormattedMessage, t, useIntl } from "@/i18n";
@@ -57,7 +52,6 @@ import { useIsBlocked } from "@/lib/blocklistStore";
 import { writeClipboardText } from "@/lib/clipboard";
 import { boostsFor, vouchingBoosts, type Boost } from "@/lib/discoverBoost";
 import { shortTimeAgoPhrase } from "@/lib/formatTime";
-import { getDisplayName } from "@/lib/getDisplayName";
 import { cn } from "@/lib/utils";
 
 interface CommunityListingCardProps {
@@ -97,24 +91,13 @@ const ACTIVITY_HINT = defineMessage({
 
 export function CommunityListingCardSkeleton({ className }: { className?: string }) {
   return (
-    <div
-      className={cn(
-        "flex flex-col w-full p-px clip-hairline-lg [--fill:var(--card)] [--fill-hover:var(--card)] overflow-hidden",
-        className,
-      )}
-      aria-hidden
-    >
-      <Skeleton className="aspect-[3/1] w-full rounded-none" />
-      <div className="px-3.5 py-3 flex flex-col flex-1 gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <Skeleton className="size-10 shrink-0 rounded-lg" />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-3 w-1/3" />
-          </div>
-        </div>
+    <div className={cn("flex w-full gap-3 clip-corner-lg bg-card p-3 sm:p-4", className)} aria-hidden>
+      <Skeleton className="size-12 shrink-0 clip-corner-lg sm:size-14" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-3.5 w-4/5" />
         <Skeleton className="h-3 w-1/2" />
-        <Skeleton className="mt-auto h-9 w-full" />
+        <Skeleton className="mt-3 h-10 w-full clip-corner-lg" />
       </div>
     </div>
   );
@@ -210,13 +193,6 @@ const ListingCard = memo(function ListingCard({
     };
   }, [parsed, linkSigner, queryClient]);
 
-  // Attribute to the verified bundle `owner`, not the announcement author (just the sharer).
-  const attributedPubkey = bundle?.owner ?? sharer;
-  const ownedByOwner = !!bundle?.owner;
-  const author = useAuthor(attributedPubkey);
-  const metadata = author.data?.metadata;
-  const displayName = attributedPubkey ? getDisplayName(metadata, attributedPubkey) : "";
-
   const isBlocked = useIsBlocked();
   const blocked = !!bundle?.community_id && isBlocked(bundle.community_id);
   // An owner boosting their own community vouches for nothing.
@@ -231,7 +207,7 @@ const ListingCard = memo(function ListingCard({
 
   // Dissolved communities' links keep resolving, so check the dissolved address
   // (derived from community_id, so non-members can check it too).
-  const { data: dissolvedAtMs, isPending: dissolvedPending } = useQuery({
+  const { data: dissolvedAtMs } = useQuery({
     queryKey: ["discover", "dissolved", bundle?.community_id],
     enabled: !!bundle?.community_id && !!bundle.owner && !blocked && authorized,
     staleTime: 10 * 60_000,
@@ -244,8 +220,6 @@ const ListingCard = memo(function ListingCard({
       })) ?? null,
   });
   const dissolved = dissolvedAtMs != null;
-  // Hold the skeleton until answered so a dissolved card never paints then vanishes.
-  const dissolvedChecking = !!bundle?.community_id && !!bundle.owner && !blocked && authorized && dissolvedPending;
 
   // NIP-09 deletes only count from the event's author.
   const { user } = useCurrentUser();
@@ -400,7 +374,6 @@ const ListingCard = memo(function ListingCard({
     && !bundleError
     && !!parsed
     && !!bundle
-    && !dissolvedChecking
     && !dissolved
     && !blocked
     && authorized
@@ -480,12 +453,12 @@ const ListingCard = memo(function ListingCard({
   };
 
   if (suppressed) return null;
-  if (bundleLoading || dissolvedChecking) return <CommunityListingCardSkeleton className={className} />;
+  if (bundleLoading) return <CommunityListingCardSkeleton className={className} />;
 
   // Unresolvable links (revoked, expired, dead relays) are hidden; this is what
   // makes revoking a shared link an un-listing. So are links rotated out.
   if ((!listed && !husk) || !bundle || blocked) return null;
-  const attributed = attributedPubkey ?? bundle.owner;
+  const live = lastActiveAt != null && lastActiveAt > 0 && Date.now() / 1000 - lastActiveAt < LIVE_SECS;
 
   return (
     <div
@@ -493,259 +466,160 @@ const ListingCard = memo(function ListingCard({
       className={cn(
         // Off-screen cards skip style, layout and paint: Discover keeps every loaded
         // page mounted, and each new page restyled them all on a phone.
-        "flex flex-col w-full p-px clip-hairline-lg [--fill:var(--card)] [--fill-hover:var(--card)] overflow-hidden [content-visibility:auto] [contain-intrinsic-size:auto_420px]",
+        "relative isolate flex w-full overflow-hidden clip-corner-lg bg-card [content-visibility:auto] [contain-intrinsic-size:auto_190px]",
         className,
       )}
     >
-      {/* Bannerless communities still get the 3:1 strip (blurred icon or initial) so card heights match. */}
-      {(() => {
-        const bannerContent = bannerUrl ? (
-          <ThumbImg src={bannerUrl} alt="" loading="lazy" loops={AVATAR_LOOPS} className="size-full object-cover" />
+      {/* The banner behind the whole strip, fading in from the left so the text sits on the card. */}
+      {/* The art rounds its own corners as well as sitting in the card's shape: a GPU layer
+          clipped only by an ancestor's radius shows jagged pixels on its rounded corners. */}
+      <div aria-hidden className={cn("absolute inset-0 -z-10 overflow-hidden clip-corner-lg", ART_FADE)}>
+        {bannerUrl ? (
+          <ThumbImg src={bannerUrl} alt="" loading="lazy" loops={AVATAR_LOOPS} className={cn("size-full object-cover", ART_RADIUS)} />
         ) : (
-          <>
-            {iconUrl ? (
-              <ThumbImg
-                src={iconUrl}
-                alt=""
-                aria-hidden
-                loading="lazy"
-                loops={AVATAR_LOOPS}
-                className="size-full scale-125 object-cover opacity-50 blur-2xl"
-              />
-            ) : (
-              <span
-                aria-hidden
-                className="flex size-full items-center justify-center text-7xl font-bold uppercase text-foreground/10"
-              >
-                {initial}
-              </span>
-            )}
-            <span className="absolute inset-0 flex items-center justify-center px-4">
-              <span className="min-w-0 truncate text-lg font-bold text-foreground/90 drop-shadow-sm">
-                {name}
-              </span>
-            </span>
-          </>
-        );
-        return isMember ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            aria-label={intl.formatMessage({ id: "communityListingCard.openName", defaultMessage: "Open {name}" }, { name })}
-            className="relative aspect-[3/1] w-full shrink-0 overflow-hidden bg-secondary"
-          >
-            {bannerContent}
-          </button>
-        ) : (
-          <div className="relative aspect-[3/1] w-full shrink-0 overflow-hidden bg-secondary">
-            {bannerContent}
-          </div>
-        );
-      })()}
-      <div className="px-3.5 py-3 flex flex-col flex-1 gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-success">
-            {iconUrl ? (
-              <ThumbImg src={iconUrl} alt="" loading="lazy" loops={AVATAR_LOOPS} className="size-full object-cover" />
-            ) : (
-              <span className="text-sm font-semibold">{initial}</span>
-            )}
-          </span>
-          <div className="min-w-0 flex-1">
-            {isMember ? (
-              <button
-                type="button"
-                onClick={onOpen}
-                className="block max-w-full truncate text-left font-semibold leading-tight hover:underline"
-              >
-                {name}
-              </button>
-            ) : (
-              <p className="font-semibold truncate leading-tight">{name}</p>
-            )}
-            <p className="text-2xs leading-snug text-muted-foreground">
-              <ShieldCheck className="mr-1 inline size-3 align-[-0.125em]" />
-              {stats.map((stat, i) => (
-                <Fragment key={stat.key}>
-                  {i > 0 ? " · " : null}
-                  <span title={stat.hint}>{stat.text}</span>
-                </Fragment>
-              ))}
-            </p>
-          </div>
-        </div>
-
-        {description && (
-          <p className="text-xs text-muted-foreground line-clamp-2 break-words">{description}</p>
+          <CommunitySea communityId={bundle.community_id} iconUrl={iconUrl ?? undefined} className={ART_RADIUS} />
         )}
+      </div>
 
-        <ListingOriginBadges origins={shownOrigins} />
-
-        <ProfilePreviewCard pubkey={attributed}>
-          <button
-            type="button"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground min-w-0"
-          >
-            <UserAvatar
-              pubkey={attributed}
-              metadata={metadata}
-              imeta={author.data?.imeta?.picture}
-              name={displayName}
-              className="size-4 shrink-0"
-              fallbackClassName="text-monogram"
-            />
-            <span className="truncate">
-              <FormattedMessage
-                id="communityListingCard.attribution"
-                defaultMessage="{owned, select, true {owned by {name}} other {shared by {name}}}"
-                values={{
-                  owned: ownedByOwner ? "true" : "false",
-                  name: <DisplayName pubkey={attributed} name={displayName} />,
-                }}
-              />
-            </span>
-          </button>
-        </ProfilePreviewCard>
-
-        {boosts.length > 0 && <BoostedBy boosts={boosts} named={vouched} />}
-
-        {isMember && keysBehind && !husk && (
-          <p className="text-2xs leading-snug text-warning">
-            <FormattedMessage
-              id="communityListingCard.keysBehind"
-              defaultMessage="The community rotated its keys without reaching you, so you can't read new messages. This link is on newer keys."
-            />
-          </p>
-        )}
-
-        <div className="mt-auto flex gap-2">
-          {husk ? (
-            <Button variant="secondary" className="min-w-0 flex-1 clip-corner-lg" disabled>
-              <Skull className="size-4" />
-              <FormattedMessage id="communityListingCard.dissolved" defaultMessage="Dissolved" />
-            </Button>
-          ) : isMember && keysBehind ? (
-            <Button className="min-w-0 flex-1 clip-corner-lg" onClick={() => void onUpdateKeys()} disabled={adoptKeys.isPending}>
-              {adoptKeys.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
-              <FormattedMessage id="communityListingCard.updateKeys" defaultMessage="Update keys" />
-            </Button>
-          ) : isMember ? (
-            <Button variant="secondary" className="min-w-0 flex-1 clip-corner-lg" onClick={onOpen}>
-              <Check className="size-4" />
-              <FormattedMessage id="communityListingCard.open" defaultMessage="Open" />
-            </Button>
+      <div className="flex min-w-0 flex-1 gap-3 p-3 sm:p-4">
+        <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden clip-corner-lg bg-muted text-base font-semibold text-foreground/80 sm:size-14 sm:text-lg">
+          {iconUrl ? (
+            <ThumbImg src={iconUrl} alt="" loading="lazy" loops={AVATAR_LOOPS} className="size-full object-cover" />
           ) : (
-            <>
-              <Button variant="secondary" className="min-w-0 flex-1 clip-corner-lg" onClick={onPreview}>
-                <Eye className="size-4" />
-                <FormattedMessage id="communityListingCard.preview" defaultMessage="Preview" />
-              </Button>
-              <Button className="min-w-0 flex-1 clip-corner-lg" onClick={onJoin}>
-                <FormattedMessage id="communityListingCard.join" defaultMessage="Join" />
-                <ArrowRight className="size-4" />
-              </Button>
-            </>
+            initial
           )}
-          {!husk && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="shrink-0 clip-corner-lg"
-              aria-label={intl.formatMessage({ id: "communityListingCard.copyInviteLink", defaultMessage: "Copy invite link" })}
-              onClick={onCopy}
+        </span>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          {isMember ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="block max-w-full truncate text-left font-semibold leading-tight hover:underline"
             >
-              {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
-            </Button>
+              {name}
+            </button>
+          ) : (
+            <h3 className="truncate font-semibold leading-tight">{name}</h3>
           )}
-          {isAuthor && (
-            <DropdownMenu touchSheet>
-              <DropdownMenuTrigger asChild>
+          {description && <p className="mt-0.5 truncate text-sm text-muted-foreground">{description}</p>}
+
+          {stats.length > 0 && (
+            <p className="mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              {lastActiveAt != null && lastActiveAt > 0 && (
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", live ? "bg-success" : "bg-muted-foreground/50")} />
+              )}
+              <span className="truncate">
+                {stats.map((stat, i) => (
+                  <Fragment key={stat.key}>
+                    {i > 0 ? " · " : null}
+                    <span title={stat.hint}>{stat.text}</span>
+                  </Fragment>
+                ))}
+              </span>
+            </p>
+          )}
+
+          {boosts.length > 0 && <div className="mt-1.5 flex min-w-0"><BoostedBy boosts={boosts} named={vouched} /></div>}
+
+          {isMember && keysBehind && !husk && (
+            <p className="mt-1.5 text-2xs leading-snug text-warning">
+              <FormattedMessage
+                id="communityListingCard.keysBehind"
+                defaultMessage="The community rotated its keys without reaching you, so you can't read new messages. This link is on newer keys."
+              />
+            </p>
+          )}
+
+          <div className="mt-auto flex items-center gap-1.5 pt-4">
+            {husk ? (
+              <Button variant="secondary" className="h-10 min-w-0 flex-1 clip-corner-lg font-semibold" disabled>
+                <Skull className="size-4" />
+                <FormattedMessage id="communityListingCard.dissolved" defaultMessage="Dissolved" />
+              </Button>
+            ) : isMember && keysBehind ? (
+              <Button className="h-10 min-w-0 flex-1 clip-corner-lg font-semibold" onClick={() => void onUpdateKeys()} disabled={adoptKeys.isPending}>
+                {adoptKeys.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
+                <FormattedMessage id="communityListingCard.updateKeys" defaultMessage="Update keys" />
+              </Button>
+            ) : isMember ? (
+              <Button variant="secondary" className="h-10 min-w-0 flex-1 clip-corner-lg font-semibold" onClick={onOpen}>
+                <Check className="size-4" />
+                <FormattedMessage id="communityListingCard.open" defaultMessage="Open" />
+              </Button>
+            ) : (
+              <>
+                <Button className="h-10 min-w-0 flex-1 clip-corner-lg font-semibold" onClick={onJoin}>
+                  <FormattedMessage id="communityListingCard.join" defaultMessage="Join" />
+                  <ArrowRight className="size-4" />
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="shrink-0 clip-corner-lg"
-                  aria-label={intl.formatMessage({ id: "communityListingCard.listingOptions", defaultMessage: "Listing options" })}
-                  disabled={removing}
+                  className="size-10 shrink-0 clip-corner-lg"
+                  aria-label={intl.formatMessage({ id: "communityListingCard.preview", defaultMessage: "Preview" })}
+                  title={intl.formatMessage({ id: "communityListingCard.preview", defaultMessage: "Preview" })}
+                  onClick={onPreview}
                 >
-                  {removing ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
+                  <Eye className="size-4" />
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onSelect={() => void onRemove()}
-                >
-                  <Trash2 className="mr-2 size-4" />
-                  <FormattedMessage id="communityListingCard.removeFromDiscover" defaultMessage="Remove from Discover" />
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+              </>
+            )}
+            {!husk && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10 shrink-0 clip-corner-lg"
+                aria-label={intl.formatMessage({ id: "communityListingCard.copyInviteLink", defaultMessage: "Copy invite link" })}
+                onClick={onCopy}
+              >
+                {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+              </Button>
+            )}
+            {isAuthor && (
+              <DropdownMenu touchSheet>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-10 shrink-0 clip-corner-lg"
+                    aria-label={intl.formatMessage({ id: "communityListingCard.listingOptions", defaultMessage: "Listing options" })}
+                    disabled={removing}
+                  >
+                    {removing ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onSelect={() => void onRemove()}
+                  >
+                    <Trash2 className="mr-2 size-4" />
+                    <FormattedMessage id="communityListingCard.removeFromDiscover" defaultMessage="Remove from Discover" />
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
       </div>
     </div>
   );
 });
 
+/** The art fades in from the left by its own alpha over the card, not under an overlay: an
+ * overlay clipped to the same shape lets the art's edge pixels show through as a fringe. */
+const ART_FADE = "[mask-image:linear-gradient(to_right,transparent,rgb(0_0_0/0.15)_50%,rgb(0_0_0/0.7))]";
+
+/** clip-corner-lg's radius, for the art that fills a card. */
+const ART_RADIUS = "rounded-[0.55rem]";
+
+/** Within this many seconds, "active" lights the green dot. */
+const LIVE_SECS = 24 * 60 * 60;
+
 /** An entry's own origins, for a card given none. */
 function ownOrigins(entry: DiscoverEntry): ListingOrigins {
   return { nostr: !!entry.invite, hub: entry.hub };
-}
-
-const ORIGIN_BADGE = "inline-flex max-w-full items-center gap-1 px-1.5 py-0.5 clip-corner text-2xs font-medium";
-
-/** Where the community was listed: announced on Nostr, in the Vector Hub, or both. */
-function ListingOriginBadges({ origins }: { origins: ListingOrigins }) {
-  const intl = useIntl();
-  const hub = origins.hub;
-  if (!origins.nostr && !hub) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
-      <span>
-        <FormattedMessage id="communityListingCard.listedOn" defaultMessage="Listed on" />
-      </span>
-      {origins.nostr && (
-        <span
-          className={cn(ORIGIN_BADGE, "bg-foreground/5 text-foreground/80")}
-          title={intl.formatMessage({
-            id: "communityListingCard.origin.nostrHint",
-            defaultMessage: "Announced on Nostr by someone Discover is showing you.",
-          })}
-        >
-          <Waypoints className="size-3 shrink-0" aria-hidden />
-          <FormattedMessage id="communityListingCard.origin.nostr" defaultMessage="Nostr" />
-        </span>
-      )}
-      {/* Vector's mark may only appear as a link to an official Vector site. */}
-      {hub && (
-        <a
-          href={VECTOR_HUB_PAGE}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={cn(ORIGIN_BADGE, "bg-[#33DB98]/10 text-foreground/90 hover:bg-[#33DB98]/20 touch:min-h-11 touch:px-2.5")}
-          title={intl.formatMessage({
-            id: "communityListingCard.origin.vectorHubHint",
-            defaultMessage: "Listed in the Vector Hub, Vector's community directory at vectorapp.io. Vector reviews its listings; Armada doesn't.",
-          })}
-        >
-          <VectorMark className="h-3 w-auto shrink-0" />
-          <span className="truncate">
-            {hub.official ? (
-              <FormattedMessage id="communityListingCard.origin.vectorHubOfficial" defaultMessage="Vector Hub · Official" />
-            ) : (
-              <FormattedMessage id="communityListingCard.origin.vectorHub" defaultMessage="Vector Hub" />
-            )}
-          </span>
-          {hub.official && <BadgeCheck className="size-3 shrink-0 text-[#33DB98]" aria-hidden />}
-        </a>
-      )}
-      {hub?.category && (
-        <span className={cn(ORIGIN_BADGE, "bg-foreground/5")}>
-          <span className="truncate">{hub.category}</span>
-        </span>
-      )}
-    </div>
-  );
 }
 
 /**
