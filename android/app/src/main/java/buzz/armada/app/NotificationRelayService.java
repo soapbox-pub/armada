@@ -6703,30 +6703,14 @@ public class NotificationRelayService extends Service {
      */
     private Bitmap communityMonogram(CommunityRef community) {
         if (community == null) return null;
-        String name = community.title != null ? community.title.trim() : "";
-        int end = name.isEmpty() ? 0 : name.offsetByCodePoints(0, Math.min(2, name.codePointCount(0, name.length())));
-        String initials = name.isEmpty() ? "#" : name.substring(0, end).toUpperCase(java.util.Locale.ROOT);
+        String initials = Monogram.normalize(community.title);
         String key = "ci:mono:" + initials;
         Bitmap cached = groupImageCache.get(key);
         if (cached != null) return cached;
-        Bitmap b = Bitmap.createBitmap(AVATAR_PX, AVATAR_PX, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(MONOGRAM_BG);
-        c.drawCircle(AVATAR_PX / 2f, AVATAR_PX / 2f, AVATAR_PX / 2f, p);
-        p.setColor(MONOGRAM_FG);
-        p.setTextSize(AVATAR_PX * (initials.length() > 1 ? 0.32f : 0.42f));
-        p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        p.setTextAlign(Paint.Align.CENTER);
-        Paint.FontMetrics m = p.getFontMetrics();
-        c.drawText(initials, AVATAR_PX / 2f, AVATAR_PX / 2f - (m.ascent + m.descent) / 2f, p);
+        Bitmap b = Monogram.draw(initials, AVATAR_PX);
         groupImageCache.put(key, b);
         return b;
     }
-
-    /** The rail's monogram colours (`bg-muted`, `text-success`). */
-    private static final int MONOGRAM_BG = 0xFF2B2433;
-    private static final int MONOGRAM_FG = 0xFF22C55E;
 
     /** A channel or a group DM: several people speak in it, so it is titled and has no one face. */
     private static boolean isGroupRoom(RoomNotif room) {
