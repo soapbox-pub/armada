@@ -336,8 +336,9 @@ export async function adoptWriterDeliveries(
   const scopeHex = bytesToHex(writerScope(hex32(channelIdHex)));
   const named = deliveries.filter((d) => d.form === "access" && d.scopeIdHex === scopeHex && d.newEpoch === BigInt(need.epoch) && d.writer === need.pk);
   const id = heldId(bytesToHex(communityId), channelIdHex, need.epoch);
-  const prior = held.get(id) ?? {};
-  let next: HeldWriter = prior;
+  // Only what this call took; merged into what is held at write time, since another
+  // adoption may have stored a piece while this one awaited the signer.
+  let next: HeldWriter = {};
   if (need.cert) {
     const cert = named.flatMap((d) => d.certs.filter(([w]) => w === me).map(([, c]) => c)).find((c) => verifyCert(communityId, ledger, need.epoch, me, c));
     if (cert) next = { ...next, cert };
@@ -391,7 +392,7 @@ export async function adoptWriterDeliveries(
       }
     }
   }
-  if (next === prior) return false;
-  held.set(id, next);
+  if (Object.keys(next).length === 0) return false;
+  held.set(id, { ...(held.get(id) ?? {}), ...next });
   return true;
 }
