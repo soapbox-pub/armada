@@ -34,19 +34,6 @@ const bumpOnWarm = (l: () => void) => {
   });
 };
 
-/**
- * Adoptions run one at a time: every relay's page of a plane hands over the same
- * delivery, and in parallel each would ask the signer for the same blob at once — a
- * burst a bunker or Amber can fail, and a failure is refused for an hour (blobOnce).
- * In turn, the first to take the key leaves the rest nothing owed to decrypt.
- */
-let adoptTail: Promise<void> = Promise.resolve();
-function adoptInTurn(run: () => Promise<void>): Promise<void> {
-  const next = adoptTail.then(run).catch(() => undefined);
-  adoptTail = next;
-  return next;
-}
-
 export function useWriterAccess(community: Community | undefined): void {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
@@ -104,7 +91,7 @@ export function useWriterAccess(community: Community | undefined): void {
     refetchIntervalInBackground: false,
     queryFn: ({ signal }) =>
       // Each page's deliveries are taken as they arrive: the key is usually on the first.
-      readAccessPlanes(nostr, community!, owed, signal, { partial: true, onOpened: (batch) => void adoptInTurn(() => adoptRef.current(batch, false)) }).catch((err: unknown) => {
+      readAccessPlanes(nostr, community!, owed, signal, { partial: true, onOpened: (batch) => void adoptRef.current(batch, false) }).catch((err: unknown) => {
         logSync("writers", `${community!.idHex.slice(0, 8)}: reading owed writer keys failed: ${err instanceof Error ? err.message : String(err)}`);
         throw err;
       }),
@@ -138,8 +125,7 @@ export function useWriterAccess(community: Community | undefined): void {
   }, [backoff, refetch]);
 
   useEffect(() => {
-    const data = query.data;
-    if (data?.length) void adoptInTurn(() => adoptRef.current(data, true));
+    if (query.data?.length) void adoptRef.current(query.data, true);
   }, [community?.idHex, folded, me, query.data, owedKey]);
 }
 
