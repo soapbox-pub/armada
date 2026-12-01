@@ -31,7 +31,7 @@ import { guestbookGroups } from "@/concord/lib/guestbook";
 import { KIND_WRAP, type Plane } from "@/concord/lib/kinds";
 import { afterRead, planRead, readWorthSaving, type ReadPlan, type RelayRead } from "@/concord/lib/planeRead";
 import { readControlSnapshot, writeOpened } from "@/concord/lib/rumorStore";
-import { isStreamPubkey, streamAuthsSettled } from "@/concord/lib/streamAuth";
+import { authorsReadableOn, isStreamPubkey, streamAuthsSettled } from "@/concord/lib/streamAuth";
 import { openWrap, openWrapsBatched, type OpenedEvent, type OpenedWireEvent } from "@/concord/lib/stream";
 import { verifyEventsOnce } from "@/lib/verifyCache";
 import { ecDecryptBatch, ecVerifyBatch } from "@/lib/verifyPool";
@@ -52,7 +52,18 @@ import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 interface NostrLike {
   relay(url: string): {
     query(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]>;
+    /** Rejects on CLOSED, where `query` answers empty (NostrBatcher). */
+    queryStrict?(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]>;
   };
+}
+
+/**
+ * One page of a sweep: a CLOSED page (auth-required, rate-limited) rejects rather than
+ * reading as empty, which would count the relay as having reached the plane's end.
+ */
+function sweepPage(nostr: NostrLike, url: string, filters: NostrFilter[], signal: AbortSignal): Promise<NostrEvent[]> {
+  const relay = nostr.relay(url);
+  return relay.queryStrict ? relay.queryStrict(filters, { signal }) : relay.query(filters, { signal });
 }
 
 /** Auth gate timing (test seam via {@link _configureAuthWaitForTests}). */
@@ -652,9 +663,7 @@ async function fetchCompleteScope(
       return { total: seen.size, truncated: true, stoppedAt: cursor };
     }
     const page = mine(
-      await nostr.relay(url).query([{ ...filter, until: cursor }], {
-        signal: AbortSignal.timeout(paging.queryTimeoutMs),
-      }),
+      await sweepPage(nostr, url, [{ ...filter, until: cursor }], AbortSignal.timeout(paging.queryTimeoutMs)),
       cursor,
     );
     full = page.length >= paging.pageLimit;
@@ -670,9 +679,7 @@ async function fetchCompleteScope(
       // A full page that didn't move the cursor is a same-second wall (created_at
       // is publisher-chosen). Ask for the whole second in one go.
       const drained = mine(
-        await nostr.relay(url).query([{ ...filter, since: cursor, until: cursor, limit: paging.wallPage }], {
-          signal: AbortSignal.timeout(paging.queryTimeoutMs),
-        }),
+        await sweepPage(nostr, url, [{ ...filter, since: cursor, until: cursor, limit: paging.wallPage }], AbortSignal.timeout(paging.queryTimeoutMs)),
         cursor,
       );
       const stillNew = drained.filter((e) => !seen.has(e.id));
@@ -703,8 +710,24 @@ async function fetchCompleteScope(
 async function runScopes(
   nostr: NostrLike,
   url: string,
-  scopes: PlaneScope[],
+  asked: PlaneScope[],
 ): Promise<Map<string, OpenedEvent[]>> {
+  // A relay gating reads by author refuses a scope naming an address this device can't
+  // AUTH as (a member's split control_pk): it is left unread there, never reached.
+  const scopes = asked.filter((s) => {
+    const pks = s.groups.map((g) => g.pk);
+    return authorsReadableOn(url, pks).length === pks.length;
+  });
+  if (scopes.length < asked.length) {
+    for (const s of asked) {
+      if (scopes.includes(s)) continue;
+      scopeReached.delete(s.scope);
+      scopeTruncated.delete(s.scope);
+      pagedReads.delete(s.scope);
+    }
+    bumpVerdicts();
+  }
+  if (scopes.length === 0) return new Map(asked.map((s) => [s.scope, []]));
   // Load the seen-memo before narrowing, or a cold launch re-decrypts everything.
   await Promise.all([loadSeenWraps(), loadFloors()]);
   // A Refounded control scope whose snapshot id-set is missing must re-ingest
@@ -747,7 +770,9 @@ async function runScopes(
   const catchingUp = scopes.some((s, i) => (s.complete ? deltaSince[i] === undefined : plans[i]!.since === 0 || plans[i]!.until !== undefined));
   const task = catchingUp ? beginSyncTask(t({ id: "planeSync.communityUpdates", defaultMessage: "community updates" })) : undefined;
   try {
-    return await readScopes(nostr, url, scopes, filters, plans, deltaSince, rebuildSnapshot, out);
+    const read = await readScopes(nostr, url, scopes, filters, plans, deltaSince, rebuildSnapshot, out);
+    for (const s of asked) if (!read.has(s.scope)) read.set(s.scope, []);
+    return read;
   } finally {
     task?.end();
   }
@@ -776,9 +801,7 @@ async function readScopes(
     }
     bumpVerdicts();
     try {
-      const events = await nostr.relay(url).query(filters, {
-        signal: AbortSignal.timeout(paging.queryTimeoutMs),
-      });
+      const events = await sweepPage(nostr, url, filters, AbortSignal.timeout(paging.queryTimeoutMs));
       // A REQ that raced NIP-42 reads back empty; re-ask once behind the gate.
       const authSettled = streamAuthsSettled(url, scopes.flatMap((s) => s.groups.map((g) => g.pk)));
       if (!authSettled && events.length === 0 && attempt < 2) {

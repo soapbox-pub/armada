@@ -1161,6 +1161,28 @@ describe("control completeness — whole-plane reads with a session delta", () =
     expect(controlSweepQuorum(community), "but both relays answered").toBe(true);
   });
 
+  it("doesn't count a relay that CLOSED the sweep as having reached the plane's end", async () => {
+    const owner = signer();
+    const three = [RELAY_A, RELAY_B, "wss://relay-c.test"];
+    const community: Community = { ...communityOf(88, owner.pubkey), relays: three };
+    const control = controlGroupKey(community.root, community.id, 0);
+    const e1 = await wrapAt(control, owner, "ab".repeat(32), Math.floor(Date.now() / 1000) - 100);
+    const live = () => {
+      const r = new FakeRelay();
+      r.events = [e1.wrap];
+      return r;
+    };
+    // As NostrBatcher answers a CLOSED (auth-required): `query` empty, `queryStrict` rejecting.
+    const refusing = Object.assign(new FakeRelay(), {
+      queryStrict: async () => {
+        throw new Error("Relay closed the subscription before EOSE");
+      },
+    });
+    _resetPlaneSweepMemoForTests();
+    await sweepControl(poolOf({ [three[0]]: live(), [three[1]]: live(), [three[2]]: refusing }), community);
+    expect(controlSweepReach(community)).toEqual({ reached: 2, total: 3 });
+  });
+
   it("loses quorum when half the relays go silent, keeps it when a majority answer", async () => {
     // The Refounding gate. Compaction rewrites the whole community, so reading
     // too few sources drops state for everyone — but demanding EVERY relay
