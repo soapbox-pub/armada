@@ -31,6 +31,11 @@ const PROFILE_EOSE_GRACE_MS = 1000;
  * callers time out sooner.
  */
 const SHARED_QUERY_DEADLINE_MS = 30_000;
+/**
+ * The ceiling instead, for a strict query that times out on silence (`idleMs`): it
+ * only has to catch a relay trickling forever, not a slow link.
+ */
+const SHARED_QUERY_CEILING_MS = 10 * 60_000;
 
 /** A caller waiting on a batched query, with its own resolve/reject and optional signal. */
 interface PendingRequest<V> {
@@ -888,7 +893,7 @@ export class NostrBatcher {
             coalescedQuery(target, via, scopeRelays, sourceUrl, filters, opts);
         }
         if (prop === 'queryStrict') {
-          return (filters: NostrFilter[], opts?: { signal?: AbortSignal }) =>
+          return (filters: NostrFilter[], opts?: { signal?: AbortSignal; idleMs?: number }) =>
             coalescedQuery(target, via, scopeRelays, sourceUrl, filters, opts, true);
         }
         if (prop === 'req') {
@@ -912,18 +917,19 @@ export class NostrBatcher {
     scopeRelays: string[],
     sourceUrl: string | undefined,
     filters: NostrFilter[],
-    opts?: { signal?: AbortSignal },
+    opts?: { signal?: AbortSignal; idleMs?: number },
     strict = false,
   ): Promise<NostrEvent[]> {
-    const key = `${via}::${strict ? 'strict::' : ''}${coalesceKey(scopeRelays, filters)}`;
+    const idleMs = strict ? opts?.idleMs : undefined;
+    const key = `${via}::${strict ? `strict${idleMs ?? ''}::` : ''}${coalesceKey(scopeRelays, filters)}`;
     let shared = this.inflightQueries.get(key);
     if (!shared) {
       logNostrReq(scopeRelays, filters, via);
       // No caller signal, so one abort can't cancel it for others; the deadline is
       // its only signal (see SHARED_QUERY_DEADLINE_MS).
-      const deadline = AbortSignal.timeout(SHARED_QUERY_DEADLINE_MS);
+      const deadline = AbortSignal.timeout(idleMs !== undefined ? SHARED_QUERY_CEILING_MS : SHARED_QUERY_DEADLINE_MS);
       shared = (strict
-        ? queryRelayStrict({ req: target.req.bind(target) }, filters, { signal: deadline })
+        ? queryRelayStrict({ req: target.req.bind(target) }, filters, { signal: deadline, idleMs })
         : target.query(filters, { signal: deadline }))
         .then((events) => {
           this.cacheEvents(events, sourceUrl);
