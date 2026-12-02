@@ -1,10 +1,8 @@
 import {
   Check,
   ChevronLeft,
-  ChevronRight,
   Eye,
   Loader2,
-  MailPlus,
   Radio,
   ShieldCheck,
   UserRoundCheck,
@@ -18,8 +16,6 @@ import * as nip19 from "nostr-tools/nip19";
 import { ArmadaCrest, ArmadaCrestKeyframes } from "@/components/brand/ArmadaCrest";
 import { DisplayName } from "@/components/DisplayName";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
-import { ServerRail } from "@/components/layout/ServerRail";
-import { SwipeReveal } from "@/components/layout/SwipeReveal";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -28,8 +24,6 @@ import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
 import {
   useAcceptDirectInvite,
   useDeclineDirectInvite,
-  useInviteInbox,
-  type InviteInboxItem,
   type ParkedInvite,
 } from "@/concord/hooks/useDirectInvites";
 import { InviteTide } from "@/concord/components/InviteTide";
@@ -43,13 +37,11 @@ import type { InviteBundle } from "@/concord/lib/invite";
 import type { Community } from "@/concord/lib/types";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useFollowList } from "@/hooks/useFollowList";
-import { concordInviteReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { toast } from "@/hooks/useToast";
 import { FormattedMessage, t, useIntl } from "@/i18n";
-import { relativeTime, shortTimeAgo } from "@/lib/formatTime";
+import { relativeTime } from "@/lib/formatTime";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { cn } from "@/lib/utils";
-import { usePageCovered } from "@/lib/settingsOverlay";
 
 /** The seal-verified sender as a short npub, shown beside the (self-chosen) profile. */
 function senderLabel(pubkeyHex: string): string {
@@ -58,11 +50,6 @@ function senderLabel(pubkeyHex: string): string {
   } catch {
     return `${pubkeyHex.slice(0, 16)}…`;
   }
-}
-
-/** Private channels this bundle hands over, read off the bundle (no Control sweep). */
-function channelCount(invite: ParkedInvite): number {
-  return Array.isArray(invite.bundle.channels) ? invite.bundle.channels.length : 0;
 }
 
 /**
@@ -255,83 +242,6 @@ function FriendLine({ names, rest }: { names: React.ReactNode[]; rest: number })
   }
   return (
     <FormattedMessage id="invitesPage.friendsHere.three" defaultMessage="{a}, {b} and {c} are here" values={{ a, b, c }} />
-  );
-}
-
-/** One invite in the master list: which community, who sent it, and when. */
-function InviteRow({
-  item,
-  selected,
-  request = false,
-  onOpen,
-}: {
-  item: InviteInboxItem;
-  selected: boolean;
-  /** From a sender the viewer doesn't know: no trust mark, no unread emphasis. */
-  request?: boolean;
-  onOpen: (item: InviteInboxItem) => void;
-}) {
-  const { invite } = item;
-  const unread = item.unread && !request;
-  const isCatchUp = Boolean(invite.catchUp);
-  const channels = channelCount(invite);
-  const sender = useAuthor(invite.sender);
-  const senderName = getDisplayName(sender.data?.metadata, invite.sender);
-  const intl = useIntl();
-
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(item)}
-      className={cn(
-        "flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors clip-corner-lg",
-        selected ? "bg-primary/10" : "hover:bg-foreground/5",
-        unread && !selected && "bg-primary/[0.06]",
-      )}
-    >
-      <CommunityAvatar
-        name={invite.name}
-        communityId={invite.communityId}
-        icon={invite.bundle.icon}
-        held={request}
-        className="size-11 text-lg"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-1.5">
-          <span className={cn("min-w-0 truncate", unread ? "font-semibold" : "font-medium")}>
-            {invite.name}
-          </span>
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-            {shortTimeAgo(invite.receivedAt)}
-          </span>
-        </div>
-        <p
-          className={cn(
-            "mt-0.5 flex min-w-0 items-center gap-1 text-xs",
-            unread ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {!request && <ShieldCheck className="size-3 shrink-0 text-success" />}
-          <span className="truncate">
-            {isCatchUp ? (
-              <FormattedMessage id="invitesPage.row.keysBy" defaultMessage="Updated keys by {name}" values={{ name: senderName }} />
-            ) : (
-              <FormattedMessage id="invitesPage.row.invitedBy" defaultMessage="Invited by {name}" values={{ name: senderName }} />
-            )}
-          </span>
-        </p>
-        {channels > 0 && (
-          <p className="mt-0.5 truncate text-2xs leading-snug text-muted-foreground/70">
-            <FormattedMessage
-              id="invitesPage.row.channelsIncluded"
-              defaultMessage="{count, plural, one {# channel included} other {# channels included}}"
-              values={{ count: channels }}
-            />
-          </p>
-        )}
-      </div>
-      {unread && <span className="size-2 shrink-0 rounded-full bg-primary" aria-label={intl.formatMessage({ id: "invitesPage.row.unread", defaultMessage: "Unread" })} />}
-    </button>
   );
 }
 
@@ -724,7 +634,7 @@ export function InviteDetail({
  * entry and announces a Guestbook Join; Decline tombstones — except a catch-up
  * (key update for a joined community), which is only dismissed locally.
  */
-function InboxInviteDetail({
+export function InboxInviteDetail({
   invite,
   isRequest,
   onDone,
@@ -810,139 +720,3 @@ function InboxInviteDetail({
     />
   );
 }
-
-/**
- * The direct-invite inbox (CORD-05 §6): pending gift-wrapped invites as a
- * master/detail list. Opening the page marks the inbox seen; accept/decline stays
- * an explicit per-invite action.
- */
-export function InvitesPage() {
-  const { items, requests, unreadCount } = useInviteInbox();
-  const { markRead } = useReadStateActions();
-  const [selectedWrapId, setSelectedWrapId] = useState<string | undefined>(undefined);
-  // Collapsed until asked, even when there is nothing else: strangers' invites are where spam lands.
-  const [requestsOpen, setRequestsOpen] = useState(false);
-
-  const all = useMemo(() => [...items, ...requests], [items, requests]);
-  const selected = all.find((it) => it.invite.wrapId === selectedWrapId)?.invite;
-  const selectedIsRequest = requests.some((it) => it.invite.wrapId === selectedWrapId);
-
-  // Mark everything seen (one high-water mark) while on screen — not while
-  // Settings covers the page. Seeing isn't accepting.
-  const covered = usePageCovered();
-  const newest = Math.max(items[0]?.invite.receivedAt ?? 0, requests[0]?.invite.receivedAt ?? 0);
-  useEffect(() => {
-    if (!covered && newest > 0) markRead(concordInviteReadKey(), newest);
-  }, [covered, newest, markRead]);
-
-  // Drop a stale selection when its invite leaves the inbox.
-  useEffect(() => {
-    if (selectedWrapId && !all.some((it) => it.invite.wrapId === selectedWrapId)) {
-      setSelectedWrapId(undefined);
-    }
-  }, [all, selectedWrapId]);
-
-  return (
-    <SwipeReveal
-      open={!selected}
-      onReveal={() => setSelectedWrapId(undefined)}
-      onClose={() => undefined}
-      canClose={false}
-      underlay={
-        <>
-          <ServerRail />
-          <div className="flex w-80 touch:max-sidebar:flex-1 min-w-0 flex-col safe-area-top h-full">
-            <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-1.5 shrink-0 clip-panel bg-chrome">
-              <MailPlus className="size-5 text-muted-foreground shrink-0" />
-              <h1 className="font-semibold truncate leading-tight">
-                <FormattedMessage id="invitesPage.title" defaultMessage="Invites" />
-              </h1>
-              {unreadCount > 0 && (
-                <span className="ml-1 flex min-w-5 h-5 px-1.5 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold leading-none">
-                  {unreadCount}
-                </span>
-              )}
-            </header>
-            <div className="flex-1 min-h-0 overflow-y-auto px-2 py-2">
-              {all.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 px-3 py-16 text-center text-muted-foreground">
-                  <MailPlus className="size-10 opacity-40" />
-                  <p className="text-sm">
-                    <FormattedMessage
-                      id="invitesPage.empty"
-                      defaultMessage="No invites. When someone hands you the keys to an encrypted community, it’ll show up here."
-                    />
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-0.5">
-                  {items.map((item) => (
-                    <InviteRow
-                      key={item.invite.wrapId}
-                      item={item}
-                      selected={item.invite.wrapId === selectedWrapId}
-                      onOpen={(it) => setSelectedWrapId(it.invite.wrapId)}
-                    />
-                  ))}
-                  {requests.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        aria-expanded={requestsOpen}
-                        onClick={() => setRequestsOpen(!requestsOpen)}
-                        className="mt-2 flex w-full items-center gap-1.5 px-3 py-2 touch:py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
-                      >
-                        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", requestsOpen && "rotate-90")} />
-                        <FormattedMessage
-                          id="invitesPage.requests"
-                          defaultMessage="Requests ({count, number})"
-                          values={{ count: requests.length }}
-                        />
-                      </button>
-                      {requestsOpen && requests.map((item) => (
-                        <InviteRow
-                          key={item.invite.wrapId}
-                          item={item}
-                          request
-                          selected={item.invite.wrapId === selectedWrapId}
-                          onOpen={(it) => setSelectedWrapId(it.invite.wrapId)}
-                        />
-                      ))}
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </>
-      }
-    >
-      <main className="flex flex-1 min-w-0 flex-col bg-background h-full">
-        {selected ? (
-          <InboxInviteDetail
-            key={selected.wrapId}
-            invite={selected}
-            isRequest={selectedIsRequest}
-            onDone={() => setSelectedWrapId(undefined)}
-            onBack={() => setSelectedWrapId(undefined)}
-          />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-8 text-center text-muted-foreground">
-            <div className="flex flex-col items-center gap-3 max-w-sm">
-              <MailPlus className="size-12 opacity-30" />
-              <p className="text-sm">
-                {all.length === 0 ? (
-                  <FormattedMessage id="invitesPage.noPending" defaultMessage="You have no pending invites." />
-                ) : (
-                  <FormattedMessage id="invitesPage.selectInvite" defaultMessage="Select an invite to review it." />
-                )}
-              </p>
-            </div>
-          </div>
-        )}
-      </main>
-    </SwipeReveal>
-  );
-}
-
-export default InvitesPage;

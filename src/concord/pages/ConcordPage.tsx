@@ -13,7 +13,7 @@ import { ChatMessage } from "@/components/chat/ChatMessage";
 import { getQuoteReplyToId } from "@/components/chat/messageHelpers";
 import { ReplyContext } from "@/components/chat/ReplyContext";
 import { useConcordReplyParents } from "@/concord/hooks/useReplyParents";
-import { LoginArea } from "@/components/auth/LoginArea";
+import { AccountBar } from "@/components/auth/AccountBar";
 import { JoinButton } from "@/components/auth/JoinButton";
 import { MemberList } from "@/components/chat/MemberList";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
@@ -511,7 +511,7 @@ function SidebarFooter() {
       <div className="pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
         {user ? (
           <div className="sidebar:pb-2">
-            <LoginArea className="w-full flex" />
+            <AccountBar />
           </div>
         ) : (
           <div className="p-2 flex justify-center">

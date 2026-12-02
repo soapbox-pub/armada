@@ -13,7 +13,7 @@ vi.mock("@/components/chat/ProfilePreviewCard", () => ({
 vi.mock("@/components/DisplayName", () => ({ DisplayName: () => <span>name</span> }));
 vi.mock("@/concord/hooks/useGuestbook", () => ({ useGuestbook: () => ({ coalesced: new Map() }) }));
 
-import { InviteDetail } from "@/concord/pages/InvitesPage";
+import { InviteDetail } from "@/concord/components/InviteDetail";
 
 import type { InviteBundle } from "@/concord/lib/invite";
 

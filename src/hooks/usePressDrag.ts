@@ -35,8 +35,7 @@ const FLING_STOP_VELOCITY = 0.02;
 const FLING_CATCH_VELOCITY = 0.3;
 
 /**
- * Touches this hook has claimed, as a hand-panned scroll or a drag, for `useEdgeSwipe`
- * (MeshPage's rail is inside its pane).
+ * Touches this hook has claimed, as a hand-panned scroll or a drag, for `useEdgeSwipe`.
  */
 const handScrolling = new Set<number>();
 

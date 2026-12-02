@@ -30,7 +30,7 @@ import { useCommunityPreview } from "@/concord/lib/communityPreview";
 import { useIsBlocked } from "@/lib/blocklistStore";
 import { firstRailRoute, homeSkippedOf, type HomeLandingState } from "@/lib/railLayout";
 import { parseJoinLink, setPendingJoin } from "@/lib/joinLink";
-import { CONCORD2_PANES } from "@/lib/routes";
+import { CONCORD2_PANES, DM_INVITE_SEGMENT, NEARBY_ROUTE } from "@/lib/routes";
 import { lazyWithReload } from "@/lib/chunkReload";
 import { likelySignedIn } from "@/lib/likelySignedIn";
 // Not lazy: the signed-out landing rides in the entry chunk so it paints on mount.
@@ -73,11 +73,8 @@ const GroupPage = lazy(lazyWithReload(() => import("@/pages/GroupPage").then((m)
 const InboxPage = lazy(lazyWithReload(() => import("@/pages/InboxPage").then((m) => ({ default: m.InboxPage }))));
 const GiftPage = lazy(lazyWithReload(() => import("@/pages/GiftPage")));
 const InvitePage = lazy(lazyWithReload(() => import("@/concord/pages/InvitePage")));
-const InvitesPage = lazy(lazyWithReload(() => import("@/concord/pages/InvitesPage").then((m) => ({ default: m.InvitesPage }))));
 const BuzzInvitePage = lazy(lazyWithReload(() => import("@/buzz/BuzzInvitePage")));
-const MeshPage = lazy(lazyWithReload(() => import("@/pages/MeshPage")));
 const ChangelogPage = lazy(lazyWithReload(() => import("@/pages/ChangelogPage").then((m) => ({ default: m.ChangelogPage }))));
-const NotificationsPage = lazy(lazyWithReload(() => import("@/pages/NotificationsPage").then((m) => ({ default: m.NotificationsPage }))));
 const NotFound = lazy(lazyWithReload(() => import("@/pages/NotFound").then((m) => ({ default: m.NotFound }))));
 const PrivacyPolicyPage = lazy(lazyWithReload(() => import("@/pages/PrivacyPolicyPage").then((m) => ({ default: m.PrivacyPolicyPage }))));
 const ProjectsPage = lazy(lazyWithReload(() => import("@/pages/ProjectsPage").then((m) => ({ default: m.ProjectsPage }))));
@@ -109,7 +106,7 @@ function JoinRoute() {
 
 /**
  * Signed-out: render the landing here (`/` is its address). Signed-in: first
- * rail item, else mesh (where available), else DMs/Discover.
+ * rail item, else the mesh in Messages (where available), else DMs/Discover.
  */
 function HomeRedirect() {
   const { config } = useAppContext();
@@ -176,7 +173,7 @@ function HomeRedirect() {
       return <BootSplash />;
     }
     if (mesh.available) {
-      return <Navigate to="/mesh" replace />;
+      return <Navigate to={NEARBY_ROUTE} replace />;
     }
   }
 
@@ -184,9 +181,9 @@ function HomeRedirect() {
     // No community yet: mesh where available, else DMs. Don't force the landing,
     // or community-less users are re-onboarded on every relaunch.
     if (mesh.available) {
-      return <Navigate to="/mesh" replace />;
+      return <Navigate to={NEARBY_ROUTE} replace />;
     }
-    // `/dm` bounces to `/` when DMs are disabled, so avoid the loop.
+    // With DMs off, Messages would hold nothing but invites.
     return <Navigate to={config.dmsDisabled ? "/discover" : "/dm"} replace />;
   }
   return <Navigate to={firstRoute} replace state={landingState} />;
@@ -212,10 +209,12 @@ function RequireAuthOrPreview({ children }: { children: ReactNode }) {
 /**
  * With `config.dmsDisabled`, send stale DM deep links to `/`. Wraps
  * `RequireAuth` so a signed-out hit still bounces to the landing first.
+ * `allowOff` is for the Messages routes that aren't conversations; every `/dm`
+ * route uses this one wrapper so moving between them keeps the page mounted.
  */
-function RequireDms({ children }: { children: ReactNode }) {
+function RequireDms({ children, allowOff = false }: { children: ReactNode; allowOff?: boolean }) {
   const { config } = useAppContext();
-  if (config.dmsDisabled) {
+  if (config.dmsDisabled && !allowOff) {
     return <Navigate to="/" replace />;
   }
   return <RequireAuth>{children}</RequireAuth>;
@@ -249,7 +248,6 @@ function useWarmRouteChunks() {
         () => import("@/pages/GroupPage"),
         () => import("@/concord/pages/ConcordPage"),
         () => import("@/pages/DMsPage"),
-        () => import("@/pages/NotificationsPage"),
         () => import("@/pages/ServerPage"),
         () => import("@/pages/DiscoverPage"),
         // The profile overlay opens over a page, so nothing else would warm it.
@@ -376,11 +374,15 @@ function AppRoutes() {
             {/* Routes, not dialogs: they must outlive the Add dialog (see DiscordImportPage). */}
             <Route path="/create" element={<RequireAuth><CreateCommunityPage /></RequireAuth>} />
             <Route path="/import/discord" element={<RequireAuth><DiscordImportPage /></RequireAuth>} />
-            <Route path="/mesh" element={<RequireAuth><MeshPage /></RequireAuth>} />
-            {/* Received direct invites (CORD-05 §6). */}
-            <Route path="/invites" element={<RequireAuth><InvitesPage /></RequireAuth>} />
-            <Route path="/notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
-            <Route path="/dm" element={<RequireDms><DMsPage /></RequireDms>} />
+            {/* Former pages, now inside Messages (invites, mesh) and the account bar's mentions. */}
+            <Route path="/mesh" element={<Navigate to={NEARBY_ROUTE} replace />} />
+            <Route path="/invites" element={<Navigate to="/dm" replace />} />
+            <Route path="/notifications" element={<Navigate to="/" replace />} />
+            {/* Messages also lists invites and the mesh, so it stays reachable with DMs off. */}
+            <Route path="/dm" element={<RequireDms allowOff><DMsPage /></RequireDms>} />
+            <Route path={`/dm/${DM_INVITE_SEGMENT}/:wrapId`} element={<RequireDms allowOff><DMsPage pane="invite" /></RequireDms>} />
+            <Route path={NEARBY_ROUTE} element={<RequireDms allowOff><DMsPage pane="nearby" /></RequireDms>} />
+            <Route path={`${NEARBY_ROUTE}/:meshPeer`} element={<RequireDms allowOff><DMsPage pane="nearby" /></RequireDms>} />
             <Route path="/dm/:peer" element={<RequireDms><DMsPage /></RequireDms>} />
             <Route path="/dm/:peer/m/:messageId" element={<RequireDms><DMsPage /></RequireDms>} />
             {/* Must precede `/:user`, which would swallow `/dms`. */}

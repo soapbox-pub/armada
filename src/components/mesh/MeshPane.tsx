@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Bluetooth,
   BluetoothOff,
   ChevronLeft,
   Hash,
-  Loader2,
   MessageCircle,
   Power,
   Radio,
@@ -19,11 +17,7 @@ import { MeshMessage } from "@/components/chat/MeshMessage";
 import { MeshMentionAutocomplete } from "@/components/chat/MeshMentionAutocomplete";
 import { MessageTimeline } from "@/components/chat/MessageTimeline";
 import { SlashCommandAutocomplete } from "@/components/chat/SlashCommandAutocomplete";
-import { LoginArea } from "@/components/auth/LoginArea";
-import { ChannelSidebarView } from "@/components/layout/ChannelSidebarView";
 import { PaneResizeHandle } from "@/components/layout/PaneResizeHandle";
-import { ServerRail } from "@/components/layout/ServerRail";
-import { SwipeReveal } from "@/components/layout/SwipeReveal";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOverlayBack } from "@/hooks/useAndroidBack";
@@ -31,7 +25,6 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useInsertText } from "@/hooks/useInsertText";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMeshTransport } from "@/hooks/useMeshTransport";
 import { toast } from "@/hooks/useToast";
 import { meshIdentity, meshMentionToken, type MeshIdentity } from "@/lib/meshIdentity";
@@ -52,6 +45,7 @@ import type { MeshPeer } from "@/lib/bluetoothMesh";
 const m = defineMessages({
   nearbyMesh: { id: "meshPage.nearbyMesh", defaultMessage: "nearby mesh" },
   turnOn: { id: "meshPage.turnOn", defaultMessage: "Turn on mesh chat" },
+  turnOff: { id: "meshPage.turnOff", defaultMessage: "Turn off mesh chat" },
   noDevices: {
     id: "meshPage.noDevices",
     defaultMessage: "No nearby devices yet. Armada or bitchat devices in Bluetooth range appear here.",
@@ -70,24 +64,30 @@ function NearbyHeading({ count }: { count: number }) {
   );
 }
 
-/** What the chat pane shows; `null` is the nothing-selected landing state. */
-type MeshView =
+/** What the mesh pane shows: the broadcast room, or a DM with one peer. */
+export type MeshView =
   | { type: "broadcast" }
-  | { type: "dm"; peerID: string }
-  | null;
+  | { type: "dm"; peerID: string };
 
 /**
- * Bluetooth mesh chat with nearby bitchat-compatible devices, shaped like a
- * "Mesh" server: a `# nearby mesh` broadcast channel and a Members roster whose
- * rows open native Noise XX DMs.
+ * Bluetooth mesh chat with nearby bitchat-compatible devices, in the Messages
+ * pane: the `# nearby mesh` broadcast (with a Nearby roster beside it whose rows
+ * open native Noise XX DMs), or one of those DMs.
  */
-export function MeshPage() {
+export function MeshPane({
+  view,
+  onOpen,
+  onBack,
+}: {
+  view: MeshView;
+  onOpen: (view: MeshView) => void;
+  /** The mobile back arrow, to the Messages list. */
+  onBack: () => void;
+}) {
   const intl = useIntl();
-  const { user } = useCurrentUser();
   const { config } = useAppContext();
   const isTouch = useIsTouch();
   const { transport, mesh, send, sendPrivate } = useMeshTransport();
-  const [view, setView] = useState<MeshView>(null);
   const [draft, setDraft] = useState("");
   // Nearby-members panel beside the broadcast room (like Concord's member pane).
   const [membersVisible, setMembersVisible] = useState(false);
@@ -98,29 +98,24 @@ export function MeshPage() {
     setMembersOpen(false);
     setMembersVisible(false);
     return true;
-  }, membersOpen && view?.type === "broadcast" && !isDesktop);
+  }, membersOpen && view.type === "broadcast" && !isDesktop);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { insertAtCursor } = useInsertText(textareaRef, draft, setDraft);
 
-  // A peer that left range shouldn't leave the DM pane pointing at it.
-  useEffect(() => {
-    if (view?.type === "dm" && !mesh.peers.some((p) => p.peerID === view.peerID)) {
-      setView(null);
-    }
-  }, [view, mesh.peers]);
-
-  const selectedPeer = view?.type === "dm"
+  // A peer out of range keeps its history here; only sending needs it present.
+  const selectedPeer = view.type === "dm"
     ? mesh.peers.find((peer) => peer.peerID === view.peerID) ?? null
     : null;
+  const dmPeerID = view.type === "dm" ? view.peerID : null;
 
   const directTransport = useMemo<ChatTransport>(
     () => ({
-      messages: selectedPeer ? mesh.directMessages[selectedPeer.peerID] ?? [] : [],
+      messages: dmPeerID ? mesh.directMessages[dmPeerID] ?? [] : [],
       isLoading: transport.isLoading,
       canWrite: mesh.started && !!selectedPeer,
       canModerate: false,
     }),
-    [mesh.directMessages, mesh.started, selectedPeer, transport.isLoading],
+    [mesh.directMessages, mesh.started, dmPeerID, selectedPeer, transport.isLoading],
   );
 
   // Mesh author (peer id) → identity: reserved self color, announced nickname,
@@ -153,16 +148,12 @@ export function MeshPage() {
     [resolveIdentity, insertAtCursor, draft],
   );
 
-  const openDM = useCallback((peerID: string) => setView({ type: "dm", peerID }), []);
+  const openDM = useCallback((peerID: string) => onOpen({ type: "dm", peerID }), [onOpen]);
 
-  if (!user) {
-    return <Navigate to="/" replace />;
-  }
-
-  const activeTransport = view?.type === "dm" ? directTransport : transport;
+  const activeTransport = view.type === "dm" ? directTransport : transport;
 
   const sendText = async (content: string) => {
-    if (!content || !mesh.started || !view) return;
+    if (!content || !mesh.started) return;
     if (view.type === "dm") {
       if (!selectedPeer) throw new Error("Peer unavailable");
       await sendPrivate(selectedPeer, content);
@@ -212,7 +203,7 @@ export function MeshPage() {
 
   const onSend = async () => {
     const content = draft.trim();
-    if (!content || !mesh.started || !view) return;
+    if (!content || !mesh.started) return;
 
     // A bare command word is handled too ("/me" alone → error, not a literal send).
     if (content.startsWith("/")) {
@@ -233,299 +224,160 @@ export function MeshPage() {
     }
   };
 
-  return (
-    <SwipeReveal
-      open={view === null}
-      onReveal={() => setView(null)}
-      onClose={() => setView((v) => v ?? { type: "broadcast" })}
-      underlay={
-        <>
-          <ServerRail onNavigate={() => setView(null)} />
-          <MeshSidebar
-            view={view}
-            available={mesh.available}
-            enabled={mesh.enabled}
-            started={mesh.started}
-            error={mesh.error}
-            peers={mesh.peers}
-            peerCount={mesh.peers.length}
-            onRetry={() => void mesh.start()}
-            onSetEnabled={(enabled) => mesh.setEnabled(enabled)}
-            onOpenBroadcast={() => setView({ type: "broadcast" })}
-            onOpenDM={(peerID) => setView({ type: "dm", peerID })}
-            className="touch:max-sidebar:flex-1"
-          />
-        </>
-      }
-    >
+  if (!mesh.available || !mesh.enabled) {
+    return (
       <main className="flex flex-col flex-1 min-w-0 safe-area-top bg-background h-full">
-        {!mesh.available ? (
-          <UnavailableState />
-        ) : !mesh.enabled ? (
-          <DisabledState onEnable={() => mesh.setEnabled(true)} />
-        ) : !view ? (
-          <SelectState started={mesh.started} />
-        ) : (
-          <>
-            <ChatHeader
-              view={view}
-              peer={selectedPeer}
-              started={mesh.started}
-              incognito={mesh.incognito}
-              onToggleIncognito={() => mesh.setIncognito(!mesh.incognito)}
-              onBack={() => setView(null)}
-              peerCount={mesh.peers.length}
-              membersVisible={membersVisible}
-              membersOpen={membersOpen}
-              onToggleMembers={() => {
-                setMembersVisible((v) => !v);
-                setMembersOpen((v) => !v);
-              }}
-            />
-
-            <div className="relative flex flex-1 min-h-0">
-              <div className="flex-1 min-w-0 flex flex-col">
-                <MessageTimeline
-                  // Remount per conversation to reset the "had messages" skeleton guard.
-                  key={view.type === "dm" ? `dm:${view.peerID}` : "broadcast"}
-                  transport={activeTransport}
-                  className="flex-1 min-h-0"
-                  emptyState={view.type === "dm" ? <EmptyDM peer={selectedPeer} /> : <EmptyBroadcast />}
-                  renderMessage={(msg, continuation) => (
-                    <MeshMessage
-                      key={msg.id}
-                      event={msg}
-                      identity={resolveIdentity(msg.pubkey)}
-                      peers={mesh.peers}
-                      myPeerID={mesh.myPeerID}
-                      continuation={continuation}
-                      onMessage={
-                        view.type === "dm" && view.peerID === msg.pubkey ? undefined : openDM
-                      }
-                      onMention={mentionPeer}
-                    />
-                  )}
-                />
-
-                <div className="relative px-3 pb-safe pt-1 shrink-0">
-                  <MeshMentionAutocomplete
-                    textareaRef={textareaRef}
-                    content={draft}
-                    peers={mesh.peers}
-                    onInsertMention={insertAtCursor}
-                  />
-                  <SlashCommandAutocomplete
-                    textareaRef={textareaRef}
-                    content={draft}
-                    canModerate={false}
-                    commandFilter={isMeshSlashCommand}
-                    onInsertCommand={insertAtCursor}
-                    onRunCommand={runCommandFromMenu}
-                  />
-                  <div className="flex items-end gap-2 rounded-2xl bg-secondary/40 px-3 py-1.5">
-                    <textarea
-                      ref={textareaRef}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        // With send-on-Enter off, Ctrl/Cmd+Enter sends.
-                        const sendKey = sendsOnEnter(config.sendOnEnter, isTouch)
-                          ? e.key === "Enter" && !e.shiftKey
-                          : e.key === "Enter" && (e.ctrlKey || e.metaKey);
-                        if (sendKey) {
-                          e.preventDefault();
-                          void onSend();
-                        }
-                      }}
-                      rows={1}
-                      placeholder={composerPlaceholder(intl, view, mesh.started, selectedPeer)}
-                      disabled={!mesh.started || (view.type === "dm" && !selectedPeer)}
-                      className="block w-full resize-none bg-transparent border-0 outline-none px-1 py-2 leading-5 text-base md:text-sm placeholder:text-muted-foreground disabled:opacity-50 max-h-40 overflow-y-auto"
-                    />
-                    <Button
-                      size="icon"
-                      aria-label={intl.formatMessage(common.send)}
-                      disabled={!mesh.started || !draft.trim() || (view.type === "dm" && !selectedPeer)}
-                      onClick={() => void onSend()}
-                      className="size-8 shrink-0"
-                    >
-                      <Send className="size-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              {view.type === "broadcast" && (
-                <MeshMemberPanel
-                  peers={mesh.peers}
-                  activePeerID={null}
-                  visible={membersVisible}
-                  open={membersOpen}
-                  available={mesh.available}
-                  started={mesh.started}
-                  onOpenDM={(peerID) => {
-                    setMembersOpen(false);
-                    openDM(peerID);
-                  }}
-                  onClose={() => {
-                    setMembersOpen(false);
-                    setMembersVisible(false);
-                  }}
-                />
-              )}
-            </div>
-          </>
-        )}
+        <header className="relative h-12 mx-gutter mt-2 px-2 touch:px-1 flex items-center shrink-0 sidebar:hidden">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
+            className="size-8 touch:size-11 shrink-0"
+            onClick={onBack}
+          >
+            <ChevronLeft className="size-5" />
+          </Button>
+        </header>
+        {!mesh.available ? <UnavailableState /> : <DisabledState onEnable={() => mesh.setEnabled(true)} />}
       </main>
-    </SwipeReveal>
-  );
-}
+    );
+  }
 
-/** The mesh "server" sidebar, on the shared {@link ChannelSidebarView}. */
-function MeshSidebar({
-  view,
-  available,
-  enabled,
-  started,
-  error,
-  peers,
-  peerCount,
-  onRetry,
-  onSetEnabled,
-  onOpenBroadcast,
-  onOpenDM,
-  className,
-}: {
-  view: MeshView;
-  available: boolean;
-  enabled: boolean;
-  started: boolean;
-  error: string | null;
-  peers: MeshPeer[];
-  peerCount: number;
-  onRetry: () => void;
-  onSetEnabled: (enabled: boolean) => void;
-  onOpenBroadcast: () => void;
-  onOpenDM: (peerID: string) => void;
-  className?: string;
-}) {
-  const intl = useIntl();
   return (
-    <ChannelSidebarView
-      className={className}
-      title={intl.formatMessage({ id: "meshPage.title", defaultMessage: "Mesh" })}
-      addChannelDisabled
-      footer={
-        <div className="pb-safe shrink-0 space-y-2">
-          {available && (
-            enabled ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full clip-corner-lg justify-start text-muted-foreground hover:text-destructive"
-                onClick={() => onSetEnabled(false)}
-              >
-                <Power className="size-4" />
-                <FormattedMessage id="meshPage.turnOff" defaultMessage="Turn off mesh chat" />
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                className="w-full clip-corner-lg"
-                onClick={() => onSetEnabled(true)}
-              >
-                <Bluetooth className="size-4" />
-                <FormattedMessage {...m.turnOn} />
-              </Button>
-            )
-          )}
-          <LoginArea className="w-full flex" />
-        </div>
-      }
-    >
-      <ChannelRow
-        icon={<Hash className="size-4 shrink-0" />}
-        label={intl.formatMessage(m.nearbyMesh)}
-        active={view?.type === "broadcast"}
-        onClick={onOpenBroadcast}
-        trailing={
-          <span className="flex items-center gap-0.5 text-xs">
-            <Users className="size-3.5" />
-            {peerCount}
-          </span>
-        }
+    <main className="flex flex-col flex-1 min-w-0 safe-area-top bg-background h-full">
+      <ChatHeader
+        view={view}
+        peer={selectedPeer}
+        started={mesh.started}
+        incognito={mesh.incognito}
+        onToggleIncognito={() => mesh.setIncognito(!mesh.incognito)}
+        onTurnOff={() => mesh.setEnabled(false)}
+        onBack={onBack}
+        peerCount={mesh.peers.length}
+        membersVisible={membersVisible}
+        membersOpen={membersOpen}
+        onToggleMembers={() => {
+          setMembersVisible((v) => !v);
+          setMembersOpen((v) => !v);
+        }}
       />
-
-      {enabled && error && (
-        <div className="px-4 py-2 text-xs text-destructive">
-          {error}{" "}
-          <button className="underline" onClick={onRetry}>
+      {mesh.error && (
+        <p className="mx-gutter mt-2 px-2 text-xs text-destructive">
+          {mesh.error}{" "}
+          <button type="button" className="underline" onClick={() => void mesh.start()}>
             <FormattedMessage {...common.retry} />
           </button>
-        </div>
-      )}
-
-      <h3 className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        <NearbyHeading count={peers.length} />
-      </h3>
-      {peers.length === 0 ? (
-        <p className="px-4 py-1 text-xs text-muted-foreground/70">
-          {available
-            ? enabled
-              ? started
-                ? <FormattedMessage {...m.noDevices} />
-                : <FormattedMessage {...m.starting} />
-              : (
-                <FormattedMessage
-                  id="meshPage.offHint"
-                  defaultMessage="Mesh chat is off. Turn it on to find nearby devices."
-                />
-              )
-            : <FormattedMessage {...m.androidOnly} />}
         </p>
-      ) : (
-        peers.map((peer) => (
-          <MemberRow
-            key={peer.peerID}
-            peer={peer}
-            active={view?.type === "dm" && view.peerID === peer.peerID}
-            onClick={() => onOpenDM(peer.peerID)}
-          />
-        ))
       )}
-    </ChannelSidebarView>
+
+      <div className="relative flex flex-1 min-h-0">
+        <div className="flex-1 min-w-0 flex flex-col">
+          <MessageTimeline
+            // Remount per conversation to reset the "had messages" skeleton guard.
+            key={view.type === "dm" ? `dm:${view.peerID}` : "broadcast"}
+            transport={activeTransport}
+            className="flex-1 min-h-0"
+            emptyState={view.type === "dm" ? <EmptyDM peer={selectedPeer} /> : <EmptyBroadcast />}
+            renderMessage={(msg, continuation) => (
+              <MeshMessage
+                key={msg.id}
+                event={msg}
+                identity={resolveIdentity(msg.pubkey)}
+                peers={mesh.peers}
+                myPeerID={mesh.myPeerID}
+                continuation={continuation}
+                onMessage={
+                  view.type === "dm" && view.peerID === msg.pubkey ? undefined : openDM
+                }
+                onMention={mentionPeer}
+              />
+            )}
+          />
+
+          <div className="relative px-3 pb-safe pt-1 shrink-0">
+            <MeshMentionAutocomplete
+              textareaRef={textareaRef}
+              content={draft}
+              peers={mesh.peers}
+              onInsertMention={insertAtCursor}
+            />
+            <SlashCommandAutocomplete
+              textareaRef={textareaRef}
+              content={draft}
+              canModerate={false}
+              commandFilter={isMeshSlashCommand}
+              onInsertCommand={insertAtCursor}
+              onRunCommand={runCommandFromMenu}
+            />
+            <div className="flex items-end gap-2 rounded-2xl bg-secondary/40 px-3 py-1.5">
+              <textarea
+                ref={textareaRef}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  // With send-on-Enter off, Ctrl/Cmd+Enter sends.
+                  const sendKey = sendsOnEnter(config.sendOnEnter, isTouch)
+                    ? e.key === "Enter" && !e.shiftKey
+                    : e.key === "Enter" && (e.ctrlKey || e.metaKey);
+                  if (sendKey) {
+                    e.preventDefault();
+                    void onSend();
+                  }
+                }}
+                rows={1}
+                placeholder={composerPlaceholder(intl, view, mesh.started, selectedPeer)}
+                disabled={!mesh.started || (view.type === "dm" && !selectedPeer)}
+                className="block w-full resize-none bg-transparent border-0 outline-none px-1 py-2 leading-5 text-base md:text-sm placeholder:text-muted-foreground disabled:opacity-50 max-h-40 overflow-y-auto"
+              />
+              <Button
+                size="icon"
+                aria-label={intl.formatMessage(common.send)}
+                disabled={!mesh.started || !draft.trim() || (view.type === "dm" && !selectedPeer)}
+                onClick={() => void onSend()}
+                className="size-8 shrink-0"
+              >
+                <Send className="size-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {view.type === "broadcast" && (
+          <MeshMemberPanel
+            peers={mesh.peers}
+            activePeerID={null}
+            visible={membersVisible}
+            open={membersOpen}
+            available={mesh.available}
+            started={mesh.started}
+            onOpenDM={(peerID) => {
+              setMembersOpen(false);
+              openDM(peerID);
+            }}
+            onClose={() => {
+              setMembersOpen(false);
+              setMembersVisible(false);
+            }}
+          />
+        )}
+      </div>
+    </main>
   );
 }
 
-function ChannelRow({
-  icon,
-  label,
-  active,
-  onClick,
-  trailing,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  active?: boolean;
-  onClick: () => void;
-  trailing?: React.ReactNode;
-}) {
+/** A peer's mesh identity as a small round monogram in its color. */
+export function MeshPeerAvatar({ peerID, nickname, className }: { peerID: string; nickname?: string; className?: string }) {
+  const identity = meshIdentity(peerID, nickname);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "w-full flex items-center gap-2 px-2 py-1.5 text-sm transition-colors text-left",
-        !active && "text-muted-foreground hover:text-foreground hover:bg-foreground/5 clip-corner-lg",
-        active && "clip-corner-lg bg-primary text-primary-foreground font-medium",
-      )}
+    <span
+      className={cn("shrink-0 rounded-full flex items-center justify-center font-semibold", className)}
+      style={{ backgroundColor: `${identity.color}33`, color: identity.color }}
     >
-      {icon}
-      <span className="truncate flex-1">{label}</span>
-      {trailing}
-    </button>
+      {identity.name.slice(0, 1).toUpperCase() || "?"}
+    </span>
   );
 }
+
 
 function MemberRow({
   peer,
@@ -565,17 +417,19 @@ function ChatHeader({
   started,
   incognito,
   onToggleIncognito,
+  onTurnOff,
   onBack,
   peerCount,
   membersVisible,
   membersOpen,
   onToggleMembers,
 }: {
-  view: NonNullable<MeshView>;
+  view: MeshView;
   peer: MeshPeer | null;
   started: boolean;
   incognito: boolean;
   onToggleIncognito: () => void;
+  onTurnOff: () => void;
   onBack: () => void;
   peerCount: number;
   membersVisible: boolean;
@@ -584,7 +438,7 @@ function ChatHeader({
 }) {
   const intl = useIntl();
   const isDm = view.type === "dm";
-  const dmIdentity = isDm && peer ? meshIdentity(peer.peerID, peer.nickname) : null;
+  const dmIdentity = isDm ? meshIdentity(view.peerID, peer?.nickname) : null;
   const title = isDm
     ? dmIdentity?.name ?? intl.formatMessage({ id: "meshPage.dmTitle", defaultMessage: "Mesh DM" })
     : intl.formatMessage(m.nearbyMesh);
@@ -595,7 +449,7 @@ function ChatHeader({
       <Button
         variant="ghost"
         size="icon"
-        aria-label={intl.formatMessage({ id: "meshPage.backToMesh", defaultMessage: "Back to mesh" })}
+        aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
         className="size-8 touch:size-11 shrink-0 sidebar:hidden"
         onClick={onBack}
       >
@@ -679,6 +533,22 @@ function ChatHeader({
       ) : (
         <BluetoothOff className="size-4 text-muted-foreground shrink-0" />
       )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={intl.formatMessage(m.turnOff)}
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
+            onClick={onTurnOff}
+          >
+            <Power className="size-4" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          <FormattedMessage {...m.turnOff} />
+        </TooltipContent>
+      </Tooltip>
     </header>
   );
 }
@@ -764,29 +634,6 @@ function MeshMemberPanel({
   );
 }
 
-function SelectState({ started }: { started: boolean }) {
-  return (
-    <div className="flex flex-1 items-center justify-center text-muted-foreground p-8 text-center">
-      <div className="flex flex-col items-center gap-3 max-w-sm">
-        {started ? (
-          <Radio className="size-12 opacity-30" />
-        ) : (
-          <Loader2 className="size-10 animate-spin opacity-40" />
-        )}
-        <p className="text-sm">
-          {started ? (
-            <FormattedMessage
-              id="meshPage.selectHint"
-              defaultMessage="Open #nearby mesh, or pick a participant to start a DM"
-            />
-          ) : (
-            <FormattedMessage {...m.starting} />
-          )}
-        </p>
-      </div>
-    </div>
-  );
-}
 
 function UnavailableState() {
   return (
@@ -873,7 +720,7 @@ function EmptyDM({ peer }: { peer: MeshPeer | null }) {
   );
 }
 
-function composerPlaceholder(intl: IntlShape, view: NonNullable<MeshView>, started: boolean, peer: MeshPeer | null) {
+function composerPlaceholder(intl: IntlShape, view: MeshView, started: boolean, peer: MeshPeer | null) {
   if (!started) return intl.formatMessage({ id: "meshPage.composer.starting", defaultMessage: "Starting mesh…" });
   if (view.type === "dm") {
     return peer
@@ -883,4 +730,3 @@ function composerPlaceholder(intl: IntlShape, view: NonNullable<MeshView>, start
   return intl.formatMessage({ id: "meshPage.composer.broadcast", defaultMessage: "Message nearby devices…" });
 }
 
-export default MeshPage;

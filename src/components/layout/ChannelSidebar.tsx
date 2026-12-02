@@ -9,7 +9,7 @@ import { useBuzzHiddenDms } from "@/buzz/useBuzzDms";
 import { CreateGroupDialog } from "@/components/dialogs/CreateGroupDialog";
 import { ServerProfileDialog } from "@/components/dialogs/ServerProfileDialog";
 import { JoinButton } from "@/components/auth/JoinButton";
-import { LoginArea } from "@/components/auth/LoginArea";
+import { AccountBar } from "@/components/auth/AccountBar";
 import { VoiceParticipantList } from "@/components/VoicePresence";
 import { ChannelSidebarView } from "@/components/layout/ChannelSidebarView";
 import { Button } from "@/components/ui/button";
@@ -535,7 +535,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
           <div className="pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
             {user ? (
               <div className="sidebar:pb-2">
-                <LoginArea className="w-full flex" />
+                <AccountBar />
               </div>
             ) : (
               <div className="p-2 flex justify-center">

@@ -15,6 +15,7 @@ import { sweepControl } from "@/concord/lib/planeSync";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toast } from "@/hooks/useToast";
 import { t } from "@/i18n";
+import { inviteRoute } from "@/lib/routes";
 
 /**
  * How long a staff-sent catch-up the fold refuses is treated as fold lag: the key
@@ -26,7 +27,7 @@ const CATCH_UP_RESWEEP_MS = 4_000;
 
 /**
  * Passive notifier for direct Concord invites (CORD-05 §6): a toast pointing
- * to `/invites`, where joining is decided. Exception: a catch-up (a private
+ * to the invite in Messages, where joining is decided. Exception: a catch-up (a private
  * channel key for an existing community, vended by a role grant) that the
  * fold confirms (`judgeCatchUp`) is APPLIED here — the Grant was the consent.
  * Never fetches the sender's profile before the user decides.
@@ -46,7 +47,8 @@ export function DirectInviteNotifier() {
     announced.current.add(wrapId);
   }, []);
 
-  const onInbox = pathname === "/invites";
+  // Messages lists invites itself, so it needs no toast.
+  const onInbox = pathname === "/dm" || pathname.startsWith(inviteRoute(""));
 
   useEffect(() => {
     if (onInbox) {
@@ -76,7 +78,7 @@ export function DirectInviteNotifier() {
       description: fresh.length > 1 ? undefined : newest.name,
       action: (
         <ToastAction altText={t({ id: "directInviteNotifier.viewInvites", defaultMessage: "View invites" })} asChild>
-          <Link to="/invites">{t({ id: "directInviteNotifier.view", defaultMessage: "View" })}</Link>
+          <Link to={fresh.length > 1 ? "/dm" : inviteRoute(newest.wrapId)}>{t({ id: "directInviteNotifier.view", defaultMessage: "View" })}</Link>
         </ToastAction>
       ),
     });

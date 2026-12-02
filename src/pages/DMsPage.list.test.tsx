@@ -84,7 +84,7 @@ vi.mock("@/hooks/useDm17", () => ({
   useDm17HistoryIncomplete: () => false,
   useDm17Support: () => true,
 }));
-vi.mock("@/components/auth/LoginArea", () => ({ LoginArea: () => null }));
+vi.mock("@/components/auth/AccountBar", () => ({ AccountBar: () => null }));
 vi.mock("@/components/DisplayName", () => ({
   DisplayName: ({ name }: { name?: string }) => <span>{name}</span>,
 }));

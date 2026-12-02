@@ -75,6 +75,25 @@ export interface DmRoute {
 
 export type ChatRoute = Nip29Route | Concord2Route | DmRoute;
 
+/**
+ * Messages also lists what isn't a conversation: Concord direct invites and the
+ * Bluetooth mesh. Their `/dm/` segments are words no conversation key can spell
+ * (a key segment is an npub), so they never shadow a peer.
+ */
+export const DM_INVITE_SEGMENT = "invite";
+export const DM_NEARBY_SEGMENT = "nearby";
+export const NEARBY_ROUTE = `/dm/${DM_NEARBY_SEGMENT}`;
+
+/** A received direct invite (CORD-05 §6), opened in the Messages pane. */
+export function inviteRoute(wrapId: string): string {
+  return `/dm/${DM_INVITE_SEGMENT}/${encodeURIComponent(wrapId)}`;
+}
+
+/** The mesh broadcast, or a mesh DM with one nearby peer. */
+export function nearbyRoute(meshPeer?: string): string {
+  return meshPeer ? `${NEARBY_ROUTE}/${encodeURIComponent(meshPeer)}` : NEARBY_ROUTE;
+}
+
 function isConcordPane(value: string): value is Concord2Pane {
   return (CONCORD2_PANES as readonly string[]).includes(value);
 }
@@ -212,6 +231,8 @@ export function parseChatRoute(pathname: string): ChatRoute | null {
     case "dm":
     case "dms": {
       if (seg.length === 1) return { kind: "dm" };
+      // An invite or the mesh: the Messages list, but no conversation.
+      if (seg[1] === DM_INVITE_SEGMENT || seg[1] === DM_NEARBY_SEGMENT) return { kind: "dm" };
       const peer = seg[1]
         .split(DM_PEER_SEP)
         .map(decodeURIComponent)

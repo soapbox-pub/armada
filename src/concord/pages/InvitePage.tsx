@@ -17,7 +17,7 @@ import { CommunityBlocked } from "@/concord/components/CommunityBlocked";
 import { INVITE_PREVIEW_PARAM } from "@/concord/lib/inviteDiscovery";
 import { useCommunity, useIsPreviewOnly } from "@/concord/hooks/useCommunityList";
 import { startCommunityPreview } from "@/concord/lib/communityPreview";
-import { InviteDetail } from "@/concord/pages/InvitesPage";
+import { InviteDetail } from "@/concord/components/InviteDetail";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toast } from "@/hooks/useToast";
 import { InviteError, parseInviteRoute } from "@/concord/lib/invite";
