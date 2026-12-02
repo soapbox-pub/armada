@@ -28,6 +28,14 @@ export interface BannedHiddenTimelineEntry {
   authors: number;
 }
 
+/** Members who joined a Concord Community (from its Guestbook), oldest first. */
+export interface MemberJoinedTimelineEntry {
+  type: "member-joined";
+  id: string;
+  createdAt: number;
+  members: string[];
+}
+
 /**
  * Broader than `ChatTransport`: Git events keep their own Nostr identity, and a
  * DM timer change is conversation state rather than a message.
@@ -36,10 +44,11 @@ export type ChannelTimelineEntry =
   | { type: "chat"; id: string; createdAt: number; message: ChatMsg }
   | GitChannelTimelineEntry
   | DmTimerTimelineEntry
-  | BannedHiddenTimelineEntry;
+  | BannedHiddenTimelineEntry
+  | MemberJoinedTimelineEntry;
 
 export function isGitTimelineEntry(entry: ChannelTimelineEntry): entry is GitChannelTimelineEntry {
-  return entry.type !== "chat" && entry.type !== "dm-timer" && entry.type !== "banned-hidden";
+  return entry.type !== "chat" && entry.type !== "dm-timer" && entry.type !== "banned-hidden" && entry.type !== "member-joined";
 }
 
 export function gitActivityEntry(activity: GitTimelineActivity): GitChannelTimelineEntry {
@@ -62,6 +71,9 @@ export function timelineEntryAuthor(entry: ChannelTimelineEntry): string | undef
     case "banned-hidden":
       // Deliberately unattributed: the placeholder names nobody.
       return undefined;
+    case "member-joined":
+      // A folded run names several members; muting one doesn't hide the others.
+      return entry.members.length === 1 ? entry.members[0] : undefined;
     case "git-ticket-opened":
       return entry.activity.ticket.author;
     case "git-comment":
