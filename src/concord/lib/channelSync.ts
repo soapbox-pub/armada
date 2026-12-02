@@ -676,7 +676,7 @@ export async function syncChannelRound(
         if (signal.aborted) return undefined;
         pageNewRows = rows.length - held.length;
       }
-      const stored = await writeRumors(community.idHex, opened, { ring: !ring });
+      const stored = await writeRumors(community.idHex, opened, { ring: !ring, holdSeals: !budget.background });
       if (stored) {
         ring?.ring();
         // Only wraps that OPENED: a failed one may be readable with a later key.

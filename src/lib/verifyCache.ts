@@ -96,7 +96,8 @@ const hashed = new BoundedMap<string, Hashed>({
   name: "verify:hashed",
   max: 16_384,
   maxSize: 16 * 1024 * 1024,
-  sizeOf: (h) => h.content.length,
+  // The content, plus what every entry carries beside it (pubkey, tags, the object).
+  sizeOf: (h) => 200 + h.content.length + h.tags.reduce((n, t) => n + 32 + t.reduce((m, v) => m + v.length, 0), 0),
 });
 /** Max unbroken hashing in {@link verifyEventsOnce} before yielding. */
 const HASH_SLICE_MS = 8;

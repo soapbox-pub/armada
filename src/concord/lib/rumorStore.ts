@@ -969,14 +969,16 @@ export async function queryRekeyRounds(
 /** Rumor kinds a Pin can prove. */
 const PIN_PROVABLE_KINDS: ReadonlySet<number> = new Set([KIND_MESSAGE, KIND_COMMENT, KIND_EDIT]);
 
-/** The seals of messages this session opened, newest last. */
-const recentChatSeals = new Map<string, NostrEvent>();
-const MAX_RECENT_CHAT_SEALS = 4_000;
+/** The seals of messages this session opened, newest last; a seal's content is its message's size. */
+const recentChatSeals = new BoundedMap<string, NostrEvent>({
+  name: "recentChatSeals",
+  max: 4_000,
+  maxSize: 4_000_000,
+  sizeOf: (seal) => 400 + seal.content.length,
+});
 
 function holdChatSeal(key: string, seal: NostrEvent): void {
-  recentChatSeals.delete(key);
   recentChatSeals.set(key, seal);
-  if (recentChatSeals.size > MAX_RECENT_CHAT_SEALS) recentChatSeals.delete(recentChatSeals.keys().next().value as string);
 }
 
 /** KV prefix of stored seals; chat ones written before they were session-only are cleared by schema v8. */
@@ -1039,6 +1041,7 @@ function writeStored(
   opened: OpenedEvent[],
   plane?: Plane,
   snapshot = true,
+  holdSeals = true,
 ): Promise<boolean> {
   if (opened.length === 0 || !communityIdHex) return Promise.resolve(true);
   // Chat leaves the plane memos standing, but a delete can reach any of its author's kinds (NIP-09).
@@ -1051,7 +1054,7 @@ function writeStored(
     writes.push(s.event(openedToStored(o)));
     // A removed rumor is refused by the store, but its seal is a KV value it never sees.
     if (o.seal && o.sealKind !== KIND_SEAL_PLAINTEXT && PIN_PROVABLE_KINDS.has(o.kind) && !isRemovedMessageId(o.rumorId)) {
-      holdChatSeal(sealKey(communityIdHex, o.rumorId), o.seal);
+      if (holdSeals) holdChatSeal(sealKey(communityIdHex, o.rumorId), o.seal);
       continue;
     }
     if (o.seal && o.sealKind === KIND_SEAL_PLAINTEXT && !isRemovedMessageId(o.rumorId)) {
@@ -1194,9 +1197,16 @@ export function writeRumors(
   {
     ring = true,
     local = false,
+    holdSeals = true,
   }: {
     /** `false` leaves announcing the write to the caller (a throttled backfill). */
     ring?: boolean;
+    /**
+     * `false` for history read in the background: a Pin of a message nobody has seen
+     * this session fetches its wrap again, and holding thousands of its seals would
+     * evict those of the messages on screen.
+     */
+    holdSeals?: boolean;
     /**
      * Our own send, stored before any relay has it. Every other write was READ
      * from a relay, which is proof the rumor landed (see `outgoing.ts`).
@@ -1216,7 +1226,7 @@ export function writeRumors(
   const channels = new Set(chat.map((o) => o.channelIdHex).filter(Boolean));
   notePresence(communityIdHex, chat);
   const announced = announceFreshChat(chat);
-  return writeStored(communityIdHex, chat).then((stored) => {
+  return writeStored(communityIdHex, chat, undefined, true, holdSeals).then((stored) => {
     // Before the ring: the read it prompts finds them stored (or, failed, not at all).
     settlePendingChat(announced);
     if (ring && stored && channels.size > 0) emitWireScopes([...channels].map((id) => `c2:${id}`));

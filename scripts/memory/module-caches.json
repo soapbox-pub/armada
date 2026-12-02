@@ -184,7 +184,6 @@
   "src/concord/lib/rumorStore.ts#MEMO_PLANES": "unreviewed",
   "src/concord/lib/rumorStore.ts#pendingChat": "unreviewed",
   "src/concord/lib/rumorStore.ts#PIN_PROVABLE_KINDS": "unreviewed",
-  "src/concord/lib/rumorStore.ts#recentChatSeals": "unreviewed",
   "src/concord/lib/rumorStore.ts#sealsWritten": "unreviewed",
   "src/concord/lib/rumorStore.ts#snapshotSets": "unreviewed",
   "src/concord/lib/rumorStore.ts#snapshotSetsReady": "unreviewed",
