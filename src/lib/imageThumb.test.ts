@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const native = vi.hoisted(() => ({ can: false, fetch: vi.fn(async (_url: string): Promise<Blob | null> => null) }));
 vi.mock("@/lib/nativeImageFetch", () => ({ canFetchNativeImages: () => native.can, fetchNativeImage: native.fetch }));
 
+import { resetCanvasProbe } from "./canvasProbe";
 import { acquireThumb, AnimatedThumb, clearThumbs, posterFrame, releaseThumb, sniffImageType, thumbBucket, thumbsSupported } from "./imageThumb";
 
 describe("imageThumb", () => {
@@ -180,5 +181,45 @@ describe("imageThumb", () => {
       vi.useRealTimers();
     }
   });
-});
 
+  it("keeps a still as a one-frame bitmap where a canvas can't be read back, and never starts a timer for it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const convertToBlob = vi.fn();
+    // A fingerprint blocker (Tor Browser): every readback is noise.
+    vi.stubGlobal("OffscreenCanvas", class {
+      getContext() {
+        return { fillStyle: "", fillRect() {}, drawImage() {}, getImageData: () => ({ data: Uint8ClampedArray.from({ length: 16 }, (_, i) => (i * 37) % 251) }) };
+      }
+      convertToBlob = convertToBlob;
+    });
+    const made: Array<{ width: number; height: number }> = [];
+    vi.stubGlobal("createImageBitmap", vi.fn(async (_src: unknown, opts?: { resizeWidth: number; resizeHeight: number }) => {
+      const bitmap = { width: opts?.resizeWidth ?? 2400, height: opts?.resizeHeight ?? 1600, close: vi.fn() };
+      made.push(bitmap);
+      return bitmap;
+    }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob([Uint8Array.of(0xff, 0xd8, 0xff)], { type: "image/jpeg" }))));
+    resetCanvasProbe();
+    try {
+      const t = acquireThumb("https://x.test/big.jpg", 64, false);
+      const thumb = await t.promise;
+      expect(thumb).toBeInstanceOf(AnimatedThumb);
+      const anim = thumb as AnimatedThumb;
+      expect([anim.width, anim.height]).toEqual([96, 64]);
+      expect(anim.bytes).toBe(96 * 64 * 4);
+      expect(convertToBlob).not.toHaveBeenCalled();
+      // Only the full-size decode is closed; the small copy is what is held.
+      expect(made[0]).toMatchObject({ width: 2400 });
+      expect((made[0] as unknown as { close: ReturnType<typeof vi.fn> }).close).toHaveBeenCalled();
+      const drawn: unknown[] = [];
+      const off = anim.subscribe((f) => drawn.push(f));
+      expect(drawn).toEqual([made[1]]);
+      expect(vi.getTimerCount()).toBe(0);
+      off();
+      releaseThumb(t.key);
+    } finally {
+      resetCanvasProbe();
+      vi.useRealTimers();
+    }
+  });
+});
