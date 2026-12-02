@@ -2288,7 +2288,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         onUpdate={updateAttachment}
       />
 
-      <div className="px-gutter pt-1.5 sidebar:py-2">
+      {/* 16px, not the gutter: with the 8px inset the 32px "+" centres on the timeline's avatar column. */}
+      <div className="px-4 pt-1.5 sidebar:py-2">
         {voiceRecorder.isRecording || isPublishingVoice ? (
           <div className="flex items-center gap-3 clip-hairline-lg [--edge:var(--destructive)/0.2] [--fill:var(--destructive)/0.05] [--fill-hover:var(--destructive)/0.05] px-3 py-2.5">
             <div className="flex items-center gap-2 min-w-0">
@@ -2409,7 +2410,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                     aria-hidden
                     dir="auto"
                     className={cn(
-                      "pointer-events-none select-none absolute inset-x-0 top-0 truncate px-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] text-muted-foreground",
+                      "pointer-events-none select-none absolute inset-x-0 top-0 truncate pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] text-muted-foreground",
                       isDocument ? "text-chat leading-relaxed" : "text-base md:text-sm leading-5",
                     )}
                   >
@@ -2427,7 +2428,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                   aria-label={placeholderText}
                   rows={isDocument ? 5 : 1}
                   className={cn(
-                    "block w-full resize-none bg-transparent border-0 outline-none px-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
+                    "block w-full resize-none bg-transparent border-0 outline-none pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
                     isDocument
                       ? "text-chat leading-relaxed"
                       : "text-base md:text-sm leading-5 max-h-40",
