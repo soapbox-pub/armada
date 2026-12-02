@@ -124,7 +124,7 @@ function installGateRelays({ bandwidthKBps }) {
     (db ??= fetch("/__gate-world.json").then((r) => r.json()).then((w) => ({ events: w.events, notOnStale: new Set(w.notOnStale), pool: w.pool ?? [] })));
   /** A pooled payload's event as sent: its real content. */
   const expand = (e, pool) => (typeof e.content === "string" && e.content.startsWith("\u0000pool:") ? { ...e, content: pool[Number(e.content.slice(6))] } : e);
-  const stats = (window.__gateStats = { byHost: {}, byAuthor: {}, published: [] });
+  const stats = (window.__gateStats = { byHost: {}, byAuthor: {}, published: [], reqs: [] });
   const host = (url) => new URL(url).hostname.split(".")[0];
   const tally = (h) => (stats.byHost[h] ??= { reqs: 0, closed: 0, events: 0, bytes: 0 });
   const matches = (e, f) =>
@@ -180,6 +180,7 @@ function installGateRelays({ bandwidthKBps }) {
       if (msg[0] === "REQ") {
         const [, sub, ...filters] = msg;
         tally(this.h).reqs++;
+        stats.reqs.push({ t: Math.round(performance.now()), h: this.h, sub, filters });
         if (this.h === "flaky" && ++this.n % 3 === 0) {
           tally(this.h).closed++;
           this.reply(["CLOSED", sub, "rate-limited: slow down"]);
@@ -358,6 +359,15 @@ async function run(browser, origin, w, label) {
   const { context, page } = await newPage(browser, origin, { world: w.world });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
+  // `--trace`: the app's sync trace, to name what each idle REQ came from.
+  const trace = [];
+  if (flag("trace")) {
+    await page.addInitScript(() => localStorage.setItem("debugSync", "1"));
+    page.on("console", (m) => {
+      const text = m.text();
+      if (text.includes("[sync")) trace.push(text.replace(/%c/g, "").replace(/color:\S+/g, ""));
+    });
+  }
   await login(page, Uint8Array.from(Buffer.from(w.memberSk, "hex")));
   // Timed from opening the link: an app that finds the member's Join first skips Accept.
   const t0 = Date.now();
@@ -389,10 +399,15 @@ async function run(browser, origin, w, label) {
   await page.evaluate(() => {
     window.__gateStats.byHost = {};
     window.__gateStats.byAuthor = {};
+    window.__gateStats.reqs = [];
   });
   await page.waitForTimeout(IDLE_SEC * 1000);
   const idle = await page.evaluate(() => window.__gateStats.byHost);
   const byAuthor = await page.evaluate(() => window.__gateStats.byAuthor);
+  // Every REQ sent while idle, to name what keeps reading.
+  const idleReqs = await page.evaluate(() => window.__gateStats.reqs);
+  writeFileSync(resolve(OUT, `release-gate-idle-reqs-${label.replace(/[^\w.-]+/g, "_")}.json`), JSON.stringify(idleReqs, null, 1));
+  if (flag("trace")) writeFileSync(resolve(OUT, `release-gate-trace-${label.replace(/[^\w.-]+/g, "_")}.log`), trace.join("\n"));
   // What the idle bytes were: each access plane by Channel, anything else by author.
   const planeOf = new Map(w.planes.map((pk, i) => [pk, `plane ${i}`]));
   const idleByAuthor = Object.entries(byAuthor)
@@ -441,8 +456,8 @@ const worldDir = build("working tree");
 const headDir = HEAD === "working tree" ? worldDir : build(HEAD);
 const baseDir = BASE === "working tree" ? worldDir : build(BASE);
 const builder = await serve(worldDir, 8391);
-const servers = { [BASE]: await serve(baseDir, 8392), [HEAD]: HEAD === BASE ? null : await serve(headDir, 8393) };
-servers[HEAD] ??= servers[BASE];
+const servers = { [BASE]: await serve(baseDir, 8392) };
+if (HEAD !== BASE) servers[HEAD] = await serve(headDir, 8393);
 const browser = await chromium.launch();
 let failed = false;
 try {

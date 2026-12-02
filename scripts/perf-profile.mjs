@@ -779,17 +779,20 @@ async function measureIdle(page, cdp, seconds) {
   const t = Date.now();
   // Whole-process CPU per 30s slice: shows whether background work winds down.
   const series = [];
+  // Event listeners per 30s slice: a count that climbs while nothing happens is a leak.
+  const listenerSeries = [a.JSEventListeners];
   let prev = pa;
   for (let left = seconds * 1000; left > 0; left -= 30_000) {
     const step = Math.min(30_000, left);
     await page.waitForTimeout(step);
     const now = processCpuSec();
     series.push(processCost(prev, now, step / 1000)?.totalPct);
+    listenerSeries.push((await metrics(cdp)).JSEventListeners);
     prev = now;
   }
   const b = await metrics(cdp);
   const wall = (Date.now() - t) / 1000;
-  return { ...cost(a, b, wall), processPct: processCost(pa, processCpuSec(), wall), processPctPer30s: series, heapFloorMB: await heapFloorMB(cdp) };
+  return { ...cost(a, b, wall), processPct: processCost(pa, processCpuSec(), wall), processPctPer30s: series, listenersPer30s: listenerSeries, heapFloorMB: await heapFloorMB(cdp) };
 }
 
 /** Router navigation without a reload: what clicking a conversation does. */
