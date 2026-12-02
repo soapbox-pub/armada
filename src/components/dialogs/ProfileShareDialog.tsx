@@ -123,7 +123,7 @@ export function ProfileShareDialog({ open, onOpenChange }: ProfileShareDialogPro
                     : <><Copy className="size-4 mr-2" /> <FormattedMessage {...common.copyLink} /></>}
                 </Button>
                 {showShare && (
-                  <Button variant="outline" className="clip-corner-lg" onClick={share} aria-label={intl.formatMessage(common.share)}>
+                  <Button variant="secondary" className="clip-corner-lg" onClick={share} aria-label={intl.formatMessage(common.share)}>
                     <Share2 className="size-4" />
                   </Button>
                 )}

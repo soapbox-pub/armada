@@ -698,7 +698,7 @@ function ConnectRepositoryDialog({ open, onOpenChange, channels, connectedCoordi
                     disabled={connecting || Boolean(taken)}
                     onClick={() => void connect(channel.idHex)}
                     className={cn(
-                      "flex w-full min-w-0 items-center gap-2 clip-corner px-2.5 py-2 text-left text-sm transition-colors",
+                      "flex w-full min-w-0 items-center gap-2 clip-corner px-2.5 py-2 touch:min-h-11 text-left text-sm transition-colors",
                       taken ? "opacity-50" : "hover:bg-foreground/[0.05] disabled:opacity-50",
                     )}
                   >

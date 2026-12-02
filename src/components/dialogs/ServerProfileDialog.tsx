@@ -190,7 +190,7 @@ export function ServerProfileDialog({ relayUrl, open, onOpenChange }: ServerProf
                     setColor("");
                   }}
                   disabled={isLoading}
-                  className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  className="relative flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
                 >
                   <RotateCcw className="size-3" />
                   <FormattedMessage id="serverProfileDialog.reset" defaultMessage="Reset" />
@@ -212,7 +212,7 @@ export function ServerProfileDialog({ relayUrl, open, onOpenChange }: ServerProf
                   className="absolute inset-0 size-full cursor-pointer opacity-0"
                 />
               </label>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 touch:gap-3">
                 {PRESET_COLORS.map((c) => {
                   const active = colorEnabled && color.toLowerCase() === c.toLowerCase();
                   return (
@@ -222,7 +222,7 @@ export function ServerProfileDialog({ relayUrl, open, onOpenChange }: ServerProf
                       aria-label={intl.formatMessage({ id: "serverProfileDialog.useColor", defaultMessage: "Use color {color}" }, { color: c })}
                       onClick={() => pickColor(c)}
                       disabled={isLoading}
-                      className="size-6 rounded-full ring-offset-2 ring-offset-background transition-transform hover:scale-110"
+                      className="relative size-6 touch:size-8 rounded-full touch:after:absolute touch:after:-inset-1.5 ring-offset-2 ring-offset-background transition-transform hover:scale-110"
                       style={{
                         backgroundColor: c,
                         boxShadow: active ? `0 0 0 2px var(--background, #000), 0 0 0 4px ${c}` : undefined,

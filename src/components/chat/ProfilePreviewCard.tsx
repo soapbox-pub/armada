@@ -313,7 +313,7 @@ function ProfilePreviewBody({
           <button
             type="button"
             onClick={copyNpub}
-            className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            className="relative mt-0.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
             title={intl.formatMessage({ id: "profilePreviewCard.copyNpub", defaultMessage: "Copy npub" })}
           >
             <span className="font-mono">{shortNpub}</span>

@@ -265,7 +265,7 @@ export function CreateEventDialog({ calendar, open, onOpenChange, editing }: Cre
           <button
             type="button"
             onClick={() => setDetailsOpen((v) => !v)}
-            className="flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="relative flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
           >
             <ChevronDown className={cn("size-3.5 transition-transform", detailsOpen && "rotate-180")} />
             {detailsOpen ? <FormattedMessage id="createEventDialog.fewerDetails" defaultMessage="Fewer details" /> : <FormattedMessage id="createEventDialog.addDetails" defaultMessage="Add details" />}

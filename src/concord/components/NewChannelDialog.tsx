@@ -151,7 +151,7 @@ export function NewChannelDialog({ open, onOpenChange, connectedCoordinates, onC
           <Button
             variant="ghost"
             size="icon"
-            className="absolute left-2 top-2 size-9 touch:size-11 text-muted-foreground hover:text-foreground"
+            className="absolute left-2 top-2 text-muted-foreground hover:text-foreground"
             aria-label={intl.formatMessage(common.back)}
             disabled={creating}
             onClick={back}

@@ -163,7 +163,8 @@ export function CommunityDiscoverDialog({
               ) : (
                 <div className="space-y-1.5">
                   <Button
-                    className={cn("h-11 w-full clip-corner-lg text-base font-bold text-white shadow-lg shadow-[#ff73fa]/25 hover:opacity-90", BOOST_GRADIENT)}
+                    size="lg"
+                    className={cn("w-full px-4 text-base font-bold text-white shadow-lg shadow-[#ff73fa]/25 hover:opacity-90", BOOST_GRADIENT)}
                     disabled={busy}
                     onClick={() => void onBoost()}
                   >

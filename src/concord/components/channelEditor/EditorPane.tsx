@@ -109,7 +109,7 @@ export function EditorPane({
               setPicking(false);
             }}
             className={cn(
-              "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-secondary/70",
+              "flex w-full items-center gap-3 rounded-md px-2 py-2 touch:min-h-11 text-left transition-colors hover:bg-secondary/70",
               !picking && selected?.key === target.key && "bg-secondary",
             )}
           >

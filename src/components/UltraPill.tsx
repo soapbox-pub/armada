@@ -47,7 +47,7 @@ export function UltraPill({ metadata, force, className, labelClassName, interact
         <button
           type="button"
           title={title}
-          className={cn(PILL_CLASS, 'focus:outline-none focus-visible:ring-1 focus-visible:ring-ring', className)}
+          className={cn(PILL_CLASS, 'relative focus:outline-none focus-visible:ring-1 focus-visible:ring-ring touch:after:absolute touch:after:-inset-x-1 touch:after:-inset-y-3.5', className)}
         >
           {body}
         </button>
@@ -72,7 +72,7 @@ function UltraPillDetails({ onNavigate }: { onNavigate: () => void }) {
           {' '}
           <button
             type="button"
-            className="font-medium underline underline-offset-2 hover:no-underline"
+            className="relative font-medium underline underline-offset-2 hover:no-underline touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
             onClick={() => {
               onNavigate();
               settings.show('ultra');

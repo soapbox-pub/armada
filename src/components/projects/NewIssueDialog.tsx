@@ -135,7 +135,7 @@ export function NewIssueDialog({ repos, items, onCreate }: {
                     disabled={sending || (!active && labels.length >= MAX_GIT_LABELS)}
                     onClick={() => toggleLabel(label)}
                     className={cn(
-                      "clip-corner px-2 py-0.5 text-2xs transition-colors disabled:opacity-40",
+                      "inline-flex items-center justify-center clip-corner px-2 py-0.5 text-2xs touch:min-h-11 touch:min-w-11 touch:px-3 touch:text-xs transition-colors disabled:opacity-40",
                       active
                         ? "bg-primary/10 text-primary"
                         : "bg-secondary text-muted-foreground hover:text-foreground",
@@ -152,7 +152,7 @@ export function NewIssueDialog({ repos, items, onCreate }: {
                   aria-pressed
                   disabled={sending}
                   onClick={() => toggleLabel(label)}
-                  className="flex items-center gap-1 clip-corner bg-primary/10 px-2 py-0.5 text-2xs text-primary"
+                  className="flex items-center gap-1 clip-corner bg-primary/10 px-2 py-0.5 text-2xs touch:min-h-11 touch:px-3 touch:text-xs text-primary"
                 >
                   {label}
                   <X className="size-2.5" />
@@ -183,7 +183,7 @@ export function NewIssueDialog({ repos, items, onCreate }: {
                     }
                   }}
                   onBlur={commitLabelDraft}
-                  className="min-w-0 clip-corner bg-secondary px-2 py-0.5 text-2xs text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:ring-1 focus-visible:ring-ring"
+                  className="min-w-0 clip-corner bg-secondary px-2 py-0.5 text-2xs touch:min-h-11 touch:px-3 touch:text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:ring-1 focus-visible:ring-ring"
                 />
               ) : labels.length < MAX_GIT_LABELS && (
                 <button
@@ -191,7 +191,7 @@ export function NewIssueDialog({ repos, items, onCreate }: {
                   aria-label={intl.formatMessage({ id: "newIssueDialog.addLabel", defaultMessage: "Add a label" })}
                   disabled={sending}
                   onClick={() => setAddingLabel(true)}
-                  className="flex items-center clip-corner bg-secondary px-2 py-0.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+                  className="flex items-center justify-center clip-corner bg-secondary px-2 py-0.5 touch:min-h-11 touch:min-w-11 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
                 >
                   <Plus className="size-3" />
                 </button>
