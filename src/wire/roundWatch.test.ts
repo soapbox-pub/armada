@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filtersWiden, roundWatch, settleDue, SPEC_SETTLE_MAX_MS, SPEC_SETTLE_MS, SPEC_WIDEN_SETTLE_MS } from "@/wire/roundWatch";
+import { filtersWiden, roundWatch, settleDue, SILENT_REQ_BUSY_CEILING_MS, SPEC_SETTLE_MAX_MS, SPEC_SETTLE_MS, SPEC_WIDEN_SETTLE_MS } from "@/wire/roundWatch";
 
 const T = 10_000_000;
 
@@ -8,6 +8,20 @@ describe("roundWatch()", () => {
   it("re-issues a round that never answered", () => {
     expect(roundWatch(T, T - 31_000, T - 31_000, false, false)).toBe("reissue");
     expect(roundWatch(T, T - 10_000, T - 10_000, false, false)).toBe("none");
+  });
+
+  it("waits out a round queued behind traffic its socket is still delivering, up to a ceiling", () => {
+    // Silent 31s, but the socket delivered a frame 2s ago: queued, not swallowed.
+    expect(roundWatch(T, T - 31_000, T - 31_000, false, false, T - 2_000)).toBe("none");
+    // The socket went quiet as well.
+    expect(roundWatch(T, T - 61_000, T - 61_000, false, false, T - 31_000)).toBe("reissue");
+    // Busy throughout, but past the ceiling: swallowed after all.
+    expect(roundWatch(T, T - SILENT_REQ_BUSY_CEILING_MS, T - SILENT_REQ_BUSY_CEILING_MS, false, false, T - 1_000)).toBe("reissue");
+  });
+
+  it("doesn't probe a quiet round whose socket is still delivering frames", () => {
+    expect(roundWatch(T, T - 60_000, T - 50_000, true, false, T - 5_000)).toBe("none");
+    expect(roundWatch(T, T - 60_000, T - 50_000, true, false, T - 50_000)).toBe("probe");
   });
 
   it("probes a quiet established round instead of re-sending its filters", () => {

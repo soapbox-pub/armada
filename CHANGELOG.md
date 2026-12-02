@@ -4,6 +4,29 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.16] - 2026-12-01
+
+Look around a community before joining it: an invite link, a Direct Invite or a
+Discover listing now opens a read-only preview. On phones and slower
+connections, your key to post in a large community now arrives reliably, and
+Armada uses far less data while a community is open. Git activity shows as
+cards, and Discover is faster to browse.
+
+### Added
+- Preview a community from an invite link, a Direct Invite or Discover before joining
+- Patches, pull requests, issues and repository updates show as cards, along with ocarina songs and Blobbi
+- A Chat setting to hide the Owner, Admin and Mod labels beside names in communities
+- Mention a role when replying in a thread
+- Android's share sheet shows your chats with their avatars and community icons
+
+### Changed
+- Discover lists communities in two columns, loads faster, and search matches descriptions too
+- Armada uses far less data while a large community is open, especially on phones
+
+### Fixed
+- Your key to post in a large community never arriving on phones or slower connections
+- Menu items wrapping onto two lines
+
 ## [0.69.15] - 2026-11-30
 
 Your key to post in a large community now arrives within seconds of joining

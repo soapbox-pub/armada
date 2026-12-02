@@ -181,22 +181,19 @@ jobs:
         # bounds each of its (at most two) runs at NSITE_DEPLOY_TIMEOUT and this
         # step's budget is those plus the probes.
         #
-        # NSITE_DEPLOY_TIMEOUT is PINNED here rather than left to the wrapper's
-        # 420 s default so the failover bound is deterministic — the coordinator
-        # image was observed running a single deploy ~750 s without the bound
-        # firing, which is exactly the window in which a mirror that passed the
-        # probe and then wedged (blossom.ditto.pub: 10 s per HEAD/PUT × retries)
-        # grinds the step out to 12+ min while still "succeeding" on the healthy
-        # two. This deploy is a manifest reconcile — every blob it names is
-        # already on Blossom (the SPA's changed chunks aside), so a healthy run
-        # finishes in well under 240 s; a wedged mirror hits the bound instead,
-        # nsyte is killed (rc 124), and the wrapper's retry drops the server its
-        # log blames and re-runs on the live remainder. The wrapper now echoes
-        # the effective timeout so a future run's log proves it was honored.
+        # NSITE_DEPLOY_TIMEOUT is pinned so the failover bound is deterministic:
+        # a mirror that passes the probe and then wedges hits it, nsyte is
+        # killed (rc 124), and the wrapper's retry drops the server its log
+        # blames. The bound has to leave room for the SIGNER, not only the
+        # servers: nsyte signs one upload token per 20 files plus the manifest,
+        # each a NIP-46 round trip that waits on every relay of the bunker, so
+        # one of those relays not acknowledging costs 10 s per signature
+        # (~180 s for this site) before a single blob is checked. Two runs at
+        # 420 s plus the probes stay inside the step's budget.
         timeout-minutes: 20
         env:
           NSYTE_BUNKER: ${{ secrets.NSYTE_BUNKER }}
-          NSITE_DEPLOY_TIMEOUT: "240"
+          NSITE_DEPLOY_TIMEOUT: "420"
         run: |
           set -eu
 
@@ -235,10 +232,10 @@ jobs:
       # blob is already on the servers from the step above, so --sync only
       # HEADs them. --no-config: the config's `armada` id must not apply.
       - name: Publish the release track
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           NSYTE_BUNKER: ${{ secrets.NSYTE_BUNKER }}
-          NSITE_DEPLOY_TIMEOUT: "240"
+          NSITE_DEPLOY_TIMEOUT: "420"
         run: |
           set -eu
           subject="$(git log -1 --format=%s)"

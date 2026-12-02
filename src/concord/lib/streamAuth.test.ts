@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { controlGroupKey, random32, type StreamKeyView } from "@/concord/lib/derive";
 import {
   _resetStreamAuthRegistry,
+  authorGateVersion,
+  authorsReadableOn,
   claimStreamAuths,
+  noteAuthRefusal,
   isStreamPubkey,
   noteAuthResult,
   noteRelayChallenged,
@@ -471,5 +474,32 @@ describe("streamAuth self-heal (never wedge until a restart)", () => {
     expect(reauthCount).toBe(3);
 
     off();
+  });
+});
+
+describe("relays gating reads by author", () => {
+  afterEach(() => _resetStreamAuthRegistry());
+
+  it("leave out of a REQ only the stream addresses this device can't AUTH as, once a relay refused one", () => {
+    const held = makeKey();
+    const addressOnly = makeKey();
+    registerStreamKeys([held, { pk: addressOnly.pk, convKey: addressOnly.convKey }], [RELAY]);
+    const unknown = "ab".repeat(32);
+    const authors = [held.pk, addressOnly.pk, unknown];
+    // Until a relay says so, nothing is narrowed.
+    expect(authorsReadableOn(RELAY, authors)).toEqual(authors);
+    const before = authorGateVersion();
+    noteAuthRefusal(RELAY, "auth-required: all authors or all #p tags must be authenticated");
+    expect(authorGateVersion()).toBe(before + 1);
+    expect(authorsReadableOn(RELAY, authors)).toEqual([held.pk, unknown]);
+    expect(authorsReadableOn("wss://other.example.com", authors)).toEqual(authors);
+  });
+
+  it("isn't triggered by an auth-required refusal that names no authors", () => {
+    const addressOnly = makeKey();
+    registerStreamKeys([{ pk: addressOnly.pk, convKey: addressOnly.convKey }], [RELAY]);
+    noteAuthRefusal(RELAY, "auth-required: please authenticate");
+    noteAuthRefusal(RELAY, "rate-limited: all authors slow down");
+    expect(authorsReadableOn(RELAY, [addressOnly.pk])).toEqual([addressOnly.pk]);
   });
 });

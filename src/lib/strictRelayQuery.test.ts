@@ -73,6 +73,33 @@ describe("queryRelayStrict", () => {
     expect(relay.reqs).toBe(0);
   });
 
+  /** A relay answering one message every `gapMs`, or going silent before `stallAt`. */
+  function relayPaced(msgs: Msg[], gapMs: number, stallAt = Infinity): ReqRelay {
+    return {
+      async *req(_filters: NostrFilter[], opts?: { signal?: AbortSignal }) {
+        for (const [i, msg] of msgs.entries()) {
+          await new Promise<void>((resolve, reject) => {
+            const t = setTimeout(resolve, i >= stallAt ? 1e9 : gapMs);
+            opts?.signal?.addEventListener("abort", () => (clearTimeout(t), reject(opts.signal!.reason)), { once: true });
+          });
+          yield msg;
+        }
+      },
+    };
+  }
+
+  it("with idleMs, waits out a slow answer that keeps arriving", async () => {
+    const msgs: Msg[] = [1, 2, 3, 4, 5].map((n) => ["EVENT", "s", event(n)] as Msg);
+    // 6 messages 30 ms apart: 180 ms in all, never 50 ms without one.
+    const relay = relayPaced([...msgs, ["EOSE", "s"]], 30);
+    expect(await queryRelayStrict(relay, [{ kinds: [1] }], { idleMs: 50 })).toHaveLength(5);
+  });
+
+  it("with idleMs, gives up on a relay gone silent", async () => {
+    const relay = relayPaced([["EVENT", "s", event(1)], ["EVENT", "s", event(2)], ["EOSE", "s"]], 5, 1);
+    await expect(queryRelayStrict(relay, [{ kinds: [1] }], { idleMs: 50 })).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
   it("rejects with the abort, not as CLOSED, when the signal fires", async () => {
     const controller = new AbortController();
     controller.abort();

@@ -245,6 +245,20 @@ describe("a sealed lock (CORD-03 §1)", () => {
       until = r.coveredDownTo;
     }
     expect([...scrolled].filter((t) => t.startsWith("m")).length).toBe(total);
+
+    // Read again with every sealed wrap already stored: the walk hands them out unfetched,
+    // and the run reads the same history as seen, as far down and as exhausted.
+    const held = new Set(got.events.map((e) => e.id));
+    relay.asked = [];
+    const again = await backfillStore(relay as never, ["wss://relay.test"], sealedView, new AbortController().signal, {
+      until: Math.floor(lock / 1000) + 3600,
+      maxPages: 40,
+      known: (wrapId) => held.has(wrapId),
+    });
+    expect(relay.asked.filter((f) => f.ids?.some((i) => held.has(i)))).toEqual([]);
+    expect(again.count).toBe(got.count);
+    expect(again.exhausted).toBe(got.exhausted);
+    expect(again.failed).toBe(got.failed);
     // Signs and opens a few hundred real wraps.
   }, 60_000);
 });

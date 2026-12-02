@@ -14,7 +14,8 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { openChatBatch } from "@/concord/lib/chat";
 import { SealWalk } from "@/concord/lib/sealWalk";
 import { KIND_WRAP } from "@/concord/lib/kinds";
-import { notePlaneWrapsSeen, unseenPlaneWraps, whenAuthSettled } from "@/concord/lib/planeSync";
+import { notePlaneWrapsSeen, processedPlaneWraps, unseenPlaneWraps, whenAuthSettled } from "@/concord/lib/planeSync";
+import { authorsReadableOn } from "@/concord/lib/streamAuth";
 import {
   CHAT_ROW_KINDS,
   clearStreamExhausted,
@@ -120,14 +121,19 @@ interface PageFilters {
  */
 function pageFilters(
   channel: Channel,
-  opts: { limit: number; cursor?: number; since?: number; freezeRetired?: boolean },
+  opts: { limit: number; cursor?: number; since?: number; freezeRetired?: boolean; relay?: string },
 ): PageFilters {
   const gate = channel.readGate;
-  const reads: string[] = [];
-  const others: string[] = [];
+  let reads: string[] = [];
+  let others: string[] = [];
   for (const s of channel.streams) {
     if (s.retiredAt !== undefined && opts.freezeRetired) continue;
     (gate && !s.writer ? reads : others).push(s.group.pk);
+  }
+  // A relay gating reads by author refuses a page naming one this device can't AUTH as.
+  if (opts.relay !== undefined) {
+    reads = authorsReadableOn(opts.relay, reads);
+    others = authorsReadableOn(opts.relay, others);
   }
   const filter = (authors: string[], until: number | undefined, since: number | undefined): NostrFilter => ({
     kinds: [KIND_WRAP],
@@ -181,6 +187,8 @@ export async function backfillStore(
     emptyOk?: boolean;
     /** Asked before each page after the first, with the pages read; `false` ends the read short of `maxPages`. */
     more?: (pagesRead: number) => boolean;
+    /** Wrap ids already stored: a seal walk hands them out without fetching them again. */
+    known?: (wrapId: string) => boolean;
   } = {},
 ): Promise<BackfillResult> {
   const maxPages = opts.maxPages ?? BACKFILL_MAX_PAGES;
@@ -220,6 +228,7 @@ export async function backfillStore(
           cursor: relay.cursor,
           since: opts.since,
           freezeRetired: opts.freezeRetired,
+          relay: relay.url,
         });
         const tie = relay.tie;
         const filters =
@@ -258,9 +267,11 @@ export async function backfillStore(
     let sealOn: number | undefined;
     if (walk && sealUntil !== undefined && !walk.done() && results.some((r) => r.ok && r.pf.sealed) && (opts.since === undefined || opts.since * 1000 < sealUntil)) {
       try {
-        const step = await walk.step(nostr, relays, channel, BACKFILL_PAGE, signal);
+        const step = await walk.step(nostr, relays, channel, BACKFILL_PAGE, signal, opts.known);
         // A page owed and not served leaves what lies past it unread, not absent.
         if (walk.broken) failed = true;
+        // Held wraps not fetched again are history seen all the same (for `exhausted`).
+        count += step.known;
         pageEvents.push(...step.wraps);
         for (const ev of step.wraps) {
           if (newest === undefined || ev.created_at > newest) newest = ev.created_at;
@@ -599,6 +610,8 @@ export async function syncChannelRound(
     }
     if (!saved) await updateStreamCursor(idHex, { streams });
     if (signal.aborted) return ABORTED;
+    // Sealed wraps already stored aren't fetched again; a store that lost the channel's rows reads past the memo.
+    const known = ignoreSeen ? undefined : await processedPlaneWraps();
 
     // Retired-epoch freeze: once history reached bottom, retired stream addresses
     // leave every REQ (an ejected keyholder can sign wraps there forever). A rekey
@@ -683,6 +696,7 @@ export async function syncChannelRound(
       since: newestSince,
       emptyOk: newestSince !== undefined,
       freezeRetired,
+      known,
       beforeRelay: authGate,
       onPage: async (events) => {
         if (!budget.background) perfMark("chan.newest page", `${events.length} wrap(s)`);
@@ -714,6 +728,7 @@ export async function syncChannelRound(
             maxPages: pages,
             emptyOk: true,
             freezeRetired,
+            known,
             beforeRelay: authGate,
             onPage: async (events) => {
               await writePage(events, pageRing);
@@ -774,6 +789,7 @@ export async function syncChannelRound(
           maxPages: reconnect ? Math.max(budget.olderPages, BACKFILL_MAX_PAGES) : budget.olderPages,
           emptyOk: sealOnEmpty,
           freezeRetired,
+          known,
           beforeRelay: authGate,
           more: reconnect ? (read) => read < budget.olderPages || pageNewRows > 0 : undefined,
           onPage: async (events) => {

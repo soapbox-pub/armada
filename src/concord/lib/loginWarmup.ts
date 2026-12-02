@@ -13,6 +13,7 @@ import { guestbookGroups } from "@/concord/lib/guestbook";
 import { KIND_WRAP } from "@/concord/lib/kinds";
 import { openChatBatch } from "@/concord/lib/chat";
 import { controlSweepTruncated, sweepControl, sweepGuestbook, whenAuthSettled } from "@/concord/lib/planeSync";
+import { authorsReadableOn } from "@/concord/lib/streamAuth";
 import { pruneControlSnapshots, queryPlane, writeRumors } from "@/concord/lib/rumorStore";
 import { registerStreamKeys } from "@/concord/lib/streamAuth";
 import { readFolded, writeFolded } from "@/lib/foldedCache";
@@ -149,8 +150,11 @@ export async function warmupCommunities(
             const pull = async (url: string): Promise<NostrEvent[]> => {
               for (let attempt = 1; attempt <= 2; attempt++) {
                 await whenAuthSettled(url, groupsOf);
+                // A relay gating reads by author refuses a filter naming one this device can't AUTH as.
+                const asked = filters.map((f) => ({ ...f, authors: authorsReadableOn(url, f.authors ?? []) })).filter((f) => f.authors.length > 0);
+                if (asked.length === 0) return [];
                 try {
-                  const events = await nostr.relay(url).query(filters, {
+                  const events = await nostr.relay(url).query(asked, {
                     signal: AbortSignal.any([
                       ...(opts.signal ? [opts.signal] : []),
                       AbortSignal.timeout(CHANNEL_TIMEOUT_MS),

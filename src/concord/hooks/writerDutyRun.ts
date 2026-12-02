@@ -31,6 +31,7 @@ import {
   remodes,
   restrictsChannel,
   writerCandidates,
+  writerDutyMayAct,
   type Act,
   type Lane,
 } from "@/concord/lib/writerDuty";
@@ -178,11 +179,13 @@ async function dutyFor(
 ): Promise<void> {
   const me = env.user.pubkey;
   const nowMs = clockNowMs();
+  const current = currentWriterOf(ledger);
+  const certifying = ledger && current ? heldCertifier(community.idHex, ledger, current.epoch) : undefined;
+  // Nothing to plan, so nothing to read: the read is every relay's whole plane.
+  if (!writerDutyMayAct(folded, me, certifying !== undefined)) return;
   const planes = await readAccessPlanes(env.nostr, community, [ch], env.signal);
   const deliveries = planes.flatMap((p) => parseDelivery(p.opened) ?? []);
   const live = heldLiveSecret(community.idHex, ledger);
-  const current = currentWriterOf(ledger);
-  const certifying = ledger && current ? heldCertifier(community.idHex, ledger, current.epoch) : undefined;
   const posters = postersOf(folded, members, ch);
   const mayManage = me === folded.ownerHex || posters.vouchesAsManager(me);
   const keyless = mayManage && restrictsChannel(folded, ch) && ledgerRestricted(ledger) && posters.writes(me) && !live;

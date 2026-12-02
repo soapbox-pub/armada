@@ -83,6 +83,10 @@ export function useWriterAccess(community: Community | undefined): void {
     }
   };
 
+  // Whether a Channel still owes anything, read at each page: held keys land mid-read.
+  const wantedRef = useRef<(channelIdHex: string) => boolean>(() => true);
+  wantedRef.current = (channelIdHex) => Boolean(community && folded && me && writerNeeds(folded, community.id, channelIdHex, me));
+
   const query = useQuery({
     queryKey: ["concord", "writer-access", community?.idHex ?? null, community?.rootEpoch.toString() ?? null, owedKey, heldSig],
     enabled: Boolean(community && owed.length > 0),
@@ -91,7 +95,11 @@ export function useWriterAccess(community: Community | undefined): void {
     refetchIntervalInBackground: false,
     queryFn: ({ signal }) =>
       // Each page's deliveries are taken as they arrive: the key is usually on the first.
-      readAccessPlanes(nostr, community!, owed, signal, { partial: true, onOpened: (batch) => void adoptRef.current(batch, false) }).catch((err: unknown) => {
+      readAccessPlanes(nostr, community!, owed, signal, {
+        partial: true,
+        onOpened: (batch) => adoptRef.current(batch, false),
+        wanted: (channelIdHex) => wantedRef.current(channelIdHex),
+      }).catch((err: unknown) => {
         logSync("writers", `${community!.idHex.slice(0, 8)}: reading owed writer keys failed: ${err instanceof Error ? err.message : String(err)}`);
         throw err;
       }),

@@ -22,6 +22,7 @@ import { logNostrEvent, logNostrReq } from "@/lib/nostrQueryLog";
 import { logRelayOpen } from "@/lib/relayConnectionLog";
 import { emitRelayReopened } from "@/lib/relayReopen";
 import { noteRelayClosed, noteRelayOpened } from "@/lib/relayHealth";
+import { noteRelayFrame } from "@/lib/relayActivity";
 import { onDesktopResume } from "@/lib/desktop";
 import { logSync } from "@/lib/syncLog";
 import {
@@ -36,6 +37,7 @@ import {
   signStreamAuthsChunked,
   streamPubkeysForRelay,
   claimStaleWave,
+  noteAuthRefusal,
 } from "@/concord/lib/streamAuth";
 import { nowSecs } from "@/lib/relayClock";
 
@@ -271,9 +273,17 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     const onClose = () => noteRelayClosed(url);
     // Prefix check first so the wrap firehose isn't double-parsed.
     const onMessage = (...args: unknown[]) => {
+      noteRelayFrame(url);
       const data = args
         .map((a) => (a as { data?: unknown } | undefined)?.data)
         .find((d): d is string => typeof d === "string");
+      if (data?.startsWith('["CLOSED"')) {
+        try {
+          const [, , reason] = JSON.parse(data) as [string, string, unknown];
+          if (typeof reason === "string") noteAuthRefusal(url, reason);
+        } catch { /* ignore */ }
+        return;
+      }
       if (!data?.startsWith('["OK"')) return;
       try {
         const [, id, ok, message] = JSON.parse(data) as [string, string, boolean, unknown];
