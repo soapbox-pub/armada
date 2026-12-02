@@ -1,36 +1,24 @@
 import { useEffect, useState } from "react";
 
+import { BoundedMap } from "@/lib/boundedMap";
+
 /** Longest edge of a generated frame, in pixels; bounds encode cost and string size. */
 const MAX_THUMBNAIL_EDGE = 960;
 
 /**
- * Generated frames keyed by {@link ThumbnailSource.identity}; insertion order is
- * LRU order. Bounded by bytes (base64 JPEG length ≈ memory) since size follows resolution.
+ * Generated frames keyed by {@link ThumbnailSource.identity}. Bounded by bytes (base64
+ * JPEG length ≈ memory) since size follows resolution; frames of decrypted media, so
+ * cleared on logout.
  */
-const THUMBNAIL_CACHE = new Map<string, string>();
-const MAX_CACHED_THUMBNAIL_BYTES = 8 * 1024 * 1024;
-let cachedThumbnailBytes = 0;
+const THUMBNAIL_CACHE = new BoundedMap<string, string>({
+  name: "videoThumbnails",
+  max: 500,
+  maxSize: 8 * 1024 * 1024,
+  sizeOf: (dataUrl) => dataUrl.length,
+});
 
-function peekThumbnail(identity: string): string | undefined {
-  const hit = THUMBNAIL_CACHE.get(identity);
-  if (hit === undefined) return undefined;
-  THUMBNAIL_CACHE.delete(identity);
-  THUMBNAIL_CACHE.set(identity, hit);
-  return hit;
-}
-
-function rememberThumbnail(identity: string, dataUrl: string): void {
-  const replaced = THUMBNAIL_CACHE.get(identity);
-  if (replaced !== undefined) cachedThumbnailBytes -= replaced.length;
-  THUMBNAIL_CACHE.set(identity, dataUrl);
-  cachedThumbnailBytes += dataUrl.length;
-  for (const [key, value] of THUMBNAIL_CACHE) {
-    if (cachedThumbnailBytes <= MAX_CACHED_THUMBNAIL_BYTES) break;
-    if (key === identity) continue; // never evict the frame we just grabbed
-    THUMBNAIL_CACHE.delete(key);
-    cachedThumbnailBytes -= value.length;
-  }
-}
+const peekThumbnail = (identity: string): string | undefined => THUMBNAIL_CACHE.get(identity);
+const rememberThumbnail = (identity: string, dataUrl: string): void => void THUMBNAIL_CACHE.set(identity, dataUrl);
 
 export interface ThumbnailSource {
   /**

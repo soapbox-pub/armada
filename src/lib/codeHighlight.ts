@@ -4,6 +4,8 @@
  */
 import type { Root } from "hast";
 
+import { BoundedMap } from "@/lib/boundedMap";
+
 type HighlighterModule = typeof import("./highlighter");
 
 let modulePromise: Promise<HighlighterModule> | null = null;
@@ -13,9 +15,17 @@ export function loadHighlighter(): Promise<HighlighterModule> {
   return modulePromise;
 }
 
-const CACHE_MAX = 200;
-/** `null` is a real answer ("not highlightable"), so misses are `undefined`. */
-const cache = new Map<string, Root | null>();
+/**
+ * `null` is a real answer ("not highlightable"), so misses are `undefined`. Keyed by
+ * the code itself, which may be decrypted message text: cleared on logout.
+ */
+const cache = new BoundedMap<string, Root | null>({
+  name: "codeHighlight",
+  max: 200,
+  // A tree runs roughly ten times its source; blocks are at most ~20 KB.
+  maxSize: 4_000_000,
+  sizeOf: (tree, key) => key.length * (tree ? 10 : 1),
+});
 
 function cacheKey(lang: string, code: string): string {
   return `${lang}\u0000${code}`;
@@ -33,10 +43,6 @@ export async function highlightAsync(lang: string, code: string): Promise<Root |
   if (hit !== undefined) return hit;
   const { highlightCode } = await loadHighlighter();
   const tree = highlightCode(lang, code);
-  if (cache.size >= CACHE_MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
   cache.set(key, tree);
   return tree;
 }

@@ -79,6 +79,19 @@ export class IdLog {
     else this.timer ??= setTimeout(() => this.flush(), this.opts.flushMs);
   }
 
+  /**
+   * Drop what is held in memory and anything not yet written, leaving the store alone;
+   * the next `load()` reads it afresh. For logout, whose purge empties the store itself.
+   */
+  forget(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.open = [];
+    this.seq = 0;
+    this.loaded = false;
+    this.loading = undefined;
+  }
+
   /** Forget everything, persisted included (test seams). */
   async clear(): Promise<void> {
     if (this.timer !== undefined) clearTimeout(this.timer);

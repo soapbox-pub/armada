@@ -6,6 +6,7 @@
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
 import { openSealPage, type SealPage } from "@/concord/lib/seal";
+import { BoundedMap } from "@/lib/boundedMap";
 import { registerStreamKeys } from "@/concord/lib/streamAuth";
 import type { Channel } from "@/concord/lib/types";
 import type { SealRef } from "@/concord/lib/writers";
@@ -18,13 +19,19 @@ interface RelayClient {
 
 /** Most ids one fetch names: well inside what relays take in an `ids` filter. */
 const IDS_PER_FETCH = 200;
-/** Pages a session keeps opened; past it they are read again. */
-const PAGE_CACHE_MAX = 4096;
 /** Sealed wrap ids a session remembers per Channel. */
 const SEALED_IDS_MAX = 20_000;
 
-/** Opened pages by event id, with the address of the plane each rides. */
-const pages = new Map<string, { page: SealPage; plane: string }>();
+/**
+ * Opened pages by event id, with the address of the plane each rides; past the bound
+ * they are read again. A full page names ~300 ids, ~20 KB.
+ */
+const pages = new BoundedMap<string, { page: SealPage; plane: string }>({
+  name: "sealWalkPages",
+  max: 512,
+  maxSize: 8_000_000,
+  sizeOf: (v) => 128 + v.page.ids.length * 80,
+});
 /** Per Channel, the wrap ids a seal names that this session handed out: only these stand below it. */
 const sealed = new Map<string, Set<string>>();
 /**
@@ -32,6 +39,7 @@ const sealed = new Map<string, Set<string>>();
  * from: page ids carry no dates, so a read resuming from that cursor goes on from here.
  */
 const parked = new Map<string, { at: number; given: number }>();
+const PARKED_MAX = 4096;
 
 /** Whether a seal of `channelIdHex` names `wrapId`, as this session has walked it. */
 export function isSealedWrap(channelIdHex: string, wrapId: string | undefined): boolean {
@@ -78,7 +86,6 @@ async function loadPage(nostr: RelayClient, relays: readonly string[], channel: 
     for (const wrap of fetched) {
       const page = openSealPage(wrap, link.id, channel.idHex, BigInt(link.read), plane.group);
       if (!page) continue;
-      if (pages.size >= PAGE_CACHE_MAX) pages.clear();
       const out = { page, plane: plane.group.pk };
       pages.set(link.id, out);
       return out;
@@ -146,7 +153,7 @@ export class SealWalk {
       this.pageId = link.id;
     }
     if (this.page && this.pageId && this.given > 0 && this.given < this.page.page.ids.length) {
-      if (parked.size >= PAGE_CACHE_MAX) parked.clear();
+      if (parked.size >= PARKED_MAX) parked.clear();
       parked.set(`${channel.idHex}:${this.pageId}`, { at: Math.floor(this.page.page.oldest / 1000), given: this.given });
     }
     if (ids.length === 0) return { wraps: [], known: 0, ...(bottomMs !== undefined ? { bottomMs } : {}) };

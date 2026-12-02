@@ -5,6 +5,7 @@
  */
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { perfCount, perfTime } from "@/lib/perf";
+import { BoundedMap } from "@/lib/boundedMap";
 
 const KEY_PREFIX = "folded:";
 
@@ -103,23 +104,24 @@ export function decode<T>(json: string): T | undefined {
  * would flood the Android bridge and wake every listener. LRU-bounded, since
  * each entry is a full encoding; an evicted key only costs one redundant write.
  */
-const knownEncoding = new Map<string, string>();
+const knownEncoding = new BoundedMap<string, string>({
+  name: "foldedEncodings",
+  max: 4096,
+  // Folds run to hundreds of KB each; one per joined community adds up on a phone.
+  maxSize: 8_000_000,
+  sizeOf: (json) => json.length,
+  touchOnGet: false,
+  // A shared hit is validated against this encoding, so it goes with it.
+  onEvict: (_json, key) => sharedDecoded.delete(key),
+});
 /**
  * Reads of a key still waiting on storage. A write waits for one, so it compares
  * against what the read finds: a fold recomputed at boot before its saved copy has
  * been read back is usually that same copy, and rewriting it costs a full write.
  */
 const readsInFlight = new Map<string, Promise<unknown>>();
-const KNOWN_ENCODING_MAX = 4096;
-
 function rememberEncoding(key: string, json: string): void {
-  knownEncoding.delete(key);
   knownEncoding.set(key, json);
-  if (knownEncoding.size <= KNOWN_ENCODING_MAX) return;
-  const oldest = knownEncoding.keys().next().value as string;
-  knownEncoding.delete(oldest);
-  // A shared hit is validated against this encoding, so it goes with it.
-  sharedDecoded.delete(oldest);
 }
 
 /** The keys (as callers spell them) of every fold starting with `prefix`. */

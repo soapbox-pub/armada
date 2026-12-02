@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { useAppContext } from "@/hooks/useAppContext";
+import { BoundedMap } from "@/lib/boundedMap";
 import { useEventStore } from "@/hooks/useEventStore";
 import { BOT_MANIFEST_KIND, parseBotManifest, type BotCommandEntry } from "@/lib/botCommands";
 import { parseProfileImeta } from "@/lib/profileImeta";
@@ -50,7 +51,13 @@ const FLAG_TTL_MS = 5 * 60 * 1000;
  * member set that grows, or a community switched back to, reads only who it hasn't yet:
  * a public community's roster is thousands of kind 0s.
  */
-const flagMemo = new Map<string, { at: number; bot: boolean; profile: BotRosterProfile | null }>();
+const flagMemo = new BoundedMap<string, { at: number; bot: boolean; profile: BotRosterProfile | null }>({
+  name: "botFlagMemo",
+  max: 20_000,
+  // A `data:` picture can run to hundreds of KB, so bound by size as well as count.
+  maxSize: 8_000_000,
+  sizeOf: (v) => 64 + (v.profile ? (v.profile.name?.length ?? 0) + (v.profile.picture?.length ?? 0) + 256 : 0),
+});
 
 /** The read filling {@link flagMemo}; the next waits on it, so a roster that changed while it ran reads only the rest. */
 let reading: Promise<unknown> = Promise.resolve();

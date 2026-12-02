@@ -478,6 +478,28 @@ export async function unseenPlaneWraps(wraps: NostrEvent[]): Promise<NostrEvent[
   return wraps.filter((w) => !seenCompleteWraps.has(w.id));
 }
 
+/**
+ * Logout: forget every sweep verdict held in memory. The floors and the processed-wrap
+ * memo are the previous account's, and would license the next one to skip whole reads
+ * and wraps it never stored. The persisted copies go with the store's purge.
+ */
+export function clearPlaneSweepMemory(): void {
+  seenCompleteWraps.clear();
+  junkWraps.clear();
+  unreadableScopes.clear();
+  scopeTruncated.clear();
+  scopeReached.clear();
+  pagedReads.clear();
+  completeFloors.clear();
+  floorsLoaded = undefined;
+  clearTimeout(floorsPersistTimer);
+  floorsPersistTimer = undefined;
+  seenWrapsLoaded = undefined;
+  seenWrapsLog.forget();
+  junkWrapsLog.forget();
+  bumpVerdicts();
+}
+
 /** Test seam: forget which wraps have been processed (session + persisted). */
 export function _resetPlaneSweepMemoForTests(): void {
   seenCompleteWraps.clear();

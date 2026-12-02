@@ -50,6 +50,7 @@ import { currentGuestbookGroup, guestbookGroups } from "@/concord/lib/guestbook"
 import type { Community } from "@/concord/lib/types";
 import { confirmOutgoing } from "@/concord/lib/outgoing";
 import { nowSecs } from "@/lib/relayClock";
+import { BoundedMap } from "@/lib/boundedMap";
 
 /** The chat plane's channel binding (CORD-03 §3) — the tag chat reads index. */
 const TAG_CHANNEL = "channel";
@@ -70,7 +71,23 @@ function rumorStore(communityIdHex: string): NRumorStore {
  * communities). Bumped on every plane write, delete and removal here, which every
  * row reaches through, including the service's (via the drain's ingest).
  */
-const planeMemo = new Map<string, { rev: number; rows: Promise<NostrRumor[]> }>();
+type PlaneMemo = { rev: number; rows: Promise<NostrRumor[]>; bytes: number };
+/** Bounded by what the rows weigh once read: one large Guestbook alone runs to MBs. */
+const planeMemo = new BoundedMap<string, PlaneMemo>({
+  name: "rumorStorePlanes",
+  max: 128,
+  maxSize: 24_000_000,
+  sizeOf: (m) => m.bytes,
+});
+/** A rumor's rough heap weight: its content and tags, plus the object around them. */
+function rumorBytes(rows: readonly NostrRumor[]): number {
+  let n = 0;
+  for (const r of rows) {
+    n += 300 + r.content.length * 2;
+    for (const t of r.tags) for (const v of t) n += 40 + v.length * 2;
+  }
+  return n;
+}
 const tenantRev = new Map<string, number>();
 const MEMO_PLANES: ReadonlySet<Plane> = new Set(["control", "guestbook"]);
 const planeMemoKey = (communityIdHex: string, plane: Plane) => `${plane}:${communityIdHex}`;
@@ -887,12 +904,18 @@ export async function queryPlane(
     if (!memo || memo.rev !== rev) {
       // Never handed a signal: one reader's abort must not fail the others.
       const rows = rumorStore(communityIdHex).query([filter]);
-      memo = { rev, rows };
+      memo = { rev, rows, bytes: 0 };
       planeMemo.set(key, memo);
       const held = memo;
-      rows.catch(() => {
-        if (planeMemo.get(key) === held) planeMemo.delete(key);
-      });
+      rows.then(
+        (read) => {
+          // Weighed once read, so the bound sees it.
+          if (planeMemo.peek(key) === held) planeMemo.set(key, { ...held, bytes: rumorBytes(read) });
+        },
+        () => {
+          if (planeMemo.peek(key) === held) planeMemo.delete(key);
+        },
+      );
     }
     const events = await memo.rows;
     opts?.signal?.throwIfAborted();

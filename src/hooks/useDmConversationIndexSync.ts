@@ -2,6 +2,7 @@ import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { verifyEventOnce } from "@/lib/verifyCache";
+import { BoundedMap } from "@/lib/boundedMap";
 import { loadSelfReadMarks, noteSelfRead, sinceSelfRead, storeSelfReadEvents } from "@/lib/selfReadMarks";
 
 import type { NostrEvent, NostrFilter, NostrSigner } from "@nostrify/nostrify";
@@ -103,8 +104,8 @@ export function verifiedDmConversationIndexEvents(
   return [...byId.values()];
 }
 
-const decodedEventCache = new Map<string, DmConversationIndexRecord[] | null>();
-const MAX_DECODE_CACHE = 256;
+/** Decrypted conversation-index records by event id; who the user talks to, so cleared on logout. */
+const decodedEventCache = new BoundedMap<string, DmConversationIndexRecord[] | null>({ name: "dmIndexDecoded", max: 256 });
 
 async function decodeOnce(
   event: NostrRumor,
@@ -118,11 +119,6 @@ async function decodeOnce(
     records = null;
   }
   decodedEventCache.set(event.id, records);
-  while (decodedEventCache.size > MAX_DECODE_CACHE) {
-    const oldest = decodedEventCache.keys().next().value as string | undefined;
-    if (oldest === undefined) break;
-    decodedEventCache.delete(oldest);
-  }
   return records;
 }
 

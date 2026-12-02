@@ -42,6 +42,7 @@ import { clearControlPlaneMemory } from "@/concord/hooks/useControlPlane";
 import { clearGuestbookSessionMemory } from "@/concord/hooks/useGuestbook";
 import { resetHistoryBackstop } from "@/concord/hooks/historyBackstop";
 import { clearSealWalkMemory } from "@/concord/lib/sealWalk";
+import { clearPlaneSweepMemory } from "@/concord/lib/planeSync";
 import { clearVoicePresenceMemory } from "@/concord/hooks/useVoice";
 import { clearTimelineSnapshotMemory } from "@/concord/hooks/timelineSnapshot";
 import { clearChannelSyncContexts } from "@/concord/lib/channelSync";
@@ -182,6 +183,7 @@ function clearSessionMemos(): void {
   clearWriterDutyMemory();
   clearAccessDutyMemory();
   clearAccessPlaneMemory();
+  clearPlaneSweepMemory();
   clearPurgedChannelsMemory();
   clearCommunityListMemory();
   clearTimelineSnapshotMemory();
