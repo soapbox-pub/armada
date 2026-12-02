@@ -70,7 +70,7 @@ const state = {
   queries: new Map<string, { fetches: number; updates: number; observers: number; errors: number }>(),
   /** Who started each family's fetches (app frames on the stack at the fetch action). */
   fetchSites: new Map<string, number>(),
-  shapes: new Map<string, { reqs: number; events: number; bytes: number; eose: number }>(),
+  shapes: new Map<string, { reqs: number; events: number; bytes: number; eose: number; sites?: string[] }>(),
 };
 
 function resetWindow(): void {
@@ -311,7 +311,13 @@ function onOutbound(ws: WebSocket, data: unknown): void {
       try {
         shape = filterShape((JSON.parse(data) as unknown[]).slice(2));
       } catch { /* ignore */ }
-      shapeAgg(shape).reqs += 1;
+      const agg = shapeAgg(shape);
+      agg.reqs += 1;
+      // Where a shape is sent from: the first few distinct synchronous call sites.
+      if ((agg.sites?.length ?? 0) < 3) {
+        const site = (new Error().stack ?? "").split("\n").slice(3, 9).map((l) => l.trim().replace(/https?:\/\/[^/]+/, "")).join(" < ");
+        if (!agg.sites?.includes(site)) (agg.sites ??= []).push(site);
+      }
       if (head.sub !== undefined) {
         const subs = subsOf(ws);
         if (!subs.has(head.sub)) {
@@ -954,7 +960,7 @@ export interface RuntimeReport {
   queries: { family: string; fetches: number; updates: number; observers: number; errors: number }[];
   /** Per query family and starting call site, how many fetches (see {@link instrumentQueryCache}). */
   queryFetchSites: { site: string; fetches: number }[];
-  reqShapes: { shape: string; reqs: number; events: number; bytes: number; eose: number }[];
+  reqShapes: { shape: string; reqs: number; events: number; bytes: number; eose: number; sites?: string[] }[];
   animations: { name: string; target: string; count: number }[];
   samples: Sample[];
 }
