@@ -70,3 +70,25 @@ export function heroSize(count: number, theater: boolean, wide: boolean): HeroSi
   if (wide) return count <= 6 ? "lg" : "md";
   return count <= 2 ? "md" : count <= 4 ? "sm" : "xs";
 }
+
+/**
+ * A stage tile as far as hiding goes. `self` is our own card (camera or avatar);
+ * our screen share is not, since the room sees it as content.
+ */
+export interface StageTileFlags {
+  video: boolean;
+  self: boolean;
+}
+
+/**
+ * Drops tiles without video. Only applies while there is video besides our own
+ * card; otherwise a call where just we have a camera would be left with our own
+ * tile. `canHide` says whether the toggle would change anything.
+ */
+export function filterNonVideoTiles<T extends StageTileFlags>(
+  tiles: readonly T[],
+  hide: boolean,
+): { tiles: readonly T[]; canHide: boolean } {
+  const canHide = tiles.some((t) => !t.video) && tiles.some((t) => t.video && !t.self);
+  return { tiles: hide && canHide ? tiles.filter((t) => t.video) : tiles, canHide };
+}
