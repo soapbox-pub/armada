@@ -72,14 +72,29 @@ const delivered = new Set<string>();
 const LEDGER_PREFIX = "c2accessled:";
 const ledgerLoads = new Map<string, Promise<void>>();
 
-function loadDeliveredLedger(me: string, communityIdHex: string): Promise<void> {
+function loadDeliveredLedger(me: string, communityIdHex: string, epochs: ReadonlyMap<string, bigint>): Promise<void> {
   const scope = `${LEDGER_PREFIX}${me}:${communityIdHex}:`;
   let load = ledgerLoads.get(scope);
   if (!load) {
-    load = getArmadaDB()
-      .kv.list<number>({ prefix: scope })
+    const kv = getArmadaDB().kv;
+    load = kv
+      .list<number>({ prefix: scope })
       .then((entries) => {
-        for (const { key } of entries) delivered.add(`${communityIdHex}:${key.slice(scope.length)}`);
+        for (const { key } of entries) {
+          const fact = key.slice(scope.length);
+          // `channel:epoch:member`. Only the held epoch is ever asked about and epochs only
+          // rise, so an older one's entries are dead: dropped, not loaded every launch.
+          const [idHex, epoch] = fact.split(":");
+          const held = epochs.get(idHex);
+          let stale = false;
+          try {
+            stale = held !== undefined && BigInt(epoch) < held;
+          } catch {
+            stale = true;
+          }
+          if (stale) void kv.delete(key).catch(() => undefined);
+          else delivered.add(`${communityIdHex}:${fact}`);
+        }
       })
       .catch(() => {
         ledgerLoads.delete(scope);
@@ -87,6 +102,12 @@ function loadDeliveredLedger(me: string, communityIdHex: string): Promise<void> 
     ledgerLoads.set(scope, load);
   }
   return load;
+}
+
+/** Test seam: load the persisted ledger as a duty pass would, and ask what it holds. */
+export async function _deliveredLedgerForTests(me: string, communityIdHex: string, epochs: ReadonlyMap<string, bigint>): Promise<(fact: string) => boolean> {
+  await loadDeliveredLedger(me, communityIdHex, epochs);
+  return (fact) => delivered.has(`${communityIdHex}:${fact}`);
 }
 
 function recordDelivered(me: string, key: string): void {
@@ -470,7 +491,7 @@ async function runAccessDuty(
   // Judged on a whole read: a stale entitlement would hand a new epoch's key to someone its rotation just cut.
   if (folded.incomplete.length > 0) return false;
   if (!user.signer.nip44) return false;
-  await loadDeliveredLedger(user.pubkey, community.idHex);
+  await loadDeliveredLedger(user.pubkey, community.idHex, new Map(community.privateChannels.map((c) => [bytesToHex(c.id), c.epoch])));
   // Before's too: someone only a removed overwrite named still holds what it let them read.
   const candidates = [...new Set([...accessCandidates(folded, members), ...(settledFrom ? accessCandidates(settledFrom, members) : [])])].sort();
   const doneFor = (idHex: string, epoch: bigint) => new Set(candidates.filter((pk) => delivered.has(`${community.idHex}:${idHex}:${epoch}:${pk}`)));
