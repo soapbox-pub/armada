@@ -577,6 +577,34 @@ describe("history coverage", () => {
     expect(progress).toEqual([351, 301, 251]);
   });
 
+  it("a relay asked for fewer addresses (it gates reads by author) never cuts the relays asked for all of them", { timeout: 30_000 }, async () => {
+    const m = await freshModules();
+    const streamAuth = await import("./streamAuth");
+    const channel = makeChannel(m);
+    const alice = signer();
+    // An address this device can't AUTH as, like a Locked Channel's writer address (CORD-03 §1).
+    const writerSk = generateSecretKey();
+    const writer = { pk: getPublicKey(writerSk), convKey: channel.current.group.convKey, restricted: true };
+    channel.streams = [...channel.streams, { epoch: 0n, group: writer as never }];
+    streamAuth.registerStreamKeys(channel.streams.map((s) => s.group), ["gated", "slow"]);
+    streamAuth.noteAuthRefusal("gated", "auth-required: all authors or all #p tags must be authenticated");
+    const older = await Promise.all(Array.from({ length: 20 }, (_, i) => wrapChatAt(m, channel, alice, `old${i}`, 1_000 + i)));
+    const posts = Array.from({ length: 20 }, (_, i) =>
+      finalizeEvent({ kind: 1059, content: "", tags: [], created_at: 2_000 + i }, writerSk),
+    );
+    // The gated relay answers at once with the address it may name; the other, which
+    // serves the writer's posts, answers after the EOSE grace.
+    const gated = new FakeRelay();
+    gated.events = older;
+    const slow = new SlowRelay(1_500);
+    slow.events = [...older, ...posts];
+    const r = await m.backfillStore(makePool({ gated, slow }), ["gated", "slow"], channel, new AbortController().signal, { maxPages: 1 });
+    expect(gated.asked.every((f) => !f.authors?.includes(writer.pk))).toBe(true);
+    const got = new Set(r.events.map((e) => e.id));
+    expect(posts.every((p) => got.has(p.id))).toBe(true);
+    expect(r.failed).toBe(false);
+  });
+
   it("never seals history as exhausted while a relay was cut by the EOSE grace", { timeout: 30_000 }, async () => {
     const m = await freshModules();
     const channel = makeChannel(m);
