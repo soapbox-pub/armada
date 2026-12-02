@@ -55,6 +55,7 @@
   "src/concord/hooks/useCommunityList.ts#fragDecryptMemo": "unreviewed",
   "src/concord/hooks/useCommunityList.ts#heldLocally": "unreviewed",
   "src/concord/hooks/useCommunityList.ts#reconcilePublishes": "unreviewed",
+  "src/concord/hooks/useCommunityRumors.ts#awaitingScan": "one entry per community query still on its first scan that a ring reached, deleted when the scan lands or the query is dropped",
   "src/concord/hooks/useCommunityRumors.ts#EMPTY": "unreviewed",
   "src/concord/hooks/useCommunityRumors.ts#pendingDeltas": "unreviewed",
   "src/concord/hooks/useConcordMentions.ts#rescanTimers": "one per joined community and account, a timestamp and at most one pending timer",

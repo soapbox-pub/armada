@@ -96,8 +96,11 @@ function scheduleDelta(
     void queryRumorsByChannel(communityIdHex, ids, { perChannel: PER_CHANNEL })
       .then((delta) => {
         queryClient.setQueryData<Map<string, OpenedChat[]>>(queryKey, (old) => {
-          // The pending initial full scan will include this delta's rows.
-          if (!old) return undefined;
+          // The pending full scan may have read before this write: re-read once it lands.
+          if (!old) {
+            deferUntilScanned(queryClient, queryKey, communityIdHex, ids);
+            return undefined;
+          }
           let next: Map<string, OpenedChat[]> | undefined;
           for (const id of ids) {
             const read = delta.get(id);
@@ -112,6 +115,35 @@ function scheduleDelta(
         });
       })
       .catch(() => undefined);
+  });
+}
+
+/** Channels rung before their query's full scan landed, per query key. */
+const awaitingScan = new Map<string, Set<string>>();
+
+/** Re-read `changed` once the query at `queryKey` has data; dropped with the query. */
+function deferUntilScanned(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  communityIdHex: string,
+  changed: string[],
+): void {
+  const key = hashKey(queryKey);
+  const waiting = awaitingScan.get(key);
+  if (waiting) {
+    for (const id of changed) waiting.add(id);
+    return;
+  }
+  const channels = new Set(changed);
+  awaitingScan.set(key, channels);
+  const cache = queryClient.getQueryCache();
+  const unsubscribe = cache.subscribe((event) => {
+    if (event.query.queryHash !== key) return;
+    const removed = event.type === "removed";
+    if (!removed && event.query.state.data === undefined) return;
+    unsubscribe();
+    awaitingScan.delete(key);
+    if (!removed) scheduleDelta(queryClient, queryKey, communityIdHex, [...channels]);
   });
 }
 
