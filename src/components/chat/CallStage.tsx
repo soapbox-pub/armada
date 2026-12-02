@@ -76,7 +76,7 @@ import {
   fitGrid,
   heroSize,
   useElementSize,
-  useStageColumnHeight,
+  useColumnShare,
   type HeroSize,
 } from "@/components/chat/callStageLayout";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
@@ -2144,15 +2144,16 @@ export function CallStage({
 
   // `dockedPref` is persisted; `dockedHeight` is that clamped to the chat column.
   const [dockedPref, setDockedPref] = useState(() => loadDockedHeight());
-  const [dockedBoxRef, columnHeight] = useStageColumnHeight<HTMLDivElement>();
-  const columnHeightRef = useRef(columnHeight);
-  columnHeightRef.current = columnHeight;
-  const dockedHeight = dockedHeightFor(dockedPref, columnHeight, dockedMax());
+  const [dockedBoxRef, share] = useColumnShare<HTMLDivElement>();
+  const shareRef = useRef(share);
+  shareRef.current = share;
+  const dockedHeight = dockedHeightFor(dockedPref, share.columnHeight, dockedMax(), share.appHeight);
   const dockedResize = useRef<{ startY: number; startH: number; pointerId: number } | null>(null);
   const onDockedResizeMove = useCallback((e: PointerEvent) => {
     const a = dockedResize.current;
     if (!a || e.pointerId !== a.pointerId) return;
-    setDockedPref(dockedHeightFor(a.startH + (e.clientY - a.startY), columnHeightRef.current, dockedMax()));
+    const { columnHeight, appHeight } = shareRef.current;
+    setDockedPref(dockedHeightFor(a.startH + (e.clientY - a.startY), columnHeight, dockedMax(), appHeight));
   }, []);
   const endDockedResize = useCallback(
     (e: PointerEvent) => {

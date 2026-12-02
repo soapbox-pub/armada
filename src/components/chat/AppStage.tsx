@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type CSSProperties } from "react";
+
+import { APP_STAGE_SLOT_ATTR, appStageMaxFor, useColumnShare } from "@/components/chat/callStageLayout";
 
 import { useApps } from "@/hooks/useApps";
 import { appScopeKey, type AppScope } from "@/contexts/AppsContext";
@@ -10,6 +12,14 @@ import { appScopeKey, type AppScope } from "@/contexts/AppsContext";
 export function AppStageSlot({ scope }: { scope: AppScope }) {
   const { activeApp, registerAppStageSlot } = useApps();
   const ref = useRef<HTMLDivElement | null>(null);
+  const [shareRef, share] = useColumnShare<HTMLDivElement>();
+  const setRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      ref.current = node;
+      shareRef(node);
+    },
+    [shareRef],
+  );
 
   const active = Boolean(activeApp && appScopeKey(activeApp.scope) === appScopeKey(scope));
 
@@ -21,5 +31,13 @@ export function AppStageSlot({ scope }: { scope: AppScope }) {
   }, [active, registerAppStageSlot]);
 
   if (!active) return null;
-  return <div ref={ref} className="shrink-0" />;
+  const max = appStageMaxFor(share.columnHeight, share.callPresent);
+  return (
+    <div
+      ref={setRef}
+      {...{ [APP_STAGE_SLOT_ATTR]: "" }}
+      className="shrink-0"
+      style={max === null ? undefined : ({ "--app-stage-max": `${max}px` } as CSSProperties)}
+    />
+  );
 }
