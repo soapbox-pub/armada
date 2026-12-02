@@ -97,6 +97,14 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import { getLocale, t } from "@/i18n";
 
 export const channelKey = (channelIdHex: string | null) => ["concord", "channel", channelIdHex] as const;
+
+/** `rows` no older than the oldest of `window`; all of them when there is no window yet. */
+export function aboveWindowFloor<T extends { ms: number }>(rows: T[], window: readonly { ms: number }[] | undefined): T[] {
+  if (!window || window.length === 0) return rows;
+  let floor = Infinity;
+  for (const r of window) if (r.ms < floor) floor = r.ms;
+  return rows.every((r) => r.ms >= floor) ? rows : rows.filter((r) => r.ms >= floor);
+}
 const deletedKey = (channelIdHex: string | null) => ["concord", "msg-deleted", channelIdHex] as const;
 
 /** Reactions share the wrap kind with messages (no relay pre-filter), so the window absorbs both. */
@@ -491,7 +499,11 @@ export function useChannelTimeline(
         const stored = new Set(rumors.map((r) => r.rumorId));
         const fresh = freshRowsRef.current;
         for (const id of stored) fresh.delete(id);
-        const extra = [...fresh.values(), ...pendingChatRows(channelIdHex!)].filter((r) => !stored.has(r.rumorId));
+        // Rows below a full page are history, read when the reader pages back to them.
+        const extra = aboveWindowFloor(
+          [...fresh.values(), ...pendingChatRows(channelIdHex!)].filter((r) => !stored.has(r.rumorId)),
+          rumors.length >= WINDOW_SIZE ? rumors : undefined,
+        );
         setHasMore(!endReachedRef.current && (rumors.length >= WINDOW_SIZE || !saved?.exhausted));
         // A snapshot seed is replaced, not merged into: a row only it holds was never stored.
         const prev = takeSnapshotSeed(viewerPubkey, channelIdHex!)
@@ -574,8 +586,11 @@ export function useChannelTimeline(
     if (!channelIdHex) return;
     const fresh = freshRowsRef.current;
     const off = onFreshChat(channelIdHex, (rows) => {
-      for (const r of rows) fresh.set(r.rumorId, r);
-      if ((queryClient.getQueryData<OpenedChat[]>(channelKey(channelIdHex))?.length ?? 0) > 0) mergeRowsRef.current(rows);
+      // Only what falls in the window: history the background walk writes below it stays
+      // in the store until the reader pages back, or the window grows to the whole channel.
+      const inWindow = aboveWindowFloor(rows, queryClient.getQueryData<OpenedChat[]>(channelKey(channelIdHex)));
+      for (const r of inWindow) fresh.set(r.rumorId, r);
+      if ((queryClient.getQueryData<OpenedChat[]>(channelKey(channelIdHex))?.length ?? 0) > 0) mergeRowsRef.current(inWindow);
     });
     return () => {
       off();
