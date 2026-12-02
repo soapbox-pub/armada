@@ -3,7 +3,7 @@
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, ChevronDown, Copy, ExternalLink, FileUp, Loader2, QrCode } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Copy, ExternalLink, FileUp, Loader2, MonitorSmartphone, QrCode } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ArmadaKey } from '@/components/brand/ArmadaCrest';
@@ -26,6 +26,7 @@ import {
   type NostrConnectStatus,
 } from '@/hooks/useLoginActions';
 import { AndroidSignerOptions } from '@/components/auth/AndroidSignerOptions';
+import { ReceiverTransfer } from '@/components/auth/DeviceTransfer';
 import { getNsecCredential } from '@/lib/credentialManager';
 import { useLoggedInAccounts } from '@/hooks/useLoggedInAccounts';
 import { APP_NAME } from '@/lib/platform';
@@ -102,6 +103,8 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
   const [hasOpenedSigner, setHasOpenedSigner] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [copiedConnectUri, setCopiedConnectUri] = useState(false);
+  // "Log in with another device": a logged-in device sends the key over a device transfer.
+  const [showDeviceTransfer, setShowDeviceTransfer] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const login = useLoginActions();
@@ -182,6 +185,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
       setHasOpenedSigner(false);
       setShowQr(false);
       setCopiedConnectUri(false);
+      setShowDeviceTransfer(false);
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
@@ -363,7 +367,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
   if (!isOpen) return null;
 
   // Doubles as the shell's step key so view changes replay the enter animation.
-  const view = connectError ? 'error' : showProgressView ? 'progress' : showQr ? 'qr' : 'form';
+  const view = showDeviceTransfer ? 'device' : connectError ? 'error' : showProgressView ? 'progress' : showQr ? 'qr' : 'form';
 
   // From "Join", creating an account is primary; from "Add another account"
   // there's nothing to create. Form view only.
@@ -395,7 +399,16 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
         </div>
 
         <div className='w-full space-y-4 text-left'>
-          {connectError ? (
+          {showDeviceTransfer ? (
+            <ReceiverTransfer
+              onReceived={async (nsec) => {
+                await login.nsec(nsec);
+                onLogin();
+                onClose();
+              }}
+              onBack={() => setShowDeviceTransfer(false)}
+            />
+          ) : connectError ? (
             <div className='flex flex-col items-center space-y-3 py-4'>
               <p className='text-sm text-destructive text-center'>{connectError}</p>
               <Button variant='outline' onClick={handleConnectCancel} className='clip-corner-lg'>
@@ -506,6 +519,24 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
                   </div>
                 </div>
               )}
+
+              <div className="space-y-3">
+                {/* Secondary: the key form's Log in stays the one primary action. */}
+                <Button
+                  variant='secondary'
+                  className="w-full h-12 clip-corner-lg"
+                  onClick={() => setShowDeviceTransfer(true)}
+                  disabled={isLoading}
+                >
+                  <MonitorSmartphone className="size-4" />
+                  <FormattedMessage id="loginScreen.logInWithAnotherDevice" defaultMessage="Log in with another device" />
+                </Button>
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-border" />
+                  <span className="text-xs uppercase tracking-wider text-muted-foreground"><FormattedMessage id="loginScreen.or" defaultMessage="or" /></span>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+              </div>
 
               <form onSubmit={(e) => { e.preventDefault(); handleLogin(); }} className='space-y-3'>
                 <div className='relative'>
