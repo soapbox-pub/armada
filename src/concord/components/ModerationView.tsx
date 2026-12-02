@@ -1,5 +1,5 @@
 import { ChevronLeft } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { SettingsIcon, type SettingsTone } from "@/components/settings/SettingsSection";
 import { AuditLogView } from "@/concord/components/AuditLogView";
@@ -79,7 +79,8 @@ export function ModerationNav({
             {shown.map((p) => {
               const subs = p === "settings" && pane === "settings" && settingsTab && onSettingsTab;
               return (
-                <div key={p}>
+                // Direct children of `.divided`, so a row's fill paints under its gap, not over it.
+                <Fragment key={p}>
                   <button
                     type="button"
                     onClick={() => onSelect(p)}
@@ -94,7 +95,8 @@ export function ModerationNav({
                   </button>
                   {/* Sub-rows on the section names' text line; the open one carries the tick. */}
                   {subs && (
-                    <div className="pb-1">
+                    // Part of the Settings row above it: no gap between them.
+                    <div className="pb-1 !bg-none">
                       {COMMUNITY_SETTINGS_TABS.map((tab) => (
                         <button
                           key={tab.id}
@@ -111,7 +113,7 @@ export function ModerationNav({
                       ))}
                     </div>
                   )}
-                </div>
+                </Fragment>
               );
             })}
           </div>
