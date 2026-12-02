@@ -6,7 +6,7 @@ import { useDm17Conversations } from "@/hooks/useDm17";
 import { KIND_DM, useDMConversations } from "@/hooks/useDirectMessages";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
-import { dmReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { countUnreadDm17Messages } from "@/lib/nip17/dm17Store";
 import { dmAt } from "@/lib/nip17/protocol";
 import {
@@ -101,8 +101,14 @@ export function useDmActivity(): {
   const { isKnown, displayLoading: trustLoading } = useKnownDmPeers();
   const legacy = useDMConversations();
   const modern = useDm17Conversations();
+  const readKeys = useMemo(
+    () => [...legacy.conversations.map((c) => dmReadKey(c.peer)), ...modern.conversations.map((c) => dmReadKey(c.key))],
+    [legacy.conversations, modern.conversations],
+  );
+  const readSig = useReadStampsSig(readKeys);
 
   const heads = useMemo(() => {
+    void readSig;
     if (!user || trustLoading) return [];
     return buildDmActivityItems(
       legacy.conversations,
@@ -116,6 +122,7 @@ export function useDmActivity(): {
     modern.conversations,
     isKnown,
     getLastRead,
+    readSig,
   ]);
 
   // Keyed by each unread head and read stamp so re-renders do no database work.

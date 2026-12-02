@@ -49,9 +49,29 @@ export function useReadStateSelect<T extends string | number | boolean | undefin
   return useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
 }
 
+/** One stamp (0 for none, or no key), re-rendering only when it moves. */
+export function useLastRead(key: string | undefined): number {
+  return useReadStateSelect(useCallback((map: ReadStateMap) => (key ? map[key] ?? 0 : 0), [key]));
+}
+
 /**
- * `markRead`, and `getLastRead` reading the latest state, both never changing identity.
- * A reader depending on a stamp selects it with {@link useReadStateSelect}.
+ * A signature over the stamps under `keys` that changes when any of them moves: a dep for
+ * a memo that reads those stamps through {@link useReadStateActions}' `getLastRead`.
+ */
+export function useReadStampsSig(keys: readonly string[]): string {
+  const keySig = keys.join("\n");
+  return useReadStateSelect(useCallback((map: ReadStateMap) => {
+    let sig = "";
+    if (keySig) for (const key of keySig.split("\n")) sig += `${map[key] ?? 0},`;
+    return sig;
+  }, [keySig]));
+}
+
+/**
+ * `markRead`, and `getLastRead` reading the latest state, both never changing identity
+ * and subscribing to nothing: a reader whose output depends on a stamp also selects it
+ * ({@link useLastRead}, {@link useReadStampsSig}, {@link useReadStateSelect}), or it goes
+ * stale when the stamp moves.
  */
 export function useReadStateActions(): Pick<ReadStateStore, "markRead" | "getLastRead"> {
   return useReadStateStore();

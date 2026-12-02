@@ -102,7 +102,7 @@ import { useDmCall } from "@/contexts/DmCallContext";
 import { useDmCallReach } from "@/hooks/useDmCallReach";
 import { useTypedRecently } from "@/hooks/useTypedRecently";
 import { useFollowSearch, useSearchProfiles, type SearchProfile } from "@/hooks/useSearchProfiles";
-import { dmReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { useNotifLevels, dmScopeKey, type NotifLevel } from "@/hooks/useNotifLevels";
 import { MuteDropdownItems } from "@/components/MuteMenu";
@@ -2160,6 +2160,12 @@ export function ConversationList({
 }) {
   const { user } = useCurrentUser();
   const { getLastRead } = useReadStateActions();
+  // The rows' unread marks read these stamps during render, so a read re-renders the list.
+  const readKeys = useMemo(
+    () => [...rows, ...requestRows].map((c) => dmReadKey(c.conversation)),
+    [rows, requestRows],
+  );
+  useReadStampsSig(readKeys);
   const { registerCallBarSlot, activeCall } = useCall();
   const { config } = useAppContext();
   const muteUser = useMuteUser();

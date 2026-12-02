@@ -9,7 +9,7 @@ import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useDmRelaysFor } from "@/hooks/useDmRelayList";
-import { dmReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { dmReadKey, useLastRead, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { useTimelineSnapshotWriter } from "@/hooks/useTimelineSnapshot";
 import { effectiveDmRelays } from "@/contexts/AppContext";
 import { decryptCached, getRenderedPlaintext, hasRenderedPlaintext, setRenderedPlaintext, type DecryptFn } from "@/hooks/dmRenderCache";
@@ -807,15 +807,21 @@ export function useHasUnreadDMs(): boolean {
   const { conversations: dm17Conversations } = useDm17Conversations();
   const { isKnown } = useKnownDmPeers();
   const { getLastRead } = useReadStateActions();
+  const readKeys = useMemo(
+    () => [...conversations.map((c) => dmReadKey(c.peer)), ...dm17Conversations.map((c) => dmReadKey(c.key))],
+    [conversations, dm17Conversations],
+  );
+  const readSig = useReadStampsSig(readKeys);
 
   return useMemo(() => {
+    void readSig;
     if (!user) return false;
     return hasUnreadDmConversations(conversations, dm17Conversations, {
       self: user.pubkey,
       isKnown,
       getLastRead,
     });
-  }, [user, conversations, dm17Conversations, isKnown, getLastRead]);
+  }, [user, conversations, dm17Conversations, isKnown, getLastRead, readSig]);
 }
 
 /**
@@ -827,11 +833,10 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
   const { user } = useCurrentUser();
   const { conversations } = useDMConversations();
   const { conversations: dm17Conversations } = useDm17Conversations();
-  const { getLastRead } = useReadStateActions();
+  const lastRead = useLastRead(peer ? dmReadKey(peer) : undefined);
 
   return useMemo(() => {
     if (!user || !peer) return false;
-    const lastRead = getLastRead(dmReadKey(peer));
     const kind4 = conversations.find((c) => c.peer === peer);
     if (kind4 && kind4.latest.pubkey !== user.pubkey && kind4.latest.created_at > lastRead) {
       return true;
@@ -840,7 +845,7 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
     return Boolean(
       dm17 && dm17.latest.author !== user.pubkey && dmAt(dm17.latest) > lastRead,
     );
-  }, [user, peer, conversations, dm17Conversations, getLastRead]);
+  }, [user, peer, conversations, dm17Conversations, lastRead]);
 }
 
 /** The decrypted kind-4 (NIP-04) thread with one peer, plus a `send` mutation. */

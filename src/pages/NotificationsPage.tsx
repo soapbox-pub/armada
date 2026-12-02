@@ -16,7 +16,7 @@ import { PillTabs, type PillTab } from "@/components/ui/pill-tabs";
 import { useAuthor } from "@/hooks/useAuthor";
 import { FormattedMessage, defineMessages, useIntl } from "@/i18n";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
-import { channelReadKey, concordInviteReadKey, concordMentionReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { channelReadKey, concordInviteReadKey, concordMentionReadKey, useLastRead, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox } from "@/hooks/useRelayInbox";
 import { useRelayInfo } from "@/hooks/useRelayInfo";
@@ -124,13 +124,12 @@ function ConcordNotificationSource({
   const { data: folded } = useControlFold(community, false);
   const channels = useChannels(community, false);
   const { mentions } = useConcordMentions(community, channels);
-  const { getLastRead } = useReadStateActions();
   const nameById = useMemo(
     () => new Map(channels.map((channel) => [channel.idHex, channel.name])),
     [channels],
   );
   const readKey = community ? concordMentionReadKey(community.idHex) : undefined;
-  const readAt = readKey ? getLastRead(readKey) : 0;
+  const readAt = useLastRead(readKey);
   const communityName = folded?.metadata?.name || entry.current.name;
   const intl = useIntl();
 
