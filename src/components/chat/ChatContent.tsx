@@ -1708,8 +1708,8 @@ function CollapsibleContent({ children }: { children: ReactNode }) {
     <div className="relative">
       <div
         ref={measureRef}
-        // Cut-off content fades out the way a scrolled list does (`.scroll-fade`).
-        className={cn("overflow-hidden scroll-fade", !expanded && "transition-[max-height] duration-200")}
+        // Cut-off content fades out (`.fade-cut`).
+        className={cn("overflow-hidden fade-cut", !expanded && "transition-[max-height] duration-200")}
         style={{ maxHeight: expanded ? undefined : COLLAPSED_MAX_HEIGHT }}
         data-fade-bottom={!expanded && overflowing ? "" : undefined}
         onLoad={measure}

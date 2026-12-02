@@ -2473,13 +2473,15 @@ function ConcordCommunityPage() {
   // The roster arrives in stages until the guestbook has been walked; the member panel
   // holds its counts till then. A walk that never completes (relays down) gives up at 10s.
   const rosterWalked = useGuestbookWalked(community);
-  const [rosterWaitOver, setRosterWaitOver] = useState(false);
+  // Keyed by community, so a switch needs no reset render; no timer once walked.
+  const [rosterWaitOverFor, setRosterWaitOverFor] = useState<string>();
+  const rosterIdHex = community?.idHex;
   useEffect(() => {
-    setRosterWaitOver(false);
-    const timer = setTimeout(() => setRosterWaitOver(true), 10_000);
+    if (!rosterIdHex || rosterWalked) return;
+    const timer = setTimeout(() => setRosterWaitOverFor(rosterIdHex), 10_000);
     return () => clearTimeout(timer);
-  }, [community?.idHex]);
-  const rosterLoading = !!community && !rosterWalked && !rosterWaitOver;
+  }, [rosterIdHex, rosterWalked]);
+  const rosterLoading = !!community && !rosterWalked && rosterWaitOverFor !== rosterIdHex;
 
   // One Set identity per member-list change, shared by memoized git rows and the ticket panel.
   const memberSet = useMemo(() => new Set(memberPubkeys), [memberPubkeys]);

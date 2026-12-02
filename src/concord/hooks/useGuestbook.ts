@@ -132,12 +132,17 @@ export function guestbookWalked(community: Community): boolean {
 
 export function useGuestbookWalked(community: Community | undefined): boolean {
   return useSyncExternalStore(
-    (l) => {
-      walkedListeners.add(l);
-      return () => walkedListeners.delete(l);
-    },
+    subscribeWalked,
     () => Boolean(community && walkedPlanes.has(guestbookPlaneKey(community))),
   );
+}
+
+/** Module-level, so callers' renders don't resubscribe. */
+function subscribeWalked(l: () => void): () => void {
+  walkedListeners.add(l);
+  return () => {
+    walkedListeners.delete(l);
+  };
 }
 
 /** Planes this session already restored a Join on: once a session per plane (Vector `JoinAnnounced`). */

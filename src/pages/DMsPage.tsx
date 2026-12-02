@@ -249,6 +249,8 @@ const ConversationRow = memo(function ConversationRow({
   const openProfile = useOpenProfile();
   const { toast } = useToast();
   const intl = useIntl();
+  // Regex passes over the text: once per preview, not per row render.
+  const compacted = useMemo(() => (previewText ? compactPreview(previewText) : undefined), [previewText]);
 
   // While searching, keep rows matching the name/handle or a decrypted message
   // (`messageMatch`, which then replaces the preview line).
@@ -257,7 +259,7 @@ const ConversationRow = memo(function ConversationRow({
   if (q && !nameMatches && messageMatch === undefined) return null;
 
   // A search match keeps its words (the highlight points into them); a preview is compacted to fit.
-  const secondLine = messageMatch ?? (previewText ? compactPreview(previewText) : undefined);
+  const secondLine = messageMatch ?? compacted;
   const secondLineHighlight = q && secondLine ? secondLine.toLowerCase().includes(q) : false;
 
   return (
@@ -269,10 +271,11 @@ const ConversationRow = memo(function ConversationRow({
           onClick={() => actions.open(conversation)}
           className={cn(
             // 48px avatars 16px apart: a 64px row, 8px above and below. The fill is a cut
-            // ::before so the row's clip-path can't crop an Ultra frame's glow.
-            "relative isolate flex items-center gap-3 w-full px-2 py-2 text-left",
-            "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner before:transition-colors",
-            active ? "before:bg-secondary" : "hover:before:bg-secondary/60",
+            // ::before so the row's clip-path can't crop an Ultra frame's glow. It (and the
+            // isolation keeping it under the row) exists only while shown.
+            "relative flex items-center gap-3 w-full px-2 py-2 text-left",
+            "before:hidden before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner",
+            active ? "isolate before:block before:bg-secondary" : "hover:isolate hover:before:block before:bg-secondary/60",
           )}
         >
           {/* Never fetch a request's avatar: it would confirm a live reader to the sender. */}
@@ -2505,7 +2508,7 @@ export function ConversationList({
 
       {/* pan-y: a scroller re-allows every pan, letting the browser claim the close swipe. */}
       <div ref={fadeRef} // 4px + a row's 8px: the first avatar sits on the 72px line, level with the rail's DM tile.
-        className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade touch-pan-y px-2 pt-1 pb-2" onScroll={handleListScroll}>
+        className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome touch-pan-y px-2 pt-1 pb-2" onScroll={handleListScroll}>
         {dmSupported && !requesting && <DmInboxNotice dismissible className="mb-2" />}
         {!dmSupported ? (
           <p className="text-sm text-muted-foreground p-3">

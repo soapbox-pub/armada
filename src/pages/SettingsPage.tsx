@@ -710,7 +710,7 @@ export function SettingsPage({
                   </Button>
                   {searchBar}
                 </div>
-                <div ref={menuFadeRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-hidden scroll-fade px-2 pt-3 pb-2">{rootList}</div>
+                <div ref={menuFadeRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome px-2 pt-3 pb-2">{rootList}</div>
               </div>
               <div className="shrink-0 pt-3 pb-[var(--safe-area-pad-bottom-tight)]">
                 <div className="pb-2">

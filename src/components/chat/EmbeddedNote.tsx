@@ -1255,8 +1255,8 @@ function EmbedTruncatedBody({ children }: { children: ReactNode }) {
     <div className="min-w-0">
       <div
         ref={measureRef}
-        // Cut-off content fades out the way a scrolled list does (`.scroll-fade`).
-        className={cn("relative min-w-0 overflow-hidden scroll-fade", !expanded && "transition-[max-height] duration-200")}
+        // Cut-off content fades out (`.fade-cut`).
+        className={cn("relative min-w-0 overflow-hidden fade-cut", !expanded && "transition-[max-height] duration-200")}
         style={{ maxHeight: expanded ? undefined : EMBED_MAX_HEIGHT }}
         data-fade-bottom={!expanded && overflowing ? "" : undefined}
         onLoad={measure}

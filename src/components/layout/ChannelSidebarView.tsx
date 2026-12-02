@@ -148,7 +148,7 @@ export function ChannelSidebarView({
       {banner && <div className="hidden sidebar:block h-[5.5rem] shrink-0 overflow-hidden">{banner}</div>}
 
       {/* pan-y: a scroller re-allows every pan, letting the browser claim a drawer swipe. */}
-      <div ref={listRef} className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade touch-pan-y px-2 pt-3 pb-2 flex flex-col">
+      <div ref={listRef} className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome touch-pan-y px-2 pt-3 pb-2 flex flex-col">
         {list ?? (<>
         {preChannels && <div className="space-y-0.5">{preChannels}</div>}
 

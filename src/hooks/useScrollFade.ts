@@ -4,7 +4,7 @@ import type { Ref, RefCallback } from "react";
 
 /**
  * Fades a scroller's edge where content runs past it: `data-fade-top` /
- * `data-fade-bottom` on the element, masked by `.scroll-fade` (index.css). Written
+ * `data-fade-bottom` on the element, drawn by `.scroll-fade` (index.css). Written
  * to the DOM directly, so scrolling never re-renders the list. Pass the returned
  * ref to the scroller (through {@link useMergedRefs} when it has another) and give it
  * the `scroll-fade` class.
@@ -17,10 +17,22 @@ export function useScrollFade<T extends HTMLElement>(): RefCallback<T> {
   }, []);
 }
 
+const MAX_OBSERVED_CHILDREN = 16;
+
 function watch(el: HTMLElement): () => void {
   let frame = 0;
+  // The overlays' sticky insets stop at the padding, so it is published for the CSS
+  // to cancel. Read on mount and when the scroller's own box changes (a breakpoint
+  // moving its padding changes its content box), never per scrolled frame.
+  let padsStale = true;
   const measure = () => {
     frame = 0;
+    if (padsStale) {
+      padsStale = false;
+      const style = getComputedStyle(el);
+      setVar(el, "--fade-pad-top", style.paddingTop);
+      setVar(el, "--fade-pad-bottom", style.paddingBottom);
+    }
     // 1px of slack: fractional scroll positions never quite reach the end.
     toggle(el, "data-fade-top", el.scrollTop > 1);
     toggle(el, "data-fade-bottom", el.scrollHeight - el.scrollTop - el.clientHeight > 1);
@@ -30,12 +42,29 @@ function watch(el: HTMLElement): () => void {
   };
   measure();
   el.addEventListener("scroll", schedule, { passive: true });
-  const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedule);
+  const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver((entries) => {
+    if (entries.some((e) => e.target === el)) padsStale = true;
+    schedule();
+  });
   ro?.observe(el);
-  for (const child of Array.from(el.children)) ro?.observe(child);
-  // Rows mount and unmount as a list loads; their height is what moves the end.
+  // A child's own growth (an image loading) moves the end too, so the first few are
+  // watched: a scroller's content wrapper or its sections. A long list's rows are
+  // not each observed (thousands of members); their adds/removes reach the
+  // MutationObserver below.
+  const observed = new Set<Element>();
+  const observe = (n: Node) => {
+    if (!ro || !(n instanceof Element) || observed.size >= MAX_OBSERVED_CHILDREN) return;
+    observed.add(n);
+    ro.observe(n);
+  };
+  for (const child of Array.from(el.children)) observe(child);
   const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver((records) => {
-    for (const r of records) for (const n of Array.from(r.addedNodes)) if (n instanceof Element) ro?.observe(n);
+    for (const r of records) {
+      for (const n of Array.from(r.removedNodes)) {
+        if (n instanceof Element && observed.delete(n)) ro?.unobserve(n);
+      }
+      for (const n of Array.from(r.addedNodes)) observe(n);
+    }
     schedule();
   });
   mo?.observe(el, { childList: true });
@@ -45,6 +74,10 @@ function watch(el: HTMLElement): () => void {
     ro?.disconnect();
     mo?.disconnect();
   };
+}
+
+function setVar(el: HTMLElement, name: string, value: string) {
+  if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
 }
 
 function toggle(el: HTMLElement, name: string, on: boolean) {

@@ -265,8 +265,9 @@ const MemberRow = memo(function MemberRow({
     <ContextMenu>
     <ContextMenuTrigger className="block">
     {/* The cut hover fill is an ::after, not the row's own clip-path, which would crop an
-        Ultra avatar frame's glow above and below; ::before is the gutter tick. */}
-    <div className="member-row gutter-tick group isolate flex items-center gap-3 px-2 py-1 touch:py-1.5 transition-colors hover:text-foreground after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:clip-corner-lg after:transition-colors hover:after:bg-accent/50">
+        Ultra avatar frame's glow above and below; ::before is the gutter tick. The fill (and
+        the isolation keeping it under the row) exists only while hovered. */}
+    <div className="member-row gutter-tick group flex items-center gap-3 px-2 py-1 touch:py-1.5 transition-colors hover:text-foreground hover:isolate after:hidden after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:clip-corner-lg after:bg-accent/50 hover:after:block">
       <ProfilePreviewCard pubkey={pubkey}>
         <button type="button" className="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <UserAvatar
@@ -597,7 +598,7 @@ export const MemberList = memo(function MemberList({
       )}
 
 
-      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-hidden scroll-fade">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome">
       {noMatches && (
         <p className="px-2 py-3 text-xs text-muted-foreground">
           <FormattedMessage

@@ -348,7 +348,7 @@ export function ThreadMessage({
         isPost
           ? "px-2 py-0"
           : isComment
-            ? "px-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:transition-colors hover:before:bg-secondary/40"
+            ? "px-2 py-2 before:hidden before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:bg-secondary/40 hover:before:block"
             : cn("px-2.5 rounded hover:bg-secondary/40", continuation ? "py-0.5" : "pt-1.5 pb-0.5"),
         sheetOpen && "bg-secondary/40",
         // Native selection/callout would fire `pointercancel` and eat the long-press (see MessageRow).
@@ -820,7 +820,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
         <div
           ref={scrollerRef}
           onScroll={handleScroll}
-          className="h-full overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable scroll-fade [--fade-top:0px]"
+          className="h-full overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable scroll-fade fade-on-chrome [--fade-top:0px]"
         >
           {/* Room for the root's floated toolbar above its row. */}
           <div ref={contentRef} className="relative pt-3">

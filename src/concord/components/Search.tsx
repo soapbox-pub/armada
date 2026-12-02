@@ -411,8 +411,13 @@ export function SearchTokenSuggest({
     const onBlur = () => setCaret(null);
     // The bar slides in from the right as it opens: no box (so no menu) until it
     // has settled, then measured where it came to rest.
-    const onSettle = () => {
-      if (document.activeElement === input) setRect(placedRect(input));
+    // `transitionend` bubbles from every hover fade in the document; only the input's
+    // own ancestors move it. An unchanged box keeps its object, so nothing re-renders.
+    const onSettle = (e: Event) => {
+      if (e.type === "transitionend" && !(e.target instanceof Node && e.target.contains(input))) return;
+      if (document.activeElement !== input) return;
+      const next = placedRect(input);
+      setRect((prev) => (sameRect(prev, next) ? prev : next));
     };
     if (document.activeElement === input) sync();
     window.addEventListener("transitionend", onSettle);
@@ -862,6 +867,11 @@ export function SearchResultsView({
       )}
     </div>
   );
+}
+
+function sameRect(a: DOMRect | null, b: DOMRect | null): boolean {
+  if (!a || !b) return a === b;
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 /** The input's box, or null while an ancestor is still mid-transform (the bar sliding in). */

@@ -1792,7 +1792,8 @@ function ServerRailInner({
           "flex flex-col items-center gap-3 w-full flex-1 min-h-0",
           "overflow-y-auto overflow-x-clip scrollbar-hidden",
           "pt-[calc(0.75rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]",
-          "relative pb-2 scroll-fade",
+          // The fade overlays are flex items, so they cancel the column's gap too.
+          "relative pb-2 scroll-fade [--fade-gap:0.75rem]",
           "touch:touch-none",
           reordering && "overflow-hidden",
         )}

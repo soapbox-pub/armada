@@ -572,20 +572,70 @@
   /*
    * A scroller's edge fades where content runs past it (`useScrollFade` sets the
    * attributes): the same cue on every panel list, the rail and the timeline.
+   *
+   * Drawn as sticky overlays in the surface's own colour, NOT a mask-image on the
+   * scroller: a mask over scrolling content multiplied the raster cost of every
+   * scrolled frame ~8-12x. Each overlay's negative margin cancels its height, so
+   * neither layout nor scrollHeight moves. A scroller on a surface other than the
+   * page sets `--fade-surface` (and, for theme backgrounds, `--fade-tint`), e.g.
+   * `.fade-on-chrome`; one in a flex column with a gap sets `--fade-gap` to it.
    */
   .scroll-fade {
     --fade: 1.5rem;
     /* A chat timeline sets this to 0: no fade under its top bar. */
     --fade-top: var(--fade);
+    /* The overlays rise over rows and their toolbars but stay inside the scroller, so
+       what floats over it from outside (jump-to-latest pills) stays above them. */
+    isolation: isolate;
+    /* Inside a clip-path panel the content and the overlays were clipped one by one,
+       so a fractional edge left a hairline of content through the fade; promoted,
+       they are flattened first. Not a transform: that would detach `fixed` theme
+       backgrounds. */
+    will-change: scroll-position;
   }
-  .scroll-fade[data-fade-top] {
-    mask-image: linear-gradient(to bottom, transparent, black var(--fade-top));
+  .fade-on-chrome {
+    --fade-surface: var(--chrome);
+    --fade-tint: var(--theme-bg-chrome-surface);
   }
-  .scroll-fade[data-fade-bottom] {
-    mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
+  .scroll-fade::before,
+  .scroll-fade::after {
+    content: "";
+    display: block;
+    position: sticky;
+    z-index: 30;
+    flex-shrink: 0;
+    align-self: stretch;
+    pointer-events: none;
+    visibility: hidden;
+    --fade-color: var(--fade-surface, var(--background));
   }
-  .scroll-fade[data-fade-top][data-fade-bottom] {
-    mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade)), transparent);
+  /* Sticky insets stop at the scroller's padding; the hook publishes it
+     (--fade-pad-*) so the overlays reach the visible edge itself. They overreach it
+     by 1px, solid there: a scroller edge on a fractional pixel otherwise leaves a
+     hairline of unfaded content where the snapped sticky offset falls short. */
+  .scroll-fade::before {
+    top: calc(-1 * var(--fade-pad-top, 0px) - 1px);
+    height: var(--fade-top);
+    margin-bottom: calc(-1 * (var(--fade-top) + var(--fade-gap, 0px)));
+    background: linear-gradient(to bottom, hsl(var(--fade-color)) 1px, hsl(var(--fade-color) / 0));
+  }
+  .scroll-fade::after {
+    bottom: calc(-1 * var(--fade-pad-bottom, 0px) - 1px);
+    height: var(--fade);
+    margin-top: calc(-1 * (var(--fade) + var(--fade-gap, 0px)));
+    background: linear-gradient(to top, hsl(var(--fade-color)) 1px, hsl(var(--fade-color) / 0));
+  }
+  .scroll-fade[data-fade-top]::before,
+  .scroll-fade[data-fade-bottom]::after {
+    visibility: visible;
+  }
+  /*
+   * A cut-off block (a collapsed long message or embed) fading out. It does not
+   * scroll and sits on varying fills (hover, mention, embed card), so this one
+   * is a mask; `data-fade-bottom` turns it on.
+   */
+  .fade-cut[data-fade-bottom] {
+    mask-image: linear-gradient(to bottom, black calc(100% - 1.5rem), transparent);
   }
   .clip-panel-tiles {
     --inner-cut: calc(0.55rem * 0.5858);
@@ -1066,6 +1116,32 @@ html.theme-bg #root .bg-chrome-deep {
 html.theme-bg #root .theme-scope,
 html.theme-bg #root .theme-scope .bg-background {
   background: hsl(var(--background));
+}
+/* A scroll fade repaints its surface the same way, faded by a mask on the small
+   overlay alone (it doesn't scroll, so the mask stays cheap). */
+html.theme-bg #root .scroll-fade::before,
+html.theme-bg #root .scroll-fade::after {
+  background:
+    linear-gradient(hsl(var(--fade-color) / var(--fade-tint, var(--theme-bg-surface))), hsl(var(--fade-color) / var(--fade-tint, var(--theme-bg-surface)))),
+    var(--theme-bg-image) center / var(--theme-bg-size) var(--theme-bg-repeat) fixed,
+    hsl(var(--fade-color));
+}
+html.theme-bg #root .scroll-fade::before {
+  mask-image: linear-gradient(to bottom, black 1px, transparent);
+}
+html.theme-bg #root .scroll-fade::after {
+  mask-image: linear-gradient(to top, black 1px, transparent);
+}
+html.theme-bg #root .theme-scope .scroll-fade::before,
+html.theme-bg #root .theme-scope .scroll-fade::after {
+  background: none;
+  mask-image: none;
+}
+html.theme-bg #root .theme-scope .scroll-fade::before {
+  background: linear-gradient(to bottom, hsl(var(--fade-color)) 1px, hsl(var(--fade-color) / 0));
+}
+html.theme-bg #root .theme-scope .scroll-fade::after {
+  background: linear-gradient(to top, hsl(var(--fade-color)) 1px, hsl(var(--fade-color) / 0));
 }
 
 /* RichTextarea: the textarea keeps the caret and selection, its overlay draws

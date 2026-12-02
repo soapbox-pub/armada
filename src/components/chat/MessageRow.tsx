@@ -213,10 +213,12 @@ export const MessageRow = memo(function MessageRow({
         // The hover fill is a cut ::before rather than the row's own: a clip-path on the row
         // would cut off the actions toolbar straddling its top edge. -z-10 keeps it under the
         // content; every state that fills it also lifts the row (z-10), giving it a stacking context.
+        // It exists only while shown: a pseudo box on every loaded row doubled the timeline's
+        // prepaint/layerize work.
         "group relative flex items-start gap-3 px-2 hover:z-10 focus-within:z-10",
-        "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:transition-colors hover:before:bg-secondary/40",
+        "before:hidden before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:bg-secondary/40 hover:before:block",
         // A toolbar picker/menu is portalled out of the row, so it holds the row's hover state itself.
-        "has-[[data-message-actions]_[aria-expanded=true]]:before:bg-secondary/40 has-[[data-message-actions]_[aria-expanded=true]]:z-10",
+        "has-[[data-message-actions]_[aria-expanded=true]]:before:block has-[[data-message-actions]_[aria-expanded=true]]:z-10",
         continuation ? "py-0.5" : "pt-1.5 pb-0.5",
         pending && "animate-pulse",
         // Native text selection/callout fires `pointercancel` around 500ms and eats the
