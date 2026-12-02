@@ -78,7 +78,9 @@ export class RelayInbox {
         // Take everything accumulated while the previous verify was awaited.
         const batch = this.pending;
         this.pending = [];
-        await primeHashes(batch.flatMap((msg) => (msg[0] === "EVENT" ? [msg[2]] : [])));
+        // From one event: socket messages arrive a task apiece, so a batch is
+        // usually a single event, and this queue awaits a round regardless.
+        await primeHashes(batch.flatMap((msg) => (msg[0] === "EVENT" ? [msg[2]] : [])), 1);
         const events: NostrEvent[] = [];
         for (const msg of batch) if (this.needsVerify(msg)) events.push(msg[2]);
         // Never throws: a dead verifier yields "unverified", dropping those events.

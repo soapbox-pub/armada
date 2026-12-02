@@ -9,11 +9,10 @@
 import { clockNowMs } from "@/lib/relayClock";
 import { perfCount } from "@/lib/perf";
 import { inlineReplyQuoteId } from "@/lib/quoteReply";
-import { verifyEventsOnce } from "@/lib/verifyCache";
-import { ecVerifyBatch } from "@/lib/verifyPool";
+import { idIsHash, verifyEventsOnce } from "@/lib/verifyCache";
+import { ecDecryptBatch, ecVerifyBatch } from "@/lib/verifyPool";
 
 import type { NostrEvent } from "@nostrify/nostrify";
-import { getEventHash } from "nostr-tools/pure";
 import type { NostrRumor } from "@/lib/nostrRumor";
 
 import { KIND_CALENDAR_DATE, KIND_CALENDAR_RSVP, KIND_CALENDAR_TIME, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PAGE, KIND_TIMER_NOTICE, KIND_ZAP } from "@/concord/lib/kinds";
@@ -27,7 +26,8 @@ import { verifyOnchainZapRumor, verifyZapRumor, type ZapEntry } from "@/lib/zaps
 import { citationFromTags, type AuthorityCitation } from "@/concord/lib/edition";
 import { floodVerdict } from "@/concord/lib/floodCluster";
 import type { FloodPolicy } from "@/concord/lib/floodPolicy";
-import { checkChannelBinding, FUTURE_HOLD_MS, FUTURE_HORIZON_MS, openWrapToSeal, type OpenedEvent, type OpenedWireEvent } from "@/concord/lib/stream";
+import type { StreamKeyView } from "@/concord/lib/derive";
+import { checkChannelBinding, checkWrap, finishRumor, FUTURE_HOLD_MS, FUTURE_HORIZON_MS, sealOf, type OpenedEvent } from "@/concord/lib/stream";
 import type { Channel } from "@/concord/lib/types";
 
 /** An opened chat event with its verified channel/epoch coordinate. */
@@ -105,12 +105,9 @@ export function forgetChatRumor(rumorId: string): void {
   }
 }
 
+/** Through the copy memo: the relay drain has usually hashed this very copy already. */
 function wrapIdIsHash(wrap: NostrRumor): boolean {
-  try {
-    return getEventHash(wrap) === wrap.id;
-  } catch {
-    return false;
-  }
+  return idIsHash(wrap as NostrEvent);
 }
 
 /** Test seam. */
@@ -120,6 +117,8 @@ export const _resetChatMemoForTests = clearChatDecodeMemo;
 export function _chatDecodeMemoSizeForTests(): number {
   return decodeMemo.size;
 }
+
+type ChannelStream = Channel["streams"][number];
 
 /**
  * A wrap decoded up to its seal (phase 1), with what {@link finishChat} needs once
@@ -133,19 +132,29 @@ interface PendingChat {
   /** The writer epoch whose address served it (CORD-03 §1), on a restricted Channel. */
   writerEpoch?: bigint;
   retiredAt?: number;
+  wrap: NostrRumor;
+  stream: StreamKeyView;
   seal: NostrEvent;
-  finish: () => OpenedWireEvent;
+}
+
+/** A wrap past the memo and its checks, still to be decrypted under one of `streams`, tried in order. */
+interface ChatCandidate {
+  slot: number;
+  memoKey: string;
+  belowSeal?: number;
+  wrap: NostrRumor;
+  streams: ChannelStream[];
+  next: number;
 }
 
 /**
- * Phase 1: memo lookup, else decrypt up to the seal WITHOUT verifying it. Returns
- * `{ done }` for memo hits, no-key skips and failures, or `{ pending }` for a seal
- * to verify. The seal-form check (CORD-02 §5) runs first, skipping a wasted verify.
+ * Phase 1a: memo lookup and the checks that need no decryption. Returns `{ done }`
+ * for memo hits, no-key skips and failures, or the streams to decrypt it under.
  */
-function openChatToSeal(
+function precheckChat(
   wrap: NostrRumor,
   channel: Channel,
-): { done: OpenedChat | null } | { pending: PendingChat } {
+): { done: OpenedChat | null } | { candidate: Omit<ChatCandidate, "slot" | "next"> } {
   const memoKey = `${wrap.id}|${channel.idHex}`;
   // A Locked Channel's read address takes nothing in a quiet span, and below its seal only
   // what the seal names (CORD-03 §1): never worth opening. A writer address is never gated.
@@ -175,19 +184,19 @@ function openChatToSeal(
     skippedNoKey.add(memoKey);
     return { done: null };
   }
-  for (const stream of streams) {
+  const usable = streams.filter((s) => {
     try {
-      const { seal, finish } = openWrapToSeal(wrap, stream.group);
-      // Chat seals MUST be encrypted (CORD-02 §5), or the message is a standalone
-      // signed artifact any relay could display.
-      if (seal.kind !== KIND_SEAL_ENCRYPTED) throw new Error("chat seal must be encrypted");
-      return { pending: { memoKey, epoch: stream.epoch, writerEpoch: stream.writer?.epoch, retiredAt: stream.retiredAt, seal, finish, ...(gated && gate.seal ? { belowSeal: gate.seal.until } : {}) } };
+      checkWrap(wrap, s.group);
+      return true;
     } catch {
-      // not this read key
+      return false;
     }
+  });
+  if (usable.length === 0) {
+    rememberDecode(memoKey, null);
+    return { done: null };
   }
-  rememberDecode(memoKey, null);
-  return { done: null };
+  return { candidate: { memoKey, wrap, streams: usable, ...(gated && gate.seal ? { belowSeal: gate.seal.until } : {}) } };
 }
 
 /**
@@ -207,10 +216,11 @@ function checkWriterBinding(tags: string[][], writerEpoch: bigint | undefined): 
 }
 
 /** Phase 3: recover and bind the rumor of a verified seal (channel/epoch binding, retirement cutoff) and memoize. */
-function finishChat(pending: PendingChat, channel: Channel, remember: boolean): OpenedChat | null {
+function finishChat(pending: PendingChat, channel: Channel, remember: boolean, json: string | null): OpenedChat | null {
   let opened: OpenedChat | null = null;
   try {
-    const ev = pending.finish();
+    if (typeof json !== "string") throw new Error("rumor does not open");
+    const ev = finishRumor(pending.wrap, pending.seal, json);
     // Set aside, not remembered: the seal may name it once a walk reaches it.
     if (pending.belowSeal !== undefined && ev.ms < pending.belowSeal) return null;
     if (ev.kind === KIND_SEAL_PAGE) throw new Error("a seal page is no chat");
@@ -305,20 +315,57 @@ export async function openChatBatch(
     wraps = unique;
   }
 
-  // Phase 1. `resolved` keeps input order across the async verify.
+  // Phase 1a. `resolved` keeps input order across the async rounds.
   const resolved: Array<OpenedChat | null> = new Array(wraps.length).fill(null);
-  const pending: Array<{ slot: number; chat: PendingChat }> = [];
+  let candidates: ChatCandidate[] = [];
   for (let i = 0; i < wraps.length; i++) {
     if (opts?.signal?.aborted) break;
-    const openStart = performance.now();
-    const step = openChatToSeal(wraps[i], channel);
-    cryptoMs += performance.now() - openStart;
+    const stepStart = performance.now();
+    const step = precheckChat(wraps[i], channel);
+    cryptoMs += performance.now() - stepStart;
     if ("done" in step) resolved[i] = step.done;
-    else pending.push({ slot: i, chat: step.pending });
+    else candidates.push({ ...step.candidate, slot: i, next: 0 });
     if (i + 1 < wraps.length && performance.now() - sliceStart >= DECODE_SLICE_MS) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       sliceStart = performance.now();
     }
+  }
+
+  // Phase 1b: decrypt each wrap to its seal, off-thread when it pays (`verifyPool`).
+  // A wrap that doesn't open under one stream is tried under its next, a round each.
+  const pending: Array<{ slot: number; chat: PendingChat }> = [];
+  while (candidates.length > 0 && !opts?.signal?.aborted) {
+    const texts = await ecDecryptBatch(candidates.map((c) => ({ key: c.streams[c.next].group.convKey, payload: c.wrap.content })));
+    if (opts?.signal?.aborted) break;
+    const retry: ChatCandidate[] = [];
+    sliceStart = performance.now();
+    for (let j = 0; j < candidates.length; j++) {
+      const stepStart = performance.now();
+      const c = candidates[j];
+      const s = c.streams[c.next];
+      let seal: NostrEvent | undefined;
+      try {
+        const text = texts[j];
+        if (typeof text === "string") seal = sealOf(text);
+      } catch {
+        // not a seal under this key
+      }
+      // Chat seals MUST be encrypted (CORD-02 §5), or the message is a standalone
+      // signed artifact any relay could display.
+      if (seal && seal.kind === KIND_SEAL_ENCRYPTED) {
+        pending.push({ slot: c.slot, chat: { memoKey: c.memoKey, epoch: s.epoch, writerEpoch: s.writer?.epoch, retiredAt: s.retiredAt, wrap: c.wrap, stream: s.group, seal, ...(c.belowSeal !== undefined ? { belowSeal: c.belowSeal } : {}) } });
+      } else if (++c.next < c.streams.length) {
+        retry.push(c);
+      } else {
+        rememberDecode(c.memoKey, null);
+      }
+      cryptoMs += performance.now() - stepStart;
+      if (j + 1 < candidates.length && performance.now() - sliceStart >= DECODE_SLICE_MS) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        sliceStart = performance.now();
+      }
+    }
+    candidates = retry;
   }
 
   // Skip the verify if aborted during phase 1.
@@ -326,16 +373,22 @@ export async function openChatBatch(
     // Phase 2: batch-verify every pending seal (off-thread when it pays).
     const oks = await verifyEventsOnce(pending.map((p) => p.chat.seal), ecVerifyBatch);
 
-    // Phase 3: finish verified seals; memoize the rest as failures. Sound only
-    // because `ecVerifyBatch` reports "unverified" solely for a bad signature
-    // (worker failures are re-verified inline; see verifyPool.ts).
+    // Phase 3: recover the rumors of verified seals (off-thread when it pays), then
+    // bind them; memoize the rest as failures. Sound only because `ecVerifyBatch`
+    // reports "unverified" solely for a bad signature (worker failures are
+    // re-verified inline; see verifyPool.ts).
+    const verified = pending.filter((_, j) => oks[j] === true);
+    const rumorTexts = opts?.signal?.aborted
+      ? []
+      : await ecDecryptBatch(verified.map((p) => ({ key: p.chat.stream.convKey, payload: p.chat.seal.content })));
     sliceStart = performance.now();
+    let k = 0;
     for (let j = 0; j < pending.length; j++) {
       if (opts?.signal?.aborted) break;
       const { slot, chat } = pending[j];
       const finishStart = performance.now();
-      if (oks[j]) {
-        resolved[slot] = finishChat(chat, channel, remember);
+      if (oks[j] === true) {
+        resolved[slot] = finishChat(chat, channel, remember, rumorTexts[k++] ?? null);
       } else {
         rememberDecode(chat.memoKey, null);
       }

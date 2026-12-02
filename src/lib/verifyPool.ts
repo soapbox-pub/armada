@@ -253,6 +253,13 @@ export const ecVerifyBatch: EcVerifyBatch = (triples: VerifyTriple[]): Promise<b
 /** Running average of one inline NIP-44 open (~0.3ms on a desktop, ~2ms on a low-end phone). */
 let inlineDecryptMs = 0.3;
 
+/**
+ * Main-thread time a decrypt batch may take inline. Smaller than the verify budget:
+ * a round costs this thread only the payloads' clone, and nothing waits on a page of
+ * history opening a millisecond later, while a single live message still opens here.
+ */
+const DECRYPT_INLINE_BUDGET_MS = 2;
+
 function decryptOneTimed(job: DecryptJob): string | null {
   const start = performance.now();
   let out: string | null;
@@ -272,7 +279,7 @@ function decryptOneTimed(job: DecryptJob): string | null {
 export const ecDecryptBatch = (jobs: DecryptJob[]): Promise<(string | null)[]> =>
   runBatch(
     jobs,
-    Math.max(2, Math.min(VERIFY_INLINE_MAX * 4, Math.ceil(VERIFY_INLINE_BUDGET_MS / inlineDecryptMs))),
+    Math.max(2, Math.min(VERIFY_INLINE_MAX * 4, Math.ceil(DECRYPT_INLINE_BUDGET_MS / inlineDecryptMs))),
     (chunk) => ({ id: nextRoundId++, op: "decrypt", jobs: chunk }),
     decryptOneTimed,
     (answer) => (typeof answer === "string" ? answer : null),

@@ -154,11 +154,11 @@ function rememberHashed(event: NostrEvent): void {
  * phone hashed thousands of wraps a minute at ~0.3ms each. Anything it can't settle
  * (no WebCrypto, a malformed event, a mismatch) is left to {@link idIsHash}.
  */
-export async function primeHashes(events: readonly NostrEvent[]): Promise<void> {
+export async function primeHashes(events: readonly NostrEvent[], minBatch = PRIME_MIN): Promise<void> {
   const subtle = typeof crypto !== "undefined" ? crypto.subtle : undefined;
   if (!subtle) return;
   const todo = events.filter((e) => !hashed.has(e.id) && validateEvent(e));
-  if (todo.length < PRIME_MIN) return;
+  if (todo.length === 0 || todo.length < minBatch) return;
   const encoder = new TextEncoder();
   await Promise.all(todo.map(async (event) => {
     // A snapshot of what is hashed, so a caller mutating the event meanwhile can't
@@ -174,7 +174,7 @@ export async function primeHashes(events: readonly NostrEvent[]): Promise<void> 
   }));
 }
 
-/** Below this, the async round costs more than hashing inline. */
+/** Below this, the async round costs more than hashing inline, for a caller that would not await anyway. */
 const PRIME_MIN = 4;
 
 /**

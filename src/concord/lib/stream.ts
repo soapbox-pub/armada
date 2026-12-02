@@ -269,7 +269,7 @@ export function openWrapToSeal(wrap: NostrRumor, stream: StreamKeyView): WrapToS
 }
 
 /** Steps 1 of {@link openWrapToSeal}: the wrap's kind, author and, on a write-restricted stream, signature. */
-function checkWrap(wrap: NostrRumor, stream: StreamKeyView): void {
+export function checkWrap(wrap: NostrRumor, stream: StreamKeyView): void {
   if (wrap.kind !== KIND_WRAP && wrap.kind !== KIND_WRAP_EPHEMERAL) {
     throw new StreamError("bad-wrap-kind", `not a stream wrap: kind ${wrap.kind}`);
   }
@@ -287,7 +287,7 @@ function checkWrap(wrap: NostrRumor, stream: StreamKeyView): void {
 }
 
 /** Step 2: the decrypted wrap as a seal of a known kind. */
-function sealOf(plaintext: string): NostrEvent {
+export function sealOf(plaintext: string): NostrEvent {
   let seal: NostrEvent;
   try {
     seal = JSON.parse(plaintext) as NostrEvent;
@@ -301,7 +301,7 @@ function sealOf(plaintext: string): NostrEvent {
 }
 
 /** Step 3, from the rumor's JSON: its author is the seal's signer and its id is its hash. */
-function finishRumor(wrap: NostrRumor, seal: NostrEvent, json: string): OpenedWireEvent {
+export function finishRumor(wrap: NostrRumor, seal: NostrEvent, json: string): OpenedWireEvent {
   let rumor: NostrRumor;
   try {
     rumor = JSON.parse(json) as NostrRumor;
