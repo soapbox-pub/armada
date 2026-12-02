@@ -70,7 +70,15 @@ import { useCallSignals } from "@/contexts/CallSignalsContext";
 import type { VoiceReactionEntry } from "@/concord/lib/voice";
 import { useVoiceIdentity } from "@/contexts/VoiceIdentityContext";
 import { useIrohPeers, type P2pPeerView } from "@/lib/irohVoice/peers";
-import { fitGrid, heroSize, useElementSize, type HeroSize } from "@/components/chat/callStageLayout";
+import {
+  DOCKED_MIN,
+  dockedHeightFor,
+  fitGrid,
+  heroSize,
+  useElementSize,
+  useStageColumnHeight,
+  type HeroSize,
+} from "@/components/chat/callStageLayout";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { playScreenShareEndSound, playScreenShareSound } from "@/lib/callSounds";
 import { pickVisible, type CallActivity } from "@/lib/callRanking";
@@ -1771,27 +1779,24 @@ function CallHero({
 
 /** localStorage key + bounds for the drag-resizable docked stage height (px). */
 const DOCKED_HEIGHT_KEY = "armada:call-stage:docked-height";
-const DOCKED_MIN = 220;
 
+/** Ceiling until the chat column is measured. */
 function dockedMax(): number {
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   return Math.max(DOCKED_MIN, Math.round(vh * 0.85));
 }
 
-function clampDocked(px: number): number {
-  return Math.min(Math.max(px, DOCKED_MIN), dockedMax());
-}
-
+/** Only floored: the column clamp happens at render, so a big-window preference survives a small one. */
 function loadDockedHeight(): number {
   try {
     const raw = localStorage.getItem(DOCKED_HEIGHT_KEY);
     const n = raw ? parseFloat(raw) : NaN;
-    if (Number.isFinite(n)) return clampDocked(n);
+    if (Number.isFinite(n)) return Math.max(n, DOCKED_MIN);
   } catch {
     // ignore malformed/blocked storage
   }
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  return clampDocked(Math.round(vh * 0.42));
+  return Math.max(Math.round(vh * 0.42), DOCKED_MIN);
 }
 
 function saveDockedHeight(px: number): void {
@@ -2137,13 +2142,17 @@ export function CallStage({
   );
   const selectedShareParticipant = selectedShareTrackRef?.participant ?? null;
 
-  // Persisted; clamped to [DOCKED_MIN, ~85vh].
-  const [dockedHeight, setDockedHeight] = useState(() => loadDockedHeight());
+  // `dockedPref` is persisted; `dockedHeight` is that clamped to the chat column.
+  const [dockedPref, setDockedPref] = useState(() => loadDockedHeight());
+  const [dockedBoxRef, columnHeight] = useStageColumnHeight<HTMLDivElement>();
+  const columnHeightRef = useRef(columnHeight);
+  columnHeightRef.current = columnHeight;
+  const dockedHeight = dockedHeightFor(dockedPref, columnHeight, dockedMax());
   const dockedResize = useRef<{ startY: number; startH: number; pointerId: number } | null>(null);
   const onDockedResizeMove = useCallback((e: PointerEvent) => {
     const a = dockedResize.current;
     if (!a || e.pointerId !== a.pointerId) return;
-    setDockedHeight(clampDocked(a.startH + (e.clientY - a.startY)));
+    setDockedPref(dockedHeightFor(a.startH + (e.clientY - a.startY), columnHeightRef.current, dockedMax()));
   }, []);
   const endDockedResize = useCallback(
     (e: PointerEvent) => {
@@ -2153,7 +2162,7 @@ export function CallStage({
       window.removeEventListener("pointermove", onDockedResizeMove);
       window.removeEventListener("pointerup", endDockedResize);
       window.removeEventListener("pointercancel", endDockedResize);
-      setDockedHeight((h) => {
+      setDockedPref((h) => {
         saveDockedHeight(h);
         return h;
       });
@@ -2488,6 +2497,7 @@ export function CallStage({
 
   return (
     <div
+      ref={dockedBoxRef}
       className={cn(
         "shrink-0 mx-gutter mt-stack overflow-hidden ease-out animate-in fade-in-0 duration-200",
         // No transition while dragging (it would lag the pointer).

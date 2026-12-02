@@ -3,6 +3,7 @@ import { Track } from "livekit-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CallStage } from "./CallStage";
+import { CALL_STAGE_SLOT_ATTR, CHAT_RESERVE } from "./callStageLayout";
 import { ScreenShareWatchContext } from "@/contexts/ScreenShareWatchContext";
 import { playScreenShareEndSound, playScreenShareSound } from "@/lib/callSounds";
 
@@ -188,6 +189,29 @@ describe("docked call layout", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Hide video" }));
     expect(setStageOpen).toHaveBeenCalledWith(false);
+  });
+
+  it("draws the docked stage no taller than its chat column leaves room for", () => {
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+    );
+    localStorage.setItem("armada:call-stage:docked-height", "700");
+    const column = document.createElement("div");
+    Object.defineProperty(column, "clientHeight", { value: 800 });
+    const slot = document.createElement("div");
+    slot.setAttribute(CALL_STAGE_SLOT_ATTR, "");
+    column.appendChild(slot);
+    document.body.appendChild(column);
+    try {
+      runtime.participants = [local, remote];
+      runtime.tracks = [camera(remote)];
+      render(<CallStage open callLabel="Friend" />, { container: slot });
+      const box = screen.getByRole("separator", { name: "Resize call pane" }).parentElement!;
+      expect(box.style.height).toBe(`${800 - CHAT_RESERVE}px`);
+    } finally {
+      column.remove();
+      localStorage.removeItem("armada:call-stage:docked-height");
+    }
   });
 
   it("keeps a collapsed stage as the hero, offering to show the video", () => {

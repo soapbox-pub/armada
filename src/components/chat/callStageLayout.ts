@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Tiles are 16:9. */
 const TILE_ASPECT = 16 / 9;
@@ -59,6 +59,56 @@ export function useElementSize<T extends HTMLElement>() {
     observerRef.current = ro;
   }, []);
   return [ref, size] as const;
+}
+
+export const DOCKED_MIN = 220;
+/** Only applies in a column too short for `DOCKED_MIN` plus the reserve. */
+export const DOCKED_FLOOR = 140;
+/** Room left for the rest of the chat column: header, a few messages, the composer. */
+export const CHAT_RESERVE = 320;
+
+/** The drawn docked height: the stored preference clamped to the chat column. */
+export function dockedHeightFor(pref: number, columnHeight: number, fallbackMax: number): number {
+  const ceiling = columnHeight > 0 ? columnHeight - CHAT_RESERVE : fallbackMax;
+  const max = Math.max(DOCKED_FLOOR, ceiling);
+  return Math.min(Math.max(pref, Math.min(DOCKED_MIN, max)), max);
+}
+
+/** Marks the slot the stage is reparented into; the slot's parent is the chat column. */
+export const CALL_STAGE_SLOT_ATTR = "data-call-stage-slot";
+
+/** Height of the chat column holding the stage's slot, or 0 while unmeasured. */
+export function useStageColumnHeight<T extends HTMLElement>() {
+  const [el, setEl] = useState<T | null>(null);
+  const [height, setHeight] = useState(0);
+  const observed = useRef<HTMLElement | null>(null);
+  const observer = useRef<ResizeObserver | null>(null);
+  // Every render: reparenting the stage host gives no signal.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const column = el?.closest(`[${CALL_STAGE_SLOT_ATTR}]`)?.parentElement ?? null;
+    if (column === observed.current) return;
+    observer.current?.disconnect();
+    observer.current = null;
+    observed.current = column;
+    if (!column) {
+      setHeight(0);
+      return;
+    }
+    setHeight(column.clientHeight);
+    const ro = new ResizeObserver(() => setHeight(column.clientHeight));
+    ro.observe(column);
+    observer.current = ro;
+  });
+  useEffect(
+    () => () => {
+      observer.current?.disconnect();
+      observer.current = null;
+      observed.current = null;
+    },
+    [],
+  );
+  return [setEl, height] as const;
 }
 
 /**
