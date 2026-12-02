@@ -689,7 +689,11 @@ export async function syncChannelRound(
 
     // Pass 1: the newest page, committed first — it's what the viewer sees. Past a
     // complete round only what's newer is asked for; the bridge fills a burst.
-    const newestSince = saved?.newest ? Math.max(0, saved.newest - NEWEST_OVERLAP_SECS) : undefined;
+    // Anchored on the later of the newest wrap and when the last complete read began.
+    const roundStart = nowSecs();
+    const newestSince = saved?.newest
+      ? Math.max(0, Math.max(saved.newest, Math.min(saved.readAt ?? 0, roundStart)) - NEWEST_OVERLAP_SECS)
+      : undefined;
     let top1: number | undefined;
     const newest = await backfillStore(nostr, community.relays, channel, signal, {
       maxPages: 1,
@@ -810,6 +814,7 @@ export async function syncChannelRound(
     if (!writeFailed) {
       await updateStreamCursor(idHex, {
         newest: complete && top1 !== undefined && top1 > 0 ? top1 : undefined,
+        readAt: complete && !newest.failed && !bridgeFailed ? roundStart : undefined,
         bridge: complete ? null : bridgeRecord,
         oldest: older.coveredDownTo,
         exhausted: older.exhausted || (sealOnEmpty && older.reachedBottom) ? true : undefined,

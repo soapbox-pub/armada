@@ -1454,6 +1454,13 @@ export interface StreamCursor {
   /** No relay had deeper history past `oldest` — stop issuing older-backfills. */
   exhausted: boolean;
   /**
+   * When (corrected clock, secs) the last round that read the newest region through to
+   * the present began. Anything published since is dated no earlier than this less the
+   * skew allowance, so the next newest read starts from the later of this and `newest`:
+   * a quiet channel's last page is not downloaded again every round.
+   */
+  readAt?: number;
+  /**
    * A bridge left unfinished: `[until, top]` is read, `(newest, until)` is still
    * owed. Lets a gap too big for one round be filled across rounds instead of
    * re-reading its top every time.
@@ -1524,6 +1531,8 @@ export function updateStreamCursor(
     };
     const streams = patch.streams ?? prev?.streams;
     if (streams !== undefined) next.streams = streams;
+    const readAt = Math.max(prev?.readAt ?? 0, patch.readAt ?? 0);
+    if (readAt > 0) next.readAt = readAt;
     const bridge = patch.bridge === null ? undefined : (patch.bridge ?? prev?.bridge);
     if (bridge && next.newest > 0 && bridge.until > next.newest) next.bridge = bridge;
     await writeFolded(cursorKey(scope), next);

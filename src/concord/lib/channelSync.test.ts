@@ -227,6 +227,34 @@ describe("channelSync — the c2: topic handler", () => {
     release();
   });
 
+  it("starts a quiet channel's newest read from when it was last read whole, not from its newest message", { timeout: 30_000 }, async () => {
+    const m = await freshModules();
+    const channel = makeChannel(m);
+    const alice = signer();
+    const now = Math.floor(Date.now() / 1000);
+    const relay = new FakeRelay();
+    // The channel's last messages, an hour old and already read; then one dated inside the
+    // skew allowance of the last read, published after it.
+    const old = await Promise.all([0, 1, 2].map((i) => wrapChatAt(m, channel, alice, `old-${i}`, now - 3_600 - i * 60)));
+    const late = await wrapChatAt(m, channel, alice, "late", now - 120 - 300);
+    relay.events = [...old, late];
+    await m.updateStreamCursor(channel.idHex, { newest: now - 3_600, oldest: now - 90_000, exhausted: true, readAt: now - 120, streams: m.streamSetSig(channel) });
+    m._trustCursorForTests(channel.idHex);
+    const community = { idHex: CID, relays: [RELAY] } as unknown as Community;
+    m.setChannelSyncContext(channel.idHex, { nostr: makePool({ [RELAY]: relay }), community, channel });
+
+    const topic = `c2:${channel.idHex}`;
+    const release = m.want(topic);
+    await vi.waitFor(() => expect(m.syncState(topic).status).toBe("settled"), { timeout: 15_000 });
+    expect(relay.asked).toHaveLength(1);
+    expect(relay.asked[0].since).toBe(now - 120 - 600);
+    const rumors = await m.queryChannelRumors(CID, channel.idHex, { limit: 10 });
+    expect(rumors.map((r) => r.content)).toEqual(["late"]);
+    // The round read through to the present, so it is the next one's anchor.
+    expect((await m.readStreamCursor(channel.idHex))?.readAt).toBeGreaterThanOrEqual(now);
+    release();
+  });
+
   it("reads again what a cursor claimed when the store holds none of it, past the seen-wrap memo", { timeout: 30_000 }, async () => {
     const m = await freshModules();
     const channel = makeChannel(m);
