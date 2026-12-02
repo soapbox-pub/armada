@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { filterNonVideoTiles } from "./callStageLayout";
 
-const tile = (key: string, video: boolean, self = false) => ({ key, video, self });
+const tile = (key: string, video: boolean, self = false, ownShare = false) => ({ key, video, self, ownShare });
 
 describe("filterNonVideoTiles", () => {
   const room = [tile("me:cam", true, true), tile("a:cam", true), tile("b:avatar", false), tile("c:avatar", false)];
@@ -24,11 +24,16 @@ describe("filterNonVideoTiles", () => {
     expect(tiles).toHaveLength(2);
   });
 
-  it("counts our own screen share as video worth keeping", () => {
-    const sharing = [tile("me:screen", true), tile("me:avatar", false, true), tile("a:avatar", false)];
+  it("does nothing when our own screen share is the only video", () => {
+    const sharing = [tile("me:screen", true, false, true), tile("a:avatar", false), tile("b:avatar", false)];
     const { tiles, canHide } = filterNonVideoTiles(sharing, true);
-    expect(canHide).toBe(true);
-    expect(tiles.map((t) => t.key)).toEqual(["me:screen"]);
+    expect(canHide).toBe(false);
+    expect(tiles).toHaveLength(3);
+  });
+
+  it("keeps our own screen share beside someone else's video", () => {
+    const sharing = [tile("me:screen", true, false, true), tile("a:cam", true), tile("b:avatar", false)];
+    expect(filterNonVideoTiles(sharing, true).tiles.map((t) => t.key)).toEqual(["me:screen", "a:cam"]);
   });
 
   it("does nothing when everyone has video", () => {

@@ -101,8 +101,6 @@ const LOCAL_HEVC_SCREEN_SHARE_KEY = "local:hevc-screen-share";
 
 /** Per-device: hide the cards of people not showing video while someone is. */
 const HIDE_NON_VIDEO_KEY = "armada:call-stage:hide-non-video";
-/** Per-device: don't show our own screen share back to us while we share. */
-const HIDE_OWN_SHARE_KEY = "armada:call-stage:hide-own-share";
 
 const FULLSCREEN_CONTROLS_IDLE_MS = 3_000;
 
@@ -1903,25 +1901,45 @@ function CallRosterChip({
     closeTimer.current = null;
   }, []);
   useEffect(() => cancelClose, [cancelClose]);
+  // Open from a hover: the click that follows pins it rather than toggling it shut.
+  const hoverOpened = useRef(false);
+  const pinned = useRef(false);
+  const changeOpen = (next: boolean) => {
+    if (!next) {
+      hoverOpened.current = false;
+      pinned.current = false;
+    }
+    setOpen(next);
+  };
   const hoverOpen = (e: React.PointerEvent) => {
     if (e.pointerType !== "mouse") return;
     cancelClose();
+    if (!open) hoverOpened.current = true;
     setOpen(true);
   };
   const hoverClose = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || pinned.current) return;
     cancelClose();
-    closeTimer.current = window.setTimeout(() => setOpen(false), ROSTER_HOVER_CLOSE_MS);
+    closeTimer.current = window.setTimeout(() => changeOpen(false), ROSTER_HOVER_CLOSE_MS);
+  };
+  const pinHoverOpen = (e: React.MouseEvent) => {
+    if (!open || !hoverOpened.current) return;
+    // Radix's trigger skips its toggle for a prevented click.
+    e.preventDefault();
+    cancelClose();
+    hoverOpened.current = false;
+    pinned.current = true;
   };
   return (
     <PortalContainerProvider value={portalContainer ?? inheritedPortalContainer}>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
             aria-label={intl.formatMessage({ id: "callStage.roster", defaultMessage: "People in this call" })}
             onPointerEnter={hoverOpen}
             onPointerLeave={hoverClose}
+            onClick={pinHoverOpen}
             className="shrink-0 rounded-md px-1.5 py-0.5 touch:py-2 text-xs tabular-nums text-muted-foreground hover:text-foreground hover:bg-foreground/10"
           >
             <FormattedMessage id="callStage.inCall" defaultMessage="{count} in call" values={{ count }} />
@@ -2018,13 +2036,17 @@ export function CallStage({
   const unwatchedStreams = [...streamOwners].filter(([owner]) => !watching.has(owner));
 
   // Everyone gets one camera or avatar tile, except a sharer: their share stands
-  // in for the card. A screenshare is otherwise an extra tile.
+  // in for the card. A screenshare is otherwise an extra tile. Our own share hidden
+  // from us stands in for nothing, so our card comes back.
+  // Not remembered: a later share would otherwise start with no preview to show it is live.
+  const [hideOwnShare, setHideOwnShare] = useState(false);
   const sharerIdentities = new Set<string>();
   for (const t of videoTracks) {
-    if (t.source === Track.Source.ScreenShare) sharerIdentities.add(t.participant.identity);
+    if (t.source !== Track.Source.ScreenShare || (hideOwnShare && t.participant.isLocal)) continue;
+    sharerIdentities.add(t.participant.identity);
   }
   for (const [, p] of unwatchedStreams) sharerIdentities.add(p.identity);
-  if (localHevcPreview) {
+  if (localHevcPreview && !hideOwnShare) {
     const localIdentityId = participants.find((p) => p.isLocal)?.identity;
     if (localIdentityId) sharerIdentities.add(localIdentityId);
   }
@@ -2259,7 +2281,6 @@ export function CallStage({
   // 1:1 is already a conversation, not a grid: our own camera-off tile is left out.
   const oneOnOneStage = participantCount === 2 && screenShareKeys.length === 0 && allTiles.length <= 2;
   const [hideNonVideo, setHideNonVideo] = useLocalStorage(HIDE_NON_VIDEO_KEY, false);
-  const [hideOwnShare, setHideOwnShare] = useLocalStorage(HIDE_OWN_SHARE_KEY, false);
   const sharingOwnScreen = allTiles.some((t) => t.ownShare);
   const { tiles, canHide } = useMemo(() => {
     const shown = hideOwnShare ? allTiles.filter((t) => !t.ownShare) : allTiles;
