@@ -205,7 +205,7 @@ async function runProfileSync(signal: AbortSignal): Promise<void> {
   const candidates = demanded.filter((pk) => {
     const stamp = stamps.get(pk);
     if (stamp === undefined) return true;
-    if (now - stamp > (found.has(pk) ? FOUND_STALE_MS : MISS_RETRY_MS)) return true;
+    if (now - stamp > (found.has(pk) ? FOUND_STALE_MS : missRetryDelay(pk))) return true;
     return !found.has(pk) && stampedGeneration.get(pk) !== hintGeneration;
   });
   if (candidates.length === 0) return;

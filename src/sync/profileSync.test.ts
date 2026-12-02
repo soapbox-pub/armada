@@ -327,6 +327,27 @@ describe("profileSync — the profiles topic", () => {
     expect(m._profileMissAttemptsForTests(PK1)).toBe(1);
     expect(m._missRetryDelayMs(m._profileMissAttemptsForTests(PK1))).toBe(60_000);
 
+    // A round woken for any reason honours the backoff too, not only the wake check.
+    const { nostr: counted, queries } = makeNostr({ pool: () => [] });
+    m.demandProfiles([PK1], { nostr: counted, queryClient })();
+    const t0 = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    const round = async (at: number) => {
+      clock.mockReturnValue(at);
+      m.invalidateSyncTopic("profiles");
+      await vi.waitFor(() => expect(m.syncState("profiles").lastSyncedAt).toBe(at), { timeout: 15_000 });
+    };
+    try {
+      await round(t0 + 61_000);
+      expect(m._profileMissAttemptsForTests(PK1)).toBe(2);
+      const before = queries.length;
+      // Inside the second miss's two minutes: nothing is asked.
+      await round(t0 + 61_000 + 90_000);
+      expect(queries.length).toBe(before);
+    } finally {
+      clock.mockRestore();
+    }
+
     release();
     m._resetProfileSyncForTests();
     m._resetSyncManagerForTests();
