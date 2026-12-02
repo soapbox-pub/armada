@@ -291,8 +291,10 @@ public class ArmadaNotificationPlugin extends Plugin {
      * @param relayUrl the relay it arrived from, which the WebView's ingest needs
      *                 to file a NIP-29 event under the right server (see
      *                 RelayScope). May be null for events with no relay scope.
+     * @param live     delivered past its subscription's EOSE rather than
+     *                 replayed: the WebView dates a DM by arrival only then.
      */
-    static void feedRelayEvent(String roomKey, String eventJson, String relayUrl) {
+    static void feedRelayEvent(String roomKey, String eventJson, String relayUrl, boolean live) {
         if (eventJson == null) return;
         recordRoomEvent(roomKey, eventJson);
         ArmadaNotificationPlugin p = instance;
@@ -300,6 +302,7 @@ public class ArmadaNotificationPlugin extends Plugin {
             JSObject data = new JSObject();
             data.put("event", eventJson);
             if (relayUrl != null) data.put("relay", relayUrl);
+            data.put("live", live);
             p.notifyListeners("relayEvent", data);
         }
     }

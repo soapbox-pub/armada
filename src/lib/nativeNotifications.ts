@@ -133,11 +133,12 @@ export interface ArmadaNotificationPlugin {
   ): Promise<PluginListenerHandle>;
   /**
    * A raw outer event the service received while the WebView is up, for
-   * immediate store ingest. `relay` files group events under the right server.
+   * immediate store ingest. `relay` files group events under the right server;
+   * `live` marks a DM wrap delivered past its subscription's EOSE, not replayed.
    */
   addListener(
     eventName: "relayEvent",
-    listener: (data: { event: string; relay?: string }) => void,
+    listener: (data: { event: string; relay?: string; live?: boolean }) => void,
   ): Promise<PluginListenerHandle>;
   /**
    * Rooms the WebView is showing, so the service skips redundant notifications

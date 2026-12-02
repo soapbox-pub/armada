@@ -1168,10 +1168,12 @@ function WireSyncInner() {
       .catch(() => undefined);
 
     let liveHandle: { remove: () => void } | undefined;
-    ArmadaNotification.addListener("relayEvent", ({ event, relay }) => {
+    ArmadaNotification.addListener("relayEvent", ({ event, relay, live }) => {
       // Quiet: the service stored/notified it; the resume drain routes it.
       if (isBackgroundQuiet()) return;
-      void ingest([event], true, relay);
+      // The service forwards its pre-EOSE replay too; stamping that as arrived now
+      // would order a caught-up backlog by delivery (NIP-59 dates are random).
+      void ingest([event], live === true, relay);
     })
       .then((h) => {
         if (cancelled) h.remove();

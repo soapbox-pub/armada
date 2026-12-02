@@ -5307,7 +5307,7 @@ public class NotificationRelayService extends Service {
         long timestamp = event.optLong("created_at", 0);
         if (timestamp <= 0 || notifiedIds.contains(id)) return;
         rememberNotificationId(id);
-        ArmadaNotificationPlugin.feedRelayEvent("git:" + address, event.toString(), relayUrl);
+        ArmadaNotificationPlugin.feedRelayEvent("git:" + address, event.toString(), relayUrl, false);
         // The repository as the web names it: the coordinate's identifier.
         String[] coordinate = address.split(":", 3);
         final String repoName = coordinate.length == 3 ? coordinate[2] : address;
@@ -5623,7 +5623,10 @@ public class NotificationRelayService extends Service {
                 // place. Without it a group-scoped event would have nowhere
                 // honest to go and would be dropped.
                 storedBefore = ServiceStore.ingest(this, event, relayUrl);
-                ArmadaNotificationPlugin.feedRelayEvent(roomKeyFor(event, kind), event.toString(), relayUrl);
+                // Live only past the inbox sub's EOSE, as handleDm17Wrap dates its own copy.
+                RelayConnection feeding = kind == 1059 ? connectionFor(relayUrl) : null;
+                boolean live = feeding != null && feeding.dm17Live;
+                ArmadaNotificationPlugin.feedRelayEvent(roomKeyFor(event, kind), event.toString(), relayUrl, live);
                 break;
             default:
                 break;
