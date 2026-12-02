@@ -974,9 +974,9 @@ function StreamInviteTile({ participant, owner }: { participant: Participant; ow
       <button
         type="button"
         onClick={() => watch(owner)}
-        className="relative inline-flex items-center gap-1.5 rounded-md bg-primary px-3 h-8 touch:h-11 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+        className="relative inline-flex max-w-[calc(100%-1.5rem)] items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1 min-h-8 touch:min-h-11 text-center text-sm font-medium leading-tight text-primary-foreground hover:bg-primary/90 transition-colors"
       >
-        <ScreenShare className="size-4" />
+        <ScreenShare className="size-4 shrink-0" />
         <FormattedMessage id="callStage.watchStream" defaultMessage="Watch stream" />
       </button>
     </div>

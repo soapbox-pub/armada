@@ -28,7 +28,7 @@ function ParticipantName({ pubkey }: { pubkey: string }) {
 export function LiveBadge({ onWatch, className }: { onWatch?: () => void; className?: string }) {
   const intl = useIntl();
   const cls = cn(
-    "shrink-0 inline-flex items-center gap-1 rounded-sm bg-destructive px-1.5 h-4 text-3xs font-bold tracking-wide text-destructive-foreground",
+    "shrink-0 inline-flex items-center gap-1 whitespace-nowrap rounded-sm bg-destructive px-1.5 h-4 text-3xs font-bold tracking-wide text-destructive-foreground",
     className,
   );
   const content = (
