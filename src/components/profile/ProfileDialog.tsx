@@ -337,7 +337,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
         size="icon"
         variant="ghost"
         aria-label={intl.formatMessage({ id: "profileDialog.close", defaultMessage: "Close profile" })}
-        className="absolute right-3 top-3 z-10 size-9 touch:size-11 clip-corner-lg bg-background/60 backdrop-blur-sm hover:bg-background/80"
+        className="absolute right-3 top-3 z-10 clip-corner-lg bg-background/60 backdrop-blur-sm hover:bg-background/80"
         onClick={onClose}
       >
         <X className="size-5" />
@@ -488,7 +488,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                 <button
                   type="button"
                   onClick={copyNpub}
-                  className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                  className="relative mt-0.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
                   title={intl.formatMessage({ id: "profileDialog.copyNpub", defaultMessage: "Copy npub" })}
                 >
                   <span className="font-mono">{shortNpub}</span>
@@ -800,7 +800,7 @@ function SharedFollowersCard({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="mt-1.5 text-xs text-primary hover:underline"
+          className="relative mt-1.5 text-xs text-primary hover:underline touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
         >
           <FormattedMessage id="profileDialog.viewAll" defaultMessage="View all {count}" values={{ count: shared.length }} />
         </button>
@@ -830,7 +830,7 @@ function PersonRow({ pubkey }: { pubkey: string }) {
       <button
         type="button"
         onClick={() => openProfile(npub ?? pubkey)}
-        className="flex w-full items-center gap-2 clip-corner px-2 py-1.5 touch:py-2.5 hover:bg-secondary transition-colors min-w-0 text-left"
+        className="flex w-full items-center gap-2 clip-corner px-2 py-1.5 touch:min-h-11 touch:py-2.5 hover:bg-secondary transition-colors min-w-0 text-left"
       >
         <UserAvatar pubkey={pubkey} metadata={metadata} imeta={author.data?.imeta?.picture} name={name} alt="" className="size-7 shrink-0" fallbackClassName="text-xs" />
         <span className="text-sm truncate"><DisplayName pubkey={pubkey} name={name} tags={author.data?.event?.tags ?? NO_TAGS} metadata={metadata} /></span>

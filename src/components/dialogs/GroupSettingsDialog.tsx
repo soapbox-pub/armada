@@ -149,7 +149,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
             {inviteCode ? (
               <div className="flex gap-2">
                 <Input readOnly value={inviteCode} className="font-mono" />
-                <Button variant="outline" size="icon" className="clip-corner-lg shrink-0" aria-label={intl.formatMessage({ id: "groupSettingsDialog.copyInviteCode", defaultMessage: "Copy invite code" })} onClick={copyInvite}>
+                <Button variant="secondary" size="icon" className="clip-corner-lg shrink-0" aria-label={intl.formatMessage({ id: "groupSettingsDialog.copyInviteCode", defaultMessage: "Copy invite code" })} onClick={copyInvite}>
                   {copied ? <Check className="size-4 text-primary" /> : <Copy className="size-4" />}
                 </Button>
               </div>
@@ -166,7 +166,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="flex w-full items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="relative flex w-full items-center justify-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
               >
                 <FormattedMessage id="groupSettingsDialog.advanced" defaultMessage="Advanced" />
                 <ChevronDown className={cn("size-3.5 transition-transform", advancedOpen && "rotate-180")} />

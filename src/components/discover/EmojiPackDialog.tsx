@@ -668,7 +668,7 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
                       }
                     }}
                     className={cn(
-                      "-mr-1 flex h-8 w-5 touch:w-7 shrink-0 touch-none items-center justify-center rounded text-muted-foreground/50 outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                      "-mr-1 touch:-mr-2 flex h-8 w-5 touch:size-11 shrink-0 touch-none items-center justify-center rounded text-muted-foreground/50 outline-none focus-visible:ring-1 focus-visible:ring-ring",
                       sortable ? "cursor-grab hover:text-foreground" : "cursor-default opacity-40",
                     )}
                   >

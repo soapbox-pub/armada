@@ -181,7 +181,7 @@ export function StatusDialog({ open, onOpenChange }: StatusDialogProps) {
                     key={descriptor.id}
                     type="button"
                     onClick={() => setContent(preset)}
-                    className="clip-corner-lg bg-background/40 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="clip-corner-lg bg-background/40 px-2.5 py-1 text-xs touch:px-3.5 touch:py-3 touch:text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     {preset}
                   </button>

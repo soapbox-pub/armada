@@ -74,7 +74,7 @@ export function InviteDialog({
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage(common.close)}
-              className="absolute right-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-10 size-9 touch:size-11"
+              className="absolute right-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-10"
             >
               <X className="size-5" />
             </Button>
@@ -324,7 +324,7 @@ function InviteBody({ community, canCreateLink }: { community: Community | undef
           <FormattedMessage id="inviteDialog.orShareLink" defaultMessage="Or share a link" />
           <Popover>
             <PopoverTrigger asChild>
-              <button type="button" className="ml-auto text-muted-foreground/70 hover:text-foreground" aria-label={intl.formatMessage({ id: "inviteDialog.aboutLinks", defaultMessage: "About invite links" })}>
+              <button type="button" className="relative ml-auto text-muted-foreground/70 hover:text-foreground touch:after:absolute touch:after:-inset-[15px]" aria-label={intl.formatMessage({ id: "inviteDialog.aboutLinks", defaultMessage: "About invite links" })}>
                 <Info className="size-3.5" />
               </button>
             </PopoverTrigger>
@@ -354,7 +354,7 @@ function InviteBody({ community, canCreateLink }: { community: Community | undef
           <FormattedMessage id="inviteDialog.invite" defaultMessage="Invite" />
         </Button>
         <Collapsible open={optionsOpen} onOpenChange={setOptionsOpen}>
-          <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
+          <CollapsibleTrigger className="relative flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5">
             <ChevronRight className={cn("size-3.5 transition-transform", optionsOpen && "rotate-90")} />
             <FormattedMessage id="inviteDialog.linkOptions" defaultMessage="Link options" />
             {!optionsOpen && (expiryDays > 0 || label.trim()) && (
@@ -448,7 +448,7 @@ function InviteBody({ community, canCreateLink }: { community: Community | undef
           {myLinks.map((e) => (
             <div key={e.token} className="flex items-center gap-2">
               <Input readOnly value={e.url} className="min-w-0 font-mono text-3xs" onFocus={(ev) => ev.currentTarget.select()} />
-              <Button type="button" size="icon" variant="outline" className="shrink-0" aria-label={intl.formatMessage(common.copyLink)} onClick={() => handleCopy(e.url)}>
+              <Button type="button" size="icon" variant="secondary" className="shrink-0" aria-label={intl.formatMessage(common.copyLink)} onClick={() => handleCopy(e.url)}>
                 {copied === e.url ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
               </Button>
               <Button

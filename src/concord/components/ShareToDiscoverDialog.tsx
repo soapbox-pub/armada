@@ -150,7 +150,7 @@ function CommunityOption({
     <button
       type="button"
       onClick={() => onSelect(idHex)}
-      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors clip-corner-lg hover:bg-foreground/10"
+      className="flex w-full items-center gap-2.5 px-3 py-2 touch:min-h-11 text-left text-sm transition-colors clip-corner-lg hover:bg-foreground/10"
     >
       <OptionIcon icon={folded?.metadata?.icon} name={name} />
       <span className="min-w-0 flex-1 truncate font-medium">{name}</span>

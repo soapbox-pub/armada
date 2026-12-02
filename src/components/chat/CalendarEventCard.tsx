@@ -159,7 +159,7 @@ function RsvpButton({
       disabled={disabled}
       aria-pressed={active}
       className={cn(
-        "flex items-center justify-center gap-1.5 clip-corner-lg px-2 py-2 text-xs font-medium transition-colors disabled:opacity-60",
+        "flex items-center justify-center gap-1.5 clip-corner-lg px-2 py-2 touch:min-h-11 text-xs font-medium transition-colors disabled:opacity-60",
         active ? toneActive : toneIdle,
       )}
     >

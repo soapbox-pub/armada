@@ -162,14 +162,14 @@ export function BackupKeyDialog({ open, onOpenChange, nsec, pubkey, onLogout }: 
               type={showKey ? "text" : "password"}
               value={nsec}
               readOnly
-              className="pr-10 font-mono"
+              className="pr-10 touch:pr-12 font-mono"
             />
             {showKey ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                className="absolute right-0 top-0 h-full w-10 touch:h-full touch:w-11 hover:bg-transparent"
                 onClick={copyKey}
                 aria-label={
                   copied
@@ -193,7 +193,7 @@ export function BackupKeyDialog({ open, onOpenChange, nsec, pubkey, onLogout }: 
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                className="absolute right-0 top-0 h-full w-10 touch:h-full touch:w-11 hover:bg-transparent"
                 onClick={() => setShowKey(true)}
                 aria-label={intl.formatMessage({ id: "backupKeyDialog.showKey", defaultMessage: "Show key" })}
                 title={intl.formatMessage({ id: "backupKeyDialog.showKey", defaultMessage: "Show key" })}
@@ -207,7 +207,7 @@ export function BackupKeyDialog({ open, onOpenChange, nsec, pubkey, onLogout }: 
             type="button"
             size="lg"
             variant={backedUp ? "secondary" : "default"}
-            className="h-12 w-full clip-corner-lg text-base font-medium"
+            className="w-full text-base font-medium"
             onClick={saveKey}
             disabled={saving}
           >

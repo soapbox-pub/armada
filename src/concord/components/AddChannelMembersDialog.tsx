@@ -174,7 +174,7 @@ export function AddChannelMembersDialog({
                   <li className="px-2 py-1.5">
                     <button
                       type="button"
-                      className="text-xs text-muted-foreground underline"
+                      className="relative text-xs text-muted-foreground underline touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
                       onClick={() => setShowAll(true)}
                     >
                       <FormattedMessage id="addChannelMembersDialog.showAll" defaultMessage="Show all {count}" values={{ count: matches.length }} />
@@ -213,7 +213,7 @@ function CandidateRow({ pubkey, added, busy, onAdd }: {
         <Button
           type="button"
           size="sm"
-          variant="outline"
+          variant="secondary"
           className="shrink-0"
           disabled={busy || !onAdd}
           onClick={onAdd}

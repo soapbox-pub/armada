@@ -144,7 +144,7 @@ function Section({ variant, title, tone, rows }: { variant: "sheet" | "dialog"; 
         {rest > 0 && (
           <button
             type="button"
-            className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-muted-foreground hover:text-foreground"
+            className="flex min-h-9 touch:min-h-11 w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-muted-foreground hover:text-foreground"
             onClick={more}
           >
             <span className="min-w-0 flex-1 truncate">{count}</span>

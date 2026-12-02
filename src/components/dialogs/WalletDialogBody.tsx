@@ -50,7 +50,7 @@ export function WalletDialogBody({ open, onOpenChange }: WalletDialogProps) {
               <p className="text-sm text-destructive">
                 <FormattedMessage id="walletDialog.loadFailed" defaultMessage="Failed to load balance" />
               </p>
-              <Button variant="outline" size="sm" onClick={() => refetch()}>
+              <Button variant="secondary" size="sm" onClick={() => refetch()}>
                 <RefreshCw className="size-3.5 mr-1.5" />
                 <FormattedMessage {...common.retry} />
               </Button>
@@ -86,7 +86,7 @@ export function WalletDialogBody({ open, onOpenChange }: WalletDialogProps) {
 
           <button
             onClick={copyAddress}
-            className="flex items-center gap-2 px-2 py-1 text-xs font-mono text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus:outline-none focus-visible:ring-0"
+            className="relative flex items-center gap-2 px-2 py-1 text-xs font-mono touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer focus:outline-none focus-visible:ring-0"
           >
             <span className="truncate">{truncatedAddress}</span>
             {copiedAddress ? (

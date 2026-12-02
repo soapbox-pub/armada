@@ -191,7 +191,7 @@ export function ScreenSharePicker() {
               {showScreenRecordingSettings && (
                 <button
                   type="button"
-                  className="text-sm font-medium text-primary hover:underline"
+                  className="relative text-sm font-medium text-primary hover:underline touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3"
                   onClick={() => void desktop()?.openScreenCapturePrivacySettings?.()}
                 >
                   <FormattedMessage

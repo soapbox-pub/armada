@@ -168,7 +168,7 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
               <p className="text-sm text-muted-foreground">
                 <FormattedMessage id="invitePeopleDialog.createFailed" defaultMessage="Couldn't create an invite link." />
               </p>
-              <Button variant="outline" onClick={generate}>
+              <Button variant="secondary" onClick={generate}>
                 <RefreshCw className="size-4 mr-2" /> <FormattedMessage {...common.tryAgain} />
               </Button>
             </div>
@@ -197,7 +197,7 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
                     : <><Copy className="size-4 mr-2" /> <FormattedMessage {...common.copyLink} /></>}
                 </Button>
                 {showShare && (
-                  <Button variant="outline" className="clip-corner-lg" onClick={share} aria-label={intl.formatMessage(common.share)}>
+                  <Button variant="secondary" className="clip-corner-lg" onClick={share} aria-label={intl.formatMessage(common.share)}>
                     <Share2 className="size-4" />
                   </Button>
                 )}
@@ -208,7 +208,7 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
                 <button
                   type="button"
                   onClick={copyNaddr}
-                  className="mx-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  className="relative mx-auto flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-3.5"
                 >
                   {naddrCopied
                     ? <Check className="size-3.5 text-primary" />
