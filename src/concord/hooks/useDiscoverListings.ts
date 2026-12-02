@@ -35,6 +35,9 @@ import { t } from "@/i18n";
 const LISTING_READ_LIMIT = 500;
 /** Announcement ids per deletion filter (`#e`), to keep each REQ a sane size. */
 const DELETION_ID_CHUNK = 200;
+/** How long a community's listings are taken as read; a listing or unlisting here invalidates them at once. */
+const LISTINGS_STALE_MS = 10 * 60_000;
+const LISTINGS_GC_MS = 30 * 60_000;
 /** Each read's own deadline; the deletions read doesn't inherit the listings read's leftover. */
 const READ_TIMEOUT_MS = 8000;
 
@@ -114,7 +117,10 @@ export function useLinkAnnouncements(
   return useQuery({
     queryKey: ["discover", "link-announcements", relays, sorted, sortedAuthors],
     enabled: enabled && relays.length > 0 && sorted.length > 0,
-    staleTime: 30_000,
+    // Relays can't narrow by link, so each read is Discover's whole newest page
+    // (~hundreds of KB), and the member list mounts this for its badges.
+    staleTime: LISTINGS_STALE_MS,
+    gcTime: LISTINGS_GC_MS,
     queryFn: ({ signal }) =>
       fetchLinkAnnouncements(nostr, relays, new Set(sorted), {
         authors: sortedAuthors,
@@ -200,7 +206,8 @@ export function useCommunityDiscoverListings(
   const unregistered = useQuery({
     queryKey: ["discover", "community-listings-resolved", relays, communityId, sharers, signers],
     enabled: enabled && !!communityId && relays.length > 0 && sharers.length > 0,
-    staleTime: 60_000,
+    staleTime: LISTINGS_STALE_MS,
+    gcTime: LISTINGS_GC_MS,
     queryFn: ({ signal }) =>
       fetchResolvedCommunityAnnouncements(nostr, relays, communityId!, sharers, new Set(signers), (invite) => {
         const parsed = parseInviteLink(invite.inviteUrl);
@@ -251,6 +258,7 @@ export function useUnlistAnnouncements() {
       await forgetDiscoverAnnouncements(queryClient, ids);
       void queryClient.invalidateQueries({ queryKey: ["discover", "my-announcements"] });
       void queryClient.invalidateQueries({ queryKey: ["discover", "link-announcements"] });
+      void queryClient.invalidateQueries({ queryKey: ["discover", "community-listings-resolved"] });
       return ids.length;
     },
     [user, publishEvent, queryClient],

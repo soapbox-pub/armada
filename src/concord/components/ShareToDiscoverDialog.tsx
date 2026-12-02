@@ -321,6 +321,7 @@ function ShareForm({ idHex, onDone }: { idHex: string; onDone: () => void }) {
       queryClient.invalidateQueries({ queryKey: ["discover", "directory-infinite"] });
       queryClient.invalidateQueries({ queryKey: ["discover", "my-announcements"] });
       queryClient.invalidateQueries({ queryKey: ["discover", "link-announcements"] });
+      queryClient.invalidateQueries({ queryKey: ["discover", "community-listings-resolved"] });
       toast({
         title: t({ id: "shareToDiscoverDialog.shared", defaultMessage: "Shared to Discover" }),
         description: t(
