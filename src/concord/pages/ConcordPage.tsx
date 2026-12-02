@@ -2260,7 +2260,14 @@ function ConcordCommunityPage() {
   const [communityMenuOpen, setCommunityMenuOpen] = useState(false);
   const [membersPreferred, toggleMembersVisible] = useMemberListVisible();
   // Management pages are forms, not a conversation: the docked member list stays closed there.
-  const membersVisible = membersPreferred && !managedPane && view !== "manage";
+  const membersPaged = Boolean(managedPane) || view === "manage";
+  const membersVisible = membersPreferred && !membersPaged;
+  // The roster slides only on a toggle: a page switch snaps it, or the new page reflows
+  // through the width animation.
+  const [membersMotion, setMembersMotion] = useState({ paged: membersPaged, preferred: membersPreferred, animate: true });
+  if (membersMotion.paged !== membersPaged || membersMotion.preferred !== membersPreferred) {
+    setMembersMotion({ paged: membersPaged, preferred: membersPreferred, animate: membersMotion.paged === membersPaged });
+  }
   // Header search: community-wide results replace the timeline while active.
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFilters, setSearchFilters] = useState<SearchFilters>(EMPTY_SEARCH_FILTERS);
@@ -4489,6 +4496,7 @@ function ConcordCommunityPage() {
                 "sidebar:shrink-0 sidebar:w-0 sidebar:transition-[width] sidebar:duration-200 sidebar:ease-out [[data-pane-resizing]_&]:transition-none",
                 membersOpen ? "" : "pointer-events-none sidebar:pointer-events-auto",
                 membersVisible && "sidebar:w-[var(--member-list-w,16.75rem)]",
+                !membersMotion.animate && "sidebar:!transition-none",
               )}
             >
               <div
@@ -4496,6 +4504,7 @@ function ConcordCommunityPage() {
                   "relative h-full flex w-full sidebar:w-[var(--member-list-w,16.75rem)] transition-transform duration-200 ease-out",
                   membersOpen ? "transform-none" : "translate-x-full",
                   membersVisible ? "sidebar:transform-none" : "sidebar:translate-x-full",
+                  !membersMotion.animate && "sidebar:!transition-none",
                 )}
               >
                 <div aria-hidden className="absolute inset-0 -z-10 bg-background sidebar:hidden" />
