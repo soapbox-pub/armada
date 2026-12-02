@@ -62,6 +62,7 @@ const MENU_PARTS = {
   Sub: DropdownMenuSub,
   SubTrigger: DropdownMenuSubTrigger,
   SubContent: DropdownMenuSubContent,
+  Separator: DropdownMenuSeparator,
 };
 
 interface ViewedImage {

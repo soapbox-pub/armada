@@ -189,7 +189,7 @@ function useVoiceMenuItems(
         {actions.length > 0 && (
           <>
             <Separator />
-            <UserModerationMenuSection parts={{ Item, Sub, SubTrigger, SubContent }} actions={actions} />
+            <UserModerationMenuSection parts={{ Item, Sub, SubTrigger, SubContent, Separator }} actions={actions} />
           </>
         )}
       </>

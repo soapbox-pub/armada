@@ -16,4 +16,6 @@ export interface MessageActionItem {
   groupStart?: boolean;
   /** Hide/block/report/delete/kick/ban: listed behind the moderation section. */
   moderation?: boolean;
+  /** A promotion or demotion: its own section, apart from the sanctions. */
+  section?: "rank";
 }

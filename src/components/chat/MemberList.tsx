@@ -254,7 +254,7 @@ const MemberRow = memo(function MemberRow({
       {moderation.actions.length > 0 && (
         <>
           {!rolePicker && <Separator />}
-          <UserModerationMenuSection parts={{ Item, Sub, SubTrigger, SubContent }} actions={moderation.actions} />
+          <UserModerationMenuSection parts={{ Item, Sub, SubTrigger, SubContent, Separator }} actions={moderation.actions} />
         </>
       )}
     </>

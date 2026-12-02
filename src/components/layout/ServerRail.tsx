@@ -524,14 +524,12 @@ const ServerButton = memo(function ServerButton({
       <span
         className={cn(
           "absolute -left-2 w-[3px] bg-primary transition-all",
-          isActive ? "h-12 opacity-100" : "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
+          isActive ? "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]" : "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
         )}
       />
-      {/* Glow is a drop-shadow on the wrapper so it traces the clip-path (box-shadow would be clipped). */}
       <span
         className={cn(
           "relative block size-12 transition-all duration-150",
-          isActive && "[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
           highlight && "rounded-xl ring-2 ring-primary scale-110",
         )}
       >
@@ -779,7 +777,7 @@ const Concord2Button = memo(function Concord2Button({
                   className={cn(
                     "absolute -left-2 w-[3px] bg-primary transition-all",
                     isActive
-                      ? "h-12 opacity-100"
+                      ? "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]"
                       : "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
                   )}
                 />
@@ -956,7 +954,7 @@ const DmButton = memo(function DmButton({
                       className={cn(
                         "absolute -left-2 w-[3px] bg-primary transition-all",
                         isActive
-                          ? "h-12 opacity-100"
+                          ? "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]"
                           : "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
                       )}
                     />
@@ -1087,13 +1085,12 @@ const RecentDmButton = memo(function RecentDmButton({
                       className={cn(
                         "absolute -left-2 w-[3px] bg-primary transition-all",
                         isActive
-                          ? "h-12 opacity-100"
+                          ? "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]"
                           : "h-2 opacity-0 group-hover:h-6 group-hover:opacity-60",
                       )}
                     />
                     <span className={cn(
                       "relative block size-12 transition-all duration-150",
-                      isActive && "[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
                     )}>
                       <DmAvatar
                         peers={item.peers}
@@ -1227,7 +1224,7 @@ function RailFolder({
                 className={cn(
                   "absolute -left-2 w-[3px] bg-primary transition-all",
                   !open && active
-                    ? "h-12 opacity-100"
+                    ? "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]"
                     : "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
                 )}
               />
@@ -1834,14 +1831,13 @@ function ServerRailInner({
                   className={cn(
                     "absolute -left-2 w-[3px] bg-primary transition-all",
                     "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
-                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100",
-                    pendingNav === "nav:mesh" && "h-12 opacity-100",
+                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100 group-aria-[current=page]:shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
+                    pendingNav === "nav:mesh" && "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
                   )}
                 />
                 <span
                   className={cn(
                     "relative block size-12 transition-all duration-150",
-                    "group-aria-[current=page]:[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
                   )}
                 >
                   <span
@@ -1880,13 +1876,12 @@ function ServerRailInner({
                   className={cn(
                     "absolute -left-2 w-[3px] bg-primary transition-all",
                     "h-2 opacity-0 group-hover:h-6 group-hover:opacity-60",
-                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100",
-                    pendingNav === "nav:notifications" && "h-12 opacity-100",
+                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100 group-aria-[current=page]:shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
+                    pendingNav === "nav:notifications" && "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
                   )}
                 />
                 <span className={cn(
                   "relative block size-12 transition-all duration-150",
-                  "group-aria-[current=page]:[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
                 )}>
                   <span className={cn(
                     "flex size-12 items-center justify-center clip-corner-lg bg-muted text-primary opacity-50 saturate-50 transition-all duration-150",
@@ -1928,14 +1923,13 @@ function ServerRailInner({
                   className={cn(
                     "absolute -left-2 w-[3px] bg-primary transition-all",
                     "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
-                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100",
-                    pendingNav === "nav:dm" && "h-12 opacity-100",
+                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100 group-aria-[current=page]:shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
+                    pendingNav === "nav:dm" && "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
                   )}
                 />
                 <span
                   className={cn(
                     "relative block size-12 transition-all duration-150",
-                    "group-aria-[current=page]:[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
                   )}
                 >
                   <span
@@ -1985,14 +1979,13 @@ function ServerRailInner({
                   className={cn(
                     "absolute -left-2 w-[3px] bg-primary transition-all",
                     "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
-                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100",
-                    pendingNav === "nav:invites" && "h-12 opacity-100",
+                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100 group-aria-[current=page]:shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
+                    pendingNav === "nav:invites" && "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
                   )}
                 />
                 <span
                   className={cn(
                     "relative block size-12 transition-all duration-150",
-                    "group-aria-[current=page]:[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
                   )}
                 >
                   <span
@@ -2106,14 +2099,13 @@ function ServerRailInner({
                   className={cn(
                     "absolute -left-2 w-[3px] bg-primary transition-all",
                     "h-2 opacity-0 group-hover:opacity-60 group-hover:h-6",
-                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100",
-                    pendingNav === "nav:discover" && "h-12 opacity-100",
+                    "group-aria-[current=page]:h-12 group-aria-[current=page]:opacity-100 group-aria-[current=page]:shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
+                    pendingNav === "nav:discover" && "h-12 opacity-100 shadow-[0_0_8px_hsl(var(--primary)/0.7)]",
                   )}
                 />
                 <span
                   className={cn(
                     "relative block size-12 transition-all duration-150",
-                    "group-aria-[current=page]:[filter:drop-shadow(0_0_3px_hsl(var(--primary)/0.6))]",
                   )}
                 >
                   <span

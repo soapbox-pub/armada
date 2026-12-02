@@ -1,4 +1,4 @@
-import { ModerationMenuSection } from "@/components/chat/ModerationMenuSection";
+import { RankAndModerationSections } from "@/components/chat/ModerationMenuSection";
 import {
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -14,6 +14,7 @@ const PARTS = {
   Sub: DropdownMenuSub,
   SubTrigger: DropdownMenuSubTrigger,
   SubContent: DropdownMenuSubContent,
+  Separator: DropdownMenuSeparator,
 };
 
 function ActionItem({ action }: { action: MessageActionItem }) {
@@ -44,11 +45,11 @@ export function MessageMenuItems({ actions }: { actions: MessageActionItem[] }) 
       {moderation.length > 0 && (
         <>
           {main.length > 0 && <DropdownMenuSeparator />}
-          <ModerationMenuSection parts={PARTS}>
-            {moderation.map((action) => (
-              <ActionItem key={action.id} action={action} />
-            ))}
-          </ModerationMenuSection>
+          <RankAndModerationSections
+            parts={PARTS}
+            actions={moderation}
+            renderItem={(action) => <ActionItem key={action.id} action={action} />}
+          />
         </>
       )}
     </>

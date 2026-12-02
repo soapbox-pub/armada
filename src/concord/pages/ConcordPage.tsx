@@ -2916,6 +2916,7 @@ function ConcordCommunityPage() {
                 id: "make-admin",
                 label: intl.formatMessage({ id: "concordPage.member.makeAdmin", defaultMessage: "Make admin" }),
                 icon: Crown,
+                section: "rank",
                 confirm: tierChangeConfirm("concord", "admin"),
                 onSelect: () => void handleSetRoleStable(pubkey, ["admin"]),
               }
@@ -2924,6 +2925,7 @@ function ConcordCommunityPage() {
                   id: "make-moderator",
                   label: current === "admin" ? intl.formatMessage({ id: "concordPage.member.demoteToModerator", defaultMessage: "Demote to moderator" }) : intl.formatMessage({ id: "concordPage.member.makeModerator", defaultMessage: "Make moderator" }),
                   icon: Shield,
+                  section: "rank",
                   confirm: tierChangeConfirm("concord", current === "admin" ? "demote" : "moderator"),
                   onSelect: () => void handleSetRoleStable(pubkey, ["moderator"]),
                 }
@@ -2931,6 +2933,7 @@ function ConcordCommunityPage() {
                   id: "remove-tier",
                   label: current === "admin" ? intl.formatMessage({ id: "concordPage.member.removeAdmin", defaultMessage: "Remove admin" }) : intl.formatMessage({ id: "concordPage.member.removeModerator", defaultMessage: "Remove moderator" }),
                   icon: ShieldOff,
+                  section: "rank",
                   confirm: tierChangeConfirm("concord", "remove"),
                   onSelect: () => void handleSetRoleStable(pubkey, []),
                 },
@@ -2942,6 +2945,7 @@ function ConcordCommunityPage() {
           id: "kick",
           label: intl.formatMessage({ id: "concordPage.member.kick", defaultMessage: "Kick" }),
           icon: UserMinus,
+          destructive: true,
           // The confirm dialog, not an instant kick: easy to hit by accident.
           onSelect: () => setKickTarget(pubkey),
         });
@@ -2950,7 +2954,7 @@ function ConcordCommunityPage() {
         const running = timeoutRunning(standing.timeouts.get(pubkey), clockNowMs());
         out.push(running
           ? { id: "lift-timeout", label: intl.formatMessage({ id: "concordPage.member.liftTimeout", defaultMessage: "Remove timeout" }), icon: Timer, onSelect: () => void standing.timeout(pubkey, 0).catch(() => undefined) }
-          : { id: "timeout", label: intl.formatMessage({ id: "concordPage.member.timeout", defaultMessage: "Time out" }), icon: Timer, onSelect: () => setTimeoutTarget(pubkey) });
+          : { id: "timeout", label: intl.formatMessage({ id: "concordPage.member.timeout", defaultMessage: "Time out" }), icon: Timer, destructive: true, onSelect: () => setTimeoutTarget(pubkey) });
       }
       if (bannedHere.has(pubkey)) {
         // A banned member's old messages outlive their roster row.

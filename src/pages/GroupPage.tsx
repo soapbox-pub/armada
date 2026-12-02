@@ -254,15 +254,15 @@ export function GroupPage() {
         const out: MemberActionItem[] = [];
         const tier = (change: TierChange) => tierChangeConfirm("nip29", change);
         if (!targetAdmin) {
-          out.push({ id: "make-admin", label: intl.formatMessage({ id: "groupPage.member.makeAdmin", defaultMessage: "Make admin" }), icon: Crown, confirm: tier("admin"), onSelect: () => setRoles(["admin"]) });
+          out.push({ id: "make-admin", label: intl.formatMessage({ id: "groupPage.member.makeAdmin", defaultMessage: "Make admin" }), icon: Crown, section: "rank", confirm: tier("admin"), onSelect: () => setRoles(["admin"]) });
         }
         if (targetAdmin) {
-          out.push({ id: "make-moderator", label: intl.formatMessage({ id: "groupPage.member.demote", defaultMessage: "Demote to moderator" }), icon: Shield, confirm: tier("demote"), onSelect: () => setRoles(["moderator"]) });
+          out.push({ id: "make-moderator", label: intl.formatMessage({ id: "groupPage.member.demote", defaultMessage: "Demote to moderator" }), icon: Shield, section: "rank", confirm: tier("demote"), onSelect: () => setRoles(["moderator"]) });
         } else if (!targetModerator) {
-          out.push({ id: "make-moderator", label: intl.formatMessage({ id: "groupPage.member.makeModerator", defaultMessage: "Make moderator" }), icon: Shield, confirm: tier("moderator"), onSelect: () => setRoles(["moderator"]) });
+          out.push({ id: "make-moderator", label: intl.formatMessage({ id: "groupPage.member.makeModerator", defaultMessage: "Make moderator" }), icon: Shield, section: "rank", confirm: tier("moderator"), onSelect: () => setRoles(["moderator"]) });
         }
         if (targetAdmin || targetModerator) {
-          out.push({ id: "remove-tier", label: intl.formatMessage({ id: "groupPage.member.removeRole", defaultMessage: "Remove role" }), icon: ShieldOff, confirm: tier("remove"), onSelect: () => setRoles([]) });
+          out.push({ id: "remove-tier", label: intl.formatMessage({ id: "groupPage.member.removeRole", defaultMessage: "Remove role" }), icon: ShieldOff, section: "rank", confirm: tier("remove"), onSelect: () => setRoles([]) });
         }
         out.push({
           id: "remove",

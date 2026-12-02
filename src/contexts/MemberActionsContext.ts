@@ -17,6 +17,11 @@ export interface MemberActionItem {
   /** Rendered in the destructive style and, by convention, listed last. */
   destructive?: boolean;
   disabled?: boolean;
+  /**
+   * `"rank"`: a promotion or demotion. Rendered in its own section, apart from the
+   * sanctions, so a slip can't promote someone instead of removing them or vice versa.
+   */
+  section?: "rank";
   /** Ask first, saying what changes. Every surface honours it via `useUserModeration`. */
   confirm?: MemberActionConfirm;
   onSelect: () => void;

@@ -1,6 +1,7 @@
-import { ChevronDown, Shield, SmilePlus } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, Crown, Shield, SmilePlus, type LucideIcon } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { splitRankActions } from "@/components/chat/ModerationMenuSection";
 import { ReactionGlyph } from "@/components/chat/ReactionBar";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useOverlayBack } from "@/hooks/useAndroidBack";
@@ -56,11 +57,15 @@ export function MessageActionSheet({
   const { emojis: customEmojis } = useCustomEmojis();
   const frequent = useQuickReactions(user?.pubkey, QUICK_SLOTS_SHEET);
   const [moderationOpen, setModerationOpen] = useState(false);
+  const [rankOpen, setRankOpen] = useState(false);
   const main = actions.filter((a) => !a.moderation);
-  const moderation = actions.filter((a) => a.moderation);
+  const { rank, rest: moderation } = splitRankActions(actions.filter((a) => a.moderation));
   // The sheet stays mounted between opens; each opening starts collapsed.
   useEffect(() => {
-    if (!open) setModerationOpen(false);
+    if (!open) {
+      setModerationOpen(false);
+      setRankOpen(false);
+    }
   }, [open]);
 
   // Back closes only the sheet. Needed because SwipeReveal's handler would
@@ -171,29 +176,36 @@ export function MessageActionSheet({
                   <SheetActionRow action={action} onDone={() => onOpenChange(false)} />
                 </div>
               ))}
-              {moderation.length > 0 && (
+              {/* One tap away from the everyday rows, so a slip can't hide, block or ban;
+                  promotions apart from sanctions, so neither lands for the other. */}
+              {rank.length > 0 && (
                 <>
                   {main.length > 0 && <div className="mx-3 my-1.5 h-px bg-foreground/10" />}
-                  {/* One tap away from the everyday rows, so a slip can't hide, block or ban. */}
-                  <button
-                    type="button"
-                    aria-expanded={moderationOpen}
-                    className="flex min-h-11 w-full items-center gap-3 clip-corner px-3 py-2.5 text-left text-chat font-medium text-foreground active:bg-secondary"
-                    onClick={() => setModerationOpen((o) => !o)}
+                  <SheetSection
+                    icon={Crown}
+                    label={<FormattedMessage id="messageActionSheet.rank" defaultMessage="Rank" />}
+                    open={rankOpen}
+                    onToggle={() => setRankOpen((o) => !o)}
                   >
-                    <span className="flex size-10 shrink-0 items-center justify-center clip-corner-lg bg-secondary">
-                      <Shield className="size-5 text-muted-foreground" />
-                    </span>
-                    <FormattedMessage id="messageActionSheet.moderation" defaultMessage="Moderation" />
-                    <ChevronDown className={cn("ml-auto size-5 text-muted-foreground transition-transform", moderationOpen && "rotate-180")} />
-                  </button>
-                  {moderationOpen && (
-                    <div className="ml-8 border-l border-chrome pl-1">
-                      {moderation.map((action) => (
-                        <SheetActionRow key={action.id} action={action} onDone={() => onOpenChange(false)} />
-                      ))}
-                    </div>
-                  )}
+                    {rank.map((action) => (
+                      <SheetActionRow key={action.id} action={action} onDone={() => onOpenChange(false)} />
+                    ))}
+                  </SheetSection>
+                </>
+              )}
+              {moderation.length > 0 && (
+                <>
+                  {(main.length > 0 || rank.length > 0) && <div className="mx-3 my-1.5 h-px bg-foreground/10" />}
+                  <SheetSection
+                    icon={Shield}
+                    label={<FormattedMessage id="messageActionSheet.moderation" defaultMessage="Moderation" />}
+                    open={moderationOpen}
+                    onToggle={() => setModerationOpen((o) => !o)}
+                  >
+                    {moderation.map((action) => (
+                      <SheetActionRow key={action.id} action={action} onDone={() => onOpenChange(false)} />
+                    ))}
+                  </SheetSection>
                 </>
               )}
             </div>
@@ -206,6 +218,38 @@ export function MessageActionSheet({
         )}
       </DrawerContent>
     </Drawer>
+  );
+}
+
+function SheetSection({
+  icon: Icon,
+  label,
+  open,
+  onToggle,
+  children,
+}: {
+  icon: LucideIcon;
+  label: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex min-h-11 w-full items-center gap-3 clip-corner px-3 py-2.5 text-left text-chat font-medium text-foreground active:bg-secondary"
+        onClick={onToggle}
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center clip-corner-lg bg-secondary">
+          <Icon className="size-5 text-muted-foreground" />
+        </span>
+        {label}
+        <ChevronDown className={cn("ml-auto size-5 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <div className="ml-8 border-l border-chrome pl-1">{children}</div>}
+    </>
   );
 }
 

@@ -1,4 +1,4 @@
-import { ChevronDown, Shield } from "lucide-react";
+import { ChevronDown, Crown, Shield, type LucideIcon } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 
 import { useIsTouch } from "@/hooks/useIsMobile";
@@ -13,6 +13,16 @@ export interface ModerationMenuParts {
   Sub: ComponentType<{ children?: ReactNode }>;
   SubTrigger: ComponentType<{ className?: string; children?: ReactNode }>;
   SubContent: ComponentType<{ className?: string; children?: ReactNode }>;
+  /** Drawn between the Rank and Moderation sections, when both show. */
+  Separator?: ComponentType<{ className?: string }>;
+}
+
+/** Splits promotions/demotions from everything else, keeping each side's order. */
+export function splitRankActions<T extends { section?: "rank" }>(actions: T[]): { rank: T[]; rest: T[] } {
+  const rank: T[] = [];
+  const rest: T[] = [];
+  for (const a of actions) (a.section === "rank" ? rank : rest).push(a);
+  return { rank, rest };
 }
 
 /**
@@ -23,10 +33,12 @@ export interface ModerationMenuParts {
 export function ModerationMenuSection({
   parts: { Item, Sub, SubTrigger, SubContent },
   label: labelProp,
+  icon: Icon = Shield,
   children,
 }: {
   parts: ModerationMenuParts;
   label?: string;
+  icon?: LucideIcon;
   children: ReactNode;
 }) {
   const intl = useIntl();
@@ -39,7 +51,7 @@ export function ModerationMenuSection({
     return (
       <Sub>
         <SubTrigger>
-          <Shield className="size-4" />
+          <Icon className="size-4" />
           {label}
         </SubTrigger>
         <SubContent className="w-56">{children}</SubContent>
@@ -56,7 +68,7 @@ export function ModerationMenuSection({
           setOpen((o) => !o);
         }}
       >
-        <Shield className="size-4" />
+        <Icon className="size-4" />
         {label}
         <ChevronDown
           className={cn(
@@ -71,7 +83,37 @@ export function ModerationMenuSection({
   );
 }
 
-/** A person's {@link useUserModeration} actions, as one moderation section of a Radix menu. */
+/** Promotions/demotions in a "Rank" section, then the sanctions in "Moderation". */
+export function RankAndModerationSections<T extends { id: string; section?: "rank" }>({
+  parts,
+  actions,
+  renderItem,
+}: {
+  parts: ModerationMenuParts;
+  actions: T[];
+  renderItem: (action: T) => ReactNode;
+}) {
+  const intl = useIntl();
+  const { rank, rest } = splitRankActions(actions);
+  const { Separator } = parts;
+  return (
+    <>
+      {rank.length > 0 && (
+        <ModerationMenuSection
+          parts={parts}
+          icon={Crown}
+          label={intl.formatMessage({ id: "moderationMenuSection.rank", defaultMessage: "Rank" })}
+        >
+          {rank.map(renderItem)}
+        </ModerationMenuSection>
+      )}
+      {rank.length > 0 && rest.length > 0 && Separator && <Separator />}
+      {rest.length > 0 && <ModerationMenuSection parts={parts}>{rest.map(renderItem)}</ModerationMenuSection>}
+    </>
+  );
+}
+
+/** A person's {@link useUserModeration} actions, as Rank and Moderation sections of a Radix menu. */
 export function UserModerationMenuSection({
   parts,
   actions,
@@ -85,8 +127,10 @@ export function UserModerationMenuSection({
   if (actions.length === 0) return null;
   const { Item } = parts;
   return (
-    <ModerationMenuSection parts={parts}>
-      {actions.map((action) => (
+    <RankAndModerationSections
+      parts={parts}
+      actions={actions}
+      renderItem={(action) => (
         <Item
           key={action.id}
           disabled={action.disabled}
@@ -99,7 +143,7 @@ export function UserModerationMenuSection({
           <action.icon className="size-4" />
           {action.label}
         </Item>
-      ))}
-    </ModerationMenuSection>
+      )}
+    />
   );
 }
