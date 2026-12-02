@@ -31,7 +31,8 @@ export interface GitPatch {
 const MAX_SCAN_CHARS = 512 * 1024;
 const MAX_FILES = 500;
 
-const SUBJECT_PREFIX = /^\[(?:[^\]]*?\s)?PATCH(?:\s[^\]]*?)?(?:\s(\d+)\/(\d+))?\]\s*/i;
+// The middle group is lazy-optional (`??`), so a bare `[PATCH 1/2]` leaves ` 1/2` to the series group.
+const SUBJECT_PREFIX = /^\[(?:[^\]]*?\s)?PATCH(?:\s[^\]]*?)??(?:\s(\d+)\/(\d+))?\]\s*/i;
 
 /** Strip `Subject: [PATCH v2 3/7] ` down to the commit's subject. */
 function readSubject(raw: string): { subject: string; series?: GitPatch["series"] } {
