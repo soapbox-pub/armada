@@ -128,7 +128,7 @@ function RunningApp({
             </Button>
           </div>
           {stageOpen && (
-            <div className="px-3 pb-3 max-h-[80vh] overflow-y-auto">
+            <div className="px-3 pb-3 max-h-[min(80vh,var(--app-stage-max,80vh))] overflow-y-auto">
               <AppSurface scope={active.scope} app={active.app} sessionId={active.sessionId} sync={sync} />
             </div>
           )}

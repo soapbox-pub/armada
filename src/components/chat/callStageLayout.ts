@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Tiles are 16:9. */
 const TILE_ASPECT = 16 / 9;
@@ -59,6 +59,125 @@ export function useElementSize<T extends HTMLElement>() {
     observerRef.current = ro;
   }, []);
   return [ref, size] as const;
+}
+
+export const DOCKED_MIN = 220;
+/** Only applies in a column too short for `DOCKED_MIN` plus the reserve. */
+export const DOCKED_FLOOR = 140;
+/** Room left for the rest of the chat column: header, a few messages, the composer. */
+export const CHAT_RESERVE = 320;
+
+/**
+ * The drawn docked height: the stored preference clamped to the chat column,
+ * less whatever the app stage takes from the same column.
+ */
+export function dockedHeightFor(pref: number, columnHeight: number, fallbackMax: number, appHeight = 0): number {
+  const ceiling = columnHeight > 0 ? columnHeight - CHAT_RESERVE - appHeight : fallbackMax;
+  const max = Math.max(DOCKED_FLOOR, ceiling);
+  return Math.min(Math.max(pref, Math.min(DOCKED_MIN, max)), max);
+}
+
+/** The stage header and its top margin, around the app's own content. */
+export const APP_STAGE_CHROME = 56;
+/** The app keeps this much content height (it scrolls inside) in a column too short for more. */
+export const APP_CONTENT_MIN = 96;
+
+/**
+ * Tallest the open app's content may draw, or null while the column is
+ * unmeasured. A docked call stage keeps its floor, so the two fit together.
+ */
+export function appStageMaxFor(columnHeight: number, callPresent: boolean): number | null {
+  if (columnHeight <= 0) return null;
+  const room = columnHeight - CHAT_RESERVE - APP_STAGE_CHROME - (callPresent ? DOCKED_FLOOR : 0);
+  return Math.max(APP_CONTENT_MIN, room);
+}
+
+/** Marks the slot the stage is reparented into; the slot's parent is the chat column. */
+export const CALL_STAGE_SLOT_ATTR = "data-call-stage-slot";
+/** Marks the slot the open app's stage portals into; it shares the column with the call stage. */
+export const APP_STAGE_SLOT_ATTR = "data-app-stage-slot";
+
+const STAGE_SLOT_SELECTOR = `[${CALL_STAGE_SLOT_ATTR}],[${APP_STAGE_SLOT_ATTR}]`;
+
+export type ColumnShare = {
+  /** Height of the chat column, or 0 while unmeasured. */
+  columnHeight: number;
+  /** Whether the column holds a call stage slot. */
+  callPresent: boolean;
+  /** Height the open app's stage slot takes, or 0 with no app open. */
+  appHeight: number;
+};
+
+const UNMEASURED: ColumnShare = { columnHeight: 0, callPresent: false, appHeight: 0 };
+
+function slotChild(column: HTMLElement, attr: string): HTMLElement | null {
+  for (const child of Array.from(column.children)) {
+    if (child instanceof HTMLElement && child.hasAttribute(attr)) return child;
+  }
+  return null;
+}
+
+/**
+ * Measures the chat column around a stage slot, and which stages share it.
+ * The ref goes on, or inside, either slot.
+ */
+export function useColumnShare<T extends HTMLElement>() {
+  const [el, setEl] = useState<T | null>(null);
+  const [share, setShare] = useState(UNMEASURED);
+  const observed = useRef<HTMLElement | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  // Every render: reparenting the stage host gives no signal.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const column = el?.closest(STAGE_SLOT_SELECTOR)?.parentElement ?? null;
+    if (column === observed.current) return;
+    stop.current?.();
+    stop.current = null;
+    observed.current = column;
+    if (!column) {
+      setShare(UNMEASURED);
+      return;
+    }
+    let watchedApp: HTMLElement | null = null;
+    const measure = () => {
+      const app = slotChild(column, APP_STAGE_SLOT_ATTR);
+      if (app !== watchedApp) {
+        if (watchedApp) ro.unobserve(watchedApp);
+        if (app) ro.observe(app);
+        watchedApp = app;
+      }
+      const next: ColumnShare = {
+        columnHeight: column.clientHeight,
+        callPresent: slotChild(column, CALL_STAGE_SLOT_ATTR) !== null,
+        appHeight: app ? app.getBoundingClientRect().height : 0,
+      };
+      setShare((prev) =>
+        prev.columnHeight === next.columnHeight &&
+        prev.callPresent === next.callPresent &&
+        prev.appHeight === next.appHeight
+          ? prev
+          : next,
+      );
+    };
+    const ro = new ResizeObserver(measure);
+    const mo = new MutationObserver(measure);
+    ro.observe(column);
+    mo.observe(column, { childList: true });
+    measure();
+    stop.current = () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  });
+  useEffect(
+    () => () => {
+      stop.current?.();
+      stop.current = null;
+      observed.current = null;
+    },
+    [],
+  );
+  return [setEl, share] as const;
 }
 
 /**
