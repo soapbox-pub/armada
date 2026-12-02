@@ -210,6 +210,7 @@
   "src/contexts/ScreenShareWatchContext.ts#NONE": "unreviewed",
   "src/hooks/dmRenderCache.ts#inflightById": "in-flight decrypts only, deleted when each settles",
   "src/hooks/useAndroidBack.ts#buried": "unreviewed",
+  "src/hooks/useAuthor.ts#profileReads": "One entry per store for at most one task: deleted when its batched read is flushed.",
   "src/hooks/useBannedUserPurge.ts#purged": "unreviewed",
   "src/hooks/useBitcoinSigner.ts#knownUnsupportedBunkers": "unreviewed",
   "src/hooks/useCommandBus.ts#listeners": "unreviewed",

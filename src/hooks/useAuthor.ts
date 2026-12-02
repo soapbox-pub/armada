@@ -11,6 +11,50 @@ import { markProfileSettled } from '@/lib/profileLoading';
 import { demandProfiles, hasProfileStamp } from '@/sync/profileSync';
 
 type EventStore = ReturnType<typeof useEventStore>;
+type Store = Awaited<EventStore>;
+type StoredProfile = Awaited<ReturnType<Store['query']>>[number];
+
+interface ProfileReads {
+  waiting: Map<string, Array<{ resolve: (ev: StoredProfile | undefined) => void; reject: (err: unknown) => void }>>;
+}
+
+/** Kind-0 reads asked for within one task, per store; emptied as each is flushed. */
+const profileReads = new Map<Store, ProfileReads>();
+
+/**
+ * A pubkey's stored kind 0. A screen of avatars mounting together is one store
+ * query rather than one each, so a reload's names aren't queued behind each
+ * other on a busy store.
+ */
+function readStoredProfile(store: Store, pubkey: string): Promise<StoredProfile | undefined> {
+  return new Promise((resolve, reject) => {
+    let batch = profileReads.get(store);
+    if (!batch) {
+      const fresh: ProfileReads = { waiting: new Map() };
+      profileReads.set(store, (batch = fresh));
+      setTimeout(() => {
+        profileReads.delete(store);
+        const authors = [...fresh.waiting.keys()];
+        store.query([{ kinds: [0], authors }]).then(
+          (events) => {
+            const newest = new Map<string, StoredProfile>();
+            for (const ev of events) {
+              const prev = newest.get(ev.pubkey);
+              if (!prev || ev.created_at > prev.created_at) newest.set(ev.pubkey, ev);
+            }
+            for (const [pk, waiters] of fresh.waiting) for (const w of waiters) w.resolve(newest.get(pk));
+          },
+          (err) => {
+            for (const waiters of fresh.waiting.values()) for (const w of waiters) w.reject(err);
+          },
+        );
+      }, 0);
+    }
+    const waiters = batch.waiting.get(pubkey);
+    if (waiters) waiters.push({ resolve, reject });
+    else batch.waiting.set(pubkey, [{ resolve, reject }]);
+  });
+}
 
 /**
  * Shared query options for a pubkey's kind-0 (`['author', pubkey]`). STORE-FIRST:
@@ -31,7 +75,7 @@ export function authorQueryOptions(
       }
 
       const store = await eventStore;
-      const [cached] = await store.query([{ kinds: [0], authors: [pubkey] }]);
+      const cached = await readStoredProfile(store, pubkey);
 
       // Never downgrade: sync may have seeded a fresher profile meanwhile.
       const existing = queryClient.getQueryData<AuthorResult>(authorQueryKey(pubkey));
