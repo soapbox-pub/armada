@@ -62,6 +62,7 @@ import {
 import { toast } from "@/hooks/useToast";
 import { t } from "@/i18n";
 import { logSync } from "@/lib/syncLog";
+import { BoundedMap } from "@/lib/boundedMap";
 import { ownAvServers } from "@/concord/hooks/useVoice";
 import { canonicalOrigin } from "@/concord/lib/voice";
 import {
@@ -201,6 +202,9 @@ export async function assertNotBanned(
   // Enforce the single-epoch invariant: a multi-epoch entry could anchor on a
   // stale fragment and let a banned rejoiner through.
   if (community.heldRoots.length !== 1) throw new ControlUnreadableError();
+  const passedKey = `${community.idHex}:${community.heldRoots[0].epoch}:${pubkey}`;
+  const passedAt = notBannedAt.get(passedKey);
+  if (passedAt !== undefined && Date.now() - passedAt < NOT_BANNED_TTL_MS) return;
   const groups = controlGroups(community);
   // Otherwise a gated relay serves nothing and the ban goes unseen.
   registerStreamKeys(groups, community.relays);
@@ -218,7 +222,18 @@ export async function assertNotBanned(
   if (wraps.length === 0) throw new ControlUnreadableError();
   const folded = foldControlState(openControlWraps(wraps, groups), community.id, community.owner);
   if (folded.banned.has(pubkey)) throw new BannedFromCommunityError();
+  notBannedAt.set(passedKey, Date.now());
 }
+
+/**
+ * A passing ban check, by `community:epoch:member`. The check reads the whole Control
+ * Plane off every relay, and a pending join retries its chain until a later step
+ * (a signer awaiting approval, an unreachable list) succeeds: re-reading it each time
+ * cost megabytes per community per retry. A ban landing meanwhile still holds, as
+ * every fold drops a banned member's events; this only gates publishing the Join.
+ */
+const notBannedAt = new BoundedMap<string, number>({ name: "notBannedAt", max: 256 });
+const NOT_BANNED_TTL_MS = 10 * 60_000;
 
 export interface InvitePreview {
   communityId: string;
@@ -722,8 +737,12 @@ export function useCommunityActions() {
     const pubkey = user.pubkey;
     claimPendingJoinRun(pubkey, communityId);
     void completeJoin(invite, communityId)
-      .then(() => forgetPendingJoin(pubkey, communityId))
+      .then(() => {
+        joinRetries.delete(communityId);
+        return forgetPendingJoin(pubkey, communityId);
+      })
       .catch(async (e) => {
+        noteJoinRetry(communityId);
         const rejected = isJoinRejected(e);
         const gaveUp = !rejected && (await recordPendingJoinFailure(pubkey, communityId));
         // Transient (a signer still awaiting approval, slow relays): this session may retry.
@@ -794,8 +813,22 @@ export function useCommunityActions() {
   };
 }
 
-/** How often an in-session failed pending join is tried again. */
+/** How often due in-session retries of failed pending joins are looked for. */
 const PENDING_JOIN_RETRY_MS = 2 * 60_000;
+/** The longest a failed pending join waits for its timed retry. */
+const PENDING_JOIN_RETRY_MAX_MS = 30 * 60_000;
+
+/**
+ * Per community, this session's failed runs and when the timer may run it again: each
+ * run reads the bundle, the Control Plane and the list, so a join stuck on a later step
+ * backs off (2, 4, 8… minutes) rather than paying that every two minutes.
+ */
+const joinRetries = new BoundedMap<string, { failures: number; at: number }>({ name: "joinRetries", max: 256 });
+
+function noteJoinRetry(communityId: string): void {
+  const failures = (joinRetries.get(communityId)?.failures ?? 0) + 1;
+  joinRetries.set(communityId, { failures, at: Date.now() + Math.min(PENDING_JOIN_RETRY_MS * 2 ** (failures - 1), PENDING_JOIN_RETRY_MAX_MS) });
+}
 
 /** Resume pending joins from a previous launch (pendingJoins.ts), and retry this session's failed ones. */
 export function useResumePendingJoins(): void {
@@ -809,14 +842,17 @@ export function useResumePendingJoins(): void {
   useEffect(() => {
     if (!pubkey || !canWrite) return;
     let cancelled = false;
-    const resume = () =>
+    // `timed`: the slow timer honours each join's backoff; launch and a return to the app don't.
+    const resume = (timed = false) =>
       void hydratePendingJoins(pubkey).then(() => {
         if (cancelled) return;
         for (const entry of takeExpiredPendingJoins(pubkey)) {
           logSync("list2", `pending join ${entry.community_id.slice(0, 8)} past its retry bound, given up on`);
           toastJoinAbandoned(entry.current.name);
         }
+        const now = Date.now();
         for (const entry of pendingJoinEntriesFor(pubkey)) {
+          if (timed && (joinRetries.get(entry.community_id)?.at ?? 0) > now) continue;
           if (!claimPendingJoinRun(pubkey, entry.community_id)) continue;
           const invite = typeof entry.invite_ref === "string" ? parseInviteLink(entry.invite_ref) : undefined;
           if (!invite) {
@@ -833,7 +869,7 @@ export function useResumePendingJoins(): void {
       if (document.visibilityState === "visible") resume();
     };
     document.addEventListener("visibilitychange", onVisible);
-    const timer = setInterval(resume, PENDING_JOIN_RETRY_MS);
+    const timer = setInterval(() => resume(true), PENDING_JOIN_RETRY_MS);
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
