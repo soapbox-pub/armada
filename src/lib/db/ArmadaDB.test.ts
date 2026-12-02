@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { IndexedDBArmadaDB } from "./IndexedDBArmadaDB";
 import { SqliteArmadaDB } from "./SqliteArmadaDB";
+import { createWorkerArmadaDB } from "./WorkerArmadaDB";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { ArmadaSqlDriver, SqlRow, SqlValue } from "./driver";
@@ -52,6 +53,12 @@ function rumor(partial: Partial<NostrRumor> = {}): NostrRumor {
 interface Backend {
   name: string;
   create(): ArmadaDB & { close(): Promise<void> };
+  /**
+   * Whether a test's own term policy reaches the engine. A transport carries no
+   * functions: its server looks policies up by tenant id (`termPolicies.ts`), as
+   * the native engines do, so the engine behind it runs these as its own backend.
+   */
+  customTerms?: false;
 }
 
 let dbSeq = 0;
@@ -70,9 +77,19 @@ const backends: Backend[] = [
     name: "SqliteArmadaDB",
     create: () => new SqliteArmadaDB(new NodeSqlDriver()),
   },
+  {
+    // The web's transport: NativeArmadaDB over the IndexedDB server, here on this
+    // thread (no Worker in Node), which is the path a page's worker serves.
+    name: "WorkerArmadaDB",
+    customTerms: false,
+    create() {
+      (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
+      return createWorkerArmadaDB("armada-test-w" + String(++dbSeq), []);
+    },
+  },
 ];
 
-describe.each(backends)("$name", ({ create }) => {
+describe.each(backends)("$name", ({ create, customTerms }) => {
   let db: ArmadaDB & { close(): Promise<void> };
 
   beforeEach(() => {
@@ -245,7 +262,7 @@ describe.each(backends)("$name", ({ create }) => {
    * NIP-50 extension tokens. Nothing here is NIP-17-shaped — the engines never
    * interpret a term — so the policy under test is a stand-in for any of them.
    */
-  describe("derived terms", () => {
+  describe.skipIf(customTerms === false)("derived terms", () => {
     /** Files each rumor under the sorted set of its `p` tags. */
     const peers = (rumor: NostrRumor): string[] => {
       const set = [...new Set(rumor.tags.filter(([n]) => n === "p").map(([, v]) => v))].sort();
@@ -466,7 +483,7 @@ describe.each(backends)("$name", ({ create }) => {
     });
   });
 
-  describe("derived terms: collapsing a read with distinct:", () => {
+  describe.skipIf(customTerms === false)("derived terms: collapsing a read with distinct:", () => {
     /**
      * Files each rumor under the sorted set of its `p` tags, in two namespaces:
      * `conv:` covers every kind and `msg:` only kind 1. That is the shape the DM

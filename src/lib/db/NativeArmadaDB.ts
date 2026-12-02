@@ -100,14 +100,19 @@ export function hasNativeArmadaDB(): boolean {
 export class NativeArmadaDB implements ArmadaDB {
   private readonly stores = new Map<string, NativeRumorStore>();
   private readonly bridge: ArmadaDBPlugin;
+  private readonly pagedReads: boolean;
   readonly kv: ArmadaKV;
 
   /**
    * @param bridge Transport to the native store; defaults to the Capacitor
-   * plugin. Electron passes its IPC bridge (see `ElectronArmadaDB.ts`).
+   * plugin. Electron passes its IPC bridge (see `ElectronArmadaDB.ts`), the web
+   * its worker's (`WorkerArmadaDB.ts`).
+   * @param opts.pagedReads Bound each answer to {@link READ_PAGE} rows and
+   * {@link READ_CHARS} (default); off for a transport with no native heap to spare.
    */
-  constructor(bridge?: ArmadaDBPlugin) {
+  constructor(bridge?: ArmadaDBPlugin, opts: { pagedReads?: boolean } = {}) {
     this.bridge = bridge ?? ArmadaDBBridge();
+    this.pagedReads = opts.pagedReads ?? true;
     this.kv = new NativeKV(this.bridge);
   }
 
@@ -115,7 +120,7 @@ export class NativeArmadaDB implements ArmadaDB {
     let store = this.stores.get(id);
     if (!store) {
       perfMark("db.tenant open", id);
-      store = new NativeRumorStore(id, this.bridge);
+      store = new NativeRumorStore(id, this.bridge, this.pagedReads);
       this.stores.set(id, store);
     }
     return store;
@@ -147,6 +152,8 @@ export class NativeArmadaDB implements ArmadaDB {
   /** Empty every table. Unlike the IndexedDB purge this keeps the connection. */
   async wipe(): Promise<void> {
     await this.bridge.wipe();
+    // Each store remembers the ids it wrote, which a wiped store no longer holds.
+    this.stores.clear();
   }
 
   /** Nothing to close: the native store owns the connection, for the service too. */
@@ -225,7 +232,7 @@ class NativeRumorStore implements NRumorStore {
   /** The bridge refused `queryPage`: an older desktop shell. */
   private noQueryPage = false;
 
-  constructor(private readonly id: string, private readonly bridge: ArmadaDBPlugin) {
+  constructor(private readonly id: string, private readonly bridge: ArmadaDBPlugin, private readonly pagedReads = true) {
     this.label = tenantClass(id);
   }
 
@@ -233,8 +240,8 @@ class NativeRumorStore implements NRumorStore {
     // Read-your-writes: commit writes queued before this read.
     await this.settleWrites(opts?.signal);
     const signal = opts?.signal;
-    const paged = filters.filter(needsPaging);
-    const direct = filters.filter((f) => !needsPaging(f));
+    const paged = this.pagedReads ? filters.filter(needsPaging) : [];
+    const direct = this.pagedReads ? filters.filter((f) => !needsPaging(f)) : filters;
     const byId = new Map<string, NostrRumor>();
     if (direct.length > 0) {
       const rows = await this.readWithin(direct, signal);

@@ -6,12 +6,15 @@
  *    notification extension can read it.
  *  - Desktop (Electron): `SqliteArmadaDB` in the main process, over a file in
  *    the per-app config dir (user-visible, portable).
- *  - Everywhere else: IndexedDB.
+ *  - A web page: IndexedDB, in a dedicated worker (`WorkerArmadaDB.ts`).
+ *  - Everywhere else (the service worker, tests): IndexedDB on this thread.
  * Lazy singleton so non-React code shares connections and StrictMode can't open two.
  */
 import { createElectronArmadaDB, hasElectronArmadaDB } from "./ElectronArmadaDB";
 import { IndexedDBArmadaDB } from "./IndexedDBArmadaDB";
+import { deleteIndexedDBArmadaDB } from "./indexedDBServer";
 import { hasNativeArmadaDB, NativeArmadaDB } from "./NativeArmadaDB";
+import { canRunArmadaDbWorker, createWorkerArmadaDB } from "./WorkerArmadaDB";
 
 import type { ArmadaDB } from "./types";
 
@@ -41,6 +44,7 @@ export function getArmadaDB(): ArmadaDB {
   if (!instance) {
     if (hasNativeArmadaDB()) instance = new NativeArmadaDB();
     else if (hasElectronArmadaDB()) instance = createElectronArmadaDB();
+    else if (canRunArmadaDbWorker()) instance = createWorkerArmadaDB(ARMADA_DB_NAME, Object.values(ARMADA_TENANTS));
     else instance = new IndexedDBArmadaDB(ARMADA_DB_NAME);
   }
   return instance;
@@ -61,8 +65,8 @@ export function presetIndexedDBArmadaDB(): void {
  * registry is primary. Connections must be closed first or deletes block.
  */
 export async function purgeArmadaDB(): Promise<void> {
-  // The native store is shared with a live background service: empty it, keep
-  // the connection. Native installs never open IndexedDB.
+  // A native store is shared with a live background service: empty it, keep the
+  // connection. The web worker's wipe deletes its databases and opens fresh ones.
   if (instance instanceof NativeArmadaDB) {
     await instance.wipe().catch(() => undefined);
     return;
@@ -74,34 +78,7 @@ export async function purgeArmadaDB(): Promise<void> {
   }
 
   // The registry is on disk, so open even if this session never did.
-  const db = (instance ??= new IndexedDBArmadaDB(ARMADA_DB_NAME));
-  const tenantIds = await db.tenantIds().catch(() => [] as string[]);
-  await db.close().catch(() => undefined);
+  const db = instance ?? new IndexedDBArmadaDB(ARMADA_DB_NAME);
   instance = undefined;
-
-  const names = new Set<string>([
-    `${ARMADA_DB_NAME}:kv`,
-    ...[...tenantIds, ...Object.values(ARMADA_TENANTS)].map((id) =>
-      IndexedDBArmadaDB.databaseName(ARMADA_DB_NAME, id)
-    ),
-  ]);
-
-  try {
-    if (typeof indexedDB.databases === "function") {
-      for (const { name } of await indexedDB.databases()) {
-        if (name?.startsWith(`${ARMADA_DB_NAME}:`)) names.add(name);
-      }
-    }
-  } catch {
-    // best-effort; the registry is the primary source
-  }
-
-  await Promise.all(
-    [...names].map((name) =>
-      new Promise<void>((resolve) => {
-        const request = indexedDB.deleteDatabase(name);
-        request.onsuccess = request.onerror = request.onblocked = () => resolve();
-      })
-    ),
-  );
+  await deleteIndexedDBArmadaDB(db, ARMADA_DB_NAME, Object.values(ARMADA_TENANTS));
 }
