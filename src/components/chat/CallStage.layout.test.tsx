@@ -244,6 +244,162 @@ describe("docked call layout", () => {
     expect(screen.getAllByRole("button", { name: /Watch stream/ })[0]).toBeInTheDocument();
   });
 
+  it("lets a sharer's stream stand in for their avatar card", () => {
+    const sharer = {
+      ...participant("sharer", false),
+      getTrackPublication: (source: Track.Source) => (source === Track.Source.ScreenShare ? {} : undefined),
+    };
+    runtime.participants = [local, remote, sharer];
+    runtime.tracks = [
+      camera(remote),
+      { participant: sharer, source: Track.Source.ScreenShare, publication: { track: {}, isMuted: false, trackSid: "ss" } },
+    ];
+    render(<CallStage open callLabel="#general" />);
+    // The camera's nameplate and the stream tile's name: no third "Friend" card for the sharer.
+    expect(screen.getAllByText("Friend")).toHaveLength(2);
+  });
+
+  describe("a sharer's camera", () => {
+    const sharerWith = (cameraMuted: boolean) => {
+      const sharer = {
+        ...participant("sharer", false),
+        getTrackPublication: (source: Track.Source) => (source === Track.Source.ScreenShare ? {} : undefined),
+      };
+      const cam = camera(sharer);
+      cam.publication.isMuted = cameraMuted;
+      runtime.participants = [local, remote, sharer];
+      runtime.tracks = [
+        camera(remote),
+        cam,
+        { participant: sharer, source: Track.Source.ScreenShare, publication: { track: {}, isMuted: false, trackSid: "ss" } },
+      ];
+    };
+
+    it("gives its card to the share when the camera is off", () => {
+      sharerWith(true);
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.getAllByText("Friend")).toHaveLength(2);
+    });
+
+    it("keeps its own card beside the share when the camera is on", () => {
+      sharerWith(false);
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.getAllByText("Friend")).toHaveLength(3);
+    });
+  });
+
+  describe("hiding participants without video", () => {
+    const desktop = () =>
+      vi.mocked(window.matchMedia).mockImplementation(
+        (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+      );
+    const third = participant("third", false);
+
+    afterEach(() => localStorage.removeItem("armada:call-stage:hide-non-video"));
+
+    it("drops cards without video on request and offers to bring them back", () => {
+      desktop();
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [camera(remote)];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.getByText(/\(you\)/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Hide participants without video" }));
+      expect(screen.queryByText(/\(you\)/)).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("video-track")).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Show all participants" }));
+      expect(screen.getByText(/\(you\)/)).toBeInTheDocument();
+    });
+
+    const ownScreen = () => ({
+      participant: local,
+      source: Track.Source.ScreenShare,
+      publication: { track: {}, isMuted: false, trackSid: "own-ss" },
+    });
+
+    afterEach(() => localStorage.removeItem("armada:call-stage:hide-own-share"));
+
+    it("still offers the toggle while we share our own screen", () => {
+      desktop();
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [ownScreen()];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.getAllByText("Friend")).toHaveLength(2);
+      fireEvent.click(screen.getByRole("button", { name: "Hide participants without video" }));
+      expect(screen.queryByText("Friend")).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("video-track")).toHaveLength(1);
+    });
+
+    it("treats a camera that was turned off as a card without video", () => {
+      desktop();
+      runtime.participants = [local, remote];
+      const cameraOff = camera(remote);
+      cameraOff.publication.isMuted = true;
+      runtime.tracks = [ownScreen(), cameraOff];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.getByText("Friend")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Hide participants without video" }));
+      expect(screen.queryByText("Friend")).not.toBeInTheDocument();
+    });
+
+    it("hides our own screen share from us on request, and brings it back", () => {
+      desktop();
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [ownScreen(), camera(remote)];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.getAllByTestId("video-track")).toHaveLength(2);
+      fireEvent.click(screen.getByRole("button", { name: "Hide my screen share" }));
+      expect(screen.getAllByTestId("video-track")).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Show my screen share" }));
+      expect(screen.getAllByTestId("video-track")).toHaveLength(2);
+    });
+
+    it("offers no own-share option when we are not sharing", () => {
+      desktop();
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [camera(remote)];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.queryByRole("button", { name: /my screen share/ })).not.toBeInTheDocument();
+    });
+
+    it("remembers the choice on this device", () => {
+      desktop();
+      localStorage.setItem("armada:call-stage:hide-non-video", "true");
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [camera(remote)];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.queryByText(/\(you\)/)).not.toBeInTheDocument();
+    });
+
+    it("offers no toggle while only our own camera is on", () => {
+      desktop();
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [camera(local)];
+      render(<CallStage open callLabel="#general" />);
+      expect(screen.queryByRole("button", { name: /without video/ })).not.toBeInTheDocument();
+    });
+
+    it("offers no toggle in a 1:1 call, which already leaves out our own camera-off tile", () => {
+      desktop();
+      runtime.participants = [local, remote];
+      runtime.tracks = [camera(remote)];
+      render(<CallStage open callLabel="Friend" />);
+      expect(screen.queryByRole("button", { name: /without video/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "People in this call" })).not.toBeInTheDocument();
+    });
+
+    it("lists everyone in the call from the count chip, hidden or not", () => {
+      desktop();
+      runtime.participants = [local, remote, third];
+      runtime.tracks = [camera(remote)];
+      render(<CallStage open callLabel="#general" />);
+      fireEvent.click(screen.getByRole("button", { name: "Hide participants without video" }));
+      fireEvent.click(screen.getByRole("button", { name: "People in this call" }));
+      const list = within(screen.getByRole("dialog")).getByRole("list");
+      expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+      expect(within(list).getByText(/\(you\)/)).toBeInTheDocument();
+    });
+  });
+
   it("insets our camera in a 1:1 video call", () => {
     runtime.participants = [local, remote];
     runtime.tracks = [camera(remote), camera(local)];
