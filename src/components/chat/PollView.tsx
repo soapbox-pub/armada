@@ -49,7 +49,7 @@ export function PollView({ event, tally, canVote, isVoting, onVote }: PollViewPr
   };
 
   return (
-    <div className="max-w-md clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.2] [--fill-hover:var(--secondary)/0.2] px-3 py-2.5 my-1.5 space-y-2">
+    <div className="max-w-md clip-hairline-lg [--fill:var(--secondary)/0.2] [--fill-hover:var(--secondary)/0.2] px-3 py-2.5 my-1.5 space-y-2">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <BarChart3 className="size-3.5" />
         <span>
@@ -125,7 +125,7 @@ export function PollView({ event, tally, canVote, isVoting, onVote }: PollViewPr
         {!showResults && (
           <Button
             size="sm"
-            className="h-7 touch:h-11 clip-corner-lg px-4 text-xs"
+            className="h-8 touch:h-11 clip-corner-lg px-4 text-xs"
             disabled={selected.size === 0 || isVoting || !user}
             onClick={submit}
           >

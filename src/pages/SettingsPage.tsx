@@ -7,7 +7,6 @@ import {
   Download,
   Gem,
   HardDrive,
-  Info,
   LifeBuoy,
   MessageSquare,
   MessageSquareLock,
@@ -22,11 +21,13 @@ import {
   UserRound,
   UserX,
   Waypoints,
+  X,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 
+import { ArmadaMark } from "@/components/brand/ArmadaCrest";
 import { ChatSearchBar } from "@/components/chat/ChatSearchBar";
 import { DisplayName } from "@/components/DisplayName";
 import { NotificationSettings } from "@/components/NotificationSettings";
@@ -70,6 +71,7 @@ import { VoiceSettings } from "@/components/settings/VoiceSettings";
 import { WalletSettings } from "@/components/settings/WalletSettings";
 import { ThemeSelector } from "@/components/ThemeSelector";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { LoginArea } from "@/components/auth/LoginArea";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
@@ -84,13 +86,15 @@ import { isDesktop } from "@/lib/desktop";
 import { isIosApp } from "@/lib/platform";
 import { useUltraShown } from "@/lib/ultra";
 import { cn } from "@/lib/utils";
+import { useScrollFade } from "@/hooks/useScrollFade";
+import { FORM_BAR, FORM_PAGE, FORM_SCROLLER } from "@/components/settings/formColumn";
 
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 interface PageDef {
   title: string;
-  icon: LucideIcon;
+  icon: LucideIcon | ComponentType<{ className?: string }>;
   tone: SettingsTone;
   /** One line under the title in the root list, as Android's settings do. */
   summary?: string;
@@ -196,7 +200,7 @@ function useSettingsPages(): { pages: Partial<Record<SettingsPageId, PageDef>>; 
       },
       about: {
         title: intl.formatMessage({ id: "settingsPage.about.title", defaultMessage: "About Armada" }),
-        icon: Info,
+        icon: ArmadaMark,
         tone: "muted",
         summary: appVersionLabel(),
         render: () => <AboutSettings />,
@@ -338,8 +342,8 @@ function ProfileCard({ compact, active, onOpen }: { compact?: boolean; active?: 
       type="button"
       onClick={() => onOpen(user ? "profile" : "account")}
       className={cn(
-        "gutter-tick flex w-full items-center gap-3 bg-chrome clip-corner-lg text-left transition-colors hover:bg-accent/40 active:bg-accent/60",
-        compact ? "px-3 py-3" : "px-4 py-4",
+        "gutter-tick flex w-full items-center text-left transition-colors hover:bg-accent/40 active:bg-accent/60",
+        compact ? "h-12 gap-2 px-2 bg-secondary/45 clip-panel clip-panel-avatars" : "gap-3 px-4 py-4 bg-chrome clip-corner-lg",
         active && "is-active bg-accent/50",
       )}
     >
@@ -350,10 +354,10 @@ function ProfileCard({ compact, active, onOpen }: { compact?: boolean; active?: 
             metadata={metadata}
             imeta={author.data?.imeta?.picture}
             alt={name ?? ""}
-            className={compact ? "size-10" : "size-14"}
+            className={compact ? "size-8" : "size-14"}
           />
         ) : (
-          <Avatar className={compact ? "size-10" : "size-14"}>
+          <Avatar className={compact ? "size-8" : "size-14"}>
             <AvatarFallback className="bg-primary/20 text-primary">
               <UserRound className="size-5" />
             </AvatarFallback>
@@ -403,12 +407,17 @@ function RootList({
   const showInstall = canInstall || needsManualInstall;
 
   return (
-    <nav aria-label={intl.formatMessage(common.settings)} className={compact ? "space-y-4" : "space-y-6"}>
+    <nav aria-label={intl.formatMessage(common.settings)} className={compact ? "space-y-3" : "space-y-6"}>
       <ProfileCard compact={compact} active={active === "profile" || (!pages.profile && active === "account")} onOpen={onOpen} />
       {groups.map((ids, index) => (
         <div
           key={ids.join()}
-          className="bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t"
+          // Rows parted by gaps of the panel behind; corners follow the tiles in them.
+          className={cn(
+            "divided overflow-hidden",
+            // In the sidebar the gap shows the panel behind the card.
+            compact ? "bg-secondary/45 clip-panel clip-panel-tiles [--gap-color:var(--chrome)]" : "bg-chrome clip-corner-lg",
+          )}
         >
           {index === groups.length - 1 && showInstall && (
             <SettingsRow
@@ -428,7 +437,7 @@ function RootList({
                 })
                 : undefined}
               onClick={canInstall ? () => install() : undefined}
-              className={compact ? "min-h-11 py-2" : undefined}
+              className={compact ? "h-12 gap-2 px-2" : undefined}
             />
           )}
           {ids.map((id) => {
@@ -441,12 +450,12 @@ function RootList({
                 onClick={() => onOpen(id)}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "gutter-tick flex w-full items-center gap-3 px-4 text-left transition-colors hover:bg-accent/40 active:bg-accent/60",
-                  compact ? "min-h-11 py-2" : "min-h-[3.75rem] py-2.5 touch:min-h-16",
+                  "gutter-tick flex w-full items-center text-left transition-colors hover:bg-accent/40 active:bg-accent/60",
+                  compact ? "h-12 gap-2 px-2" : "gap-3 px-4 min-h-[3.75rem] py-2.5 touch:min-h-16",
                   isActive && "is-active bg-accent/50",
                 )}
               >
-                <SettingsIcon icon={page.icon} tone={page.tone} className={compact ? "size-7" : undefined} />
+                <SettingsIcon icon={page.icon} tone={page.tone} />
                 <span className="min-w-0 flex-1 space-y-0.5">
                   <span className="block truncate text-sm font-medium leading-tight">{page.title}</span>
                   {!compact && page.summary && (
@@ -490,6 +499,7 @@ export function SettingsPage({
   onClose?: () => void;
 } = {}) {
   const intl = useIntl();
+  const menuFadeRef = useScrollFade<HTMLDivElement>();
   const back = useBackOrHome();
   const close = onClose ?? back;
   // Deep-linked section (e.g. /settings#profile) opens its page and scrolls to its group.
@@ -599,26 +609,13 @@ export function SettingsPage({
       <div
         key={current}
         className={cn(
-          "mx-auto max-w-2xl space-y-6 px-4 pt-4 pb-12 sm:px-6",
+          // Docked: the page and its top bar are one column, sharing both edges, to a 60rem cap,
+          // centred in the main area beyond it; its title is in the bar.
+          wide ? cn(FORM_PAGE, "space-y-6 pt-3 pb-12") : "mx-auto max-w-2xl space-y-6 px-4 pt-4 pb-12 sm:px-6",
           motion === "push" && PUSH_ANIMATION,
           motion === "pop" && POP_ANIMATION,
         )}
       >
-        {wide && (
-          <div className="space-y-1 px-1 pt-1">
-            {parent && parentId && (
-              <button
-                type="button"
-                onClick={pop}
-                className="-ml-1.5 flex items-center gap-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <ChevronLeft className="size-4" />
-                {parent.title}
-              </button>
-            )}
-            <h2 className="text-2xl font-semibold tracking-tight">{page.title}</h2>
-          </div>
-        )}
         {page.render()}
       </div>
     </SettingsPageTitleContext.Provider>
@@ -627,7 +624,10 @@ export function SettingsPage({
   // Every page at once, so search can match any row; each heading opens its page.
   const searchResults = (
     <SettingsSearchingContext.Provider value>
-      <div ref={resultsRef} className="mx-auto max-w-2xl space-y-8 px-4 pt-4 pb-12 sm:px-6">
+      <div
+        ref={resultsRef}
+        className={wide ? cn(FORM_PAGE, "space-y-8 pt-3 pb-12") : "mx-auto max-w-2xl space-y-8 px-4 pt-4 pb-12 sm:px-6"}
+      >
         {visibleSections === 0 && (
           <p className="px-1 py-8 text-center text-sm text-muted-foreground">
             {intl.formatMessage(
@@ -674,58 +674,109 @@ export function SettingsPage({
     />
   );
 
+  const searchBar = (
+    <ChatSearchBar
+      open={searchOpen}
+      value={query}
+      onChange={setQuery}
+      onClose={closeSearch}
+      placeholder={intl.formatMessage({ id: "settingsPage.searchPlaceholder", defaultMessage: "Search settings…" })}
+      label={searchLabel}
+    />
+  );
+
   return (
     <SettingsNavContext.Provider value={nav}>
-      <main ref={mainRef} className="flex-1 min-w-0 flex flex-col safe-area-top">
-        <header
-          className={cn(
-            "relative h-12 touch:h-[3.25rem] mx-gutter mt-1 sidebar:mt-3 w-[calc(100%-2*var(--gutter))] sm:mx-auto px-2 sidebar:px-3 flex items-center gap-1.5 shrink-0 clip-corner-lg bg-chrome",
-            wide ? "max-w-5xl" : "max-w-2xl",
-          )}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-9 shrink-0"
-            aria-label={intl.formatMessage(common.back)}
-            onClick={canPop && !searchOpen ? pop : close}
-          >
-            <ArrowLeft className="size-5" />
-          </Button>
-          <h1 className="min-w-0 flex-1 font-semibold truncate leading-tight">{headerTitle}</h1>
-          {(wide || !current) && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={searchLabel}
-              aria-pressed={searchOpen}
-              className="size-9 shrink-0 text-muted-foreground"
-              onClick={() => setSearchOpen(true)}
-            >
-              <Search className="size-4" />
-            </Button>
-          )}
-          <ChatSearchBar
-            open={searchOpen}
-            value={query}
-            onChange={setQuery}
-            onClose={closeSearch}
-            placeholder={intl.formatMessage({ id: "settingsPage.searchPlaceholder", defaultMessage: "Search settings…" })}
-            label={searchLabel}
-          />
-        </header>
-
+      <main ref={mainRef} className={cn("flex-1 min-w-0 flex safe-area-top", !wide && "flex-col")}>
         {wide ? (
-          <div className="mx-auto flex w-full max-w-5xl flex-1 min-h-0">
-            <div className="w-72 shrink-0 overflow-y-auto pl-gutter pr-2 pt-4 pb-8">
-              {rootList}
+          <>
+            {/* Docked like a channel list: the menu takes the sidebar slot as a floating panel,
+                the account pill below it on the composer's line, the page in the main column. */}
+            <div className="flex w-[var(--channel-list-w,16rem)] shrink-0 flex-col pt-3">
+              <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden clip-panel bg-chrome">
+                <div className="relative flex h-12 shrink-0 items-center pl-4 pr-2">
+                  <h1 className="flex-1 truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    {intl.formatMessage(common.settings)}
+                  </h1>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={searchLabel}
+                    aria-pressed={searchOpen}
+                    className="size-8 shrink-0 text-muted-foreground"
+                    onClick={() => setSearchOpen(true)}
+                  >
+                    <Search className="size-4" />
+                  </Button>
+                  {searchBar}
+                </div>
+                <div ref={menuFadeRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-hidden scroll-fade px-2 pt-3 pb-2">{rootList}</div>
+              </div>
+              <div className="shrink-0 pt-3 pb-[var(--safe-area-pad-bottom-tight)]">
+                <div className="pb-2">
+                  <LoginArea className="w-full flex" />
+                </div>
+              </div>
             </div>
-            <div className="flex-1 min-w-0 overflow-y-auto pb-safe">
-              {searching ? searchResults : pageView}
+            <div className="flex flex-1 min-w-0 flex-col">
+              <header className={cn("relative mx-gutter mt-3 flex h-12 shrink-0 items-center gap-2 px-2 clip-panel bg-chrome", FORM_BAR)}>
+                {/* A form page's title sits on its cards' 16px text inset. */}
+                {parent && parentId && !searching ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 shrink-0"
+                    aria-label={parent.title}
+                    onClick={pop}
+                  >
+                    <ChevronLeft className="size-4" />
+                  </Button>
+                ) : null}
+                <h2 className={cn("min-w-0 flex-1 truncate font-semibold leading-tight", !(parent && parentId && !searching) && "pl-2")}>
+                  {searching ? intl.formatMessage({ id: "settingsPage.searchResults", defaultMessage: "Search results" }) : page?.title}
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 text-muted-foreground"
+                  aria-label={intl.formatMessage({ id: "settingsPage.close", defaultMessage: "Close settings" })}
+                  onClick={close}
+                >
+                  <X className="size-4" />
+                </Button>
+              </header>
+              <div className={cn("flex-1 min-w-0 overflow-y-auto pb-safe", FORM_SCROLLER)}>
+                {searching ? searchResults : pageView}
+              </div>
             </div>
-          </div>
+          </>
         ) : (
           <>
+            <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 w-[calc(100%-2*var(--gutter))] max-w-2xl sm:mx-auto px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-1.5 shrink-0 clip-panel bg-chrome">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0"
+                aria-label={intl.formatMessage(common.back)}
+                onClick={canPop && !searchOpen ? pop : close}
+              >
+                <ArrowLeft className="size-5" />
+              </Button>
+              <h1 className="min-w-0 flex-1 font-semibold truncate leading-tight">{headerTitle}</h1>
+              {!current && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={searchLabel}
+                  aria-pressed={searchOpen}
+                  className="size-8 shrink-0 text-muted-foreground"
+                  onClick={() => setSearchOpen(true)}
+                >
+                  <Search className="size-4" />
+                </Button>
+              )}
+              {searchBar}
+            </header>
             <div
               className={cn(
                 "flex-1 min-h-0 overflow-y-auto pb-safe",

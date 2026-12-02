@@ -28,7 +28,7 @@ export function BuzzCanvasBar({
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex-1">
           <FormattedMessage id="buzzCanvas.title" defaultMessage="Canvas" />
         </span>
-        <Button variant="ghost" size="icon" aria-label={intl.formatMessage({ id: "buzzCanvas.close", defaultMessage: "Close canvas" })} className="size-7 touch:size-11 clip-corner-lg" onClick={onClose}>
+        <Button variant="ghost" size="icon" aria-label={intl.formatMessage({ id: "buzzCanvas.close", defaultMessage: "Close canvas" })} className="size-8 touch:size-11 clip-corner-lg" onClick={onClose}>
           <X className="size-4" />
         </Button>
       </div>

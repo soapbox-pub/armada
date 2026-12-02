@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
 import type { ReactInput, ReactionTally } from "@/hooks/useReactions";
+import { REACTION_CHIP } from "@/components/chat/reactionChip";
 
 /** Lazy: keeps emoji-mart + its data out of the main bundle. */
 const LazyEmojiPicker = lazy(() =>
@@ -135,7 +136,7 @@ function ReactionDetail({ tally }: { tally: ReactionTally }) {
   const shown = useShownEmoji(tally);
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+      <div className="flex items-center gap-2 border-b border-chrome px-3 py-2">
         <ReactionGlyph emojiKey={tally.key} url={shown.url} className="h-6 w-6 text-xl" />
         <span className="text-xs text-muted-foreground">
           <FormattedMessage
@@ -241,10 +242,10 @@ function ReactionPill({
             // Keep the button as the pointer target: native selection/drag on the nested
             // glyph fires `pointercancel` and kills the long-press.
             "select-none [-webkit-touch-callout:none] [&_*]:pointer-events-none",
-            "flex items-center gap-1.5 rounded-full border px-2.5 py-1 touch:px-3.5 touch:py-2.5 text-sm leading-none transition-colors",
+            REACTION_CHIP,
             tally.mine
-              ? "border-primary bg-primary/15 text-primary"
-              : "border-border/60 bg-secondary/40 text-foreground hover:border-foreground/40 hover:bg-secondary/70",
+              ? "bg-primary/20 text-primary hover:bg-primary/25"
+              : "bg-secondary/60 text-foreground hover:bg-secondary",
             !canReact && "cursor-default",
           )}
           onClick={() => {
@@ -382,7 +383,9 @@ export function ReactionBar({ tallies, canReact, onReact, leading }: ReactionBar
   if (tallies.length === 0 && !leading) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 touch:gap-2 mt-1.5">
+    // 6px below as above: a chip's edge is solid, where a text line's own leading
+    // already leaves room under it, so without it a reacted message ends tighter.
+    <div className="flex flex-wrap items-center gap-1.5 touch:gap-2 my-1.5">
       {leading}
       {tallies.map((tally) => (
         <ReactionPill key={tally.key} tally={tally} canReact={canReact} onReact={onReact} />
@@ -474,7 +477,7 @@ export function ReactionActions({
               : intl.formatMessage({ id: "reactionBar.reactWith", defaultMessage: "React with {emoji}" }, { emoji: f.key })}
             aria-pressed={mine}
             className={cn(
-              "size-9 md:size-7 touch:size-11 touch:md:size-11",
+              "size-8 md:size-8 touch:size-11 touch:md:size-11",
               mine ? "text-primary bg-primary/10" : "hover:bg-secondary",
             )}
             onClick={() => react(f.key, f.url)}
@@ -507,10 +510,10 @@ export function ReactionActions({
                 variant="ghost"
                 size="icon"
                 aria-label={intl.formatMessage({ id: "reactionBar.addReaction", defaultMessage: "Add reaction" })}
-                className="size-9 md:size-7 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
+                className="size-8 md:size-8 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
                 {...pointerOpened.triggerProps}
               >
-                <SmilePlus className="size-[18px] md:size-3.5" />
+                <SmilePlus className="size-4 touch:size-5" />
               </Button>
             </PopoverTrigger>
           </TooltipTrigger>

@@ -130,7 +130,7 @@ function BuzzInviteCard({
   return (
     <div
       className={cn(
-        "block max-w-sm w-full clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] overflow-hidden my-1.5",
+        "block max-w-sm w-full clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] overflow-hidden my-1.5",
         className,
       )}
       onClick={(e) => e.stopPropagation()}
@@ -181,7 +181,7 @@ function BuzzInviteSkeleton({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "max-w-sm w-full clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] overflow-hidden my-1.5",
+        "max-w-sm w-full clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] overflow-hidden my-1.5",
         className,
       )}
     >

@@ -359,7 +359,7 @@ function ThreadBadge({
     <button
       type="button"
       onClick={onClick}
-      className="mt-1 inline-flex max-w-full items-center gap-2 clip-corner bg-primary/[0.07] py-1 pl-1 pr-2.5 touch:py-2 touch:pr-3.5 text-left transition-colors hover:bg-primary/[0.12]"
+      className="mt-1 inline-flex h-8 touch:h-11 max-w-full items-center gap-2 clip-corner-lg bg-primary/[0.07] pl-2 pr-2.5 touch:pr-3.5 text-left transition-colors hover:bg-primary/[0.12]"
     >
       <span className="flex shrink-0 -space-x-1.5">
         {shown.map((pk) => (
@@ -828,10 +828,10 @@ const ChatMessageInner = memo(function ChatMessageInner({
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage({ id: "chatMessage.thread", defaultMessage: "Thread" })}
-              className="size-9 md:size-7 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
+              className="size-8 md:size-8 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
               onClick={() => onOpenThread(event)}
             >
-              <MessagesSquare className="size-[18px] md:size-3.5" />
+              <MessagesSquare className="size-4 touch:size-5" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>
@@ -846,10 +846,10 @@ const ChatMessageInner = memo(function ChatMessageInner({
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage(common.reply)}
-              className="size-9 md:size-7 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
+              className="size-8 md:size-8 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
               onClick={() => onReply(event)}
             >
-              <Reply className="size-[18px] md:size-3.5" />
+              <Reply className="size-4 touch:size-5" />
             </Button>
           </TooltipTrigger>
             <TooltipContent>
@@ -1029,7 +1029,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
             // Keyed on the open menus alone so the highlight can't linger without one.
             (sheetOpen || contextMenu.open || menuPickerOpen) && "bg-secondary/40",
             isPinned && "bg-amber-500/5",
-            mentionsMe && "bg-primary/10 hover:bg-primary/15 border-l-2 border-primary pl-2",
+            mentionsMe && "bg-primary/10 hover:bg-primary/15 border-l-2 border-primary pl-1.5",
             isFailed && "bg-destructive/5",
           )}
           containerProps={{

@@ -22,6 +22,8 @@ export const CONCORD2_PANES = [
   "projects",
   "audit",
   "invites",
+  // Manage community's list of sections (phones; desktop lists them in the sidebar).
+  "manage",
   "banned",
   "members",
   "overview",

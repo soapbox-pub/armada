@@ -156,7 +156,7 @@ function TrustedHostListEditor({ hosts, onChange }: { hosts: string[]; onChange:
             variant="ghost"
             size="icon"
             aria-label={intl.formatMessage({ id: "mediaPrivacySettings.removeHost", defaultMessage: "Remove {host}" }, { host })}
-            className="size-7 text-muted-foreground hover:text-destructive shrink-0 touch:size-11"
+            className="size-8 text-muted-foreground hover:text-destructive shrink-0 touch:size-11"
             onClick={() => onChange(hosts.filter((h) => h !== host))}
           >
             <X className="size-4" />
@@ -251,7 +251,7 @@ function MediaProxyListEditor({ proxies, onChange, onReset }: MediaProxyListEdit
             variant="ghost"
             size="icon"
             aria-label={intl.formatMessage({ id: "mediaPrivacySettings.removeProxy", defaultMessage: "Remove {proxy}" }, { proxy })}
-            className="size-7 touch:size-11 text-muted-foreground hover:text-destructive shrink-0"
+            className="size-8 touch:size-11 text-muted-foreground hover:text-destructive shrink-0"
             onClick={() => onChange(proxies.filter((p) => p !== proxy))}
           >
             <X className="size-4" />

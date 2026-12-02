@@ -126,7 +126,7 @@ function TriState({ value, onChange, disabled, name }: { value: RuleState; onCha
           disabled={disabled}
           onClick={() => onChange(state)}
           className={cn(
-            "flex size-7 items-center justify-center clip-corner transition-colors disabled:opacity-50 touch:size-11",
+            "flex size-8 items-center justify-center clip-corner transition-colors disabled:opacity-50 touch:size-11",
             value === state ? on : "text-muted-foreground hover:bg-secondary",
           )}
         >

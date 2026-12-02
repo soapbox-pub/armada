@@ -482,7 +482,7 @@ export function VoiceDeviceSettings() {
                 type="button"
                 size="sm"
                 variant="secondary"
-                className="h-7 gap-2 clip-corner-lg"
+                className="h-8 gap-2 clip-corner-lg"
                 onClick={() => void openDesktopMicSettings()}
               >
                 <FormattedMessage id="voiceDeviceSettings.openMicSettings" defaultMessage="Open microphone settings" />

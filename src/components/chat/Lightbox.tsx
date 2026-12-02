@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Copy, Download, EyeOff, Loader2, Share2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { BlurhashCanvas } from "@/components/BlurhashCanvas";
@@ -20,6 +20,7 @@ import { canCopyImages, writeClipboardImage } from "@/lib/clipboard";
 import { downloadUrl, savedDescription } from "@/lib/downloadFile";
 import { canShareFiles, shareFile } from "@/lib/share";
 import { cn } from "@/lib/utils";
+import { LIGHTBOX_MAX_TALL, LIGHTBOX_MAX_WIDE, longShape, type LongShape } from "@/lib/longImage";
 import { FormattedMessage, common, t, useIntl } from "@/i18n";
 
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
@@ -697,6 +698,14 @@ function LightboxImage({
   const scale = useRef(1);
   const panX = useRef(0);
   const panY = useRef(0);
+  // A long image is laid out across its short side (scale 1) and panned along
+  // its length; `minScale` below 1 then zooms out to show it whole.
+  const [long, setLong] = useState<{ shape: LongShape; w: number; h: number } | null>(null);
+  const longRef = useRef<LongShape | null>(null);
+  useLayoutEffect(() => {
+    longRef.current = long?.shape ?? null;
+  }, [long]);
+  const minScale = useRef(MIN_SCALE);
 
   const pinchStart = useRef<
     { dist: number; midX: number; midY: number; scale: number; panX: number; panY: number } | null
@@ -705,9 +714,18 @@ function LightboxImage({
   const lastTap = useRef(0);
   const mouseDrag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
 
+  /** Whether the image overflows its frame, so a drag pans it rather than swiping. */
+  const pannable = useCallback(() => {
+    const el = imgRef.current;
+    const frame = wrapRef.current?.parentElement;
+    if (!el || !frame) return scale.current > 1;
+    return el.offsetWidth * scale.current > frame.offsetWidth + 1
+      || el.offsetHeight * scale.current > frame.offsetHeight + 1;
+  }, []);
+
   const notifyZoom = useCallback(() => {
-    onZoomChange?.(scale.current > 1);
-  }, [onZoomChange]);
+    onZoomChange?.(pannable());
+  }, [onZoomChange, pannable]);
 
   const applyTransform = useCallback((animated = false) => {
     const el = wrapRef.current;
@@ -730,13 +748,40 @@ function LightboxImage({
     panY.current = Math.max(-maxY, Math.min(maxY, panY.current));
   }, []);
 
-  useEffect(() => {
+  /** Scale 1; a long image starts at its top or left edge. */
+  const goHome = useCallback(() => {
     scale.current = 1;
-    panX.current = 0;
-    panY.current = 0;
+    panX.current = longRef.current === "wide" ? Infinity : 0;
+    panY.current = longRef.current === "tall" ? Infinity : 0;
+    clampPan();
+    if (!Number.isFinite(panX.current)) panX.current = 0;
+    if (!Number.isFinite(panY.current)) panY.current = 0;
+  }, [clampPan]);
+
+  useEffect(() => {
+    goHome();
     applyTransform();
     notifyZoom();
-  }, [image.url, applyTransform, notifyZoom]);
+  }, [image.url, goHome, applyTransform, notifyZoom]);
+
+  // After the long layout lands: how far out shows the whole image, then home.
+  useLayoutEffect(() => {
+    const el = imgRef.current;
+    const frame = wrapRef.current?.parentElement;
+    minScale.current = MIN_SCALE;
+    if (long && el && frame && el.offsetWidth && el.offsetHeight) {
+      minScale.current = Math.min(
+        MIN_SCALE,
+        frame.offsetWidth / el.offsetWidth,
+        frame.offsetHeight / el.offsetHeight,
+      );
+    }
+    goHome();
+    applyTransform();
+    notifyZoom();
+    // notifyZoom changes identity per parent render; this follows the layout only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [long]);
 
   function dist(t: React.TouchList | TouchList) {
     const dx = t[1].clientX - t[0].clientX;
@@ -758,8 +803,10 @@ function LightboxImage({
     } else if (e.touches.length === 1) {
       const now = Date.now();
       if (now - lastTap.current < 300) {
-        if (scale.current > 1) {
-          scale.current = 1;
+        if (scale.current !== 1) {
+          goHome();
+        } else if (longRef.current) {
+          scale.current = minScale.current;
           panX.current = 0;
           panY.current = 0;
         } else {
@@ -778,7 +825,7 @@ function LightboxImage({
       }
       lastTap.current = now;
       // After the double-tap above, so a finger held from the zooming tap pans at once.
-      panStart.current = scale.current > 1
+      panStart.current = pannable()
         ? { x: e.touches[0].clientX, y: e.touches[0].clientY, panX: panX.current, panY: panY.current }
         : null;
     }
@@ -789,7 +836,7 @@ function LightboxImage({
       if (e.touches.length === 2 && pinchStart.current) {
         e.preventDefault();
         const p = pinchStart.current;
-        const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, (p.scale * dist(e.touches)) / p.dist));
+        const newScale = Math.max(minScale.current, Math.min(MAX_SCALE, (p.scale * dist(e.touches)) / p.dist));
         const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
         const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
         scale.current = newScale;
@@ -798,7 +845,7 @@ function LightboxImage({
         clampPan(newScale);
         applyTransform();
         notifyZoom();
-      } else if (e.touches.length === 1 && panStart.current && scale.current > 1) {
+      } else if (e.touches.length === 1 && panStart.current && pannable()) {
         e.preventDefault();
         const p = panStart.current;
         panX.current = p.panX + (e.touches[0].clientX - p.x);
@@ -808,15 +855,15 @@ function LightboxImage({
         onSwipeBlocked?.();
       }
     },
-    [applyTransform, clampPan, notifyZoom, onSwipeBlocked],
+    [applyTransform, clampPan, notifyZoom, onSwipeBlocked, pannable],
   );
 
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (e.touches.length < 2) pinchStart.current = null;
     if (e.touches.length === 0) {
       panStart.current = null;
-      if (scale.current < MIN_SCALE) {
-        scale.current = MIN_SCALE;
+      if (scale.current < minScale.current) {
+        scale.current = minScale.current;
         panX.current = 0;
         panY.current = 0;
         applyTransform(true);
@@ -833,8 +880,8 @@ function LightboxImage({
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.1 : 0.9;
-        scale.current = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale.current * factor));
-        if (scale.current === MIN_SCALE) {
+        scale.current = Math.max(minScale.current, Math.min(MAX_SCALE, scale.current * factor));
+        if (scale.current === minScale.current) {
           panX.current = 0;
           panY.current = 0;
         } else {
@@ -842,7 +889,7 @@ function LightboxImage({
         }
         applyTransform();
         notifyZoom();
-      } else if (scale.current > 1) {
+      } else if (pannable()) {
         e.preventDefault();
         panX.current -= e.deltaX;
         panY.current -= e.deltaY;
@@ -850,11 +897,11 @@ function LightboxImage({
         applyTransform();
       }
     },
-    [applyTransform, clampPan, notifyZoom],
+    [applyTransform, clampPan, notifyZoom, pannable],
   );
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (scale.current <= 1) return;
+    if (!pannable()) return;
     e.preventDefault();
     mouseDrag.current = { x: e.clientX, y: e.clientY, panX: panX.current, panY: panY.current };
   };
@@ -928,7 +975,7 @@ function LightboxImage({
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
-      style={{ cursor: scale.current > 1 ? "grab" : "default" }}
+      style={{ cursor: scale.current > 1 || long ? "grab" : "default" }}
     >
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center p-4">
@@ -969,10 +1016,24 @@ function LightboxImage({
             alt=""
             draggable={false}
             className={cn(
-              "block max-w-full max-h-full object-contain select-none transition-opacity duration-300",
+              "block shrink-0 select-none transition-opacity duration-300",
+              long ? "max-w-none max-h-none" : "max-w-full max-h-full object-contain",
               loaded ? "opacity-100" : "opacity-0",
             )}
-            onLoad={() => setLoaded(true)}
+            // Across the short side, never past the image's own pixels.
+            style={
+              long?.shape === "tall"
+                ? { width: `min(${long.w}px, 100%)`, height: "auto" }
+                : long?.shape === "wide"
+                  ? { height: `min(${long.h}px, 100%)`, width: "auto" }
+                  : undefined
+            }
+            onLoad={(e) => {
+              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+              const shape = longShape(w, h, LIGHTBOX_MAX_TALL, LIGHTBOX_MAX_WIDE);
+              setLong(shape ? { shape, w, h } : null);
+              setLoaded(true);
+            }}
             onError={onError}
             onClick={(e) => e.stopPropagation()}
           />

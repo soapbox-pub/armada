@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 
 /** The `sidebar` breakpoint (tailwind.config.ts) for the multi-pane desktop layout. */
 const DESKTOP_QUERY = "(min-width: 900px)";
@@ -8,18 +8,5 @@ const DESKTOP_QUERY = "(min-width: 900px)";
  * would skip the channel list.
  */
 export function useIsDesktop(): boolean {
-  const [isDesktop, setIsDesktop] = useState(
-    () => typeof window !== "undefined" && window.matchMedia(DESKTOP_QUERY).matches,
-  );
-
-  useEffect(() => {
-    const mql = window.matchMedia(DESKTOP_QUERY);
-    const handler = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-    // Sync in case it changed between the initial state and the effect.
-    setIsDesktop(mql.matches);
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
-  }, []);
-
-  return isDesktop;
+  return useMediaQuery(DESKTOP_QUERY);
 }

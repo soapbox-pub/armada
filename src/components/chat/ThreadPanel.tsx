@@ -72,6 +72,8 @@ import { MessageEditBox } from "@/components/chat/MessageEditBox";
 import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentionRoster";
 import type { ChatMsg, ChatTransport, MessageReactions, MessageZaps, OnchainZapAnnouncement, ZapPayment } from "@/components/chat/transport";
 import { reducedMotion } from "@/lib/reducedMotion";
+import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
+import { LabelledRule } from "@/components/ui/labelled-rule";
 
 /** Continuation window; matches MessageTimeline's `CONTINUATION_WINDOW_SECONDS`. */
 const CONTINUATION_WINDOW_SECONDS = 5 * 60;
@@ -312,7 +314,20 @@ export function ThreadMessage({
       reactions={canReact ? reactions : undefined}
       zap={canZap ? { onOpen: () => setZapOpen(true) } : undefined}
       overflowActions={overflowActions}
-    />
+    >
+      {/* A forum comment's Reply lives in the toolbar, as a chat message's does. */}
+      {isComment && onReply && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={intl.formatMessage(common.reply)}
+          className="size-8 touch:size-11 text-muted-foreground hover:text-primary"
+          onClick={() => onReply(event)}
+        >
+          <Reply className="size-4 touch:size-5" />
+        </Button>
+      )}
+    </MessageActionToolbar>
   );
 
   return (
@@ -329,10 +344,11 @@ export function ThreadMessage({
       }}
       className={cn(
         "group/threadmsg relative flex items-start gap-3 transition-colors hover:z-10 focus-within:z-10",
+        // A forum post and its comments sit on the chat grid: px-2, a 40px avatar, text 12px after.
         isPost
-          ? "px-0 py-0"
+          ? "px-2 py-0"
           : isComment
-            ? "px-3 py-3 hover:bg-secondary/30"
+            ? "px-2 py-2 before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:transition-colors hover:before:bg-secondary/40"
             : cn("px-2.5 rounded hover:bg-secondary/40", continuation ? "py-0.5" : "pt-1.5 pb-0.5"),
         sheetOpen && "bg-secondary/40",
         // Native selection/callout would fire `pointercancel` and eat the long-press (see MessageRow).
@@ -340,39 +356,42 @@ export function ThreadMessage({
       )}
     >
       {isPost ? (
-        // A post: byline heading, body at reading width, actions on their own row.
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-3">
-            <ProfilePreviewCard pubkey={event.pubkey}>
-              <button type="button" className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <UserAvatar
-                  pubkey={event.pubkey}
-                  metadata={metadata}
-                  imeta={author.data?.imeta?.picture}
-                  name={displayName}
-                  className="size-10 cursor-pointer transition-opacity hover:opacity-90"
-                  fallbackClassName="text-sm"
-                />
-              </button>
-            </ProfilePreviewCard>
-            <div className="min-w-0 flex flex-col justify-center">
-              <div className="flex min-w-0 items-center gap-2">
-                <ProfilePreviewCard pubkey={event.pubkey}>
-                  <button type="button" className="text-chat font-name font-semibold text-primary truncate text-left hover:underline focus:outline-none">
-                    <DisplayName pubkey={event.pubkey} name={displayName} />
-                  </button>
-                </ProfilePreviewCard>
-                <StaffPill pubkey={event.pubkey} />
-              </div>
-              <span className="text-xs text-muted-foreground">{fullDateTime(event.created_at)}</span>
+        // A post: a chat row with a larger body; its actions in the hover toolbar (inline on touch).
+        <>
+          <ProfilePreviewCard pubkey={event.pubkey}>
+            <button type="button" className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <UserAvatar
+                pubkey={event.pubkey}
+                metadata={metadata}
+                imeta={author.data?.imeta?.picture}
+                name={displayName}
+                className="size-10 cursor-pointer transition-opacity hover:opacity-90"
+                fallbackClassName="text-sm"
+              />
+            </button>
+          </ProfilePreviewCard>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <ProfilePreviewCard pubkey={event.pubkey}>
+                <button type="button" className="text-chat font-name font-semibold text-primary truncate text-left hover:underline focus:outline-none">
+                  <DisplayName pubkey={event.pubkey} name={displayName} />
+                </button>
+              </ProfilePreviewCard>
+              <StaffPill pubkey={event.pubkey} />
+              <span className="shrink-0 text-xs text-muted-foreground">{fullDateTime(event.created_at)}</span>
             </div>
+            <div className="mt-1">{body}</div>
+            {reactionRow}
+            {(isTouch || !config.messageHoverActions) && !isEditing && (
+              <div className="mt-2 -mx-1 flex flex-wrap items-center gap-0.5">{toolbar}</div>
+            )}
           </div>
-          <div className="mt-3">{body}</div>
-          {reactionRow}
-          {!isEditing && (
-            <div className="mt-2 -mx-1 flex flex-wrap items-center gap-0.5">{toolbar}</div>
+          {!isTouch && !isEditing && config.messageHoverActions && (
+            <div className="absolute right-2.5 -top-5 z-20 flex items-center gap-0.5 vessel p-1 select-none opacity-0 group-hover/threadmsg:opacity-100 focus-within:opacity-100 transition-opacity">
+              {toolbar}
+            </div>
           )}
-        </div>
+        </>
       ) : (
       <>
       {continuation ? (
@@ -387,7 +406,7 @@ export function ThreadMessage({
               metadata={metadata}
               imeta={author.data?.imeta?.picture}
               name={displayName}
-              className="size-9 cursor-pointer transition-opacity hover:opacity-90"
+              className={cn(isComment ? "size-10" : "size-9", "cursor-pointer transition-opacity hover:opacity-90")}
               fallbackClassName="text-sm"
             />
           </button>
@@ -416,7 +435,8 @@ export function ThreadMessage({
         )}
         {body}
         {reactionRow}
-        {isComment && onReply && !isEditing && (
+        {/* Touch has no hover toolbar, so the comment's Reply stays under it there. */}
+        {isComment && onReply && !isEditing && isTouch && (
           <div className="-ml-2 mt-0.5">
             <button
               type="button"
@@ -433,7 +453,7 @@ export function ThreadMessage({
       {!isTouch && !isEditing && config.messageHoverActions ? (
         // A comment row has its own padding, so the strip sits inside its top edge.
         <div className={cn(
-          "absolute right-2.5 z-20 flex flex-wrap justify-end items-center max-w-[calc(100%-1.25rem)] gap-0.5 vessel [--vessel-cut:0.45rem] px-1 py-0.5 select-none opacity-0 group-hover/threadmsg:opacity-100 focus-within:opacity-100 transition-opacity",
+          "absolute right-2.5 z-20 flex flex-wrap justify-end items-center max-w-[calc(100%-1.25rem)] gap-0.5 vessel p-1 select-none opacity-0 group-hover/threadmsg:opacity-100 focus-within:opacity-100 transition-opacity",
           isComment ? "top-1" : continuation ? "-top-1" : "top-0",
         )}>
           {toolbar}
@@ -625,6 +645,8 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
   // A plain scroller like the main timeline, with a row anchor preserving
   // position when replies grow (WebKit lacks CSS anchoring).
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fadeRef = useScrollFade<HTMLDivElement>();
+  const scrollerRef = useMergedRefs<HTMLDivElement>(scrollRef, fadeRef);
   const contentRef = useRef<HTMLDivElement>(null);
   const distanceRef = useRef(0);
   const readingAnchorRef = useRef<ScrollAnchor | null>(null);
@@ -744,27 +766,23 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
         <ThreadMessage event={root} permalink={permalink} reactions={reactionsFor?.(root.id)} zaps={zapsFor?.(root.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} everyoneMention={transport.mentionsEveryone?.(root)} onDelete={rootReadOnly ? undefined : onDelete} isEditing={editingId === root.id} onEdit={rootReadOnly ? undefined : startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
         </div>
       )}
-      <div className="flex items-center gap-2 px-3 py-1 mt-1">
-        <div className="h-px flex-1 bg-border/60" />
+      <LabelledRule className="px-3 py-1 mt-1">
         {!isLoading && (
-          <span className="text-2xs text-muted-foreground/60 shrink-0">
-            {replies.length === 0
-              ? isPost
-                ? intl.formatMessage({ id: "threadPanel.noComments", defaultMessage: "No comments yet" })
-                : intl.formatMessage({ id: "threadPanel.noReplies", defaultMessage: "No replies yet" })
-              : isPost
-                ? intl.formatMessage(
-                  { id: "threadPanel.commentCount", defaultMessage: "{count, plural, one {# comment} other {# comments}}" },
-                  { count: replies.length },
-                )
-                : intl.formatMessage(
-                  { id: "threadPanel.replyCount", defaultMessage: "{count, plural, one {# reply} other {# replies}}" },
-                  { count: replies.length },
-                )}
-          </span>
+          replies.length === 0
+            ? isPost
+              ? intl.formatMessage({ id: "threadPanel.noComments", defaultMessage: "No comments yet" })
+              : intl.formatMessage({ id: "threadPanel.noReplies", defaultMessage: "No replies yet" })
+            : isPost
+              ? intl.formatMessage(
+                { id: "threadPanel.commentCount", defaultMessage: "{count, plural, one {# comment} other {# comments}}" },
+                { count: replies.length },
+              )
+              : intl.formatMessage(
+                { id: "threadPanel.replyCount", defaultMessage: "{count, plural, one {# reply} other {# replies}}" },
+                { count: replies.length },
+              )
         )}
-        <div className="h-px flex-1 bg-border/60" />
-      </div>
+      </LabelledRule>
       {isLoading && (
         <div className="flex justify-center py-6">
           <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -789,10 +807,10 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
           </h3>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label={isExpanded ? intl.formatMessage({ id: "threadPanel.collapse", defaultMessage: "Collapse thread" }) : intl.formatMessage({ id: "threadPanel.expand", defaultMessage: "Expand thread" })} className="size-6 touch:size-10 hidden md:inline-flex" onClick={() => setIsExpanded(v => !v)}>
+          <Button variant="ghost" size="icon" aria-label={isExpanded ? intl.formatMessage({ id: "threadPanel.collapse", defaultMessage: "Collapse thread" }) : intl.formatMessage({ id: "threadPanel.expand", defaultMessage: "Expand thread" })} className="size-8 touch:size-11 hidden md:inline-flex" onClick={() => setIsExpanded(v => !v)}>
             {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
           </Button>
-          <Button variant="ghost" size="icon" aria-label={intl.formatMessage({ id: "threadPanel.close", defaultMessage: "Close thread" })} className="size-6 touch:size-10" onClick={onClose}>
+          <Button variant="ghost" size="icon" aria-label={intl.formatMessage({ id: "threadPanel.close", defaultMessage: "Close thread" })} className="size-8 touch:size-11" onClick={onClose}>
             <X className="size-4" />
           </Button>
         </div>
@@ -800,9 +818,9 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
 
       <div className="flex-1 min-h-0 relative">
         <div
-          ref={scrollRef}
+          ref={scrollerRef}
           onScroll={handleScroll}
-          className="h-full overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable"
+          className="h-full overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable scroll-fade [--fade-top:0px]"
         >
           {/* Room for the root's floated toolbar above its row. */}
           <div ref={contentRef} className="relative pt-3">

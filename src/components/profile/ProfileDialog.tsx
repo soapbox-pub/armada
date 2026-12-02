@@ -388,7 +388,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="clip-corner-lg h-9 touch:h-11"
+                        className="clip-corner-lg h-8 touch:h-11"
                         onClick={() => setThemeEditorOpen(true)}
                       >
                         <Palette className="size-4 mr-1.5" />
@@ -397,7 +397,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="clip-corner-lg h-9 touch:h-11"
+                        className="clip-corner-lg h-8 touch:h-11"
                         onClick={() => setEditOpen(true)}
                       >
                         <Pencil className="size-4 mr-1.5" />
@@ -407,7 +407,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                   ) : (
                     <>
                       {user && npub && !config.dmsDisabled && (
-                        <Button size="sm" className="clip-corner-lg h-9 touch:h-11" onClick={openDm}>
+                        <Button size="sm" className="clip-corner-lg h-8 touch:h-11" onClick={openDm}>
                           <MessageSquare className="size-4 mr-1.5" />
                           <FormattedMessage id="profileDialog.message" defaultMessage="Message" />
                         </Button>
@@ -416,7 +416,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                         <Button
                           size="sm"
                           variant={isFollowing ? "secondary" : "default"}
-                          className="clip-corner-lg h-9 touch:h-11"
+                          className="clip-corner-lg h-8 touch:h-11"
                           disabled={followPending}
                           onClick={() => void toggleFollow()}
                         >
@@ -432,7 +432,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                               size="icon"
                               variant="secondary"
                               aria-label={intl.formatMessage({ id: "profileDialog.moreActions", defaultMessage: "More actions" })}
-                              className="size-9 touch:size-11 clip-corner-lg"
+                              className="size-8 touch:size-11 clip-corner-lg"
                             >
                               <MoreHorizontal className="size-4" />
                             </Button>
@@ -458,7 +458,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                     <Button
                       size="icon"
                       variant="secondary"
-                      className="size-9 touch:size-11 clip-corner-lg"
+                      className="size-8 touch:size-11 clip-corner-lg"
                       asChild
                     >
                       <a href={dittoHref} target="_blank" rel="noopener noreferrer" title={intl.formatMessage({ id: "profileDialog.viewOnDitto", defaultMessage: "View on Ditto" })} aria-label={intl.formatMessage({ id: "profileDialog.viewOnDitto", defaultMessage: "View on Ditto" })}>
@@ -745,7 +745,7 @@ function BadgeTile({ badge }: { badge: ProfileBadge }) {
   const href = naddr ? dittoNip19Url(naddr) : undefined;
   // Badge art is often a Blossom blob, so walk the viewer's servers first.
   const placeholder = (
-    <div className="size-14 mx-auto rounded-lg border border-border bg-gradient-to-br from-primary/10 via-primary/5 to-transparent flex items-center justify-center">
+    <div className="size-14 mx-auto rounded-lg border border-chrome bg-gradient-to-br from-primary/10 via-primary/5 to-transparent flex items-center justify-center">
       <Award className="size-7 text-primary/30" />
     </div>
   );

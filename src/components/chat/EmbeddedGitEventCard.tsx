@@ -286,8 +286,8 @@ function PatchFiles({ patch }: { patch: GitPatch }) {
   const shown = patch.files.slice(0, PATCH_FILES_SHOWN);
 
   return (
-    <div className="clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--background)/0.4] [--fill-hover:var(--background)/0.4] overflow-hidden" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-2 px-2.5 py-1.5 bg-secondary/30 border-b border-border/50 text-2xs text-muted-foreground">
+    <div className="clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-2 px-2.5 py-1.5 bg-secondary/30 border-b border-chrome text-2xs text-muted-foreground">
         <span>
           <FormattedMessage
             id="gitEventCard.patch.filesChanged"
@@ -321,7 +321,7 @@ function PatchFiles({ patch }: { patch: GitPatch }) {
             e.stopPropagation();
             setExpanded((v) => !v);
           }}
-          className="flex w-full items-center gap-1 px-2.5 py-1 touch:py-2.5 border-t border-border/50 text-2xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/30 transition-colors"
+          className="flex w-full items-center gap-1 px-2.5 py-1 touch:py-2.5 border-t border-chrome text-2xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary/30 transition-colors"
         >
           {expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
           {expanded ? (

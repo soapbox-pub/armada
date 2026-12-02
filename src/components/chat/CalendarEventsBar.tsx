@@ -42,7 +42,7 @@ function EventRow({
       <Button
         variant="ghost"
         size="sm"
-        className="h-6 touch:h-9 shrink-0 px-2 touch:px-3 text-2xs text-muted-foreground hover:text-primary"
+        className="h-8 touch:h-11 shrink-0 px-2 touch:px-3 text-2xs text-muted-foreground hover:text-primary"
         onClick={() => onOpen(event)}
       >
         <FormattedMessage id="calendarEventsBar.rsvp" defaultMessage="RSVP" />
@@ -54,7 +54,7 @@ function EventRow({
               variant="ghost"
               size="icon"
               aria-label={deleteLabel}
-              className="size-6 touch:size-10 shrink-0 text-muted-foreground hover:text-destructive opacity-0 group-hover/event:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity"
+              className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive opacity-0 group-hover/event:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity"
               onClick={() => onDelete(event)}
             >
               <Trash2 className="size-3.5" />
@@ -117,7 +117,7 @@ export function CalendarEventsBar({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-6 touch:h-9 gap-1 px-2 touch:px-3 text-2xs text-muted-foreground hover:text-primary"
+                  className="h-8 touch:h-11 gap-1 px-2 touch:px-3 text-2xs text-muted-foreground hover:text-primary"
                   onClick={onCreate}
                 >
                   <Plus className="size-3.5" />
@@ -128,7 +128,7 @@ export function CalendarEventsBar({
                 variant="ghost"
                 size="icon"
                 aria-label={intl.formatMessage({ id: "calendarEventsBar.close", defaultMessage: "Close events" })}
-                className="size-6 touch:size-10 text-muted-foreground"
+                className="size-8 touch:size-11 text-muted-foreground"
                 onClick={onClose}
               >
                 <X className="size-3.5" />

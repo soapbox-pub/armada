@@ -7,7 +7,6 @@ import { flashRow } from "@/components/chat/rowFlash";
 import { ThreadMessage } from "@/components/chat/ThreadPanel";
 import { useChatEditing } from "@/components/chat/useChatEditing";
 import { DisplayName } from "@/components/DisplayName";
-import { Button } from "@/components/ui/button";
 import { ComposerBoundsProvider } from "@/contexts/ComposerBoundsContext";
 import { isTombstoneRoot } from "@/concord/hooks/useConcordThreads";
 import { buildCommentTree, flattenCommentTree, type CommentNode } from "@/concord/lib/commentTree";
@@ -36,6 +35,9 @@ const EXPAND_MS = 200;
  * (`commentTree.ts`). Reply opens the editor in place under the comment. Rows
  * reuse {@link ThreadMessage} and the room's {@link ChatTransport}.
  */
+/** Where a row's text starts: 8px padding, the 40px avatar column and a 12px gap. */
+const TEXT_INSET = "pl-[3.75rem]";
+
 export function ForumPostPage({
   root,
   title,
@@ -244,12 +246,12 @@ export function ForumPostPage({
             <span
               key={level}
               aria-hidden
-              className="absolute inset-y-0 w-px bg-border/40"
+              className="absolute inset-y-0 w-px bg-chrome-divider"
               style={{ left: `${level * INDENT_REM + RAIL_OFFSET_REM}rem` }}
             />
           ))}
           {capped && parent && (
-            <div className="flex items-center gap-1 px-3 pt-2 text-xs text-muted-foreground">
+            <div className={cn(TEXT_INSET, "flex items-center gap-1 pt-2 text-xs text-muted-foreground")}>
               <CornerDownRight className="size-3 shrink-0" />
               <span className="truncate">
                 <FormattedMessage
@@ -265,8 +267,8 @@ export function ForumPostPage({
       );
       if (replyingTo?.id === comment.id) {
         rows.push(
-          <div key={`reply:${comment.id}`} className="px-3 pb-3 pt-1">
-            <div className="mb-1 flex items-center gap-1 px-1 text-xs text-muted-foreground">
+          <div key={`reply:${comment.id}`} className="pb-3 pt-1">
+            <div className={cn(TEXT_INSET, "mb-1 flex items-center gap-1 text-xs text-muted-foreground")}>
               <CornerDownRight className="size-3 shrink-0" />
               <span className="truncate">
                 <FormattedMessage
@@ -293,27 +295,28 @@ export function ForumPostPage({
           ref={scrollRef}
           className="min-h-0 flex-1 overflow-y-auto overflow-x-clip overscroll-contain scrollbar-stable"
         >
-          <div ref={contentRef} className="mx-auto w-full max-w-2xl px-3 pb-6 pt-3 sm:px-4">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-2 mb-2 gap-1.5 text-muted-foreground hover:text-foreground touch:h-11"
+          {/* The timeline's grid: rows from 12px in, avatars in a 40px column, text 12px after
+              it (TEXT_INSET), where the title, headings and the comment bar start too. */}
+          <div ref={contentRef} className="w-full pl-3 pr-0 touch:pr-3 pb-6 pt-3">
+            <button
+              type="button"
+              className="mb-2 flex h-8 touch:h-11 items-center gap-3 px-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
               onClick={onBack}
             >
-              <ArrowLeft className="size-4" />
+              <span className="flex w-10 justify-center"><ArrowLeft className="size-4" /></span>
               <FormattedMessage id="forumPostPage.allPosts" defaultMessage="All posts" />
-            </Button>
+            </button>
 
             <article data-event-id={root.id}>
               {pinned && (
-                <div className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                <div className={cn(TEXT_INSET, "mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground")}>
                   <Pin className="size-3" />
                   <FormattedMessage id="forumPostPage.pinned" defaultMessage="Pinned" />
                 </div>
               )}
-              <h1 className="mb-4 text-2xl font-semibold leading-tight break-words">{title}</h1>
+              <h1 className={cn(TEXT_INSET, "mb-4 pr-2 text-2xl font-semibold leading-tight break-words")}>{title}</h1>
               {rootGone ? (
-                <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground/70">
+                <div className={cn(TEXT_INSET, "flex items-center gap-2 py-2 text-sm text-muted-foreground/70")}>
                   <MessagesSquare className="size-4 shrink-0" />
                   <span className="italic">
                     {rootMuted
@@ -332,7 +335,8 @@ export function ForumPostPage({
                   <button
                     type="button"
                     onClick={openCommentBox}
-                    className="flex w-full items-center clip-corner-lg bg-secondary/60 px-3 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground touch:py-3"
+                    // The composer bar's shape and height, its text on the composer's text line.
+                    className={cn(TEXT_INSET, "flex h-12 touch:h-[3.25rem] w-full items-center clip-panel touch:[--pad:0.25rem] bg-secondary/60 pr-3 text-left text-sm text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-foreground")}
                   >
                     <FormattedMessage id="forumPostPage.addComment" defaultMessage="Add a comment" />
                   </button>
@@ -360,7 +364,7 @@ export function ForumPostPage({
             )}
 
             <section className="mt-6" aria-label={intl.formatMessage({ id: "forumPostPage.comments", defaultMessage: "Comments" })}>
-              <h2 className="flex items-center gap-2 px-3 pb-1 text-sm font-semibold">
+              <h2 className={cn(TEXT_INSET, "flex items-center gap-2 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted-foreground")}>
                 <span>{commentsLabel}</span>
                 {isLoading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
               </h2>

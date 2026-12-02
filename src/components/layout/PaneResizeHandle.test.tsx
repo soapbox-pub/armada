@@ -31,10 +31,10 @@ describe("PaneResizeHandle", () => {
     const { handle, config } = mount("member");
     fireEvent.pointerDown(handle, { button: 0, clientX: 500, pointerId: 1 });
     fireEvent.pointerMove(handle, { clientX: 450, pointerId: 1 });
-    expect(document.documentElement.style.getPropertyValue("--member-list-w")).toBe("314px");
+    expect(document.documentElement.style.getPropertyValue("--member-list-w")).toBe("318px");
     expect(config().memberListWidth).toBeUndefined();
     fireEvent.pointerUp(handle, { clientX: 400, pointerId: 1 });
-    expect(config().memberListWidth).toBe(364);
+    expect(config().memberListWidth).toBe(368);
   });
 
   it("writes nothing for a click that doesn't move", () => {

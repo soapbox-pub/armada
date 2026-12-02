@@ -146,6 +146,8 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import type { DmConversationLatest } from "@/lib/dmConversationIndex";
 import { parseProfileImeta, type ProfileImeta } from "@/lib/profileImeta";
 import { UserAvatar } from "@/components/UserAvatar";
+import { useScrollFade } from "@/hooks/useScrollFade";
+import { compactPreview } from "@/lib/compactPreview";
 
 /**
  * Highlight case-insensitive `query` matches in `text`, rendering NIP-30 emoji
@@ -254,7 +256,8 @@ const ConversationRow = memo(function ConversationRow({
   const nameMatches = q.length > 0 && `${name} ${metadata?.nip05 ?? ""}`.toLowerCase().includes(q);
   if (q && !nameMatches && messageMatch === undefined) return null;
 
-  const secondLine = messageMatch ?? previewText;
+  // A search match keeps its words (the highlight points into them); a preview is compacted to fit.
+  const secondLine = messageMatch ?? (previewText ? compactPreview(previewText) : undefined);
   const secondLineHighlight = q && secondLine ? secondLine.toLowerCase().includes(q) : false;
 
   return (
@@ -265,9 +268,11 @@ const ConversationRow = memo(function ConversationRow({
           data-conversation={conversation}
           onClick={() => actions.open(conversation)}
           className={cn(
-            // Larger than a channel row: avatar and preview carry recognition here.
-            "flex items-center gap-3 w-full px-2 py-2.5 clip-corner text-left transition-colors",
-            active ? "bg-secondary" : "hover:bg-secondary/60",
+            // 48px avatars 16px apart: a 64px row, 8px above and below. The fill is a cut
+            // ::before so the row's clip-path can't crop an Ultra frame's glow.
+            "relative isolate flex items-center gap-3 w-full px-2 py-2 text-left",
+            "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner before:transition-colors",
+            active ? "before:bg-secondary" : "hover:before:bg-secondary/60",
           )}
         >
           {/* Never fetch a request's avatar: it would confirm a live reader to the sender. */}
@@ -993,20 +998,24 @@ const Conversation = memo(function Conversation({
     <div className="flex flex-col flex-1 min-h-0">
       {/* Keyed by CONVERSATION, matching the launch card's `ChatScopeContext`. */}
       <AppStageSlot scope={{ kind: "dm", conversation }} />
-      <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-1 sidebar:mt-3 px-2 sidebar:px-3 flex items-center gap-2 shrink-0 clip-corner-lg bg-chrome">
+      <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-2 sidebar:gap-3 shrink-0 clip-panel bg-chrome">
         <Button
           variant="ghost"
           size="icon"
           aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
-          className="size-9 touch:size-11 shrink-0 sidebar:hidden"
+          className="size-8 touch:size-11 shrink-0 sidebar:hidden"
           onClick={onBack}
         >
           <ChevronLeft className="size-5" />
         </Button>
-        <div className="relative shrink-0">
-          <DmAvatar peers={peers} selfPubkey={user?.pubkey} sizePx={28} className="size-7" />
-          {/* Older-history paging reports here, as on a Concord channel header. */}
-          <SyncStatusIndicator className="absolute -bottom-1 -right-1 z-10" />
+        {/* Desktop: the avatar's 40px slot and 12px gap match a message row's, so the name
+            starts on the timeline's text column. */}
+        <div className="flex shrink-0 sidebar:w-10 sidebar:justify-center">
+          <div className="relative">
+            <DmAvatar peers={peers} selfPubkey={user?.pubkey} sizePx={28} className="size-7" />
+            {/* Older-history paging reports here, as on a Concord channel header. */}
+            <SyncStatusIndicator className="absolute -bottom-1 -right-1 z-10" />
+          </div>
         </div>
         <div className="flex items-center gap-1.5 flex-1 min-w-0">
           <h1 className="font-semibold truncate min-w-0">
@@ -1275,7 +1284,7 @@ const Conversation = memo(function Conversation({
 
       {/* "Decrypt all" also grants consent for future threads. */}
       {decryptDeclined && hasEncrypted && (
-        <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/30 px-4 py-2">
+        <div className="flex items-center justify-between gap-3 border-b border-chrome bg-muted/30 px-4 py-2">
           <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
             <Lock className="size-3.5 shrink-0" />
             <span className="truncate">
@@ -1801,12 +1810,12 @@ function NewDMPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col safe-area-top">
-      <header className="h-12 touch:h-[3.25rem] mx-gutter mt-1 sidebar:mt-3 px-2 sidebar:px-3 flex items-center gap-2 shrink-0 clip-corner-lg bg-chrome">
+      <header className="h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-2 shrink-0 clip-panel bg-chrome">
         <Button
           variant="ghost"
           size="icon"
           aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
-          className="size-9 touch:size-11 shrink-0 sidebar:hidden"
+          className="size-8 touch:size-11 shrink-0 sidebar:hidden"
           onClick={onCancel}
         >
           <ChevronLeft className="size-5" />
@@ -1989,7 +1998,9 @@ function ConversationSectionHeader({
   return (
     <div
       className={cn(
-        "px-2.5 pt-3 pb-px text-2xs font-semibold uppercase tracking-wider text-muted-foreground",
+        // 24px under the avatars above, 8px over its own (half the rows' 16px gap), so it reads
+        // as theirs. Under the requests row it starts on 144, the first community tile's top.
+        "mt-4 flex h-3 items-center px-2 text-2xs font-semibold uppercase tracking-wider text-muted-foreground",
         className,
       )}
     >
@@ -1998,8 +2009,8 @@ function ConversationSectionHeader({
   );
 }
 
-/** Approx height of one conversation row (avatar size-12 + py-2.5), for the gate placeholder. */
-const ROW_MIN_H = 68;
+/** One conversation row (avatar size-12 + py-2), for the gate placeholder. */
+const ROW_MIN_H = 64;
 /**
  * Rows rendered eagerly before gating (a tall viewport's worth). Gated by
  * POSITION, not list length: rows are expensive (avatar, profile, presence
@@ -2077,7 +2088,7 @@ function RequestsEntryRow({ count, filtered, onClick }: { count: number; filtere
       type="button"
       onClick={onClick}
       // Phones: 4px up, keeping pace with the rail's tighter mobile spacing.
-      className="flex items-center gap-3 w-full px-2 py-2.5 max-sidebar:-mt-1 clip-corner text-left transition-colors hover:bg-secondary/60"
+      className="flex items-center gap-3 w-full px-2 py-2 clip-corner text-left transition-colors hover:bg-secondary/60"
     >
       <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
         <Inbox className="size-5" aria-hidden />
@@ -2090,7 +2101,7 @@ function RequestsEntryRow({ count, filtered, onClick }: { count: number; filtere
           {count > 0 ? (
             <FormattedMessage
               id="dmsPage.requests.entryCount"
-              defaultMessage="{count, plural, one {# person you don't follow} other {# people you don't follow}}"
+              defaultMessage="{count, plural, one {# person waiting} other {# people waiting}}"
               values={{ count }}
             />
           ) : (
@@ -2158,6 +2169,7 @@ export function ConversationList({
   isLoadingMore: boolean;
   className?: string;
 }) {
+  const fadeRef = useScrollFade<HTMLDivElement>();
   const { user } = useCurrentUser();
   const { getLastRead } = useReadStateActions();
   // The rows' unread marks read these stamps during render, so a read re-renders the list.
@@ -2354,19 +2366,20 @@ export function ConversationList({
   return (
     <aside
       className={cn(
-        // No `safe-area-top`: the header's padding carries the inset (like ChannelSidebarView).
-        "relative flex flex-col min-w-0 shrink-0 bg-chrome",
+        // Transparent, like ChannelSidebarView: the list is a floating panel and the account
+        // pill floats below it on the composer's line.
+        "relative flex flex-col min-w-0 shrink-0 pr-3 sidebar:pr-0",
+        "pt-[calc(0.5rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sidebar:pt-[calc(0.75rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]",
         className,
       )}
     >
-      {/* Phones: 2px tighter, keeping pace with the rail's tighter mobile spacing. */}
-      <div className="px-3 pt-[calc(0.625rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] sidebar:pt-[calc(0.75rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))] shrink-0">
+      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden clip-panel bg-chrome">
+      <div className="px-2 shrink-0">
         <div className="relative overflow-hidden">
           <div
             className={cn(
-              // Desktop: the top-bar band (12-60px). Rows then step by the rail's 68px, the first
-              // avatar exactly over the rail's DM icon (80-128px). Phones hold the inbox's
-              // button height while Requests hides them, so both lists start on one line.
+              // Desktop: the top-bar band (12-60px). Phones hold the inbox's button height while
+              // Requests hides them, so both lists start on one line.
               "flex items-center justify-between py-1 min-h-10 touch:min-h-[3.25rem] sidebar:h-12 sidebar:py-0",
               requesting ? "pl-0" : "pl-2",
             )}
@@ -2375,13 +2388,14 @@ export function ConversationList({
               <button
                 type="button"
                 onClick={() => onViewChange("inbox")}
-                className="flex items-center gap-1 pr-2 py-1 rounded text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+                className="flex items-center gap-1 pr-2 py-1 clip-corner font-semibold text-muted-foreground hover:text-foreground transition-colors"
               >
                 <ChevronLeft className="size-4" aria-hidden />
                 <FormattedMessage id="dmsPage.list.requests" defaultMessage="Requests" />
               </button>
             ) : (
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              // The panel's title, ranked above the section labels under it.
+              <span className="font-semibold">
                 <FormattedMessage id="dmsPage.list.messages" defaultMessage="Messages" />
               </span>
             )}
@@ -2480,7 +2494,7 @@ export function ConversationList({
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage({ id: "dmsPage.list.closeSearch", defaultMessage: "Close search" })}
-              className="size-8 touch:size-10 shrink-0 text-muted-foreground"
+              className="size-8 touch:size-11 shrink-0 text-muted-foreground"
               onClick={closeSearch}
             >
               <X className="size-4" />
@@ -2490,7 +2504,8 @@ export function ConversationList({
       </div>
 
       {/* pan-y: a scroller re-allows every pan, letting the browser claim the close swipe. */}
-      <div className="flex-1 overflow-y-auto touch-pan-y px-3 py-2 sidebar:pt-2.5" onScroll={handleListScroll}>
+      <div ref={fadeRef} // 4px + a row's 8px: the first avatar sits on the 72px line, level with the rail's DM tile.
+        className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade touch-pan-y px-2 pt-1 pb-2" onScroll={handleListScroll}>
         {dmSupported && !requesting && <DmInboxNotice dismissible className="mb-2" />}
         {!dmSupported ? (
           <p className="text-sm text-muted-foreground p-3">
@@ -2609,12 +2624,12 @@ export function ConversationList({
             {sectioned ? (
               <>
                 {/* First in the list it needs room under the top bar; after the requests row it doesn't. */}
-                <ConversationSectionHeader className={showRequestsEntry ? "pt-0.5" : "pt-[9px]"}>
+                <ConversationSectionHeader>
                   <FormattedMessage id="dmsPage.list.pinned" defaultMessage="Pinned" />
                 </ConversationSectionHeader>
                 {pinnedRows.map((c, i) => renderRow(c, i))}
                 {otherRows.length > 0 && (
-                  <ConversationSectionHeader className="pt-1">
+                  <ConversationSectionHeader>
                     <FormattedMessage id="dmsPage.list.recent" defaultMessage="Recent" />
                   </ConversationSectionHeader>
                 )}
@@ -2660,9 +2675,11 @@ export function ConversationList({
         )}
       </div>
 
-      <div ref={callBarRef} className="empty:hidden shrink-0" />
+      </div>
 
-      <div className="px-3 pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
+      <div ref={callBarRef} className="empty:hidden shrink-0 pt-3" />
+
+      <div className="pt-3 pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
         <div className="sidebar:pb-2">
           <LoginArea className="w-full flex" />
         </div>
@@ -3139,7 +3156,7 @@ export function DMsPage() {
             hasMore={hasMore}
             isLoadingMore={isLoadingMore}
             // Wider than ChannelSidebarView: rows carry avatar, name and preview.
-            className="w-72 xl:w-80 touch:max-sidebar:flex-1"
+            className="w-[var(--channel-list-w,16rem)] touch:max-sidebar:flex-1"
           />
         </>
         ),

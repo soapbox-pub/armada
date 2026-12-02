@@ -52,7 +52,7 @@ export function XdcAttachment({
 
   return (
     <div
-      className="my-1.5 flex items-center gap-3 max-w-sm clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] px-3.5 py-2.5"
+      className="my-1.5 flex items-center gap-3 max-w-sm clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] px-3.5 py-2.5"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="size-9 clip-corner-lg bg-primary/10 flex items-center justify-center shrink-0 overflow-hidden">

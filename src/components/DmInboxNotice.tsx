@@ -81,7 +81,7 @@ export function DmInboxNotice({ dismissible = false, className }: { dismissible?
             variant="ghost"
             size="icon"
             aria-label={closeLabel}
-            className="size-7 touch:size-11 -mr-2 -mt-1 shrink-0 text-muted-foreground"
+            className="size-8 touch:size-11 -mr-2 -mt-1 shrink-0 text-muted-foreground"
             onClick={() => setPublished(null)}
           >
             <X className="size-4" />
@@ -110,7 +110,7 @@ export function DmInboxNotice({ dismissible = false, className }: { dismissible?
               variant="ghost"
               size="icon"
               aria-label={closeLabel}
-              className="size-7 touch:size-11 -mr-2 -mt-1 shrink-0 text-muted-foreground"
+              className="size-8 touch:size-11 -mr-2 -mt-1 shrink-0 text-muted-foreground"
               onClick={dismiss}
             >
               <X className="size-4" />

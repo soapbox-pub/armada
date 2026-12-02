@@ -146,7 +146,7 @@ export function BlossomServerListEditor({
                 { url },
               )}
               title={intl.formatMessage({ id: "blossomServerListEditor.makePrimary", defaultMessage: "Make primary" })}
-              className="size-7 touch:size-11 text-muted-foreground hover:text-foreground shrink-0"
+              className="size-8 touch:size-11 text-muted-foreground hover:text-foreground shrink-0"
               onClick={() => onChange([url, ...servers.filter((u) => u !== url)])}
             >
               <ArrowUpToLine className="size-4" />
@@ -156,7 +156,7 @@ export function BlossomServerListEditor({
             variant="ghost"
             size="icon"
             aria-label={intl.formatMessage({ id: "blossomServerListEditor.remove", defaultMessage: "Remove {url}" }, { url })}
-            className="size-7 touch:size-11 text-muted-foreground hover:text-destructive shrink-0"
+            className="size-8 touch:size-11 text-muted-foreground hover:text-destructive shrink-0"
             onClick={() => onChange(servers.filter((u) => u !== url))}
           >
             <X className="size-4" />

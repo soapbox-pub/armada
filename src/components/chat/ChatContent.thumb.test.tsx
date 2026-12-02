@@ -88,9 +88,27 @@ describe("ChatContent unsized images", () => {
     expect(box.style.aspectRatio).toBe("4 / 3");
 
     Object.defineProperty(img, "naturalWidth", { value: 1000, configurable: true });
-    Object.defineProperty(img, "naturalHeight", { value: 250, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 500, configurable: true });
     fireEvent.load(img);
 
-    expect(box.style.aspectRatio).toBe("1000 / 250");
+    expect(box.style.aspectRatio).toBe("1000 / 500");
+  });
+
+  it("crops a very tall image to a 1:2 box showing its top", () => {
+    const url = "https://example.com/" + "e".repeat(16) + ".jpg";
+    const id = String(++seq).padStart(64, "0");
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ChatContent
+            event={{ id, pubkey: "c".repeat(64), created_at: 1700000000, kind: 9, tags: [["imeta", `url ${url}`, "m image/jpeg", "dim 500x12000"]], content: url }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const img = container.querySelector("img")!;
+    expect(img.parentElement!.style.aspectRatio).toBe("500 / 1000");
+    expect((img.closest("button") as HTMLElement).style.width).toBe("160px");
+    expect(img.className).toContain("object-top");
   });
 });

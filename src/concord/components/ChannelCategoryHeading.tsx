@@ -50,16 +50,16 @@ export function ChannelCategoryHeading({
       type="button"
       onClick={onToggle}
       aria-expanded={!collapsed}
-      // Touch grows the tap target to 44px without moving the text.
+      // A whole row (32px, touch 44px) so the rows under it stay on whole pixels; the label sits
+      // low, next to its channels, and on their text column (chevron in the 16px icon slot).
       className={cn(
-        "flex w-full items-center gap-1 px-2 pt-3 pb-0.5 touch:pt-4 touch:pb-2.5 text-left text-2xs font-semibold uppercase tracking-wider transition-colors",
+        "flex w-full h-8 touch:h-11 items-end gap-2 px-2 pb-1.5 touch:pb-3 text-left text-2xs font-semibold uppercase tracking-wider transition-colors",
         highlight ? "text-primary" : "text-muted-foreground/80 hover:text-foreground",
       )}
     >
-      <ChevronDown
-        aria-hidden
-        className={cn("size-3 shrink-0 transition-transform", collapsed && "-rotate-90")}
-      />
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <ChevronDown aria-hidden className={cn("size-3 transition-transform", collapsed && "-rotate-90")} />
+      </span>
       <span className="truncate">{name}</span>
       {collapsed && hasUnread && (
         <span className="ml-1 size-1.5 shrink-0 rounded-full bg-primary" aria-label={intl.formatMessage({ id: "channelCategoryHeading.unread", defaultMessage: "Unread" })} />

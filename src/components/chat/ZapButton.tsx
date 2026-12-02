@@ -18,10 +18,10 @@ export function ZapButton({ onOpen }: { onOpen: () => void }) {
           variant="ghost"
           size="icon"
           aria-label={label}
-          className="size-9 md:size-7 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-amber-500"
+          className="size-8 md:size-8 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-amber-500"
           onClick={onOpen}
         >
-          <Zap className="size-[18px] md:size-3.5" />
+          <Zap className="size-4 touch:size-5" />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

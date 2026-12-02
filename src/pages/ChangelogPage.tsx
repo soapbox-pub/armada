@@ -11,6 +11,7 @@ import { useBackOrHome } from "@/hooks/useBackOrHome";
 import { useReleases } from "@/hooks/useReleases";
 import { RELEASE_KIND } from "@/lib/releases";
 import { common, defineMessages, FormattedMessage, useIntl, type MessageDescriptor } from "@/i18n";
+import { LabelledRule } from "@/components/ui/labelled-rule";
 
 const REPO_RELAY = "wss://relay.ngit.dev";
 const REPO_URL = "https://gitworkshop.dev/soapbox.pub/relay.ngit.dev/armada";
@@ -78,8 +79,8 @@ export function ChangelogPage() {
 
   return (
     <main className="flex-1 min-w-0 flex flex-col safe-area-top">
-      <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-1 sidebar:mt-3 w-[calc(100%-2*var(--gutter))] max-w-2xl sm:mx-auto px-2 sidebar:px-3 flex items-center gap-1.5 shrink-0 clip-corner-lg bg-chrome">
-        <Button variant="ghost" size="icon" className="size-9 shrink-0" aria-label={intl.formatMessage(common.back)} onClick={back}>
+      <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 w-[calc(100%-2*var(--gutter))] max-w-2xl sm:mx-auto px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-1.5 shrink-0 clip-panel bg-chrome">
+        <Button variant="ghost" size="icon" className="size-8 shrink-0" aria-label={intl.formatMessage(common.back)} onClick={back}>
           <ArrowLeft className="size-5" />
         </Button>
         <h1 className="font-semibold truncate leading-tight">
@@ -107,13 +108,9 @@ export function ChangelogPage() {
 
               {entries.length > 1 && (
                 <>
-                  <div className="flex items-center gap-3 pt-4 pb-1">
-                    <div className="h-px flex-1 bg-border" />
-                    <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                      <FormattedMessage id="changelogPage.pastReleases" defaultMessage="Past releases" />
-                    </span>
-                    <div className="h-px flex-1 bg-border" />
-                  </div>
+                  <LabelledRule className="pt-4 pb-1">
+                    <FormattedMessage id="changelogPage.pastReleases" defaultMessage="Past releases" />
+                  </LabelledRule>
 
                   {entries.slice(1).map((entry) => (
                     <ChangelogEntryCard key={entry.version} entry={entry} />
@@ -240,7 +237,7 @@ function ChangelogEntryCard({ entry }: { entry: ChangelogEntry }) {
   }, [measure]);
 
   return (
-    <div className="clip-hairline-lg [--edge:var(--border)/0.5] p-px overflow-hidden">
+    <div className="clip-hairline-lg p-px overflow-hidden">
       <div className="flex items-center gap-3 px-4 py-3">
         <a
           href={releaseUrl}
@@ -358,7 +355,7 @@ function ChangelogSkeleton() {
   return (
     <div className="space-y-4 pt-1">
       {[1, 2].map((i) => (
-        <div key={i} className="clip-hairline-lg [--edge:var(--border)/0.5] p-px overflow-hidden">
+        <div key={i} className="clip-hairline-lg p-px overflow-hidden">
       <div className="flex items-center gap-3 px-4 py-3">
             <Skeleton className="size-4 rounded" />
             <Skeleton className="h-4 w-16" />

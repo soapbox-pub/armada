@@ -1,6 +1,7 @@
 import { Download, FileText, LifeBuoy, Mail, ScrollText, Shield } from "lucide-react";
 import { useContext } from "react";
 
+import { ArmadaMark } from "@/components/brand/ArmadaCrest";
 import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSection";
 import { SettingsSearchingContext } from "@/components/settings/settingsNav";
 import { FormattedMessage, useIntl } from "@/i18n";
@@ -39,10 +40,9 @@ export function AboutSettings() {
     <>
       {!searching && (
         <div className="flex flex-col items-center gap-2 pt-2 pb-1 text-center">
-          <span className="flex size-16 items-center justify-center clip-corner-lg bg-chrome neon-text">
-            <svg width="36" height="36" viewBox="0 0 128 128" fill="none" aria-hidden>
-              <path d="M64 4.225l-39.97 88.5h17.13l2.31-5.2 2.76-6.22-2.22-1.43-1.42-12.84h9.99l4.89-11.01L64 41.335l11.42 25.7h9.99l-1.43 12.84-2.22 1.43 2.77 6.22 2.31 5.2h17.13z" fill="currentColor" />
-            </svg>
+          {/* The app icon: the mark on the brand background, with the icon's rounded corners. */}
+          <span className="flex size-16 items-center justify-center rounded-[1.1rem] bg-[#100b15]">
+            <ArmadaMark className="size-11" />
           </span>
           <div className="font-mono text-lg font-bold lowercase tracking-tight">armada</div>
           <div className="text-xs text-muted-foreground">

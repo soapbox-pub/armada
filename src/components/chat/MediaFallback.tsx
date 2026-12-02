@@ -76,7 +76,7 @@ export function MediaFallback({
     return (
       <div
         className={cn(
-          "my-1.5 flex max-w-sm items-center gap-2.5 clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-3 py-2.5",
+          "my-1.5 flex max-w-sm items-center gap-2.5 clip-hairline-lg [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-3 py-2.5",
           className,
         )}
         onClick={(e) => e.stopPropagation()}
@@ -127,7 +127,7 @@ export function MediaFallback({
   return (
     <div
       className={cn(
-        "my-1.5 flex max-w-sm items-center gap-2.5 clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-3 py-2.5",
+        "my-1.5 flex max-w-sm items-center gap-2.5 clip-hairline-lg [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-3 py-2.5",
         className,
       )}
       onClick={(e) => e.stopPropagation()}

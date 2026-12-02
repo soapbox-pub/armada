@@ -234,7 +234,7 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
           aria-label={favoritesLabel}
           title={favoritesLabel}
           className={cn(
-            'flex size-9 touch:size-11 shrink-0 items-center justify-center clip-corner-lg transition-colors',
+            'flex size-8 touch:size-11 shrink-0 items-center justify-center clip-corner-lg transition-colors',
             showFavorites
               ? 'bg-primary text-primary-foreground'
               : 'bg-chrome text-muted-foreground hover:text-foreground',

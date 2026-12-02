@@ -157,6 +157,17 @@
   *::-webkit-scrollbar-corner {
     background: transparent;
   }
+  /*
+   * A panel's list (channels, DMs, members, Settings menu): no scrollbar, as the
+   * rail has none. Its edge fade (`.scroll-fade`) says there is more; wheel, touch
+   * and keys scroll as ever. A 256px panel loses no width to a gutter.
+   */
+  .scrollbar-hidden {
+    scrollbar-width: none;
+  }
+  .scrollbar-hidden::-webkit-scrollbar {
+    display: none;
+  }
 
   body {
     @apply bg-background text-foreground;
@@ -474,6 +485,8 @@
   .bg-chrome-deep { background-color: hsl(var(--chrome-deep)); }
   .bg-chrome-divider { background-color: hsl(var(--chrome-divider)); }
   .border-chrome { border-color: hsl(var(--chrome-divider)); }
+  .divide-chrome > :not([hidden]) ~ :not([hidden]) { border-color: hsl(var(--chrome-divider)); }
+  .ring-chrome { --tw-ring-color: hsl(var(--chrome)); }
 }
 
 /*
@@ -533,6 +546,65 @@
       0 var(--cut)
     );
   }
+  /*
+   * A container whose controls sit `--pad` from its edge (8 px unless set):
+   * the corner shape of what sits in its corner, grown by that padding (radius
+   * + pad, cut + pad·(2−√2)), so the gap stays even along the sides, the curve
+   * and the chamfer. Top bar, composer, panels, cards.
+   *
+   * `--inner-cut` is that corner's cut: a cut control's 0.7rem by default. A
+   * rounded corner of radius r reaches as far into the corner as a cut of
+   * r·(2−√2): `.clip-panel-tiles` for 8.8px tiles, `.clip-panel-avatars` for 32px
+   * round avatars.
+   */
+  .clip-panel {
+    --cut: calc(var(--inner-cut, 0.7rem) + var(--pad, 0.5rem) * 0.5858);
+    border-radius: calc(0.55rem + var(--pad, 0.5rem));
+    clip-path: polygon(
+      var(--cut) 0,
+      100% 0,
+      100% calc(100% - var(--cut)),
+      calc(100% - var(--cut)) 100%,
+      0 100%,
+      0 var(--cut)
+    );
+  }
+  /*
+   * A scroller's edge fades where content runs past it (`useScrollFade` sets the
+   * attributes): the same cue on every panel list, the rail and the timeline.
+   */
+  .scroll-fade {
+    --fade: 1.5rem;
+    /* A chat timeline sets this to 0: no fade under its top bar. */
+    --fade-top: var(--fade);
+  }
+  .scroll-fade[data-fade-top] {
+    mask-image: linear-gradient(to bottom, transparent, black var(--fade-top));
+  }
+  .scroll-fade[data-fade-bottom] {
+    mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
+  }
+  .scroll-fade[data-fade-top][data-fade-bottom] {
+    mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade)), transparent);
+  }
+  .clip-panel-tiles {
+    --inner-cut: calc(0.55rem * 0.5858);
+  }
+  .clip-panel-avatars {
+    --inner-cut: calc(1rem * 0.5858);
+  }
+  /*
+   * A card's rows read as separate tiles: a 2px gap of whatever the card sits on
+   * (`--gap-color`, the page unless set) across the top of each row after the
+   * first. Painted in the row's own background, so no row grows and a row's hover
+   * fill stays under it.
+   */
+  .divided > * + * {
+    background-image: linear-gradient(hsl(var(--gap-color, var(--background))), hsl(var(--gap-color, var(--background))));
+    background-size: 100% 2px;
+    background-position: 0 0;
+    background-repeat: no-repeat;
+  }
   /* The same chamfer at row scale: menu items, toast actions, small icons. */
   .clip-corner {
     --cut: 0.375rem;
@@ -567,10 +639,10 @@
       0 var(--cut)
     );
     background:
-      linear-gradient(135deg, transparent calc(50% - 1px), var(--vessel-edge, hsl(var(--border) / 0.45)) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) top left / var(--cut) var(--cut) no-repeat,
-      linear-gradient(135deg, transparent calc(50% - 1px), var(--vessel-edge, hsl(var(--border) / 0.45)) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) bottom right / var(--cut) var(--cut) no-repeat,
+      linear-gradient(135deg, transparent calc(50% - 1px), var(--vessel-edge, hsl(var(--chrome-divider))) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) top left / var(--cut) var(--cut) no-repeat,
+      linear-gradient(135deg, transparent calc(50% - 1px), var(--vessel-edge, hsl(var(--chrome-divider))) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) bottom right / var(--cut) var(--cut) no-repeat,
       var(--vessel-fill, hsl(var(--popover)));
-    box-shadow: inset 0 0 0 1px var(--vessel-edge, hsl(var(--border) / 0.45));
+    box-shadow: inset 0 0 0 1px var(--vessel-edge, hsl(var(--chrome-divider)));
   }
   /* A 2px edge for a `clip-corner-lg` tile, diagonals included (an inset ring alone
      stops at the chamfers). Lay it over the tile as an overlay. */
@@ -653,6 +725,8 @@
     opacity: 0;
     transition: height 120ms ease, opacity 120ms ease;
   }
+  button.menu-row:hover::before,
+  button.menu-row:focus-visible::before,
   .menu-row[data-highlighted]::before,
   .menu-row[data-selected="true"]::before,
   .menu-row[data-state="open"]::before {
@@ -661,7 +735,7 @@
   }
 
   /*
-   * A hairline frame for a cut-corner vessel. A plain `border` CANNOT be used
+   * A cut-corner card, fill only unless it sets an `--edge` (a hairline frame). A plain `border` CANNOT be used
    * with clip-corner-*: clip-path slices the rectangular border off along the
    * two chamfered corners, leaving them bare — the shorter the element, the
    * more of it that is. This traces the chamfer instead. The element's own
@@ -675,7 +749,9 @@
     --cut: 0.7rem;
     --fill: var(--background) / 0.4;
     --fill-hover: var(--background) / 0.6;
-    --edge: var(--border) / 0.6;
+    /* Fill only by default: the edge is the fill, so no frame shows. A status card
+       (primary, warning, destructive) sets an --edge to outline itself. */
+    --edge: var(--fill);
     /* What a translucent fill sits on. Without it the fill composites over the
        edge colour, and every card reads as a tint of the border. */
     --fill-base: var(--background);
@@ -689,7 +765,7 @@
       0 100%,
       0 var(--cut)
     );
-    background: hsl(var(--edge));
+    background: linear-gradient(hsl(var(--edge)), hsl(var(--edge))), hsl(var(--fill-base));
   }
   /* Anchors the ::before. Zero specificity, so `absolute` or `fixed` on the
      same element still positions it; this rule is emitted after them. */

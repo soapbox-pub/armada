@@ -66,7 +66,7 @@ export function ModerationMenuSection({
           )}
         />
       </Item>
-      {open && <div className={cn("border-l border-foreground/10 pl-1", inSheet ? "ml-8" : "ml-3")}>{children}</div>}
+      {open && <div className={cn("border-l border-chrome pl-1", inSheet ? "ml-8" : "ml-3")}>{children}</div>}
     </>
   );
 }

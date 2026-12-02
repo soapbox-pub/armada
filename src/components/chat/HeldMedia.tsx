@@ -12,7 +12,7 @@ const stopClick = (e: MouseEvent) => e.stopPropagation();
 const stopPointer = (e: PointerEvent) => e.stopPropagation();
 
 const KIND_ICON = { image: ImageIcon, video: Film, audio: Music } as const;
-const actionClass = "flex min-h-9 touch:min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-lg bg-background/50 px-3 py-2 text-sm font-semibold hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+const actionClass = "flex min-h-8 touch:min-h-11 w-full min-w-0 items-center justify-center gap-2 clip-corner-lg bg-background/50 px-3 py-2 text-sm font-semibold hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /**
  * Stand-in for media held by the media hold (`components/chat/mediaHold.ts`).
@@ -74,7 +74,7 @@ export function HeldMedia({
 
   return (
     <div
-      className="my-1.5 w-full max-w-sm rounded-xl bg-secondary/55 p-2 whitespace-normal"
+      className="my-1.5 w-full max-w-sm clip-panel bg-secondary/55 p-2 whitespace-normal"
       onClick={stopClick}
       onPointerDown={stopPointer}
     >
@@ -84,9 +84,9 @@ export function HeldMedia({
         aria-controls={panelId}
         onClick={open ? onCollapse : onLoad}
         disabled={open && !onCollapse}
-        className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 py-2 text-start hover:bg-background/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:hover:bg-transparent"
+        className="flex min-h-12 w-full items-center gap-3 clip-corner-lg px-2 py-2 text-start hover:bg-background/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:hover:bg-transparent"
       >
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-background/50 text-primary">
+        <span className="grid size-10 shrink-0 place-items-center rounded-[0.55rem] bg-background/50 text-primary">
           <Icon className="size-5" aria-hidden />
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</span>

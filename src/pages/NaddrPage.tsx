@@ -132,7 +132,7 @@ function ThemePreview({ title, tokens }: { title: string; tokens: ThemeTokens })
   const hsl = (v: string) => `hsl(${v})`;
   return (
     <div
-      className="rounded-xl overflow-hidden border border-border/60 flex h-56"
+      className="rounded-xl overflow-hidden border border-chrome flex h-56"
       style={{ backgroundColor: hsl(tokens.background), color: hsl(tokens.foreground) }}
       aria-label={intl.formatMessage({ id: "naddrPage.previewOf", defaultMessage: "Preview of {title}" }, { title })}
     >

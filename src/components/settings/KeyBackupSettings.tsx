@@ -195,7 +195,7 @@ export function KeyBackupSettings({ nsec, pubkey }: KeyBackupSettingsProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="size-9 touch:size-11"
+          className="size-8 touch:size-11"
           onClick={() => copy(npub, "npub")}
           aria-label={intl.formatMessage({ id: "keyBackupSettings.copyPublicKey", defaultMessage: "Copy public key" })}
         >

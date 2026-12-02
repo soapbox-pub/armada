@@ -315,7 +315,7 @@ function FieldRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="h-[18px] w-6 touch:h-11 touch:w-9 text-muted-foreground disabled:opacity-30"
+          className="h-[18px] w-8 touch:h-11 touch:w-9 text-muted-foreground disabled:opacity-30"
           disabled={!canMoveUp}
           onClick={onMoveUp}
           aria-label={intl.formatMessage({ id: 'profileSettings.moveUp', defaultMessage: 'Move field up' })}
@@ -326,7 +326,7 @@ function FieldRow({
           type="button"
           variant="ghost"
           size="icon"
-          className="h-[18px] w-6 touch:h-11 touch:w-9 text-muted-foreground disabled:opacity-30"
+          className="h-[18px] w-8 touch:h-11 touch:w-9 text-muted-foreground disabled:opacity-30"
           disabled={!canMoveDown}
           onClick={onMoveDown}
           aria-label={intl.formatMessage({ id: 'profileSettings.moveDown', defaultMessage: 'Move field down' })}
@@ -409,7 +409,7 @@ function FieldRow({
                           type="button"
                           variant="outline"
                           size="icon"
-                          className="h-9 w-9 shrink-0"
+                          className="h-8 w-8 shrink-0"
                           onClick={onMediaPick}
                         >
                           <Upload className="size-4" />
@@ -470,7 +470,7 @@ function FieldRow({
         variant="ghost"
         size="icon"
         onClick={onRemove}
-        className="h-9 w-9 text-destructive hover:text-destructive"
+        className="h-8 w-8 text-destructive hover:text-destructive"
       >
         <Trash2 className="size-4" />
       </Button>
@@ -845,7 +845,7 @@ export function ProfileSettings({ onSaved, saveLabel, centerSave, showNip05 = tr
 
           <Collapsible open={showAdvanced} onOpenChange={setShowAdvanced}>
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" className="w-full justify-start gap-1.5 px-0 py-1 h-auto text-muted-foreground hover:bg-transparent hover:text-foreground">
+              <Button type="button" variant="ghost" className="-mx-2 h-8 touch:h-11 w-[calc(100%+1rem)] justify-start gap-1.5 px-2 text-muted-foreground hover:text-foreground">
                 <span className="text-xs font-medium">
                   <FormattedMessage id="profileSettings.more" defaultMessage="More" />
                 </span>
@@ -940,7 +940,7 @@ export function ProfileSettings({ onSaved, saveLabel, centerSave, showNip05 = tr
                                 variant="outline"
                                 size="sm"
                                 // Opaque over the onboarding wizard's ASCII background.
-                              className="h-7 rounded-full px-3 text-xs gap-1.5 bg-background"
+                              className="h-8 px-3 text-xs gap-1.5 bg-background"
                                 onClick={() => handleAddPreset(preset)}
                               >
                                 <Plus className="size-3 text-muted-foreground" />
@@ -962,7 +962,7 @@ export function ProfileSettings({ onSaved, saveLabel, centerSave, showNip05 = tr
                   control={form.control}
                   name="bot"
                   render={({ field }) => (
-                    <FormItem className="flex items-center justify-between clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--card)] [--fill-hover:var(--card)] p-3">
+                    <FormItem className="flex items-center justify-between clip-hairline-lg [--fill:var(--card)] [--fill-hover:var(--card)] p-3">
                       <div>
                         <FormLabel className="text-sm">
                           <FormattedMessage id="profileSettings.bot" defaultMessage="Bot Account" />
@@ -987,11 +987,11 @@ export function ProfileSettings({ onSaved, saveLabel, centerSave, showNip05 = tr
             <Button type="submit" disabled={busy} className="w-full sm:w-auto clip-corner-lg">
               {busy ? (
                 <>
-                  <Loader2 className="size-4 mr-2 animate-spin" /> <FormattedMessage {...common.saving} />
+                  <Loader2 className="size-4 animate-spin" /> <FormattedMessage {...common.saving} />
                 </>
               ) : (
                 <>
-                  <Save className="size-4 mr-2" />{' '}
+                  <Save className="size-4" />
                   {saveLabel ?? <FormattedMessage id="profileSettings.save" defaultMessage="Save Profile" />}
                 </>
               )}

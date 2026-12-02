@@ -36,7 +36,8 @@ export function MenuReactionRow({
               aria-label={mine
                 ? intl.formatMessage({ id: "menuReactions.removeReaction", defaultMessage: "Remove {emoji} reaction" }, { emoji: f.key })
                 : intl.formatMessage({ id: "menuReactions.reactWith", defaultMessage: "React with {emoji}" }, { emoji: f.key })}
-              className={cn("size-8 justify-center p-0 touch:py-0", mine && "bg-primary/10 focus:bg-primary/20")}
+              // A glyph cell, not a row: no gutter tick.
+              className={cn("size-8 justify-center p-0 touch:py-0 before:hidden", mine && "bg-primary/10 focus:bg-primary/20")}
               onSelect={() => react(f.key, f.url)}
             >
               <ReactionGlyph emojiKey={f.key} url={f.url} className="size-5 text-lg" />
@@ -45,7 +46,7 @@ export function MenuReactionRow({
         })}
         <DropdownMenuItem
           aria-label={intl.formatMessage({ id: "menuReactions.addReaction", defaultMessage: "Add reaction" })}
-          className="size-8 justify-center p-0 touch:py-0 text-muted-foreground"
+          className="size-8 justify-center p-0 touch:py-0 text-muted-foreground before:hidden"
           onSelect={onOpenPicker}
         >
           <SmilePlus className="size-4" />

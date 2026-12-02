@@ -8,15 +8,15 @@ export type Pane = "channel" | "member";
 
 interface PaneSpec {
   property: string;
-  /** px; the layout's former fixed width (w-60, 16.5rem). */
+  /** px; the default width (16rem, 16.75rem: the member slot includes its 12px right margin). */
   fallback: number;
   min: number;
   max: number;
 }
 
 export const PANES: Record<Pane, PaneSpec> = {
-  channel: { property: "--channel-list-w", fallback: 240, min: 180, max: 400 },
-  member: { property: "--member-list-w", fallback: 264, min: 200, max: 400 },
+  channel: { property: "--channel-list-w", fallback: 256, min: 180, max: 400 },
+  member: { property: "--member-list-w", fallback: 268, min: 200, max: 400 },
 };
 
 export function clampPaneWidth(pane: Pane, px: number): number {

@@ -153,13 +153,13 @@ function conversations(n: number) {
 
 /** Mounted conversation rows (each ConversationRow renders one button). */
 function rowCount(container: HTMLElement): number {
-  return container.querySelectorAll("button.clip-corner").length;
+  return container.querySelectorAll("button[data-conversation]").length;
 }
 
 /** Unmounted rows still showing their spacer. */
 function placeholderCount(container: HTMLElement): number {
   return [...container.querySelectorAll("div[aria-hidden]")].filter(
-    (el) => (el as HTMLElement).style.height === "68px",
+    (el) => (el as HTMLElement).style.height === "64px",
   ).length;
 }
 

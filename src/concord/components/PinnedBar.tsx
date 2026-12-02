@@ -107,7 +107,7 @@ function PinRow({
           variant="ghost"
           size="sm"
           disabled={busy}
-          className={cn("h-6 touch:h-9 shrink-0 px-2 touch:px-3 text-2xs touch:text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover/pin:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity", busy && "opacity-100")}
+          className={cn("h-8 touch:h-11 shrink-0 px-2 touch:px-3 text-2xs touch:text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover/pin:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity", busy && "opacity-100")}
           onClick={() => onUnpin(pin.rumorId)}
         >
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <FormattedMessage id="pinnedBar.unpin" defaultMessage="Unpin" />}
@@ -190,7 +190,7 @@ export function PinnedBar({
             variant="ghost"
             size="icon"
             aria-label={intl.formatMessage({ id: "pinnedBar.close", defaultMessage: "Close pinned messages" })}
-            className="size-6 touch:size-10 text-muted-foreground"
+            className="size-8 touch:size-11 text-muted-foreground"
             onClick={onClose}
           >
             <X className="size-3.5" />

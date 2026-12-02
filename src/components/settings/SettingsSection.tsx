@@ -9,11 +9,12 @@ import { cn } from "@/lib/utils";
 
 import type { LucideIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
+import { LIST_CARD } from "@/components/ui/list-card";
 
 /**
  * Settings primitives, laid out like a native settings app: a page is a stack
  * of groups, each an optional uppercase heading over one cut-corner `bg-chrome`
- * card of hairline-divided rows, with optional footnote copy under it.
+ * card of rows parted by gaps, with optional footnote copy under it.
  */
 
 /** Theme tokens an icon tile can be tinted with; they retint with the theme. */
@@ -30,8 +31,9 @@ const TONE_CLASS: Record<SettingsTone, string> = {
 
 export function SettingsIcon({ icon: Icon, tone = "muted", className }: { icon: LucideIcon | ComponentType<{ className?: string }>; tone?: SettingsTone; className?: string }) {
   return (
-    <span className={cn("flex size-8 shrink-0 items-center justify-center clip-corner", TONE_CLASS[tone], className)}>
-      <Icon className="size-[1.125rem]" />
+    // An identity tile, not a control: the shape's 8.8px curve without the cut.
+    <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-[0.55rem]", TONE_CLASS[tone], className)}>
+      <Icon className="size-5" />
     </span>
   );
 }
@@ -76,14 +78,32 @@ interface SettingsGroupProps {
   footer?: ReactNode;
   /** Longer explanation, behind an ⓘ beside the title. Needs `title`. */
   info?: ReactNode;
+  /** A control at the heading's end (an edit or add button for the whole group). */
+  action?: ReactNode;
   /** No card: for a section that is already its own surface (the profile editor). */
   bare?: boolean;
   children: ReactNode;
   className?: string;
 }
 
-export function SettingsGroup({ id, title, footer, info, bare, children, className }: SettingsGroupProps) {
+/**
+ * A group's small-caps heading on the cards' 16px text line, with an optional ⓘ and
+ * an action at its end. Also for a section that draws its own body (the channel editor).
+ */
+export function SettingsHeading({ title, info, action, className }: { title: ReactNode; info?: ReactNode; action?: ReactNode; className?: string }) {
   const intl = useIntl();
+  return (
+    <div className={cn("flex min-h-8 touch:min-h-11 items-center gap-1 pl-4", action ? "pr-2" : "pr-4", className)}>
+      <h3 className="flex min-w-0 flex-1 items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
+        {title}
+        {info && <InfoTip label={typeof title === "string" ? intl.formatMessage({ id: "settingsSection.aboutGroup", defaultMessage: "About {title}" }, { title }) : undefined}>{info}</InfoTip>}
+      </h3>
+      {action}
+    </div>
+  );
+}
+
+export function SettingsGroup({ id, title, footer, info, action, bare, children, className }: SettingsGroupProps) {
   const pageTitle = useContext(SettingsPageTitleContext);
   const searchTitle = [pageTitle, typeof title === "string" ? title : ""].filter(Boolean).join(" ");
   return (
@@ -93,15 +113,11 @@ export function SettingsGroup({ id, title, footer, info, bare, children, classNa
       data-settings-title={searchTitle}
       className={cn("scroll-mt-4 space-y-1.5", className)}
     >
-      {title && (
-        <h3 className="flex items-center gap-1 px-4 text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {title}
-          {info && <InfoTip label={typeof title === "string" ? intl.formatMessage({ id: "settingsSection.aboutGroup", defaultMessage: "About {title}" }, { title }) : undefined}>{info}</InfoTip>}
-        </h3>
-      )}
+      {title && <SettingsHeading title={title} info={info} action={action} className={action ? undefined : "min-h-0 touch:min-h-0"} />}
       <div
         data-settings-body
-        className={bare ? undefined : "bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t"}
+        // A container; dividers sit on the rows' 16px text inset and add no height.
+        className={bare ? undefined : LIST_CARD}
       >
         {children}
       </div>
@@ -118,7 +134,7 @@ interface SettingsRowProps {
   /** Longer explanation, behind an ⓘ beside the label. Not for pressable rows. */
   info?: ReactNode;
   /** Leading icon tile. */
-  icon?: LucideIcon;
+  icon?: LucideIcon | ComponentType<{ className?: string }>;
   tone?: SettingsTone;
   /** Muted text before the chevron or control: the current value. */
   value?: ReactNode;
@@ -197,7 +213,7 @@ export function SettingsRow({
   if (href) {
     const external = /^https?:/i.test(href);
     return (
-      <a href={href} className={rowClass} {...(external && { target: "_blank", rel: "noreferrer" })}>
+      <a href={href} className={rowClass} {...(external && { target: "_blank", rel: "noopener noreferrer" })}>
         {body}
       </a>
     );

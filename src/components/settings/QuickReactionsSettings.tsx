@@ -105,7 +105,7 @@ export function QuickReactionsSettings() {
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 shrink-0 text-xs text-muted-foreground hover:text-foreground"
+            className="h-8 shrink-0 text-xs text-muted-foreground hover:text-foreground"
             disabled={!ready}
             onClick={() => save([])}
           >

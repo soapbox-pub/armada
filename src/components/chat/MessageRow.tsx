@@ -210,9 +210,13 @@ export const MessageRow = memo(function MessageRow({
         containerProps?.onFocusCapture?.(e);
       }}
       className={cn(
-        "group relative flex items-start gap-3 px-3 rounded hover:bg-secondary/40 transition-colors hover:z-10 focus-within:z-10",
+        // The hover fill is a cut ::before rather than the row's own: a clip-path on the row
+        // would cut off the actions toolbar straddling its top edge. -z-10 keeps it under the
+        // content; every state that fills it also lifts the row (z-10), giving it a stacking context.
+        "group relative flex items-start gap-3 px-2 hover:z-10 focus-within:z-10",
+        "before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:transition-colors hover:before:bg-secondary/40",
         // A toolbar picker/menu is portalled out of the row, so it holds the row's hover state itself.
-        "has-[[data-message-actions]_[aria-expanded=true]]:bg-secondary/40 has-[[data-message-actions]_[aria-expanded=true]]:z-10",
+        "has-[[data-message-actions]_[aria-expanded=true]]:before:bg-secondary/40 has-[[data-message-actions]_[aria-expanded=true]]:z-10",
         continuation ? "py-0.5" : "pt-1.5 pb-0.5",
         pending && "animate-pulse",
         // Native text selection/callout fires `pointercancel` around 500ms and eats the
@@ -376,7 +380,7 @@ export const MessageRow = memo(function MessageRow({
           // Pointer only; touch uses the long-press sheet. Hidden, it overhangs the
           // row above, so it must not take that row's pointer.
           <div data-message-actions className={cn(
-            "absolute right-2.5 z-20 flex flex-nowrap items-center gap-0.5 vessel [--vessel-cut:0.45rem] px-1 py-0.5 select-none opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto transition-opacity",
+            "absolute right-2.5 z-20 flex flex-nowrap items-center gap-0.5 vessel p-1 select-none opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto transition-opacity",
             continuation ? "-top-4" : "-top-5",
           )}>
             {actions}

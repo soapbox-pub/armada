@@ -73,7 +73,7 @@ function renderFeed(posts: ForumPost[], overrides: Partial<Parameters<typeof For
 }
 
 describe("ForumFeed — rows on one surface", () => {
-  it("lists every post as a row with its title, author and comment count, and opens it on click", () => {
+  it("lists every post as a row with its title, author and any comment count, and opens it on click", () => {
     const { onOpen } = renderFeed([
       post("p1", "Release notes", { replyCount: 4, participants: [BEN] }),
       post("p2", "Hello", { pubkey: BEN }),
@@ -84,7 +84,8 @@ describe("ForumFeed — rows on one surface", () => {
     expect(within(rows[0]).getByText("Release notes")).toBeInTheDocument();
     expect(within(rows[0]).getByText("user-aa")).toBeInTheDocument();
     expect(within(rows[0]).getByText("4")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("0")).toBeInTheDocument();
+    // A post without comments shows no count rather than a "0".
+    expect(within(rows[1]).queryByText("0")).not.toBeInTheDocument();
 
     fireEvent.click(rows[1]);
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: "Hello" }));

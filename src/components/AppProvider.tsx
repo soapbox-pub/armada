@@ -92,8 +92,10 @@ function useApplyTheme(config: AppConfig) {
       root.classList.toggle("dark", isDark);
       root.classList.toggle("custom", resolved === "custom");
 
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", hslStringToHex(colors.background));
+      // Every tag: index.html has one per OS colour scheme, and the browser paints an installed
+      // app's title bar from whichever matches the OS, not the app's theme.
+      const themeColor = hslStringToHex(colors.background);
+      document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.setAttribute("content", themeColor));
 
       // No-op on web.
       syncNativeStatusBar(colors.background);

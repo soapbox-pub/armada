@@ -1,5 +1,5 @@
 import { ArrowLeft, Folder, FolderGit2, Hash, Loader2 } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { OwnerAvatar, OwnerSlashRepo, RepositoryPicker, type PickedRepository } from "@/components/projects/RepositoryPicker";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 
 import { ChannelTypeStrip } from "@/concord/components/ChannelTypeStrip";
+import { LabelledRule } from "@/components/ui/labelled-rule";
+import { DialogGlyph } from "@/components/ui/dialog-glyph";
 import type { ChannelView } from "@/concord/lib/types";
 
 /** A chrome dialog sinks its fields into the background rather than outlining them. */
@@ -34,13 +36,6 @@ export type WizardRepository = PickedRepository;
 /** No chooser: the dialog opens on `text`; repo is a detour. */
 type Step = "text" | "repo" | "confirm";
 
-function StepGlyph({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex size-16 items-center justify-center clip-corner-lg bg-primary/15 text-primary">
-      {children}
-    </div>
-  );
-}
 
 /** Create a text/forum channel, or a repository channel tied to a NIP-34 repo. */
 export function NewChannelDialog({ open, onOpenChange, connectedCoordinates, onCreateText, onCreateRepository, ranked = false, categories = [], initialCategory }: {
@@ -167,9 +162,9 @@ export function NewChannelDialog({ open, onOpenChange, connectedCoordinates, onC
 
         {/* min-w-0 stops unbreakable strings from widening the grid dialog. */}
         <div className="flex min-w-0 flex-col items-center gap-5 text-center">
-          <StepGlyph>
+          <DialogGlyph>
             {step === "text" ? <Hash className="size-7" /> : <FolderGit2 className="size-7" />}
-          </StepGlyph>
+          </DialogGlyph>
 
           <div className="space-y-1.5">
             <h2 className="chrome-dialog-title font-mono font-bold lowercase tracking-tight text-foreground">
@@ -332,22 +327,17 @@ export function NewChannelDialog({ open, onOpenChange, connectedCoordinates, onC
 
               <Button
                 type="submit"
-                size="lg"
                 disabled={creating || !name.trim()}
-                className="h-12 w-full clip-corner-lg text-base font-medium"
+                className="w-full"
               >
                 {creating ? <Loader2 className="size-4 animate-spin" /> : (
                   <FormattedMessage id="newChannelDialog.createChannel" defaultMessage="Create channel" />
                 )}
               </Button>
 
-              <div className="flex items-center gap-3 pt-1">
-                <span className="h-px flex-1 bg-border" />
-                <span className="text-2xs uppercase tracking-wider text-muted-foreground">
-                  <FormattedMessage id="newChannelDialog.or" defaultMessage="or" />
-                </span>
-                <span className="h-px flex-1 bg-border" />
-              </div>
+              <LabelledRule className="pt-1">
+                <FormattedMessage id="newChannelDialog.or" defaultMessage="or" />
+              </LabelledRule>
               <Button
                 type="button"
                 variant="ghost"
@@ -393,9 +383,8 @@ export function NewChannelDialog({ open, onOpenChange, connectedCoordinates, onC
               {error && <p className="text-xs text-destructive">{error}</p>}
               <Button
                 type="submit"
-                size="lg"
                 disabled={creating || !name.trim()}
-                className="h-12 w-full clip-corner-lg text-base font-medium"
+                className="w-full"
               >
                 {creating ? <Loader2 className="size-4 animate-spin" /> : (
                   <FormattedMessage id="newChannelDialog.createRepoChannel" defaultMessage="Create repository channel" />

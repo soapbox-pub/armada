@@ -55,7 +55,7 @@ function PinnedRow({
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 touch:h-9 shrink-0 px-2 touch:px-3 text-2xs text-muted-foreground hover:text-primary"
+            className="h-8 touch:h-11 shrink-0 px-2 touch:px-3 text-2xs text-muted-foreground hover:text-primary"
             onClick={() => onJump(eventId)}
           >
             <FormattedMessage id="pinnedMessagesBar.jump" defaultMessage="Jump" />
@@ -70,7 +70,7 @@ function PinnedRow({
           variant="ghost"
           size="sm"
           aria-label={intl.formatMessage({ id: "pinnedMessagesBar.unpinMessage", defaultMessage: "Unpin message" })}
-          className="h-6 touch:h-9 shrink-0 px-2 touch:px-3 text-2xs touch:text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover/pin:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="h-8 touch:h-11 shrink-0 px-2 touch:px-3 text-2xs touch:text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover/pin:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity"
           onClick={() => onUnpin(eventId)}
         >
           <FormattedMessage id="pinnedMessagesBar.unpin" defaultMessage="Unpin" />
@@ -144,7 +144,7 @@ function PinnedAddrRow({
           variant="ghost"
           size="sm"
           aria-label={intl.formatMessage({ id: "pinnedMessagesBar.unpinEvent", defaultMessage: "Unpin event" })}
-          className="h-6 touch:h-9 shrink-0 px-2 touch:px-3 text-2xs touch:text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover/pin:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity"
+          className="h-8 touch:h-11 shrink-0 px-2 touch:px-3 text-2xs touch:text-xs text-muted-foreground hover:text-destructive opacity-0 group-hover/pin:opacity-100 touch:opacity-100 focus-visible:opacity-100 transition-opacity"
           onClick={() => onUnpin(pinRef)}
         >
           <FormattedMessage id="pinnedMessagesBar.unpin" defaultMessage="Unpin" />
@@ -195,7 +195,7 @@ export function PinnedMessagesBar({
             variant="ghost"
             size="icon"
             aria-label={intl.formatMessage({ id: "pinnedMessagesBar.close", defaultMessage: "Close pinned messages" })}
-            className="size-6 touch:size-10 text-muted-foreground"
+            className="size-8 touch:size-11 text-muted-foreground"
             onClick={onClose}
           >
             <X className="size-3.5" />

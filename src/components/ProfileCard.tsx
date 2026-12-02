@@ -30,7 +30,7 @@ const editableBase = [
   'rounded-lg px-2',
   'border-2 border-transparent',
   'bg-muted/40',
-  'hover:bg-muted/60 hover:border-border',
+  'hover:bg-muted/60 hover:border-chrome',
   'focus:bg-transparent focus:border-primary',
   'transition-colors duration-150',
   'placeholder:text-muted-foreground/40',
@@ -216,7 +216,7 @@ export function ProfileCard({
               </span>
             </div>
             {metadata.banner && (
-              <div className="absolute bottom-2 right-2 size-7 rounded-full bg-background border border-border shadow-sm flex items-center justify-center transition-opacity touch:hidden">
+              <div className="absolute bottom-2 right-2 size-7 rounded-full bg-background border border-chrome shadow-sm flex items-center justify-center transition-opacity touch:hidden">
                 <Pencil className="size-3.5 text-muted-foreground" />
               </div>
             )}
@@ -250,7 +250,7 @@ export function ProfileCard({
                       <Pencil className="size-6 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
                     </div>
                     {metadata.picture && (
-                      <div className="absolute bottom-0 right-0 size-7 rounded-full bg-background border border-border shadow-sm flex items-center justify-center transition-opacity touch:hidden">
+                      <div className="absolute bottom-0 right-0 size-7 rounded-full bg-background border border-chrome shadow-sm flex items-center justify-center transition-opacity touch:hidden">
                         <Pencil className="size-3.5 text-muted-foreground" />
                       </div>
                     )}

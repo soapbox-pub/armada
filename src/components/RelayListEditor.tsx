@@ -30,7 +30,7 @@ function RelayCapability({ label, title }: { label: string; title: string }) {
 }
 
 /** Relay row with NIP-11 identity and NIP-42/50 capabilities (adapted from Ditto). */
-function RelayIdentity({ url }: { url: string }) {
+export function RelayIdentity({ url }: { url: string }) {
   const intl = useIntl();
   const { data: info } = useRelayInfo(url);
   const host = relayHost(url);
@@ -38,10 +38,11 @@ function RelayIdentity({ url }: { url: string }) {
   const nips = (info?.supported_nips ?? []).filter((nip) => nip === 42 || nip === 50);
 
   return (
-    <div className="flex items-center gap-2.5 min-w-0">
-      <Avatar className="size-7 rounded-md shrink-0">
+    <div className="flex items-center gap-3 min-w-0">
+      {/* The 32px identity tile, on the icon tiles' column. */}
+      <Avatar className="size-8 rounded-[0.55rem] shrink-0">
         <AvatarImage src={info?.icon} alt={name} />
-        <AvatarFallback className="rounded-md bg-secondary text-secondary-foreground text-xs">
+        <AvatarFallback className="rounded-[0.55rem] bg-secondary text-secondary-foreground text-xs">
           {name.charAt(0).toUpperCase()}
         </AvatarFallback>
       </Avatar>
@@ -139,7 +140,7 @@ export function RelayListEditor({
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage({ id: "relayListEditor.remove", defaultMessage: "Remove {url}" }, { url })}
-              className="size-7 touch:size-11 text-muted-foreground hover:text-destructive shrink-0"
+              className="size-8 touch:size-11 text-muted-foreground hover:text-destructive shrink-0"
               disabled={disabled || relays.length <= min}
               onClick={() => onChange?.(relays.filter((u) => u !== url))}
             >

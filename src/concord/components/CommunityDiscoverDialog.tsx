@@ -183,7 +183,7 @@ export function CommunityDiscoverDialog({
                 </div>
               )}
 
-              <div className="space-y-1 border-t border-border/50 pt-3">
+              <div className="space-y-1 border-t border-chrome pt-3">
                 {listingRows.map((listing) => (
                   <ListingRow key={listing.source.id} listing={listing} />
                 ))}
@@ -311,7 +311,7 @@ function ListingRow({ listing }: { listing: DiscoveredInvite }) {
       <Button
         variant="ghost"
         size="icon"
-        className="size-7 touch:size-11 shrink-0"
+        className="size-8 touch:size-11 shrink-0"
         aria-label={intl.formatMessage({ id: "communityDiscoverDialog.copyInvite", defaultMessage: "Copy invite link" })}
         onClick={() => void onCopy()}
       >

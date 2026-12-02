@@ -61,7 +61,7 @@ export function MeshMessage({ event, identity, peers, myPeerID, continuation, on
       createdAt={event.created_at}
       // A mention needs the full header to read as directed at someone.
       continuation={continuation && !mentionsMe}
-      className={cn(mentionsMe && "bg-primary/10 hover:bg-primary/15 border-l-2 border-primary pl-2")}
+      className={cn(mentionsMe && "bg-primary/10 hover:bg-primary/15 border-l-2 border-primary pl-1.5")}
       containerProps={{ "data-event-id": event.id } as React.HTMLAttributes<HTMLDivElement>}
     >
       {body}

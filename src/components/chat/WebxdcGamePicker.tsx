@@ -70,7 +70,7 @@ export function WebxdcGamePicker({
             ? intl.formatMessage({ id: "webxdcGamePicker.followsOnly", defaultMessage: "Only games from people you follow" })
             : intl.formatMessage({ id: "webxdcGamePicker.followToFilter", defaultMessage: "Follow people to filter" })}
           className={cn(
-            "flex items-center gap-1.5 h-9 touch:h-11 px-3 shrink-0 clip-corner-lg text-sm font-medium transition-colors disabled:opacity-40",
+            "flex items-center gap-1.5 h-8 touch:h-11 px-3 shrink-0 clip-corner-lg text-sm font-medium transition-colors disabled:opacity-40",
             followsOnly && canFilterFollows
               ? "bg-primary/15 text-primary"
               : "bg-muted/50 text-muted-foreground hover:text-foreground",

@@ -38,8 +38,9 @@ export function TypingIndicator({ pubkeys: allPubkeys }: { pubkeys: string[] }) 
   const shown = pubkeys.slice(0, MAX_AVATARS);
   const overflow = pubkeys.length - shown.length;
   return (
-    <div className="flex items-center gap-2 px-4 pb-1" role="status" aria-label={intl.formatMessage({ id: "typingIndicator.someoneTyping", defaultMessage: "Someone is typing" })}>
-      <div className="flex -space-x-1.5">
+    // On the composer's grid: the avatars in its "+" column, the dots on the draft's text line.
+    <div className="mx-gutter flex items-center gap-2 touch:gap-1.5 px-2 touch:px-1 pb-1" role="status" aria-label={intl.formatMessage({ id: "typingIndicator.someoneTyping", defaultMessage: "Someone is typing" })}>
+      <div className="flex w-8 touch:w-11 shrink-0 justify-center -space-x-1.5">
         {shown.map((pk) => (
           <TypingAvatar key={pk} pubkey={pk} />
         ))}
@@ -49,7 +50,7 @@ export function TypingIndicator({ pubkeys: allPubkeys }: { pubkeys: string[] }) 
           </div>
         )}
       </div>
-      <div className="flex items-center gap-1 rounded-full bg-muted px-2.5 py-2">
+      <div className="ml-3 flex items-center gap-1 rounded-full bg-muted px-2.5 py-2">
         {[0, 1, 2].map((i) => (
           <span
             key={i}

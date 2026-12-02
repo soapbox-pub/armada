@@ -40,6 +40,7 @@ import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { FormattedMessage, useIntl, type IntlShape } from "@/i18n";
 import { shortTimeAgo } from "@/lib/formatTime";
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { LIST_CARD } from "@/components/ui/list-card";
 
 /**
  * CORD-04 control-plane audit log: raw editions with signer, detail, and
@@ -79,7 +80,7 @@ export function AuditLogView({ community }: { community: Community }) {
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground"><FormattedMessage id="auditLogView.empty" defaultMessage="No control-plane actions yet." /></p>
       ) : (
-        <ol className="bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t">
+        <ol className={LIST_CARD}>
           {rows.map((row) => (
             <AuditRowItem key={row.key} row={row} community={community} />
           ))}

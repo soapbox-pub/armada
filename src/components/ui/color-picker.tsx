@@ -184,7 +184,7 @@ export function ColorPicker({ value, onChange, label, className, disabled }: Col
           )}
         >
           <div
-            className="relative size-12 rounded-full border-2 border-border shadow-sm cursor-pointer transition-all group-hover:scale-105 group-hover:shadow-md group-hover:border-foreground/20 shrink-0"
+            className="relative size-12 rounded-full border-2 border-chrome shadow-sm cursor-pointer transition-all group-hover:scale-105 group-hover:shadow-md group-hover:border-foreground/20 shrink-0"
             style={{ backgroundColor: value }}
           >
             <div className="absolute inset-0 rounded-full flex items-center justify-center transition-colors">
@@ -253,7 +253,7 @@ export function ColorPicker({ value, onChange, label, className, disabled }: Col
 
           <div className="flex items-center gap-2">
             <div
-              className="size-8 rounded-md border border-border shrink-0"
+              className="size-8 rounded-md border border-chrome shrink-0"
               style={{ backgroundColor: localHex }}
             />
             <Input

@@ -390,7 +390,7 @@ function VolumeRow({ pubkey, verified, screenShareAudio }: { pubkey: string; ver
       </div>
       <VolumeSliderRow volume={volume} apply={setVolume} displayName={name} />
       {hasScreenShareAudio && (
-        <div className="mt-3 border-t border-border/60 pt-2">
+        <div className="mt-3 border-t border-chrome pt-2">
           <div className="mb-1.5 flex items-center gap-2 text-xs text-muted-foreground">
             <ScreenShare className="size-3.5" />
             <span className="flex-1">
@@ -523,7 +523,7 @@ export function InCallView({ label, onLabelClick, stacked, compact }: InCallView
   return (
     <div className={cn("flex flex-col gap-1.5 px-2 py-2", stacked && "min-w-0")}>
       {headerEl}
-      <div className={cn("flex items-center gap-1.5", !compact && "pt-1.5 border-t border-foreground/10")}>
+      <div className={cn("flex items-center gap-1.5", !compact && "pt-1.5 border-t border-chrome")}>
         <MicButton />
         <CameraButton />
         <ScreenShareButton />

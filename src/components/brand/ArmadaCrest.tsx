@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useIntl } from "@/i18n";
 import { APP_NAME } from "@/lib/platform";
 
@@ -100,6 +102,29 @@ function Waves({ loop }: { loop: boolean }) {
         </g>
       ))}
     </g>
+  );
+}
+
+/**
+ * The mark at rest, exactly as `public/logo.svg` draws it (the app icon): rose
+ * sail and caret over three cyan waves. Decorative; label it where it stands alone.
+ */
+export function ArmadaMark({ className }: { className?: string }) {
+  const sail = `armada-sail-${useId()}`;
+  return (
+    <svg viewBox="0 0 128 128" fill="none" aria-hidden className={className}>
+      <defs>
+        <linearGradient id={sail} x1="24" y1="8" x2="104" y2="93" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fb4d96" />
+          <stop offset="1" stopColor="#e0186f" />
+        </linearGradient>
+      </defs>
+      <g fill="#19e6e6">
+        {WAVES.map((d) => <path key={d} d={d} />)}
+      </g>
+      <path d={SAIL} fill={`url(#${sail})`} />
+      <path d={CARET} fill={`url(#${sail})`} />
+    </svg>
   );
 }
 

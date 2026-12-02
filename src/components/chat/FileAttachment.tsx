@@ -120,7 +120,7 @@ export function FileAttachment({ url, mime, name, size, encryption, fallbacks, t
   if (format) {
     return (
       <div
-        className={cn("my-1.5 w-full max-w-md overflow-hidden clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3]", className)}
+        className={cn("my-1.5 w-full max-w-md overflow-hidden clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3]", className)}
         onClick={(e) => e.stopPropagation()}
       >
         {viewing3d ? (
@@ -183,7 +183,7 @@ export function FileAttachment({ url, mime, name, size, encryption, fallbacks, t
         void download();
       }}
       className={cn(
-        "group my-1.5 flex w-full items-center gap-3 max-w-sm clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.5] px-3 py-2.5 text-left",
+        "group my-1.5 flex w-full items-center gap-3 max-w-sm clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.5] px-3 py-2.5 text-left",
         className,
       )}
     >

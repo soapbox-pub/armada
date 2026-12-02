@@ -36,6 +36,8 @@ import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
 import { isGitContinuation, timelineEntryAuthor, type ChannelTimelineEntry } from "@/components/chat/channelTimeline";
+import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
+import { LabelledRule } from "@/components/ui/labelled-rule";
 import type { ChatMsg, ChatTransport } from "@/components/chat/transport";
 import type { ReactNode, RefObject } from "react";
 
@@ -94,12 +96,8 @@ const OPENING_RAMP = [0, FIRST_PAINT_WINDOW, INITIAL_WINDOW];
 export const DateSeparator = memo(function DateSeparator({ ts }: { ts: number }) {
   const intl = useIntl();
   return (
-    <div className="flex items-center gap-3 px-2 pt-3 pb-1 select-none" aria-hidden>
-      <div className="h-px flex-1 bg-border/60" />
-      <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground/80">
-        {formatDayLabel(ts, intl)}
-      </span>
-      <div className="h-px flex-1 bg-border/60" />
+    <div aria-hidden className="px-2 pt-3 pb-1 select-none">
+      <LabelledRule>{formatDayLabel(ts, intl)}</LabelledRule>
     </div>
   );
 });
@@ -524,6 +522,8 @@ export function MessageTimeline({
   const transientEmpty = allEntries.length === 0 && hadMessagesRef.current;
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fadeRef = useScrollFade<HTMLDivElement>();
+  const scrollerRef = useMergedRefs<HTMLDivElement>(scrollRef, fadeRef);
   const contentRef = useRef<HTMLDivElement>(null);
 
   // Live mirrors, so scroll/observer callbacks never close over stale props.
@@ -1353,13 +1353,16 @@ export function MessageTimeline({
       ) : (
         <>
           <div
-            ref={scrollRef}
+            ref={scrollerRef}
             onScroll={handleScroll}
-            className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable px-3"
+            // Right: the stable 12px scrollbar gutter is the margin, so rows end on the composer's
+            // edge; touch draws no scrollbar (index.css), so it pads instead.
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable scroll-fade [--fade-top:0px] pl-3 pr-0 touch:pr-3"
           >
             {/* Positioned, so every row's `offsetTop` is measured against it. */}
             <div ref={contentRef} className="relative flex flex-col">
-              <div className="h-4" aria-hidden />
+              {/* The first row starts 12px under the top bar, on the content line. */}
+              <div className="h-3" aria-hidden />
               {items.map((item) => (
                 // `hover:z-10` keeps the overhanging toolbar above the previous row.
                 <div

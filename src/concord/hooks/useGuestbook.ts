@@ -130,7 +130,7 @@ export function guestbookWalked(community: Community): boolean {
   return walkedPlanes.has(guestbookPlaneKey(community));
 }
 
-function useGuestbookWalked(community: Community | undefined): boolean {
+export function useGuestbookWalked(community: Community | undefined): boolean {
   return useSyncExternalStore(
     (l) => {
       walkedListeners.add(l);

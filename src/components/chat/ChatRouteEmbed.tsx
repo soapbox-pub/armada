@@ -19,6 +19,7 @@ import { useLocalGroupMeta } from "@/hooks/useLocalGroupMeta";
 import { sanitizeImageSrc } from "@/lib/sanitizeUrl";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
+import { EMBED_CARD, EMBED_CARD_HOVER } from "@/components/chat/embedCard";
 
 import type { ComponentType, ReactNode } from "react";
 import type { ChatRoute, Concord2Route, DmRoute, Nip29Route } from "@/lib/routes";
@@ -76,7 +77,7 @@ function RouteCardShell({
         if (e.key === "Enter") open(e);
       }}
       className={cn(
-        "block max-w-md w-full clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--background)/0.4] [--fill-hover:var(--secondary)/0.4] overflow-hidden cursor-pointer my-1.5",
+        "block max-w-md w-full cursor-pointer my-1.5", EMBED_CARD, EMBED_CARD_HOVER,
         "focus:outline-none focus-visible:[--edge:var(--primary)]",
         className,
       )}

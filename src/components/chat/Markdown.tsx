@@ -92,7 +92,7 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
 
 export function InlineCode({ code }: { code: string }) {
   return (
-    <code className="rounded-[3px] border border-border/40 bg-muted/60 px-1 py-px font-mono text-[0.85em]">
+    <code className="rounded-[3px] border border-chrome bg-muted/60 px-1 py-px font-mono text-[0.85em]">
       {code}
     </code>
   );

@@ -1,4 +1,4 @@
-import { AtSign, Bot, ChevronDown, Copy, Crown, Gem, IdCard, MessageSquareText, MoreVertical, Music, Smile, UserCog, UserPlus, X } from "lucide-react";
+import { AtSign, Bot, ChevronDown, Copy, Crown, Gem, IdCard, MessageSquareText, MoreVertical, Music, Search, Smile, UserCog, UserPlus, X } from "lucide-react";
 
 import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
 
@@ -8,6 +8,7 @@ import { DeferredRow } from "@/components/DeferredRow";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
 import { StatusDialog } from "@/components/dialogs/StatusDialog";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -35,7 +36,7 @@ import { UserModerationMenuSection } from "@/components/chat/ModerationMenuSecti
 import { RolePickerItems } from "@/components/chat/RolePickerItems";
 import { useUserModeration } from "@/hooks/useUserModeration";
 import { DisplayName } from "@/components/DisplayName";
-import { SearchField } from "@/components/ui/search-field";
+import { ChatSearchBar } from "@/components/chat/ChatSearchBar";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useOpenContextMenu } from "@/hooks/useMenuSheet";
@@ -55,6 +56,7 @@ import { FormattedMessage, t, useIntl } from "@/i18n";
 import type { Nip29Admin } from "@/lib/nip29";
 import type { ComponentType, ReactNode } from "react";
 import { UserAvatar } from "@/components/UserAvatar";
+import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
 
 const ROLE_OWNER = "owner";
 /** Buzz roles carried on the 39002 members event. */
@@ -99,21 +101,18 @@ function SectionHeader({ collapsed, onToggle, color, children }: {
       type="button"
       aria-expanded={!collapsed}
       onClick={onToggle}
-      className="group/section flex h-10 w-full items-center gap-1 px-3 text-left text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      // As the sidebar's categories: the chevron in the avatar column, the label on the names'.
+      className="flex h-8 touch:h-11 w-full items-center gap-3 px-2 text-left text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
+      <span className="flex w-8 shrink-0 justify-center">
+        <ChevronDown aria-hidden className={cn("size-3 transition-transform", collapsed && "-rotate-90")} />
+      </span>
       <h3
         className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider"
         style={color ? { color: roleTint(color) } : undefined}
       >
         {children}
       </h3>
-      <ChevronDown
-        aria-hidden
-        className={cn(
-          "size-3.5 shrink-0 opacity-0 transition-transform group-hover/section:opacity-100 touch:opacity-100",
-          collapsed && "-rotate-90 opacity-100",
-        )}
-      />
     </button>
   );
 }
@@ -122,7 +121,7 @@ function SectionHeader({ collapsed, onToggle, color, children }: {
 function MemberMenuButton({ label, renderItems }: { label: string; renderItems: () => ReactNode }) {
   const isTouch = useIsTouch();
   const openMenu = useOpenContextMenu();
-  const className = "size-6 shrink-0 touch:size-10 opacity-0 group-hover:opacity-100 touch:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground";
+  const className = "size-8 shrink-0 touch:size-11 opacity-0 group-hover:opacity-100 touch:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground";
   if (isTouch && openMenu) {
     return (
       <Button variant="ghost" size="icon" aria-label={label} className={className} onClick={openMenu}>
@@ -145,8 +144,6 @@ function MemberMenuButton({ label, renderItems }: { label: string; renderItems: 
 }
 
 const ROW_MIN_H = 48;
-/** Below this many members the panel shows no search field. */
-const SEARCH_MIN_MEMBERS = 10;
 /**
  * Offscreen rows are viewport-gated at every roster size: each row's `useAuthor`
  * demands a profile, so ungated rows put a kind-0 REQ for the whole roster on
@@ -267,7 +264,9 @@ const MemberRow = memo(function MemberRow({
     <>
     <ContextMenu>
     <ContextMenuTrigger className="block">
-    <div className="member-row gutter-tick group flex items-center gap-2.5 pl-3 pr-2 py-2 clip-corner-lg transition-colors hover:bg-accent/50 hover:text-foreground">
+    {/* The cut hover fill is an ::after, not the row's own clip-path, which would crop an
+        Ultra avatar frame's glow above and below; ::before is the gutter tick. */}
+    <div className="member-row gutter-tick group isolate flex items-center gap-3 px-2 py-1 touch:py-1.5 transition-colors hover:text-foreground after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:clip-corner-lg after:transition-colors hover:after:bg-accent/50">
       <ProfilePreviewCard pubkey={pubkey}>
         <button type="button" className="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <UserAvatar
@@ -425,6 +424,11 @@ interface MemberListProps {
   /** Concord: add-members for the active private channel; set only when the viewer may grant access. */
   onAddMembers?: () => void;
   className?: string;
+  /**
+   * The roster is still arriving: headings hold their counts (a partial count that
+   * then jumps reads as a different list) and placeholder rows end the list.
+   */
+  loading?: boolean;
 }
 
 /**
@@ -444,11 +448,19 @@ export const MemberList = memo(function MemberList({
   awaiting = NO_AWAITING,
   onAddMembers,
   className,
+  loading = false,
 }: MemberListProps) {
   const intl = useIntl();
   const { mutedPubkeys } = useMutedPubkeys();
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setQuery("");
+  }, []);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fadeRef = useScrollFade<HTMLDivElement>();
+  const listRef = useMergedRefs<HTMLDivElement>(scrollRef, fadeRef);
   const [collapsedList, setCollapsedList] = useLocalStorage<string[]>(COLLAPSED_SECTIONS_KEY, NO_COLLAPSED);
   const collapsedSet = useMemo(() => new Set(collapsedList), [collapsedList]);
   const toggleSection = useCallback((id: string) => {
@@ -524,32 +536,58 @@ export const MemberList = memo(function MemberList({
     waiting.length === 0 &&
     visibleSections.every((section) => section.members.length === 0);
 
-  // A list short enough to read at a glance needs no search; kept while a query is live.
-  const showSearch = roster.length >= SEARCH_MIN_MEMBERS || query !== "";
+  const searchLabel = intl.formatMessage({ id: "memberList.search", defaultMessage: "Search members" });
 
   return (
     <aside
       className={cn(
-        "flex flex-col flex-1 min-w-0 overflow-hidden",
-        "mt-stack mb-2 sidebar:mb-3 mx-gutter sidebar:ml-0 p-1.5 clip-corner-lg bg-chrome",
+        "group/members relative flex flex-col flex-1 min-w-0 overflow-hidden",
+        "mt-stack sidebar:mt-3 mb-2 sidebar:mb-3 mx-gutter sidebar:ml-0 p-2 clip-panel bg-chrome",
         className,
       )}
     >
-      {onClose && (
-        <div className="flex items-center justify-between px-2 py-1 shrink-0 sidebar:hidden">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <FormattedMessage id="memberList.members" defaultMessage="Members" />
-          </h3>
-          <Button variant="ghost" size="icon" aria-label={intl.formatMessage({ id: "memberList.close", defaultMessage: "Close members" })} className="size-6 touch:size-10" onClick={onClose}>
+      {/* A 48px header: the total (held while the roster loads) and a search, shown on
+          hover (always on touch), that slides over the header. */}
+      {/* overflow-clip, not hidden: a hidden box can still scroll, and focusing the field as
+          it slides in scrolled the header sideways. */}
+      <div className="relative -mx-2 -mt-2 mb-1 flex h-12 touch:h-[3.25rem] shrink-0 items-center gap-1 overflow-clip pl-4 pr-2">
+        <h3 className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          {loading ? (
+            <FormattedMessage id="memberList.title" defaultMessage="Members" />
+          ) : (
+            <FormattedMessage id="memberList.heading" defaultMessage="Members · {count}" values={{ count: roster.length }} />
+          )}
+        </h3>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={searchLabel}
+          aria-pressed={searchOpen}
+          className="size-8 touch:size-11 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/members:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+          onClick={() => setSearchOpen(true)}
+        >
+          <Search className="size-4" />
+        </Button>
+        {onClose && (
+          <Button variant="ghost" size="icon" aria-label={intl.formatMessage({ id: "memberList.close", defaultMessage: "Close members" })} className="size-8 touch:size-11 shrink-0 sidebar:hidden" onClick={onClose}>
             <X className="size-4" />
           </Button>
-        </div>
-      )}
+        )}
+        <ChatSearchBar
+          open={searchOpen}
+          value={query}
+          onChange={setQuery}
+          onClose={closeSearch}
+          placeholder={searchLabel}
+          label={searchLabel}
+          className="left-0 sidebar:left-0"
+        />
+      </div>
       {onAddMembers && (
         <button
           type="button"
           onClick={onAddMembers}
-          className="flex w-full shrink-0 items-center gap-2.5 pl-3 pr-2 py-2 mb-1 clip-corner-lg text-left text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+          className="flex w-full shrink-0 items-center gap-2 px-2 py-1 touch:py-1.5 mb-1 clip-corner-lg text-left text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
             <UserPlus className="size-4" aria-hidden />
@@ -558,20 +596,8 @@ export const MemberList = memo(function MemberList({
         </button>
       )}
 
-      {showSearch && (
-        <div className="shrink-0 pb-1.5">
-          <SearchField
-            // Not type="search": WebKit/Blink add their own cancel button.
-            type="text"
-            value={query}
-            onChange={setQuery}
-            placeholder={intl.formatMessage({ id: "memberList.search", defaultMessage: "Search members" })}
-            className="text-sm"
-          />
-        </div>
-      )}
 
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-hidden scroll-fade">
       {noMatches && (
         <p className="px-2 py-3 text-xs text-muted-foreground">
           <FormattedMessage
@@ -586,11 +612,15 @@ export const MemberList = memo(function MemberList({
       {visibleAdmins.length > 0 && (
         <>
           <SectionHeader collapsed={isCollapsed(ADMINS_SECTION)} onToggle={() => toggleSection(ADMINS_SECTION)}>
-            <FormattedMessage
-              id="memberList.adminsHeading"
-              defaultMessage="Admins · {count}"
-              values={{ count: visibleAdmins.length }}
-            />
+            {loading ? (
+              <FormattedMessage id="memberList.adminsLabel" defaultMessage="Admins" />
+            ) : (
+              <FormattedMessage
+                id="memberList.adminsHeading"
+                defaultMessage="Admins · {count}"
+                values={{ count: visibleAdmins.length }}
+              />
+            )}
           </SectionHeader>
           {!isCollapsed(ADMINS_SECTION) && visibleAdmins.map((admin) => (
             <DeferredRow key={admin.pubkey} active={virtualize} minHeight={ROW_MIN_H} rootRef={scrollRef}>
@@ -611,7 +641,7 @@ export const MemberList = memo(function MemberList({
         !searching || section.members.length > 0 ? (
           <div key={section.id}>
             <SectionHeader collapsed={isCollapsed(section.id)} onToggle={() => toggleSection(section.id)} color={section.color}>
-              {section.name} · {section.members.length}
+              {loading ? section.name : `${section.name} · ${section.members.length}`}
             </SectionHeader>
             {!isCollapsed(section.id) && section.members.map((pubkey) => (
               <DeferredRow key={pubkey} active={virtualize} minHeight={ROW_MIN_H} rootRef={scrollRef}>
@@ -631,14 +661,19 @@ export const MemberList = memo(function MemberList({
 
       {(!searching || regulars.length > 0) && (
         <SectionHeader collapsed={isCollapsed(MEMBERS_SECTION)} onToggle={() => toggleSection(MEMBERS_SECTION)}>
-          <FormattedMessage
-            id="memberList.membersHeading"
-            defaultMessage="Members · {count}"
-            values={{ count: regulars.length }}
-          />
+          {/* Not "Members": the header already says that; these are the ones without a role section. */}
+          {loading ? (
+            <FormattedMessage id="memberList.everyoneLabel" defaultMessage="Everyone" />
+          ) : (
+            <FormattedMessage
+              id="memberList.everyoneHeading"
+              defaultMessage="Everyone · {count}"
+              values={{ count: regulars.length }}
+            />
+          )}
         </SectionHeader>
       )}
-      {isCollapsed(MEMBERS_SECTION) ? null : regulars.length === 0 ? (
+      {isCollapsed(MEMBERS_SECTION) ? null : regulars.length === 0 && !loading ? (
         !searching && (
           <p className="px-2 py-2 text-xs text-muted-foreground">
             <FormattedMessage
@@ -660,6 +695,18 @@ export const MemberList = memo(function MemberList({
           />
           </DeferredRow>
         ))
+      )}
+
+      {/* More are on their way: placeholder rows on the member rows' grid. */}
+      {loading && !searching && !isCollapsed(MEMBERS_SECTION) && (
+        <div aria-hidden>
+          {[96, 72, 84].map((w) => (
+            <div key={w} className="flex h-10 touch:h-12 items-center gap-3 px-2">
+              <Skeleton className="size-8 shrink-0 rounded-full" />
+              <Skeleton className="h-3" style={{ width: w }} />
+            </div>
+          ))}
+        </div>
       )}
 
       {waiting.length > 0 && (

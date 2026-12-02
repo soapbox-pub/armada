@@ -51,6 +51,7 @@ import { toast } from "@/hooks/useToast";
 import { useEventStore } from "@/hooks/useEventStore";
 import { defineMessages, FormattedMessage, t, useIntl } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { LIST_CARD, LIST_DIVIDED } from "@/components/ui/list-card";
 
 /** Render cap before "Show all" (slicing, not virtualization). */
 const RENDER_CAP = 150;
@@ -566,9 +567,9 @@ export function MembersView({
           )}
         </div>
       ) : (
-        <div className="bg-chrome clip-corner-lg overflow-hidden">
+        <div className={LIST_CARD}>
         {selectable && (
-          <label className="flex cursor-pointer items-center gap-3 border-b border-chrome px-4 py-2 text-xs text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-3 px-4 py-2 text-xs text-muted-foreground">
             <Checkbox
               checked={allVisibleSelected ? true : someVisibleSelected ? "indeterminate" : false}
               onCheckedChange={toggleAllVisible}
@@ -576,7 +577,7 @@ export function MembersView({
             <FormattedMessage id="membersView.selectAllShown" defaultMessage="Select all shown" />
           </label>
         )}
-        <ul className="[&>*]:border-chrome [&>*:not(:first-child)]:border-t">
+        <ul className={LIST_DIVIDED}>
           {visible.map((row) => (
             <MemberRow
               key={row.pubkey}

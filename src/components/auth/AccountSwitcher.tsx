@@ -140,7 +140,7 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
             // Toggle against the state at PRESS time: Radix already dismissed an open menu.
             setIsOpen(!press.wasOpen);
           }}
-          className='flex items-center gap-3 p-2 clip-corner-lg bg-accent/50 hover:bg-accent transition-all w-full text-foreground'
+          className='flex items-center gap-3 p-2 clip-panel clip-panel-avatars bg-accent/50 hover:bg-accent transition-all w-full text-foreground'
         >
           {isLoading ? (
             <Skeleton className='w-8 h-8 rounded-full shrink-0' />

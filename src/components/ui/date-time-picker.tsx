@@ -208,14 +208,14 @@ function PickerOverlay({
 
   return (
     <div className="absolute inset-0 z-[60] flex origin-top flex-col bg-chrome clip-corner-lg animate-terminal-expand">
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-chrome px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <Button
             type="button"
             variant="ghost"
             size="icon"
             aria-label={intl.formatMessage(common.back)}
-            className="size-7 touch:size-10 shrink-0 text-muted-foreground hover:text-foreground"
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-foreground"
             onClick={commitAndClose}
           >
             <ArrowLeft className="size-4" />
@@ -228,7 +228,7 @@ function PickerOverlay({
         <Button
           type="button"
           size="sm"
-          className="h-7 shrink-0 gap-1 px-3 clip-corner-lg"
+          className="h-8 shrink-0 gap-1 px-3 clip-corner-lg"
           onClick={commitAndClose}
         >
           <Check className="size-3.5" /> <FormattedMessage id="dateTimePicker.set" defaultMessage="Set" />
@@ -240,8 +240,8 @@ function PickerOverlay({
           <MemoCalendar selectedDayMs={selectedDayMs} onSelect={setDay} />
         </div>
         {mode === "datetime" && (
-          <div className="flex w-32 flex-col border-l border-border/60">
-            <div className="flex items-center gap-1.5 border-b border-border/60 px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <div className="flex w-32 flex-col border-l border-chrome">
+            <div className="flex items-center gap-1.5 border-b border-chrome px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               <Clock className="size-3.5" /> <FormattedMessage id="dateTimePicker.time" defaultMessage="Time" />
             </div>
             <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">

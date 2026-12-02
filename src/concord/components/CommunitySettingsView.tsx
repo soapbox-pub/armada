@@ -7,17 +7,13 @@ import {
   GitBranch,
   Globe,
   GripVertical,
-  Hash,
   History,
   ImagePlus,
-  Info,
   Loader2,
   Lock,
   Megaphone,
   Pencil,
-  Plug,
   Plus,
-  Radio,
   Shield,
   Timer,
   Trash2,
@@ -35,8 +31,8 @@ import { DiscordBridgeSection } from "@/components/ImportFromDiscord";
 import { ChromeDialogContent, ChromeDialogHeader, Dialog } from "@/components/ui/dialog";
 import { OwnerAvatar, OwnerSlashRepo, RepositoryPicker, type PickedRepository } from "@/components/projects/RepositoryPicker";
 import { Input } from "@/components/ui/input";
-import { PillTabs, type PillTab } from "@/components/ui/pill-tabs";
-import { RelayListEditor } from "@/components/RelayListEditor";
+import { PillTabs } from "@/components/ui/pill-tabs";
+import { RelayIdentity, RelayListEditor } from "@/components/RelayListEditor";
 import { Textarea } from "@/components/ui/textarea";
 import { useNostr } from "@nostrify/react";
 
@@ -103,18 +99,14 @@ import { scrollParentOf } from "@/lib/scrollParent";
 import { cn } from "@/lib/utils";
 import { common, defineMessages, FormattedMessage, t, useIntl, type MessageDescriptor } from "@/i18n";
 import { ChannelGlyph } from "@/concord/components/ChannelGlyph";
+import { COMMUNITY_SETTINGS_TABS, type CommunitySettingsTab } from "@/concord/lib/moderationPanes";
+import { SettingsGroup, SettingsHeading, SettingsRow } from "@/components/settings/SettingsSection";
+import { LIST_CARD } from "@/components/ui/list-card";
 import { channelGitRepositoryAttachments } from "@/concord/lib/types";
 import { fetchGitRepositoryAnnouncement } from "@/lib/gitRepositoryResolver";
 import { parseGitRepositoryAddress } from "@/lib/gitActivity";
 
-type SettingsTab = "overview" | "channels" | "integrations" | "relays";
-
-const tabLabels = defineMessages({
-  overview: { id: "communitySettingsView.tab.general", defaultMessage: "General" },
-  channels: { id: "communitySettingsView.tab.channels", defaultMessage: "Channels" },
-  integrations: { id: "communitySettingsView.tab.integrations", defaultMessage: "Integrations" },
-  relays: { id: "communitySettingsView.tab.network", defaultMessage: "Network" },
-});
+type SettingsTab = CommunitySettingsTab;
 
 /**
  * Community settings page (General, Channels, Integrations, Network), shown
@@ -131,7 +123,12 @@ export function CommunitySettingsView({
   editorOps,
   onNewChannel,
   onOpenInvites,
+  tab: tabProp,
+  onTabChange,
 }: {
+  /** Controlled section (desktop, where the sidebar lists them); omit for the tab strip. */
+  tab?: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
   community: Community;
   metadata: CommunityMetadata | undefined;
   ownerHex: string | undefined;
@@ -147,12 +144,8 @@ export function CommunitySettingsView({
   const intl = useIntl();
   const { updateMetadata, isUpdating } = useMetadataActions(community);
   const { mutateAsync: uploadFile } = useUploadFile();
-  const settingsTabs = useMemo<readonly PillTab<SettingsTab>[]>(() => [
-    { id: "overview", label: intl.formatMessage(tabLabels.overview), icon: Info },
-    { id: "channels", label: intl.formatMessage(tabLabels.channels), icon: Hash },
-    { id: "integrations", label: intl.formatMessage(tabLabels.integrations), icon: Plug },
-    { id: "relays", label: intl.formatMessage(tabLabels.relays), icon: Radio },
-  ], [intl]);
+  // Formatted per render so a language switch relabels them.
+  const settingsTabs = COMMUNITY_SETTINGS_TABS.map((tab) => ({ id: tab.id, icon: tab.icon, label: tab.label }));
 
   const name = metadata?.name || community.name;
   const description = metadata?.description?.trim();
@@ -243,29 +236,34 @@ export function CommunitySettingsView({
     }
   };
 
-  const [tab, setTab] = useState<SettingsTab>("overview");
+  const [ownTab, setOwnTab] = useState<SettingsTab>("overview");
+  const tab = tabProp ?? ownTab;
+  const setTab = onTabChange ?? setOwnTab;
 
-  // Room for the channel editor beside its list. The column is that wide on every tab, so the tabs don't jump.
+  // Room for the channel editor beside its list.
   const touch = useIsTouch();
   const [roomy, attachPane] = useMinWidth(SPLIT_MIN_PX);
   const split = canManageChannels && !touch && roomy;
-  const column = split ? "max-w-2xl" : undefined;
 
   return (
     <div ref={attachPane}>
     <div className="w-full">
-      <div className="mb-4 flex">
-        <PillTabs tabs={settingsTabs} value={tab} onChange={(id) => setTab(id)} />
-      </div>
+      {/* Controlled, the sections are listed in the sidebar instead. */}
+      {tabProp === undefined && (
+        <div className="mb-4 flex">
+          {/* Quiet: on a phone it sits under Manage community's own strip of sections. */}
+          <PillTabs tabs={settingsTabs} value={tab} onChange={(id) => setTab(id)} bare />
+        </div>
+      )}
 
       {tab === "overview" && (
-        <div className={cn("space-y-5", column)}>
+        <div className="space-y-5">
           {(bannerUrl || canManageMetadata) && (
             <div className="relative">
               {bannerUrl ? (
                 <button
                   type="button"
-                  className="block h-32 w-full overflow-hidden rounded-lg cursor-zoom-in"
+                  className="block h-32 w-full overflow-hidden clip-corner-lg cursor-zoom-in"
                   aria-label={intl.formatMessage({ id: "communitySettingsView.viewBanner", defaultMessage: "View banner" })}
                   onClick={() => setBannerZoom(true)}
                 >
@@ -292,7 +290,7 @@ export function CommunitySettingsView({
                   {uploading === "banner" ? (
                     <Loader2 className="size-4 animate-spin" />
                   ) : (
-                    <Pencil className="size-3.5" />
+                    <Pencil className="size-4" />
                   )}
                 </button>
               )}
@@ -300,16 +298,18 @@ export function CommunitySettingsView({
           )}
 
           <div className="space-y-5">
-            <div className="flex flex-col items-center text-center gap-3">
-              <div className="relative">
+            {/* One card, on the cards' 16px line: the icon and name, then the description. */}
+            <div className={LIST_CARD}>
+            <div className="flex items-center gap-4 px-4 py-4">
+              <div className="relative shrink-0">
                 {iconUrl ? (
                   <button
                     type="button"
-                    className="cursor-zoom-in rounded-2xl"
+                    className="cursor-zoom-in clip-corner-lg"
                     aria-label={intl.formatMessage({ id: "communitySettingsView.viewIcon", defaultMessage: "View icon" })}
                     onClick={() => setIconZoom(true)}
                   >
-                    <img src={iconUrl} alt="" className="size-16 rounded-2xl object-cover" />
+                    <img src={iconUrl} alt="" className="size-16 clip-corner-lg object-cover" />
                   </button>
                 ) : canManageMetadata ? (
                   <button
@@ -321,27 +321,28 @@ export function CommunitySettingsView({
                     <ImagePlus className="size-5" />
                   </button>
                 ) : (
-                  <div className="grid size-16 place-items-center rounded-2xl bg-primary/15 text-primary">
+                  <div className="grid size-16 place-items-center clip-corner-lg bg-primary/15 text-primary">
                     <span className="text-2xl font-semibold">{name[0]?.toUpperCase() ?? "?"}</span>
                   </div>
                 )}
                 {canManageMetadata && (
                   <button
                     type="button"
-                    className="absolute -bottom-1 -right-1 grid size-6 touch:size-11 place-items-center clip-corner-lg bg-background text-foreground transition-colors hover:bg-secondary"
+                    className="absolute -bottom-2 -right-2 grid size-8 touch:size-11 place-items-center clip-corner-lg bg-background text-foreground transition-colors hover:bg-secondary"
                     onClick={() => handlePickImage("icon")}
                     disabled={uploading === "icon"}
                     aria-label={intl.formatMessage({ id: "communitySettingsView.changeIcon", defaultMessage: "Change icon" })}
                   >
                     {uploading === "icon" ? (
-                      <Loader2 className="size-3 animate-spin" />
+                      <Loader2 className="size-4 animate-spin" />
                     ) : (
-                      <Pencil className="size-3" />
+                      <Pencil className="size-4" />
                     )}
                   </button>
                 )}
               </div>
 
+              <div className="min-w-0 flex-1">
               {editingField === "name" ? (
                 <InlineEdit
                   initial={name}
@@ -358,20 +359,22 @@ export function CommunitySettingsView({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="size-6 touch:size-11 shrink-0 text-muted-foreground"
+                      className="size-8 touch:size-11 shrink-0 text-muted-foreground"
                       aria-label={intl.formatMessage({ id: "communitySettingsView.editName", defaultMessage: "Edit name" })}
                       onClick={() => setEditingField("name")}
                     >
-                      <Pencil className="size-3" />
+                      <Pencil className="size-4" />
                     </Button>
                   )}
                 </div>
               )}
+              </div>
             </div>
 
             {iconUrl && iconZoom && <ImageLightbox src={iconUrl} onClose={() => setIconZoom(false)} />}
             {bannerUrl && bannerZoom && <ImageLightbox src={bannerUrl} onClose={() => setBannerZoom(false)} />}
 
+            <div className="px-4 py-3">
             {editingField === "description" ? (
               <InlineEdit
                 initial={description ?? ""}
@@ -391,11 +394,11 @@ export function CommunitySettingsView({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="size-6 touch:size-11 shrink-0 text-muted-foreground"
+                    className="size-8 touch:size-11 shrink-0 text-muted-foreground"
                     aria-label={intl.formatMessage({ id: "communitySettingsView.editDescription", defaultMessage: "Edit description" })}
                     onClick={() => setEditingField("description")}
                   >
-                    <Pencil className="size-3" />
+                    <Pencil className="size-4" />
                   </Button>
                 )}
               </div>
@@ -411,6 +414,8 @@ export function CommunitySettingsView({
                 </Button>
               )
             )}
+            </div>
+            </div>
 
             {error && (
               <Alert variant="destructive">
@@ -418,20 +423,18 @@ export function CommunitySettingsView({
               </Alert>
             )}
 
-            <div className="space-y-3">
+            <SettingsGroup>
               {ownerHex && <OwnerRow pubkey={ownerHex} />}
-              <div className="flex items-center gap-2.5 text-sm">
-                <Users className="size-4 shrink-0 text-muted-foreground" />
-                <span>
-                  <FormattedMessage
-                    id="communitySettingsView.memberCount"
-                    defaultMessage="{count, plural, one {# member} other {# members}}"
-                    values={{ count: memberCount }}
-                  />
-                </span>
-              </div>
+              <SettingsRow
+                icon={Users}
+                tone="accent2"
+                label={intl.formatMessage(
+                  { id: "communitySettingsView.memberCount", defaultMessage: "{count, plural, one {# member} other {# members}}" },
+                  { count: memberCount },
+                )}
+              />
               <VisibilityRow community={community} onOpenInvites={onOpenInvites} />
-            </div>
+            </SettingsGroup>
 
             <DisappearingSection community={community} metadata={metadata} canManage={canManageMetadata} />
           </div>
@@ -462,7 +465,7 @@ export function CommunitySettingsView({
       )}
 
       {tab === "integrations" && (
-        <div className={cn("space-y-5", column)}>
+        <div className="space-y-5">
           <ConnectedRepositoriesSection community={community} canManage={canManageChannels} />
 
           <DiscordBridgeSection canManage={canManageChannels} />
@@ -470,7 +473,7 @@ export function CommunitySettingsView({
       )}
 
       {tab === "relays" && (
-        <div className={cn("space-y-5", column)}>
+        <div className="space-y-5">
           <RelaysSection
             community={community}
             metadata={metadata}
@@ -501,29 +504,21 @@ export function CommunitySettingsView({
 /** Opens `HistoryAuditView`; reads only what this member can already decrypt. */
 function HistorySection({ community }: { community: Community }) {
   const navigate = useNavigate();
+  const intl = useIntl();
   return (
-    <div className="space-y-1.5">
-      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        <FormattedMessage id="communitySettingsView.history.title" defaultMessage="History" />
-      </span>
-      <div className="space-y-2.5 rounded-lg bg-secondary/40 p-3">
-        <p className="text-xs text-muted-foreground">
-          <FormattedMessage
-            id="communitySettingsView.history.description"
-            defaultMessage="Read every channel across all relays, save it to your local store, and export a self-contained HTML copy that opens as a mini-Armada."
-          />
-        </p>
-        <Button
-          type="button"
-          size="sm"
-          className="clip-corner-lg"
-          onClick={() => navigate(`/c/${encodeURIComponent(community.idHex)}/history`)}
-        >
-          <History className="size-4 shrink-0" />
-          <FormattedMessage id="communitySettingsView.history.button" defaultMessage="Verify & export history" />
-        </Button>
-      </div>
-    </div>
+    <SettingsGroup title={intl.formatMessage({ id: "communitySettingsView.history.title", defaultMessage: "History" })}>
+      <SettingsRow
+        icon={History}
+        tone="accent2"
+        label={intl.formatMessage({ id: "communitySettingsView.history.button", defaultMessage: "Verify & export history" })}
+        description={intl.formatMessage({
+          id: "communitySettingsView.history.description",
+          defaultMessage: "Read every channel across all relays, save it to your local store, and export a self-contained HTML copy that opens as a mini-Armada.",
+        })}
+        chevron
+        onClick={() => navigate(`/c/${encodeURIComponent(community.idHex)}/history`)}
+      />
+    </SettingsGroup>
   );
 }
 
@@ -588,21 +583,21 @@ export function ConnectedRepositoriesSection({
   };
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <FormattedMessage id="communitySettingsView.repo.title" defaultMessage="Connected repositories" />
-        </span>
-        {canManage && channels.length > 0 && (
-          <Button type="button" size="icon" variant="ghost" className="size-6 touch:size-11 shrink-0 text-muted-foreground" aria-label={intl.formatMessage({ id: "communitySettingsView.repo.connect", defaultMessage: "Connect repository" })} onClick={() => setConnectOpen(true)}>
-            <Plus className="size-3.5" />
+    <SettingsGroup
+      title={intl.formatMessage({ id: "communitySettingsView.repo.title", defaultMessage: "Connected repositories" })}
+      action={canManage && channels.length > 0 ? (
+          <Button type="button" size="icon" variant="ghost" className="size-8 touch:size-11 shrink-0 text-muted-foreground" aria-label={intl.formatMessage({ id: "communitySettingsView.repo.connect", defaultMessage: "Connect repository" })} onClick={() => setConnectOpen(true)}>
+            <Plus className="size-4" />
           </Button>
+      ) : undefined}
+    >
+        {repositories.length === 0 && (
+          <SettingsRow>
+            <p className="text-xs text-muted-foreground">
+              <FormattedMessage id="communitySettingsView.repo.none" defaultMessage="No repositories connected." />
+            </p>
+          </SettingsRow>
         )}
-      </div>
-      <div className="space-y-1 rounded-lg bg-secondary/40 p-1">
-        {repositories.length === 0 && <p className="px-2 py-1.5 text-xs text-muted-foreground">
-            <FormattedMessage id="communitySettingsView.repo.none" defaultMessage="No repositories connected." />
-          </p>}
         {repositories.map(({ channel, attachment }) => (
           <ConnectedRepositoryRow
             key={`${channel.idHex}:${attachment.address.coordinate}`}
@@ -615,7 +610,6 @@ export function ConnectedRepositoriesSection({
             onDetach={() => detach(channel, attachment.address.coordinate, attachment.address.identifier)}
           />
         ))}
-      </div>
       {canManage && (
         <ConnectRepositoryDialog
           open={connectOpen}
@@ -626,7 +620,7 @@ export function ConnectedRepositoriesSection({
           onConnect={connect}
         />
       )}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -704,7 +698,7 @@ function ConnectRepositoryDialog({ open, onOpenChange, channels, connectedCoordi
                     disabled={connecting || Boolean(taken)}
                     onClick={() => void connect(channel.idHex)}
                     className={cn(
-                      "flex w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
+                      "flex w-full min-w-0 items-center gap-2 clip-corner px-2.5 py-2 text-left text-sm transition-colors",
                       taken ? "opacity-50" : "hover:bg-foreground/[0.05] disabled:opacity-50",
                     )}
                   >
@@ -769,11 +763,11 @@ function ConnectedRepositoryRow({ channel, address, owner, relayHints, fallbackN
   });
   const intl = useIntl();
   const name = data?.announcement.name || fallbackName;
-  return <div className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5">
-    <OwnerAvatar pubkey={owner} className="size-6" />
+  return <div className="flex min-h-[3.25rem] min-w-0 items-center gap-3 px-4 py-2">
+    <OwnerAvatar pubkey={owner} className="size-8" />
     <span className="min-w-0 flex-1"><OwnerSlashRepo owner={owner} name={name} /></span>
     <span className="shrink-0 text-2xs text-muted-foreground">#{channel.name}</span>
-    {canManage && <Button type="button" size="icon" variant="ghost" className="size-6 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive" aria-label={intl.formatMessage({ id: "communitySettingsView.repo.disconnect", defaultMessage: "Disconnect {name}" }, { name })} title={address} onClick={onDetach}><Trash2 className="size-3.5" /></Button>}
+    {canManage && <Button type="button" size="icon" variant="ghost" className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive" aria-label={intl.formatMessage({ id: "communitySettingsView.repo.disconnect", defaultMessage: "Disconnect {name}" }, { name })} title={address} onClick={onDetach}><Trash2 className="size-4" /></Button>}
   </div>;
 }
 
@@ -855,27 +849,18 @@ function VisibilityRow({ community, onOpenInvites }: { community: Community; onO
   const listed = isPublic && listings.length > 0;
   if (!folded) return null;
   return (
-    <div className="flex items-center gap-2.5 text-sm">
-      {listed ? (
-        <Megaphone className="size-4 shrink-0 text-primary" />
-      ) : isPublic ? (
-        <Globe className="size-4 shrink-0 text-primary" />
-      ) : (
-        <Lock className="size-4 shrink-0 text-muted-foreground" />
-      )}
-      <span className="min-w-0 flex-1">
-        {listed
-          ? <FormattedMessage id="communitySettingsView.visibility.listed" defaultMessage="Public · listed on Discover" />
-          : isPublic
-            ? <FormattedMessage id="communitySettingsView.visibility.public" defaultMessage="Public · anyone with an invite link can join" />
-            : <FormattedMessage id="communitySettingsView.visibility.private" defaultMessage="Private · join by direct invite only" />}
-      </span>
-      {onOpenInvites && (
-        <Button type="button" size="sm" variant="ghost" className="shrink-0" onClick={onOpenInvites}>
-          <FormattedMessage id="communitySettingsView.visibility.manage" defaultMessage="Manage" />
-        </Button>
-      )}
-    </div>
+    <SettingsRow
+      icon={listed ? Megaphone : isPublic ? Globe : Lock}
+      tone={isPublic ? "primary" : "muted"}
+      label={listed
+        ? <FormattedMessage id="communitySettingsView.visibility.listed" defaultMessage="Public · listed on Discover" />
+        : isPublic
+          ? <FormattedMessage id="communitySettingsView.visibility.public" defaultMessage="Public · anyone with an invite link can join" />
+          : <FormattedMessage id="communitySettingsView.visibility.private" defaultMessage="Private · join by direct invite only" />}
+      // Opens Invite links, where visibility is set.
+      onClick={onOpenInvites}
+      chevron={!!onOpenInvites}
+    />
   );
 }
 
@@ -883,16 +868,20 @@ function OwnerRow({ pubkey }: { pubkey: string }) {
   const author = useAuthor(pubkey);
   const displayName = useScopedDisplayName(pubkey, author.data?.metadata);
   return (
-    <div className="flex items-center gap-2.5 text-sm">
-      <UserAvatar pubkey={pubkey} metadata={author.data?.metadata} imeta={author.data?.imeta?.picture} name={displayName} className="size-6 shrink-0" fallbackClassName="text-3xs" />
-      <span className="min-w-0 flex-1 truncate">
-        <DisplayName pubkey={pubkey} name={displayName} />
-      </span>
-      <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-2xs font-medium text-primary">
+    <SettingsRow
+      label={
+        <span className="flex min-w-0 items-center gap-3">
+          {/* The avatar takes the icon tile's 32px column. */}
+          <UserAvatar pubkey={pubkey} metadata={author.data?.metadata} imeta={author.data?.imeta?.picture} name={displayName} className="size-8 shrink-0" fallbackClassName="text-3xs" />
+          <span className="min-w-0 truncate"><DisplayName pubkey={pubkey} name={displayName} /></span>
+        </span>
+      }
+    >
+      <span className="inline-flex items-center gap-1 rounded-[0.55rem] bg-primary/15 px-2 py-0.5 text-2xs font-medium text-primary">
         <Shield className="size-3" />
         <FormattedMessage id="communitySettingsView.owner" defaultMessage="Owner" />
       </span>
-    </div>
+    </SettingsRow>
   );
 }
 
@@ -927,7 +916,7 @@ function useFillHeight(bottomGap: number) {
 }
 
 const LIST_GRIP = "-ml-1 flex size-6 shrink-0 items-center justify-center touch:size-11";
-const LIST_ROW = "flex items-center gap-1 rounded-md pl-2 pr-1 transition-colors";
+const LIST_ROW = "flex items-center gap-1 clip-corner pl-2 pr-1 transition-colors";
 
 /** `touch-none`, so a finger on it drags while the rest of the row scrolls the page. */
 function ListGrip({ onPointerDown }: { onPointerDown: (e: React.PointerEvent) => void }) {
@@ -1326,18 +1315,17 @@ function ChannelsSection({
 
   const list = (
     <div className={fill ? "flex min-h-0 flex-col gap-1.5" : "space-y-1.5"}>
-      <div className="flex shrink-0 items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <FormattedMessage id="communitySettingsView.channels.title" defaultMessage="Channels" />
-        </span>
-        {canManage && (
+      <SettingsHeading
+        className="shrink-0"
+        title={intl.formatMessage({ id: "communitySettingsView.channels.title", defaultMessage: "Channels" })}
+        action={canManage ? (
           <span className="flex items-center">
             {touch && (
               <Button
                 type="button"
                 size="icon"
                 variant={reordering ? "secondary" : "ghost"}
-                className={cn("size-7 shrink-0 touch:size-11", reordering ? "text-primary" : "text-muted-foreground")}
+                className={cn("size-8 shrink-0 touch:size-11", reordering ? "text-primary" : "text-muted-foreground")}
                 aria-pressed={reordering}
                 aria-label={reordering
                   ? intl.formatMessage({ id: "communitySettingsView.channels.reorderDone", defaultMessage: "Done reordering" })
@@ -1352,7 +1340,7 @@ function ChannelsSection({
                 type="button"
                 size="icon"
                 variant="ghost"
-                className="size-7 shrink-0 text-muted-foreground touch:size-11"
+                className="size-8 shrink-0 text-muted-foreground touch:size-11"
                 aria-label={intl.formatMessage({ id: "communitySettingsView.categories.add", defaultMessage: "Add category" })}
                 onClick={() => setCategoryPrompt({ channels: [], initial: "" })}
               >
@@ -1364,7 +1352,7 @@ function ChannelsSection({
                 type="button"
                 size="icon"
                 variant="ghost"
-                className="size-7 shrink-0 text-muted-foreground touch:size-11"
+                className="size-8 shrink-0 text-muted-foreground touch:size-11"
                 aria-label={intl.formatMessage({ id: "communitySettingsView.channels.add", defaultMessage: "Add channel" })}
                 onClick={onNewChannel}
               >
@@ -1372,11 +1360,11 @@ function ChannelsSection({
               </Button>
             )}
           </span>
-        )}
-      </div>
-      <div className={fill ? "min-h-0 overflow-y-auto overscroll-contain rounded-lg" : undefined}>
+        ) : undefined}
+      />
+      <div className={fill ? "min-h-0 overflow-y-auto overscroll-contain clip-panel" : undefined}>
         {/* Keyed so the drags re-read their scroller when the list gains or loses one of its own. */}
-        <div key={fill ? "own" : "page"} ref={attachChannelList} className="space-y-1 rounded-lg bg-secondary/40 p-1">
+        <div key={fill ? "own" : "page"} ref={attachChannelList} className="space-y-1 clip-panel bg-chrome p-1">
           {uncategorizedChannels.map(renderChannelRow)}
           {channelCategories.map(renderCategory)}
           {/* Only while dragging: an empty category can't exist. */}
@@ -1514,24 +1502,35 @@ function DisappearingSection({
     }
   };
 
+  const timerLabel = intl.formatMessage({ id: "communitySettingsView.disappearing.timer", defaultMessage: "Disappearing messages timer" });
   return (
-    <div className="space-y-1.5">
-      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        <FormattedMessage id="communitySettingsView.disappearing.title" defaultMessage="Disappearing messages" />
-      </span>
-      <div className="flex items-center gap-2.5 text-sm">
-        <Timer className="size-4 shrink-0 text-muted-foreground" />
+    <SettingsGroup
+      title={intl.formatMessage({ id: "communitySettingsView.disappearing.title", defaultMessage: "Disappearing messages" })}
+      footer={current > 0
+        ? <FormattedMessage id="communitySettingsView.disappearing.onHint" defaultMessage="Messages in every channel are deleted for everyone after this long. Changes apply to new messages only." />
+        : <FormattedMessage id="communitySettingsView.disappearing.offHint" defaultMessage="Messages are kept forever. When set, messages in every channel delete for everyone after the chosen time." />}
+    >
+      <SettingsRow
+        icon={Timer}
+        label={timerLabel}
+        // The select under the label on a narrow screen, so the label isn't cut short.
+        stack={canManage}
+        value={canManage ? undefined : current > 0
+          ? intl.formatMessage(
+            { id: "communitySettingsView.disappearing.after", defaultMessage: "New messages disappear after {duration}" },
+            { duration: formatCommunityTimer(current) },
+          )
+          : intl.formatMessage({ id: "communitySettingsView.disappearing.offShort", defaultMessage: "Off" })}
+      >
         {canManage ? (
-          <>
+          <span className="flex items-center gap-2">
+            {saving && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
             <Select
               value={String(current)}
               disabled={saving}
               onValueChange={(v) => void handleChange(Number(v))}
             >
-              <SelectTrigger
-                className="h-8 w-36"
-                aria-label={intl.formatMessage({ id: "communitySettingsView.disappearing.timer", defaultMessage: "Disappearing messages timer" })}
-              >
+              <SelectTrigger className="h-8 w-36" aria-label={timerLabel}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1545,26 +1544,10 @@ function DisappearingSection({
                 )}
               </SelectContent>
             </Select>
-            {saving && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-          </>
-        ) : (
-          <span>
-            {current > 0
-              ? <FormattedMessage
-                id="communitySettingsView.disappearing.after"
-                defaultMessage="New messages disappear after {duration}"
-                values={{ duration: formatCommunityTimer(current) }}
-              />
-              : <FormattedMessage id="communitySettingsView.disappearing.offShort" defaultMessage="Off" />}
           </span>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {current > 0
-          ? <FormattedMessage id="communitySettingsView.disappearing.onHint" defaultMessage="Messages in every channel are deleted for everyone after this long. Changes apply to new messages only." />
-          : <FormattedMessage id="communitySettingsView.disappearing.offHint" defaultMessage="Messages are kept forever. When set, messages in every channel delete for everyone after the chosen time." />}
-      </p>
-    </div>
+        ) : undefined}
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 
@@ -1737,62 +1720,58 @@ function ServerListSection({
   };
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <FormattedMessage {...messages.title} />
-          <TransportName via={via} />
-        </span>
-        {canManage && !editing && (
+    <SettingsGroup
+      title={<>{intl.formatMessage(messages.title)}<TransportName via={via} /></>}
+      footer={<FormattedMessage {...messages.about} />}
+      action={canManage && !editing ? (
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            className="size-6 touch:size-11 shrink-0 text-muted-foreground"
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground"
             aria-label={intl.formatMessage(messages.edit)}
             onClick={startEditing}
           >
-            <Pencil className="size-3" />
+            <Pencil className="size-4" />
           </Button>
-        )}
-      </div>
-      <p className="text-2xs text-muted-foreground">
-        <FormattedMessage {...messages.about} />
-      </p>
+      ) : undefined}
+    >
 
       {!editing ? (
         items.length === 0 ? (
-          <p className="text-2xs text-muted-foreground">
-            <FormattedMessage {...messages.none} />
-          </p>
+          <SettingsRow>
+            <p className="text-xs text-muted-foreground">
+              <FormattedMessage {...messages.none} />
+            </p>
+          </SettingsRow>
         ) : (
-          <ul className="space-y-1">
-            {items.map((b) => (
-              <li key={b} className="truncate rounded-md bg-secondary/40 px-2 py-1 text-xs font-mono">
-                {b}
-              </li>
-            ))}
-          </ul>
+          // One row per server, parted like every card's rows.
+          items.map((b) => (
+            <SettingsRow key={b}>
+              <span className="block truncate font-mono text-xs">{b}</span>
+            </SettingsRow>
+          ))
         )
       ) : (
+        <SettingsRow>
         <div className="space-y-1.5">
           <ul className="space-y-1">
             {draft.map((b) => (
               <li
                 key={b}
-                className="flex items-center gap-1 rounded-md bg-secondary/40 py-0.5 pl-2 pr-0.5 text-xs font-mono"
+                className="flex items-center gap-1 clip-corner bg-background/40 py-0.5 pl-3 pr-0.5 text-xs font-mono"
               >
                 <span className="min-w-0 flex-1 truncate">{b}</span>
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="size-6 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
+                  className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
                   aria-label={intl.formatMessage(messages.remove, { server: b })}
                   disabled={saving || checking}
                   onClick={() => setDraft(draft.filter((x) => x !== b))}
                 >
-                  <Trash2 className="size-3" />
+                  <Trash2 className="size-4" />
                 </Button>
               </li>
             ))}
@@ -1811,17 +1790,17 @@ function ServerListSection({
                 onChange={(e) => setAddValue(e.target.value)}
                 placeholder={placeholder}
                 disabled={saving || checking}
-                className="h-7 flex-1 font-mono text-xs"
+                className="h-8 flex-1 font-mono text-xs"
               />
               <Button
                 type="submit"
                 size="icon"
                 variant="ghost"
-                className="size-7 touch:size-11 shrink-0"
+                className="size-8 touch:size-11 shrink-0"
                 disabled={saving || checking || !addValue.trim()}
                 aria-label={intl.formatMessage(messages.add)}
               >
-                {checking ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                {checking ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
               </Button>
             </form>
           ) : (
@@ -1847,7 +1826,7 @@ function ServerListSection({
               type="button"
               size="icon"
               variant="ghost"
-              className="size-7 shrink-0"
+              className="size-8 shrink-0"
               aria-label={intl.formatMessage(messages.save)}
               disabled={saving || checking}
               onClick={handleSave}
@@ -1858,7 +1837,7 @@ function ServerListSection({
               type="button"
               size="icon"
               variant="ghost"
-              className="size-7 shrink-0 text-muted-foreground"
+              className="size-8 shrink-0 text-muted-foreground"
               aria-label={intl.formatMessage(common.cancel)}
               disabled={saving}
               onClick={() => setEditing(false)}
@@ -1867,8 +1846,9 @@ function ServerListSection({
             </Button>
           </div>
         </div>
+        </SettingsRow>
       )}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -1981,28 +1961,30 @@ function RelaysSection({
           );
 
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <FormattedMessage id="communitySettingsView.relays.title" defaultMessage="Relays" />
-        </span>
-        {canManage && !editing && (
+    <SettingsGroup
+      title={intl.formatMessage({ id: "communitySettingsView.relays.title", defaultMessage: "Relays" })}
+      action={canManage && !editing ? (
           <Button
             type="button"
             size="icon"
             variant="ghost"
-            className="size-6 shrink-0 text-muted-foreground"
+            className="size-8 shrink-0 text-muted-foreground"
             aria-label={intl.formatMessage({ id: "communitySettingsView.relays.edit", defaultMessage: "Edit relays" })}
             onClick={startEditing}
           >
-            <Pencil className="size-3" />
+            <Pencil className="size-4" />
           </Button>
-        )}
-      </div>
-
+      ) : undefined}
+    >
       {!editing ? (
-        <RelayListEditor relays={relays} readOnly />
+        // One card row per relay, parted like every card's rows.
+        relays.map((url) => (
+          <SettingsRow key={url}>
+            <RelayIdentity url={url} />
+          </SettingsRow>
+        ))
       ) : (
+        <SettingsRow>
         <div className="space-y-1.5">
           <RelayListEditor
             relays={draft}
@@ -2033,7 +2015,7 @@ function RelaysSection({
               type="button"
               size="icon"
               variant="ghost"
-              className="size-7 shrink-0"
+              className="size-8 shrink-0"
               aria-label={intl.formatMessage({ id: "communitySettingsView.relays.save", defaultMessage: "Save relays" })}
               disabled={busy !== null || draft.length === 0}
               onClick={handleSave}
@@ -2044,7 +2026,7 @@ function RelaysSection({
               type="button"
               size="icon"
               variant="ghost"
-              className="size-7 shrink-0 text-muted-foreground"
+              className="size-8 shrink-0 text-muted-foreground"
               aria-label={intl.formatMessage(common.cancel)}
               disabled={busy !== null}
               onClick={() => setEditing(false)}
@@ -2053,7 +2035,8 @@ function RelaysSection({
             </Button>
           </div>
         </div>
+        </SettingsRow>
       )}
-    </div>
+    </SettingsGroup>
   );
 }

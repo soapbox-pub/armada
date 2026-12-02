@@ -1,6 +1,6 @@
 import { observedAuthors } from "@/concord/lib/observedAuthors";
 import { useCommunityRumors } from "@/concord/hooks/useCommunityRumors";
-import { AtSign, Ban, CalendarClock, CheckCheck, ChevronDown, Copy, Crown, Folder, FolderGit2, GripVertical, Hash, Headphones, KeyRound, Loader2, Lock, LogOut, Megaphone, Gem, MessageSquareText, MessagesSquare, Pause, Pencil, Phone, Pin, Play, Plus, RefreshCw, Rss, Search, Settings, Shield, ShieldAlert, ShieldOff, Tag, Timer, Trash2, UserMinus, UserPlus, X, type LucideIcon } from "lucide-react";
+import { AtSign, Ban, CalendarClock, CheckCheck, Copy, Crown, Folder, FolderGit2, GripVertical, Hash, Headphones, KeyRound, Loader2, Lock, LogOut, Megaphone, Gem, MessageSquareText, MessagesSquare, Pause, Pencil, Phone, Pin, Play, Plus, RefreshCw, Rss, Search, Settings, Shield, ShieldAlert, ShieldOff, Tag, Timer, Trash2, UserMinus, UserPlus, X, type LucideIcon } from "lucide-react";
 import { createRef, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Navigate, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
@@ -64,13 +64,15 @@ import { ImageLightbox } from "@/concord/components/ImageLightbox";
 import { InviteDialog } from "@/concord/components/InviteDialog";
 import { ShareToDiscoverDialog } from "@/concord/components/ShareToDiscoverDialog";
 import { CommunityDiscoverDialog } from "@/concord/components/CommunityDiscoverDialog";
-import { ModerationView } from "@/concord/components/ModerationView";
+import { ModerationNav, ModerationView } from "@/concord/components/ModerationView";
 import { OverviewView } from "@/concord/components/OverviewView";
 import { ApprovalGateSection } from "@/concord/components/ApprovalGateSection";
 import { awaitingApproval, gateState } from "@/concord/lib/approvalGate";
 import {
   firstModerationPane,
   managedPaneOf,
+  MODERATION_TABS,
+  type CommunitySettingsTab,
   moderationAccessFor,
   type ModerationAccess,
   type ModerationPane,
@@ -102,7 +104,7 @@ import { useChatEditing } from "@/components/chat/useChatEditing";
 import { SyncStatusIndicator } from "@/components/SyncStatusIndicator";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
-import { CollapsibleContent, LazyCollapsible } from "@/components/ui/collapsible";
+import { SidebarHeaderMenu, SidebarMenuItem, SidebarMenuSeparator } from "@/components/layout/SidebarHeaderMenu";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -139,6 +141,7 @@ import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useChannelNavValue } from "@/hooks/useChannelNav";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsTouch } from "@/hooks/useIsMobile";
+import { useMemberListVisible } from "@/hooks/useMemberListVisible";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { useMobileMembersOverlay } from "@/hooks/useMobileMembersOverlay";
 import { useAuthor } from "@/hooks/useAuthor";
@@ -195,7 +198,7 @@ import { replyTargetOf } from "@/concord/lib/chat";
 import { communityTimerNotice, messageExpirationOf } from "@/concord/lib/disappearing";
 import { scheduleExpiredSweep } from "@/concord/lib/rumorStore";
 import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
-import { useCarryMyNickname, useGuestbook, useHealBanDepartures, useMemberStanding, useRestoreJoin } from "@/concord/hooks/useGuestbook";
+import { useCarryMyNickname, useGuestbook, useGuestbookWalked, useHealBanDepartures, useMemberStanding, useRestoreJoin } from "@/concord/hooks/useGuestbook";
 import { useModeration, useReadCutRetry } from "@/concord/hooks/useModeration";
 import { useChannelRekey, useChannelRekeyWatch, useLinkRefreshWatch, useRefoundResume, useRekeyWatch, type RefoundProgress } from "@/concord/hooks/useRekey";
 import { useCanPost, useCanReact } from "@/concord/hooks/useWriterAccess";
@@ -242,6 +245,7 @@ import { lazyWithReload } from "@/lib/chunkReload";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { useHostedHook } from "@/hooks/useHostedHook";
+import { FORM_BAR, FORM_SCROLLER } from "@/components/settings/formColumn";
 
 // Off the channel's first paint: each is a pane, a dialog or a state the page opens into rarely.
 const CommunitySettingsView = lazy(lazyWithReload(() => import("@/concord/components/CommunitySettingsView").then((m) => ({ default: m.CommunitySettingsView }))));
@@ -288,6 +292,7 @@ const PANE_HEADERS: Record<
   OtherPane,
   { icon: LucideIcon; readonly label: string }
 > = {
+  manage: MANAGE_HEADER,
   all: {
     icon: Rss,
     get label() {
@@ -316,13 +321,6 @@ const PANE_HEADERS: Record<
 
 /** Stored in `collapsedChannelCategories` while the "Muted" group is OPEN (it starts folded). */
 const MUTED_GROUP_OPEN = "\u0000muted-open";
-
-/** The community's decrypted icon for the channel-list title; nothing if none. */
-function TitleIcon({ icon }: { icon: ImagePointer | undefined }) {
-  const url = useDecryptedImage(icon);
-  if (!url) return null;
-  return <ThumbImg src={url} alt="" className="size-6 rounded object-cover shrink-0" />;
-}
 
 function TitleAvatar({ icon, name }: { icon: ImagePointer | undefined; name: string | undefined }) {
   return <ChatHeaderAvatar src={useDecryptedImage(icon)} name={name} />;
@@ -508,9 +506,9 @@ function SidebarFooter() {
   }, [registerCallBarSlot]);
   return (
     <>
-      <div ref={ref} className="empty:hidden shrink-0 px-2 pb-2" />
+      <div ref={ref} className="empty:hidden shrink-0 pb-3" />
       {/* Ends on the composer's line: the same --bottom-chrome-pad on mobile. */}
-      <div className="px-3 pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
+      <div className="pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
         {user ? (
           <div className="sidebar:pb-2">
             <LoginArea className="w-full flex" />
@@ -727,7 +725,7 @@ export const ChannelRow = memo(function ChannelRow({
                 aria-label={openChatLabel}
                 title={openChatLabel}
                 className={cn(
-                  "shrink-0 flex items-center justify-center size-7 mr-2 clip-corner transition-opacity",
+                  "shrink-0 flex items-center justify-center size-8 mr-2 clip-corner transition-opacity",
                   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 touch:opacity-100",
                   hasUnread && !muted && "opacity-100",
                   "text-muted-foreground hover:text-foreground hover:bg-foreground/10",
@@ -746,7 +744,7 @@ export const ChannelRow = memo(function ChannelRow({
                 aria-label={callLabel}
                 title={callLabel}
                 className={cn(
-                  "shrink-0 flex items-center justify-center size-7 mr-2 clip-corner transition-opacity",
+                  "shrink-0 flex items-center justify-center size-8 mr-2 clip-corner transition-opacity",
                   "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
                   // No hover on touch: hidden unless a call is live.
                   !occupied && "touch:hidden",
@@ -1540,6 +1538,7 @@ function ConcordCommunityPage() {
     (autoSelectChannel && lastChannelKey ? lastChannels[lastChannelKey] ?? null : null);
   const view: "channel" | Concord2Pane = routePane ?? "channel";
   const managedPane = managedPaneOf(view);
+  const [settingsTab, setSettingsTab] = useState<CommunitySettingsTab>("overview");
   const paneHeader =
     view === "channel" ? null : managedPane ? MANAGE_HEADER : PANE_HEADERS[view as OtherPane];
   const selectChannel = useCallback(
@@ -1828,6 +1827,11 @@ function ConcordCommunityPage() {
     () => moderationAccessFor({ canManageRoles, canKickAny, canBanAny, canCreateInvite, canReadReports, dissolved: Boolean(dissolved) }),
     [canManageRoles, canKickAny, canBanAny, canCreateInvite, canReadReports, dissolved],
   );
+  // The list of sections is a phone page; on desktop the sidebar lists them, so open the first.
+  useEffect(() => {
+    if (view !== "manage" || !autoSelectChannel || !communityId) return;
+    navigateTo(chatRoute({ kind: "concord", communityId, pane: firstModerationPane(moderationAccess) ?? "settings" }), { replace: true });
+  }, [view, autoSelectChannel, communityId, moderationAccess, navigateTo]);
 
   const { transport: baseTransport, span: timelineSpan, reactionsFor, allMessages, calendar, timerEntries, bannedEntries, openedById, trustedAuthors } = useTransport(
     community,
@@ -2254,25 +2258,25 @@ function ConcordCommunityPage() {
   >(null);
   // Community-name header menu, expanding inline below the header.
   const [communityMenuOpen, setCommunityMenuOpen] = useState(false);
-  /** Member roster pane (`memberListVisible`); defaults off on touch devices, remembered once toggled. */
-  const membersVisible = config.memberListVisible ?? !isTouchDevice;
-  const toggleMembersVisible = () =>
-    updateConfig((c) => ({ ...c, memberListVisible: !(c.memberListVisible ?? !isTouchDevice) }));
+  const [membersPreferred, toggleMembersVisible] = useMemberListVisible();
+  // Management pages are forms, not a conversation: the docked member list stays closed there.
+  const membersVisible = membersPreferred && !managedPane && view !== "manage";
   // Header search: community-wide results replace the timeline while active.
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFilters, setSearchFilters] = useState<SearchFilters>(EMPTY_SEARCH_FILTERS);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [pinsOpen, setPinsOpen] = useState(false);
   const [createEventOpen, setCreateEventOpen] = useState(false);
-  // Mobile: the community root shows the channel list; a deep link opens chat.
-  const [channelsOpen, setChannelsOpen] = useState(!routeChannelId);
+  // Mobile: the community root shows the channel list; a deep link (a channel, or a pane
+  // like Manage community or Mentions) opens that page.
+  const [channelsOpen, setChannelsOpen] = useState(!routeChannelId && !routePane);
   // The page is reused across communities, so reset the reveal during render (an
   // effect would flash the previous chat). Keyed on the COMMUNITY only: the root
   // redirect to a channel would otherwise re-close the list.
   const [navKey, setNavKey] = useState(communityId);
   if (navKey !== communityId) {
     setNavKey(communityId);
-    setChannelsOpen(!routeChannelId);
+    setChannelsOpen(!routeChannelId && !routePane);
   }
   // A permalink must show the chat pane, even within the already-open community.
   // Keyed per NAVIGATION (like `useMessagePermalink`), so tapping one notification
@@ -2281,7 +2285,7 @@ function ConcordCommunityPage() {
   const [focusNavKey, setFocusNavKey] = useState(location.key);
   if (focusNavKey !== location.key) {
     setFocusNavKey(location.key);
-    if (route?.messageId || (navigationType === "POP" && routeChannelId)) setChannelsOpen(false);
+    if (route?.messageId || (navigationType === "POP" && (routeChannelId || routePane))) setChannelsOpen(false);
   }
   // The open channel's route (thread panel, message links, legacy query redirects).
   const channelRoute = useMemo(
@@ -2465,6 +2469,17 @@ function ConcordCommunityPage() {
     memberPubkeysRef.current = next;
     return next;
   }, [coalesced, observed, roster, ownerHex, user, folded, refound]);
+
+  // The roster arrives in stages until the guestbook has been walked; the member panel
+  // holds its counts till then. A walk that never completes (relays down) gives up at 10s.
+  const rosterWalked = useGuestbookWalked(community);
+  const [rosterWaitOver, setRosterWaitOver] = useState(false);
+  useEffect(() => {
+    setRosterWaitOver(false);
+    const timer = setTimeout(() => setRosterWaitOver(true), 10_000);
+    return () => clearTimeout(timer);
+  }, [community?.idHex]);
+  const rosterLoading = !!community && !rosterWalked && !rosterWaitOver;
 
   // One Set identity per member-list change, shared by memoized git rows and the ticket panel.
   const memberSet = useMemo(() => new Set(memberPubkeys), [memberPubkeys]);
@@ -3362,161 +3377,139 @@ function ConcordCommunityPage() {
     <ChannelSidebarView
       scrollRef={channelDrag.attachColumn}
       className={className ?? (onNavigate ? "flex-1" : "hidden sidebar:flex")}
-      title={
-        <button
-          type="button"
-          className="group flex w-full items-center gap-1 min-w-0 text-left cursor-pointer rounded outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-default"
-          onClick={() => community && setCommunityMenuOpen((v) => !v)}
-          disabled={!community || previewing}
-          aria-label={intl.formatMessage({ id: "concordPage.communityMenu.label", defaultMessage: "Community menu" })}
-          aria-expanded={communityMenuOpen}
-        >
-          <TitleIcon icon={folded?.metadata?.icon} />
-          <span className="flex-1 truncate">{community?.name ?? "…"}</span>
-          {community && !previewing && (
-            <ChevronDown
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-                communityMenuOpen && "rotate-180",
-              )}
-            />
-          )}
-        </button>
-      }
+      title={community?.name ?? "…"}
+      titleMenu={{
+        open: communityMenuOpen,
+        onToggle: () => community && setCommunityMenuOpen((v) => !v),
+        label: intl.formatMessage({ id: "concordPage.communityMenu.label", defaultMessage: "Community menu" }),
+        disabled: !community || previewing,
+      }}
       titleExpansion={
         community ? (
-          <LazyCollapsible open={communityMenuOpen} onOpenChange={setCommunityMenuOpen}>
-            <CollapsibleContent className="overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up">
-              <div className="mx-3 mb-2 mt-1 p-1 space-y-0.5 clip-corner-lg bg-secondary">
+          <SidebarHeaderMenu open={communityMenuOpen} onOpenChange={setCommunityMenuOpen}>
                 {[
-                  {
-                    show: Object.keys(unreadByChannel).length > 0,
-                    icon: <CheckCheck className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.markAllRead", defaultMessage: "Mark all as read" }),
-                    onClick: markAllChannelsRead,
+                {
+                  show: Object.keys(unreadByChannel).length > 0,
+                  icon: <CheckCheck className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.markAllRead", defaultMessage: "Mark all as read" }),
+                  onClick: markAllChannelsRead,
+                },
+                {
+                  // Settings and every moderation pane, one entry; also closes the mobile drawer.
+                  show: true,
+                  icon: <Settings className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.manage", defaultMessage: "Manage community" }),
+                  onClick: () => {
+                    // Desktop opens the first section beside the sidebar's list; phones the list.
+                    selectPane(autoSelectChannel ? firstModerationPane(moderationAccess) ?? "settings" : "manage");
+                    setChannelsOpen(false);
                   },
-                  {
-                    // Settings and every moderation pane, one entry; also closes the mobile drawer.
-                    show: true,
-                    icon: <Settings className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.manage", defaultMessage: "Manage community" }),
-                    onClick: () => {
-                      selectPane(firstModerationPane(moderationAccess) ?? "settings");
-                      setChannelsOpen(false);
-                    },
-                  },
-                  {
-                    show: !!user && !dissolved,
-                    icon: <UserPlus className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.invitePeople", defaultMessage: "Invite people" }),
-                    onClick: () => setInviteOpen(true),
-                  },
-                  {
-                    // The member card's own-name path, reached without finding oneself in the roster.
-                    show: !!user && !dissolved && standing.mayNickname(user.pubkey),
-                    icon: <Tag className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.nickname", defaultMessage: "Change my nickname" }),
-                    onClick: () => user && setNicknameTarget(user.pubkey),
-                  },
-                  {
-                    // Only a listed community has anything to boost.
-                    show: !!user && !dissolved && discoverListed,
-                    icon: <Gem className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.boost", defaultMessage: "Boost" }),
-                    onClick: () => setCommunityDiscoverOpen(true),
-                  },
-                  {
-                    // Listing publishes the secret link, so owner/admin only.
-                    show: iAmAdminOrOwner && !dissolved,
-                    icon: <Megaphone className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.shareToDiscover", defaultMessage: "Share to Discover" }),
-                    onClick: () => setShareDiscoverOpen(true),
-                  },
-                  {
-                    show: canManageChannels && !dissolved,
-                    icon: <Plus className="size-4" />,
-                    label: intl.formatMessage({ id: "concordPage.communityMenu.createChannel", defaultMessage: "Create channel" }),
-                    onClick: () => setCreatingChannel(true),
-                  },
-                ]
-                  .filter((i) => i.show)
-                  .map((i) => (
-                    <button
-                      key={i.label}
-                      type="button"
-                      className="flex w-full items-center gap-3 px-3 py-2 text-sm text-left transition-colors clip-corner-lg hover:bg-foreground/10"
-                      onClick={() => {
-                        i.onClick();
+                },
+                {
+                  show: !!user && !dissolved,
+                  icon: <UserPlus className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.invitePeople", defaultMessage: "Invite people" }),
+                  onClick: () => setInviteOpen(true),
+                },
+                {
+                  // The member card's own-name path, reached without finding oneself in the roster.
+                  show: !!user && !dissolved && standing.mayNickname(user.pubkey),
+                  icon: <Tag className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.nickname", defaultMessage: "Change my nickname" }),
+                  onClick: () => user && setNicknameTarget(user.pubkey),
+                },
+                {
+                  // Only a listed community has anything to boost.
+                  show: !!user && !dissolved && discoverListed,
+                  icon: <Gem className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.boost", defaultMessage: "Boost" }),
+                  onClick: () => setCommunityDiscoverOpen(true),
+                },
+                {
+                  // Listing publishes the secret link, so owner/admin only.
+                  show: iAmAdminOrOwner && !dissolved,
+                  icon: <Megaphone className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.shareToDiscover", defaultMessage: "Share to Discover" }),
+                  onClick: () => setShareDiscoverOpen(true),
+                },
+                {
+                  show: canManageChannels && !dissolved,
+                  icon: <Plus className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.createChannel", defaultMessage: "Create channel" }),
+                  onClick: () => setCreatingChannel(true),
+                },
+              ]
+              .filter((i) => i.show)
+              .map((i) => (
+                <SidebarMenuItem
+                  key={i.label}
+                  icon={i.icon}
+                  onClick={() => {
+                    i.onClick();
+                    setCommunityMenuOpen(false);
+                  }}
+                >
+                  {i.label}
+                </SidebarMenuItem>
+              ))}
+              {communityMuteKey && (
+                <MutePanelItems
+                  until={communityMutedUntil}
+                  muteLabel={intl.formatMessage({ id: "concordPage.communityMenu.mute", defaultMessage: "Mute community" })}
+                  unmuteLabel={intl.formatMessage({ id: "concordPage.communityMenu.unmute", defaultMessage: "Unmute community" })}
+                  onMute={(until) => mute(communityMuteKey, until)}
+                  onUnmute={() => unmute(communityMuteKey)}
+                  onDone={() => setCommunityMenuOpen(false)}
+                />
+              )}
+              {user && (
+                <>
+                  <SidebarMenuSeparator />
+                  {moderation.canRotateKeys && !dissolved && (
+                    <SidebarMenuItem
+                      destructive
+                      disabled={moderation.isRotatingKeys}
+                    onClick={() => {
+                        setRotateKeysOpen(true);
                         setCommunityMenuOpen(false);
                       }}
                     >
-                      {i.icon}
-                      {i.label}
-                    </button>
-                  ))}
-                {communityMuteKey && (
-                  <MutePanelItems
-                    until={communityMutedUntil}
-                    muteLabel={intl.formatMessage({ id: "concordPage.communityMenu.mute", defaultMessage: "Mute community" })}
-                    unmuteLabel={intl.formatMessage({ id: "concordPage.communityMenu.unmute", defaultMessage: "Unmute community" })}
-                    onMute={(until) => mute(communityMuteKey, until)}
-                    onUnmute={() => unmute(communityMuteKey)}
-                    onDone={() => setCommunityMenuOpen(false)}
-                  />
-                )}
-                {user && (
-                  <>
-                    <div className="mx-1 my-1 h-px bg-border" />
-                    {moderation.canRotateKeys && !dissolved && (
-                      <button
-                        type="button"
-                        disabled={moderation.isRotatingKeys}
-                        className="flex w-full items-center gap-3 px-3 py-2 text-sm text-left text-destructive transition-colors clip-corner-lg hover:bg-destructive/10 disabled:opacity-50"
-                        onClick={() => {
-                          setRotateKeysOpen(true);
-                          setCommunityMenuOpen(false);
-                        }}
-                      >
-                        {legacyControl ? <ShieldAlert className="size-4" /> : <KeyRound className="size-4" />}
-                        {legacyControl ? (
-                          <FormattedMessage id="concordPage.communityMenu.upgradeSecurity" defaultMessage="Upgrade security" />
-                        ) : (
-                          <FormattedMessage id="concordPage.communityMenu.rotateKeys" defaultMessage="Rotate community keys" />
-                        )}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isLeaving}
-                      className="flex w-full items-center gap-3 px-3 py-2 text-sm text-left text-destructive transition-colors clip-corner-lg hover:bg-destructive/10 disabled:opacity-50"
+                      {legacyControl ? <ShieldAlert className="size-4" /> : <KeyRound className="size-4" />}
+                      {legacyControl ? (
+                        <FormattedMessage id="concordPage.communityMenu.upgradeSecurity" defaultMessage="Upgrade security" />
+                      ) : (
+                        <FormattedMessage id="concordPage.communityMenu.rotateKeys" defaultMessage="Rotate community keys" />
+                      )}
+                    </SidebarMenuItem>
+                  )}
+                  <SidebarMenuItem
+                    destructive
+                    disabled={isLeaving}
+                    onClick={() => {
+                      handleLeave();
+                      setCommunityMenuOpen(false);
+                    }}
+                  >
+                    <LogOut className="size-4" />
+                    {dissolved
+                      ? intl.formatMessage({ id: "concordPage.communityMenu.remove", defaultMessage: "Remove community" })
+                      : intl.formatMessage({ id: "concordPage.communityMenu.leave", defaultMessage: "Leave community" })}
+                  </SidebarMenuItem>
+                  {iAmOwner && !dissolved && (
+                    <SidebarMenuItem
+                      destructive
                       onClick={() => {
-                        handleLeave();
+                        handleDissolve();
                         setCommunityMenuOpen(false);
                       }}
                     >
-                      <LogOut className="size-4" />
-                      {dissolved
-                        ? intl.formatMessage({ id: "concordPage.communityMenu.remove", defaultMessage: "Remove community" })
-                        : intl.formatMessage({ id: "concordPage.communityMenu.leave", defaultMessage: "Leave community" })}
-                    </button>
-                    {iAmOwner && !dissolved && (
-                      <button
-                        type="button"
-                        className="flex w-full items-center gap-3 px-3 py-2 text-sm text-left text-destructive transition-colors clip-corner-lg hover:bg-destructive/10"
-                        onClick={() => {
-                          handleDissolve();
-                          setCommunityMenuOpen(false);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                        <FormattedMessage id="concordPage.communityMenu.dissolve" defaultMessage="Dissolve community" />
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </CollapsibleContent>
-          </LazyCollapsible>
+                      <Trash2 className="size-4" />
+                      <FormattedMessage id="concordPage.communityMenu.dissolve" defaultMessage="Dissolve community" />
+                    </SidebarMenuItem>
+                  )}
+                </>
+              )}
+          </SidebarHeaderMenu>
         ) : undefined
       }
       banner={folded?.metadata?.banner ? <Banner banner={folded.metadata.banner} /> : undefined}
@@ -3524,6 +3517,18 @@ function ConcordCommunityPage() {
       onAddChannel={user && community && canManageChannels ? () => setCreatingChannel((v) => !v) : undefined}
       addChannelOpen={creatingChannel}
       footer={<SidebarFooter />}
+      // Desktop: while a Manage community section is open, the sidebar lists the sections
+      // (as Settings' does) instead of the channels; back returns to the last channel.
+      list={autoSelectChannel && managedPane && communityId ? (
+        <ModerationNav
+          pane={managedPane}
+          access={moderationAccess}
+          settingsTab={settingsTab}
+          onSettingsTab={setSettingsTab}
+          onSelect={selectPane}
+          onBack={() => navigateTo(chatRoute({ kind: "concord", communityId }))}
+        />
+      ) : undefined}
       preChannels={
         user && community ? (
           <>
@@ -3781,8 +3786,14 @@ function ConcordCommunityPage() {
           ),
         }}
       >
-          <ChatHeader>
-            <ChatHeaderBack onClick={() => setChannelsOpen(true)} />
+          {/* A docked Manage community page is a form: its bar shares the page's column. */}
+          <ChatHeader className={managedPane && autoSelectChannel ? FORM_BAR : undefined}>
+            {/* Phones: a Manage community section goes back to its list of sections. */}
+            {managedPane && !autoSelectChannel ? (
+              <ChatHeaderBack onClick={() => selectPane("manage")} label={MANAGE_HEADER.label} />
+            ) : (
+              <ChatHeaderBack onClick={() => setChannelsOpen(true)} />
+            )}
             <ChatHeaderTitle
               glyph={(className) =>
                 paneHeader ? (
@@ -3791,8 +3802,13 @@ function ConcordCommunityPage() {
                   <ChannelGlyph isPrivate={channel?.isPrivate} view={channel?.view} className={className} />
                 )
               }
-              title={paneHeader ? paneHeader.label : channel?.name ?? "…"}
-              topic={paneHeader ? undefined : channel?.topic}
+              // Desktop lists the sections in the sidebar, so the bar names the open one.
+              // A Manage community section names itself (its list, or the sidebar, names the whole).
+              title={managedPane ? MODERATION_TABS[managedPane].label : paneHeader ? paneHeader.label : channel?.name ?? "…"}
+              topic={managedPane === "members" && autoSelectChannel
+                ? intl.formatMessage({ id: "concordPage.manage.memberCount", defaultMessage: "{count, plural, one {# member} other {# members}}" }, { count: memberPubkeys.length })
+                : paneHeader ? undefined : channel?.topic}
+              form={!!managedPane}
               avatar={<TitleAvatar icon={folded?.metadata?.icon} name={community?.name} />}
               context={community?.name ?? "…"}
               onContextClick={community && !previewing ? () => selectPane("settings") : undefined}
@@ -3851,7 +3867,7 @@ function ConcordCommunityPage() {
                     onSearch={view === "channel" && channel ? () => setSearchOpen(true) : undefined}
                     onMembers={() => setMembersOpen(true)}
                     membersVisible={membersVisible}
-                    onToggleMembers={toggleMembersVisible}
+                    onToggleMembers={managedPane ? undefined : toggleMembersVisible}
                   />
                   {view === "channel" && channel && channel.view !== "forum" && calendar.canModerate && calendar.events.length === 0 && (
                     <DropdownMenuItem onClick={() => setCreateEventOpen(true)}>
@@ -3993,12 +4009,18 @@ function ConcordCommunityPage() {
                     mentionsEveryone={messageMentionsEveryone}
                   />
                 </div>
+              ) : view === "manage" ? (
+                // Phones: Manage community is a list of its sections, each opening as a page.
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-gutter pt-3 pb-safe">
+                  <ModerationNav access={moderationAccess} onSelect={selectPane} />
+                </div>
               ) : managedPane ? (
-                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-stable pb-safe">
+                <div className={cn("flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain pb-safe", autoSelectChannel ? FORM_SCROLLER : "scrollbar-stable")}>
                   {community && (
                     <ModerationView
                       community={community}
                       pane={managedPane}
+                      docked={autoSelectChannel}
                       access={moderationAccess}
                       memberPubkeys={memberPubkeys}
                       canModerateMembers={canKickAny || canBanAny}
@@ -4034,6 +4056,9 @@ function ConcordCommunityPage() {
                               editorOps={editorOps}
                               onNewChannel={canManageChannels ? () => setCreatingChannel(true) : undefined}
                               onOpenInvites={() => selectPane("invites")}
+                              // Desktop lists the sections in the sidebar (ModerationNav).
+                              tab={autoSelectChannel ? settingsTab : undefined}
+                              onTabChange={setSettingsTab}
                             />
                           </Suspense>
                         )
@@ -4454,18 +4479,19 @@ function ConcordCommunityPage() {
               )}
             </ThreadPanelSlot>
 
+
             <div
               className={cn(
                 "overflow-hidden",
                 "absolute inset-0 z-20 sidebar:static sidebar:z-auto",
                 "sidebar:shrink-0 sidebar:w-0 sidebar:transition-[width] sidebar:duration-200 sidebar:ease-out [[data-pane-resizing]_&]:transition-none",
                 membersOpen ? "" : "pointer-events-none sidebar:pointer-events-auto",
-                membersVisible && "sidebar:w-[var(--member-list-w,16.5rem)]",
+                membersVisible && "sidebar:w-[var(--member-list-w,16.75rem)]",
               )}
             >
               <div
                 className={cn(
-                  "relative h-full flex w-full sidebar:w-[var(--member-list-w,16.5rem)] transition-transform duration-200 ease-out",
+                  "relative h-full flex w-full sidebar:w-[var(--member-list-w,16.75rem)] transition-transform duration-200 ease-out",
                   membersOpen ? "transform-none" : "translate-x-full",
                   membersVisible ? "sidebar:transform-none" : "sidebar:translate-x-full",
                 )}
@@ -4483,6 +4509,7 @@ function ConcordCommunityPage() {
                   awaiting={awaitingApprovalList}
                   onAddMembers={addableChannelRoles.length > 0 ? openAddMembers : undefined}
                   onClose={closeMembers}
+                  loading={rosterLoading}
                 />
                 </CommunityBoosters>
                 </MountWhenOpened>

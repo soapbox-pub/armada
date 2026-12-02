@@ -292,7 +292,7 @@ export function BotCommandComposer({
   const focusedArg: BotArg | undefined = args[focused];
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-secondary/40 px-3 py-2">
+    <div className="flex flex-col gap-1.5 rounded-xl border border-chrome bg-secondary/40 px-3 py-2">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <FormattedMessage
           id="botCommandComposer.usingWith"
@@ -317,13 +317,13 @@ export function BotCommandComposer({
           }}
         />
         {focusedArg?.description && (
-          <span className="truncate border-l border-border pl-1.5">{focusedArg.description}</span>
+          <span className="truncate border-l border-chrome pl-1.5">{focusedArg.description}</span>
         )}
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="ml-auto size-5 touch:size-11 shrink-0 clip-corner-lg"
+          className="ml-auto size-8 touch:size-11 shrink-0 clip-corner-lg"
           aria-label={intl.formatMessage({ id: "botCommandComposer.cancel", defaultMessage: "Cancel command" })}
           onClick={onCancel}
         >
@@ -337,8 +337,8 @@ export function BotCommandComposer({
           <label
             key={arg.name}
             className={cn(
-              "relative flex items-center gap-1.5 rounded-lg border bg-background px-2 py-1",
-              invalid[i] ? "border-destructive" : "border-border",
+              "relative flex items-center gap-1.5 rounded-lg border border-chrome bg-background px-2 py-1",
+              invalid[i] ? "border-destructive" : "border-chrome",
               arg.type === "string" && i === args.length - 1 && "flex-1 min-w-[10rem]",
             )}
           >
@@ -456,7 +456,7 @@ export function BotCommandComposer({
           type="button"
           onClick={submit}
           aria-label={intl.formatMessage({ id: "botCommandComposer.send", defaultMessage: "Send command" })}
-          className="p-2 shrink-0 clip-corner-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity flex items-center justify-center size-9 touch:size-11"
+          className="p-2 shrink-0 clip-corner-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity flex items-center justify-center size-8 touch:size-11"
         >
           <ArrowUpRight className="size-5" strokeWidth={2.5} />
         </button>

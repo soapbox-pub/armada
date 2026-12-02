@@ -501,7 +501,7 @@ function VoiceServerListEditor({
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage({ id: "createCommunityWizard.voice.remove", defaultMessage: "Remove {origin}" }, { origin })}
-              className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+              className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
               onClick={() => onChange(servers.filter((s) => s !== origin))}
             >
               <X className="size-4" />

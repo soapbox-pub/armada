@@ -274,7 +274,7 @@ export function RankedRolesBody({ community }: { community: Community }) {
                 onPointerMove={moveDrag}
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
-                className={cn("flex size-6 touch:size-11 shrink-0 touch-none items-center justify-center rounded text-muted-foreground", movable ? "cursor-grab active:cursor-grabbing" : "opacity-30")}
+                className={cn("flex size-8 touch:size-11 shrink-0 touch-none items-center justify-center rounded text-muted-foreground", movable ? "cursor-grab active:cursor-grabbing" : "opacity-30")}
               >
                 <GripVertical className="size-4" aria-hidden />
               </button>

@@ -23,6 +23,7 @@ import { useIsTouch } from "@/hooks/useIsMobile"
 import { MenuSheetContext, useMenuSheet } from "@/hooks/useMenuSheet"
 import { usePortalContainer } from "@/hooks/usePortalContainer"
 import { cn } from "@/lib/utils"
+import { MENU_ITEM, MENU_SEPARATOR } from "@/components/ui/menu-styles"
 
 type RootProps = React.ComponentProps<typeof DropdownMenuPrimitive.Root>
 
@@ -259,7 +260,7 @@ const DropdownMenuItem = React.forwardRef<
     <DropdownMenuPrimitive.Item
       ref={ref}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 menu-row clip-corner whitespace-nowrap px-2 py-1.5 touch:py-3 text-sm outline-none transition-colors focus:bg-foreground/[0.08] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        MENU_ITEM,
         inset && "pl-8",
         className
       )}
@@ -291,7 +292,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     <DropdownMenuPrimitive.CheckboxItem
       ref={ref}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 menu-row clip-corner whitespace-nowrap px-2 py-1.5 touch:py-3 text-sm outline-none transition-colors focus:bg-foreground/[0.08] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        MENU_ITEM,
         className
       )}
       checked={checked}
@@ -359,7 +360,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     <DropdownMenuPrimitive.RadioItem
       ref={ref}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 menu-row clip-corner whitespace-nowrap px-2 py-1.5 touch:py-3 text-sm outline-none transition-colors focus:bg-foreground/[0.08] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        MENU_ITEM,
         className
       )}
       {...props}
@@ -406,7 +407,7 @@ const DropdownMenuSeparator = React.forwardRef<
   return (
     <DropdownMenuPrimitive.Separator
       ref={ref}
-      className={cn("mx-2 my-1 h-px bg-foreground/10", className)}
+      className={cn(MENU_SEPARATOR, className)}
       {...props}
     />
   )

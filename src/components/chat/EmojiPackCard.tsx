@@ -25,6 +25,7 @@ import { getDisplayName } from "@/lib/getDisplayName";
 import { naddrPath } from "@/lib/naddrLink";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, common, t, useIntl } from "@/i18n";
+import { EMBED_CARD } from "@/components/chat/embedCard";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
@@ -116,7 +117,7 @@ export function EmojiPackCard({ event, expanded = false, className }: EmojiPackC
   return (
     <div
       className={cn(
-        "flex flex-col max-w-sm w-full clip-hairline-lg [--edge:var(--border)/0.6] [--fill:var(--card)] [--fill-hover:var(--card)] overflow-hidden my-1.5",
+        "flex flex-col max-w-sm w-full my-1.5", EMBED_CARD,
         className,
       )}
       onClick={(e) => e.stopPropagation()}

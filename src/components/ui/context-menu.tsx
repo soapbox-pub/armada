@@ -20,6 +20,7 @@ import { ContextMenuOpenContext, useMenuSheet } from "@/hooks/useMenuSheet"
 import { usePortalContainer } from "@/hooks/usePortalContainer"
 import { holdTimeout } from "@/lib/holdTimeout"
 import { cn } from "@/lib/utils"
+import { MENU_ITEM, MENU_SEPARATOR } from "@/components/ui/menu-styles"
 
 /** Radix's touch hold. */
 const TOUCH_HOLD_MS = 700
@@ -311,7 +312,7 @@ const ContextMenuItem = React.forwardRef<
     <ContextMenuPrimitive.Item
       ref={ref}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 menu-row clip-corner whitespace-nowrap px-2 py-1.5 touch:py-3 text-sm outline-none focus:bg-foreground/[0.08] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        MENU_ITEM,
         inset && "pl-8",
         className
       )}
@@ -343,7 +344,7 @@ const ContextMenuCheckboxItem = React.forwardRef<
     <ContextMenuPrimitive.CheckboxItem
       ref={ref}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 menu-row clip-corner whitespace-nowrap px-2 py-1.5 touch:py-3 text-sm outline-none focus:bg-foreground/[0.08] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        MENU_ITEM,
         className
       )}
       checked={checked}
@@ -382,7 +383,7 @@ const ContextMenuRadioItem = React.forwardRef<
     <ContextMenuPrimitive.RadioItem
       ref={ref}
       className={cn(
-        "relative flex cursor-default select-none items-center gap-2 menu-row clip-corner whitespace-nowrap px-2 py-1.5 touch:py-3 text-sm outline-none focus:bg-foreground/[0.08] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        MENU_ITEM,
         className
       )}
       {...props}
@@ -429,7 +430,7 @@ const ContextMenuSeparator = React.forwardRef<
   return (
     <ContextMenuPrimitive.Separator
       ref={ref}
-      className={cn("mx-2 my-1 h-px bg-foreground/10", className)}
+      className={cn(MENU_SEPARATOR, className)}
       {...props}
     />
   )

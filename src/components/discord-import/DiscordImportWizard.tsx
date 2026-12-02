@@ -682,7 +682,7 @@ function ReviewStep(props: {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-6 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
+                  className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
                   aria-label={intl.formatMessage({ id: "discordImportWizard.review.removeRelay", defaultMessage: "Remove {relay}" }, { relay: r })}
                   onClick={() => props.onRemoveRelay(r)}
                 >
@@ -722,7 +722,7 @@ function ReviewStep(props: {
                 type="button"
                 variant="outline"
                 size="icon"
-                className="size-9 shrink-0"
+                className="size-8 shrink-0"
                 aria-label={intl.formatMessage({ id: "discordImportWizard.review.addRelay", defaultMessage: "Add relay" })}
                 disabled={!props.newRelayValid}
                 onClick={props.onAddRelay}

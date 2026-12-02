@@ -347,7 +347,7 @@ export function MeshPage() {
                       aria-label={intl.formatMessage(common.send)}
                       disabled={!mesh.started || !draft.trim() || (view.type === "dm" && !selectedPeer)}
                       onClick={() => void onSend()}
-                      className="size-9 shrink-0"
+                      className="size-8 shrink-0"
                     >
                       <Send className="size-4" />
                     </Button>
@@ -416,7 +416,7 @@ function MeshSidebar({
       title={intl.formatMessage({ id: "meshPage.title", defaultMessage: "Mesh" })}
       addChannelDisabled
       footer={
-        <div className="px-3 pb-safe shrink-0 space-y-2">
+        <div className="pb-safe shrink-0 space-y-2">
           {available && (
             enabled ? (
               <Button
@@ -591,12 +591,12 @@ function ChatHeader({
   const membersShown = membersVisible || membersOpen;
 
   return (
-    <header className="relative h-12 mx-gutter mt-1 sidebar:mt-3 px-2 sidebar:px-3 flex items-center gap-2 shrink-0 clip-corner-lg bg-chrome">
+    <header className="relative h-12 mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-2 shrink-0 clip-panel bg-chrome">
       <Button
         variant="ghost"
         size="icon"
         aria-label={intl.formatMessage({ id: "meshPage.backToMesh", defaultMessage: "Back to mesh" })}
-        className="size-9 touch:size-11 shrink-0 sidebar:hidden"
+        className="size-8 touch:size-11 shrink-0 sidebar:hidden"
         onClick={onBack}
       >
         <ChevronLeft className="size-5" />
@@ -711,19 +711,19 @@ function MeshMemberPanel({
         "absolute inset-0 z-20 sidebar:static sidebar:z-auto",
         "sidebar:shrink-0 sidebar:w-0 sidebar:transition-[width] sidebar:duration-200 sidebar:ease-out [[data-pane-resizing]_&]:transition-none",
         open ? "" : "pointer-events-none sidebar:pointer-events-auto",
-        visible && "sidebar:w-[var(--member-list-w,16.5rem)]",
+        visible && "sidebar:w-[var(--member-list-w,16.75rem)]",
       )}
     >
       <div
         className={cn(
-          "relative h-full flex w-full sidebar:w-[var(--member-list-w,16.5rem)] transition-transform duration-200 ease-out",
+          "relative h-full flex w-full sidebar:w-[var(--member-list-w,16.75rem)] transition-transform duration-200 ease-out",
           open ? "transform-none" : "translate-x-full",
           visible ? "sidebar:transform-none" : "sidebar:translate-x-full",
         )}
       >
         <div aria-hidden className="absolute inset-0 -z-10 bg-background sidebar:hidden" />
         {visible && <PaneResizeHandle pane="member" />}
-        <aside className="flex flex-col h-full w-full sidebar:w-[var(--member-list-w,16.5rem)] mx-gutter mt-3 mb-2 clip-corner-lg bg-chrome overflow-hidden">
+        <aside className="flex flex-col h-full w-full sidebar:w-[var(--member-list-w,16.75rem)] mx-gutter mt-3 mb-2 clip-panel bg-chrome overflow-hidden">
           <div className="flex items-center justify-between px-4 h-12 shrink-0 sidebar:hidden">
             <span className="text-sm font-semibold">
               <FormattedMessage id="meshPage.nearby" defaultMessage="Nearby" />

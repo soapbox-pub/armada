@@ -1,7 +1,6 @@
 import { Check, ChevronRight, Copy, Info, Link as LinkIcon, Loader2, Share2, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { ArmadaCrest, ArmadaCrestKeyframes } from "@/components/brand/ArmadaCrest";
 import { ProfileSearchSelect } from "@/components/chat/ProfileSearchSelect";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -34,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import type { Community } from "@/concord/lib/types";
 import { nowSecs } from "@/lib/relayClock";
+import { DialogGlyph } from "@/components/ui/dialog-glyph";
 
 /**
  * Invite people (CORD-05): a direct gift-wrapped key handoff (community stays
@@ -85,7 +85,6 @@ export function InviteDialog({
               <InviteBody community={community} canCreateLink={canCreateLink} />
             </PortalContainerProvider>
           </div>
-          <ArmadaCrestKeyframes />
         </DrawerContent>
       </Drawer>
     );
@@ -97,7 +96,6 @@ export function InviteDialog({
         <PortalContainerProvider value={portalNode ?? undefined}>
           <InviteBody community={community} canCreateLink={canCreateLink} />
         </PortalContainerProvider>
-        <ArmadaCrestKeyframes />
       </ChromeDialogContent>
     </Dialog>
   );
@@ -285,7 +283,7 @@ function InviteBody({ community, canCreateLink }: { community: Community | undef
   return (
     <div className="flex flex-col items-center gap-6">
       <div className="flex flex-col items-center gap-3 text-center">
-        <ArmadaCrest size={72} />
+        <DialogGlyph><UserPlus /></DialogGlyph>
         <div className="space-y-1">
           <h2 className="chrome-dialog-title font-mono font-bold lowercase tracking-tight text-foreground">
             <FormattedMessage id="inviteDialog.heading" defaultMessage="invite people" />

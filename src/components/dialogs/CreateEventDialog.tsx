@@ -275,7 +275,7 @@ export function CreateEventDialog({ calendar, open, onOpenChange, editing }: Cre
           </button>
 
           {detailsOpen && (
-            <div className="space-y-4 border-l-2 border-border/60 pl-3">
+            <div className="space-y-4 border-l-2 border-chrome pl-3">
               <div className="space-y-1.5">
                 <Label
                   htmlFor={mode === "time" ? "event-end" : "event-end-date"}

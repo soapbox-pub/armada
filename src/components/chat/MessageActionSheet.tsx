@@ -188,7 +188,7 @@ export function MessageActionSheet({
                     <ChevronDown className={cn("ml-auto size-5 text-muted-foreground transition-transform", moderationOpen && "rotate-180")} />
                   </button>
                   {moderationOpen && (
-                    <div className="ml-8 border-l border-foreground/10 pl-1">
+                    <div className="ml-8 border-l border-chrome pl-1">
                       {moderation.map((action) => (
                         <SheetActionRow key={action.id} action={action} onDone={() => onOpenChange(false)} />
                       ))}

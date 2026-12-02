@@ -1,4 +1,4 @@
-import { Copy, Download, Expand, Share2 } from "lucide-react";
+import { ChevronsDown, ChevronsRight, Copy, Download, Expand, Share2 } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -63,6 +63,7 @@ import { parseSelfLink } from "@/lib/selfLink";
 import { stripTrackingParams } from "@/lib/trackingParams";
 import { WEBXDC_MIME, isWebxdcMime } from "@/lib/webxdcMime";
 import { cn } from "@/lib/utils";
+import { INLINE_MAX_TALL, INLINE_MAX_WIDE, longShape, type LongShape } from "@/lib/longImage";
 import { downloadUrl, savedDescription } from "@/lib/downloadFile";
 import { canShareFiles, shareFile } from "@/lib/share";
 import { bolt11AmountSats, formatSats } from "@/lib/zaps";
@@ -1266,7 +1267,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         return (
           <blockquote
             key={key}
-            className="my-0.5 border-l-[3px] border-border/80 pl-2.5 text-foreground/90"
+            className="my-0.5 border-l-[3px] border-chrome pl-2.5 text-foreground/90"
           >
             {renderTokens(token.tokens, `${key}-q`, false, true)}
           </blockquote>
@@ -1317,7 +1318,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
       }
       case "table": {
         const cellClass = (c: number) => cn(
-          "border border-border px-2 py-1 align-top",
+          "border border-chrome px-2 py-1 align-top",
           token.align[c] === "center" ? "text-center" : token.align[c] === "right" ? "text-right" : "text-left",
         );
         // whitespace-normal: pre-wrap would render markup line breaks between cells.
@@ -1349,7 +1350,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         );
       }
       case "rule":
-        return <hr key={key} className="my-2 border-border" />;
+        return <hr key={key} className="my-2 border-chrome" />;
       case "image-embed": {
         if (inQuote) return inlineLink(key, token.url);
         const held = heldReason(token.url) ?? (token.thumb ? heldReason(token.thumb) : undefined);
@@ -1707,15 +1708,14 @@ function CollapsibleContent({ children }: { children: ReactNode }) {
     <div className="relative">
       <div
         ref={measureRef}
-        className={cn("overflow-hidden", !expanded && "transition-[max-height] duration-200")}
+        // Cut-off content fades out the way a scrolled list does (`.scroll-fade`).
+        className={cn("overflow-hidden scroll-fade", !expanded && "transition-[max-height] duration-200")}
         style={{ maxHeight: expanded ? undefined : COLLAPSED_MAX_HEIGHT }}
+        data-fade-bottom={!expanded && overflowing ? "" : undefined}
         onLoad={measure}
       >
         {children}
       </div>
-      {!expanded && overflowing && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 h-10 bg-gradient-to-t from-background to-transparent" />
-      )}
       {overflowing && (
         <button
           type="button"
@@ -2034,7 +2034,7 @@ function ImageOrCharacterCard({ image, onOpen }: { image: ImageRef; onOpen: () =
       ref={boxRef}
       className={cn(
         "w-fit max-w-full",
-        card && "my-1.5 overflow-hidden clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.5]",
+        card && "my-1.5 overflow-hidden clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.5]",
       )}
     >
       <InlineImage
@@ -2118,6 +2118,8 @@ function InlineImage({
               "block rounded hover:opacity-90 transition-opacity [-webkit-user-drag:none]",
               // Fitted, not cropped: an unsized image's real shape is unknown.
               fitted ? "w-full h-full object-contain object-left" : "w-full h-full object-cover",
+              box.crop === "tall" && "object-top",
+              box.crop === "wide" && "object-left",
             )}
             loading="lazy"
             decoding="async"
@@ -2131,8 +2133,28 @@ function InlineImage({
             onError={onError}
           />
         )}
+        {box.crop && loaded && !covered && <CroppedEdge shape={box.crop} />}
       </div>
     </button>
+  );
+}
+
+/** Marks the cut edge of a cropped long image: a fade and a chevron toward the rest. */
+function CroppedEdge({ shape }: { shape: LongShape }) {
+  const tall = shape === "tall";
+  const Icon = tall ? ChevronsDown : ChevronsRight;
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute flex items-end justify-end p-1.5 from-black/60 to-transparent",
+        tall ? "inset-x-0 bottom-0 h-16 bg-gradient-to-t" : "inset-y-0 right-0 w-16 bg-gradient-to-l",
+      )}
+    >
+      <span className="flex size-6 items-center justify-center rounded-full bg-black/60 text-white">
+        <Icon className="size-4" />
+      </span>
+    </div>
   );
 }
 
@@ -2214,7 +2236,7 @@ function GridImage({
 }
 
 /** The fixed box for an image with no `dim` (and none remembered): 4:3 at max-w-xs. */
-const UNSIZED_IMAGE_BOX = { aspectRatio: "4 / 3", maxWidth: 320 };
+const UNSIZED_IMAGE_BOX: { aspectRatio: string; maxWidth: number; crop?: LongShape } = { aspectRatio: "4 / 3", maxWidth: 320 };
 
 /**
  * Fit a NIP-94 `dim` into the inline caps (max-w-sm × max-h-80) without
@@ -2223,14 +2245,18 @@ const UNSIZED_IMAGE_BOX = { aspectRatio: "4 / 3", maxWidth: 320 };
  */
 function fitImageBox(
   dim: string | undefined,
-): { aspectRatio: string; maxWidth: number } | undefined {
+): { aspectRatio: string; maxWidth: number; crop?: LongShape } | undefined {
   if (!dim) return undefined;
-  const [w, h] = dim.split("x").map(Number);
+  let [w, h] = dim.split("x").map(Number);
   if (!w || !h || Number.isNaN(w) || Number.isNaN(h)) return undefined;
+  // A very long image fitted whole is a sliver; show its start in a capped box instead.
+  const crop = longShape(w, h, INLINE_MAX_TALL, INLINE_MAX_WIDE) ?? undefined;
+  if (crop === "tall") h = w * INLINE_MAX_TALL;
+  else if (crop === "wide") w = h * INLINE_MAX_WIDE;
   const MAX_W = 384; // max-w-sm
   const MAX_H = 320; // max-h-80
   const scale = Math.min(1, MAX_W / w, MAX_H / h);
-  return { aspectRatio: `${w} / ${h}`, maxWidth: Math.round(w * scale) };
+  return { aspectRatio: `${w} / ${h}`, maxWidth: Math.round(w * scale), crop };
 }
 
 const NO_MENTION_TAGS: string[][] = [];

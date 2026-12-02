@@ -359,7 +359,7 @@ function CIJobLog({ job }: { job: CIRunJob }) {
         <>
           {error && <p className="mt-1 text-2xs text-destructive">{error}</p>}
           {body ? (
-            <pre className="mt-1 max-h-72 overflow-auto rounded-md border border-border bg-muted/40 p-2 text-2xs leading-relaxed">
+            <pre className="mt-1 max-h-72 overflow-auto rounded-md border border-chrome bg-muted/40 p-2 text-2xs leading-relaxed">
               <code className="font-mono whitespace-pre">{body}</code>
             </pre>
           ) : (
@@ -472,7 +472,7 @@ function CIGroupRow({ entries }: { entries: readonly Extract<GitChannelTimelineE
       label={open
         ? intl.formatMessage({ id: "gitTimeline.ci.hideRuns", defaultMessage: "Hide CI runs" })
         : intl.formatMessage({ id: "gitTimeline.ci.showRuns", defaultMessage: "Show CI runs" })}
-      detail={open ? <div className="mt-1 space-y-2 border-l border-border pl-2.5">{groups.map((group) => <CIWorkflowDetail key={group.name} group={group} />)}</div> : undefined}
+      detail={open ? <div className="mt-1 space-y-2 border-l border-chrome pl-2.5">{groups.map((group) => <CIWorkflowDetail key={group.name} group={group} />)}</div> : undefined}
     >
       {only
         ? <FormattedMessage
@@ -554,7 +554,7 @@ function TicketStatusControls({ ticket, status, onSet }: { ticket: GitTicket; st
           key={kind}
           variant="secondary"
           size="sm"
-          className="h-7 px-2.5 text-xs"
+          className="h-8 px-2.5 text-xs"
           disabled={busy}
           onClick={() => {
             setBusy(true);

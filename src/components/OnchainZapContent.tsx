@@ -530,7 +530,7 @@ function UnsupportedSignerQR({
             <QRCodeCanvas value={bip21} size={220} level="M" className="block" />
           </div>
         ) : (
-          <div className="size-[220px] rounded-xl border border-dashed flex items-center justify-center text-xs text-muted-foreground text-center px-4">
+          <div className="size-[220px] rounded-xl border border-dashed border-chrome flex items-center justify-center text-xs text-muted-foreground text-center px-4">
             {isSats || btcPrice ? (
               <FormattedMessage
                 id="onchainZapContent.chooseAmount"

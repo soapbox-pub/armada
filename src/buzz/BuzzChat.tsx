@@ -920,7 +920,7 @@ export function BuzzChat({
             <div className="h-12 clip-corner-lg bg-secondary/60" />
           </div>
         ) : (
-          <div className="border-t p-3 shrink-0 pb-safe">
+          <div className="border-t border-chrome p-3 shrink-0 pb-safe">
             <p className="text-xs text-muted-foreground text-center py-1">
               {user ? (
                 <FormattedMessage id="buzzChat.joinToSend" defaultMessage="Join this channel to send messages." />

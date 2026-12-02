@@ -1,4 +1,4 @@
-import { CheckCheck, ChevronDown, CircleAlert, FolderGit2, Hash, Headphones, IdCard, Inbox, Link as LinkIcon, Loader2, Lock, MessageSquareText, Plus, RefreshCw, Trash2, Volume2, X } from "lucide-react";
+import { CheckCheck, CircleAlert, FolderGit2, Hash, Headphones, IdCard, Inbox, Link as LinkIcon, Loader2, Lock, MessageSquareText, Plus, RefreshCw, Trash2, Volume2, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 
@@ -13,7 +13,7 @@ import { LoginArea } from "@/components/auth/LoginArea";
 import { VoiceParticipantList } from "@/components/VoicePresence";
 import { ChannelSidebarView } from "@/components/layout/ChannelSidebarView";
 import { Button } from "@/components/ui/button";
-import { CollapsibleContent, LazyCollapsible } from "@/components/ui/collapsible";
+import { SidebarHeaderMenu, SidebarMenuItem } from "@/components/layout/SidebarHeaderMenu";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -210,7 +210,7 @@ function MissingChannelRow({ relayUrl, groupId }: { relayUrl: string; groupId: s
       <Button
         variant="ghost"
         size="icon"
-        className="size-6 touch:size-11 shrink-0"
+        className="size-8 touch:size-11 shrink-0"
         disabled={isPending}
         onClick={() =>
           void remove().catch((e: unknown) =>
@@ -332,29 +332,20 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
     <ChannelSidebarView
       className={className}
       title={
-        <button
-          type="button"
-          className="group flex w-full items-center gap-1 min-w-0 text-left cursor-pointer rounded outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          onClick={() => setServerMenuOpen((v) => !v)}
-          aria-label={intl.formatMessage({ id: "channelSidebar.serverMenu", defaultMessage: "Server menu" })}
-          aria-expanded={serverMenuOpen}
-        >
+        <span className="flex min-w-0 items-center gap-1">
           {relayIcon && (
-            <img src={relayIcon} alt="" className="size-6 rounded object-cover shrink-0" />
+            <img src={relayIcon} alt="" className="size-6 clip-corner object-cover shrink-0" />
           )}
-          <span className="flex-1 truncate">{serverName}</span>
-          <ChevronDown
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-              serverMenuOpen && "rotate-180",
-            )}
-          />
-        </button>
+          <span className="truncate">{serverName}</span>
+        </span>
       }
+      titleMenu={{
+        open: serverMenuOpen,
+        onToggle: () => setServerMenuOpen((v) => !v),
+        label: intl.formatMessage({ id: "channelSidebar.serverMenu", defaultMessage: "Server menu" }),
+      }}
       titleExpansion={
-        <LazyCollapsible open={serverMenuOpen} onOpenChange={setServerMenuOpen}>
-          <CollapsibleContent className="overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up">
-            <div className="mx-3 mb-2 mt-1 p-1 space-y-0.5 clip-corner-lg bg-secondary">
+        <SidebarHeaderMenu open={serverMenuOpen} onOpenChange={setServerMenuOpen}>
               {([
                 {
                   show: !!user && hasUnread,
@@ -419,25 +410,19 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
               }>)
                 .filter((i) => i.show)
                 .map((i) => i.node ?? (
-                  <button
+                  <SidebarMenuItem
                     key={i.label}
-                    type="button"
-                    className={cn(
-                      "flex w-full items-center gap-3 px-3 py-2 text-sm text-left transition-colors clip-corner-lg hover:bg-foreground/10",
-                      i.destructive && "text-destructive",
-                    )}
+                    icon={i.icon}
+                    destructive={i.destructive}
                     onClick={() => {
                       i.onClick?.();
                       setServerMenuOpen(false);
                     }}
                   >
-                    {i.icon}
                     {i.label}
-                  </button>
+                  </SidebarMenuItem>
                 ))}
-            </div>
-          </CollapsibleContent>
-        </LazyCollapsible>
+        </SidebarHeaderMenu>
       }
       banner={
         relayBanner ? (
@@ -504,7 +489,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
           <>
             {buzzSections.forums.length > 0 && (
               <div className="space-y-0.5">
-                <div className="flex h-10 items-center px-2">
+                <div className="flex h-8 touch:h-11 items-center px-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <FormattedMessage id="channelSidebar.forums" defaultMessage="Forums" />
                   </span>
@@ -516,7 +501,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
             )}
             {buzzSections.dms.length > 0 && (
               <div className="space-y-0.5">
-                <div className="flex h-10 items-center gap-1.5 px-2">
+                <div className="flex h-8 touch:h-11 items-center gap-1.5 px-2">
                   <MessageSquareText className="size-3 text-muted-foreground" />
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     <FormattedMessage id="channelSidebar.directMessages" defaultMessage="Direct messages" />
@@ -529,7 +514,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
             )}
             {buzzSections.archived.length > 0 && (
               <div className="space-y-0.5">
-                <div className="flex h-10 items-center px-2">
+                <div className="flex h-8 touch:h-11 items-center px-2">
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/70">
                     <FormattedMessage id="channelSidebar.archived" defaultMessage="Archived" />
                   </span>
@@ -547,7 +532,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
           <div ref={callBarRef} className="empty:hidden shrink-0" />
 
           {/* Ends on the composer's line: the same --bottom-chrome-pad on mobile. */}
-          <div className="px-3 pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
+          <div className="pb-[var(--bottom-chrome-pad)] sidebar:pb-[var(--safe-area-pad-bottom-tight)] shrink-0">
             {user ? (
               <div className="sidebar:pb-2">
                 <LoginArea className="w-full flex" />
@@ -596,7 +581,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
           ))}
           {missingIds.length > 0 && (
             <div className="space-y-0.5 pt-2">
-              <div className="flex h-10 items-center px-2">
+              <div className="flex h-8 touch:h-11 items-center px-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground/70">
                   <FormattedMessage id="channelSidebar.notFound" defaultMessage="Not found on this server" />
                 </span>

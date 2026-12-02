@@ -75,6 +75,7 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import type { PollTally } from "@/lib/polls";
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
+import { EMBED_CARD, EMBED_CARD_HOVER } from "@/components/chat/embedCard";
 
 const NO_AUTHOR_TAGS: string[][] = [];
 
@@ -322,7 +323,7 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
   return (
     <div
       className={cn(
-        "group block max-w-md w-full clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--background)/0.4] [--fill-hover:var(--secondary)/0.4] overflow-hidden my-1.5",
+        "group block max-w-md w-full my-1.5", EMBED_CARD, EMBED_CARD_HOVER,
         className,
       )}
       onClick={(e) => e.stopPropagation()}
@@ -696,7 +697,7 @@ function DeckCardTile({ card, onClick }: { card: DeckCard; onClick?: () => void 
   if (failed) {
     return (
       <div
-        className="aspect-[5/7] clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--secondary)/0.6] [--fill-hover:var(--secondary)/0.6] flex items-center justify-center p-1 cursor-pointer"
+        className="aspect-[5/7] clip-hairline-lg [--fill:var(--secondary)/0.6] [--fill-hover:var(--secondary)/0.6] flex items-center justify-center p-1 cursor-pointer"
         onClick={onClick}
       >
         <span className="text-3xs text-center text-muted-foreground leading-tight line-clamp-3">{card.name}</span>
@@ -843,8 +844,8 @@ function EmbeddedMagicDeckCard({ event }: { event: NostrRumor }) {
       </div>
 
       {mainDeck.length > 0 && (
-        <div className="clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--background)/0.4] [--fill-hover:var(--background)/0.4] overflow-hidden" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center justify-between px-3 py-1.5 bg-secondary/30 border-b border-border/50">
+        <div className="clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.3] overflow-hidden" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center justify-between px-3 py-1.5 bg-secondary/30 border-b border-chrome">
             <span className="text-2xs font-medium text-muted-foreground">{visualView ? (
                 <FormattedMessage id="embeddedNote.deck.visualSpoiler" defaultMessage="Visual spoiler" />
               ) : (
@@ -893,7 +894,7 @@ function EmbeddedMagicDeckCard({ event }: { event: NostrRumor }) {
               ))}
               {sideboard.length > 0 && (
                 <>
-                  <div className="px-3 py-1.5 bg-secondary/40 border-y border-border/50">
+                  <div className="px-3 py-1.5 bg-secondary/40 border-y border-chrome">
                     <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
                       <FormattedMessage id="embeddedNote.deck.sideboard" defaultMessage="Sideboard" />
                     </span>
@@ -1170,7 +1171,7 @@ function EmbeddedRepositoryCard({ repository }: { repository: GitRepositoryAnnou
             onClick={copy}
             title={copyLabel}
             aria-label={copyLabel}
-            className="shrink-0 grid place-items-center size-7 touch:size-11 clip-corner-lg text-muted-foreground hover:text-primary hover:bg-secondary transition-colors"
+            className="shrink-0 grid place-items-center size-8 touch:size-11 clip-corner-lg text-muted-foreground hover:text-primary hover:bg-secondary transition-colors"
           >
             {copied ? <Check className="size-3.5 shrink-0" /> : <Copy className="size-3.5 shrink-0" />}
           </button>
@@ -1254,14 +1255,13 @@ function EmbedTruncatedBody({ children }: { children: ReactNode }) {
     <div className="min-w-0">
       <div
         ref={measureRef}
-        className={cn("relative min-w-0 overflow-hidden", !expanded && "transition-[max-height] duration-200")}
+        // Cut-off content fades out the way a scrolled list does (`.scroll-fade`).
+        className={cn("relative min-w-0 overflow-hidden scroll-fade", !expanded && "transition-[max-height] duration-200")}
         style={{ maxHeight: expanded ? undefined : EMBED_MAX_HEIGHT }}
+        data-fade-bottom={!expanded && overflowing ? "" : undefined}
         onLoad={measure}
       >
         {children}
-        {!expanded && overflowing && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-background to-transparent" />
-        )}
       </div>
       {overflowing && (
         <button
@@ -1383,7 +1383,7 @@ function CopyIdButton({ uri, className }: { uri: string; className?: string }) {
       title={copyLabel}
       aria-label={copyLabel}
       className={cn(
-        "shrink-0 grid place-items-center size-6 touch:size-8 -mr-1 -mb-0.5 clip-corner-lg",
+        "shrink-0 grid place-items-center size-8 touch:size-11 -mr-1 -mb-0.5 clip-corner-lg",
         "text-muted-foreground hover:text-primary hover:bg-secondary transition-colors",
         className,
       )}
@@ -1397,7 +1397,7 @@ function CopyIdButton({ uri, className }: { uri: string; className?: string }) {
 
 function EmbeddedNoteSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cn("max-w-md clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--background)/0.4] [--fill-hover:var(--background)/0.4] overflow-hidden my-1.5", className)}>
+    <div className={cn("max-w-md my-1.5", EMBED_CARD, className)}>
       <div className="px-3 py-2.5 space-y-2">
         <div className="flex items-center gap-2">
           <Skeleton className="size-5 rounded-full shrink-0" />
@@ -1455,7 +1455,7 @@ function EmbeddedNoteTombstone({ label, nip19Id, retrying, onRetry, className }:
             title={retryLabel}
             aria-label={retryLabel}
             className={cn(
-              "shrink-0 grid place-items-center size-6 touch:size-8 clip-corner-lg",
+              "shrink-0 grid place-items-center size-8 touch:size-11 clip-corner-lg",
               "text-muted-foreground hover:text-primary hover:bg-secondary transition-colors disabled:opacity-60",
             )}
           >

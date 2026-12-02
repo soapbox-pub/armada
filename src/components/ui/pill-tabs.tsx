@@ -20,6 +20,7 @@ export function PillTabs<T extends string>({
   iconClassName,
   labels = "responsive",
   fill = false,
+  bare = false,
 }: {
   tabs: readonly PillTab<T>[];
   value: T;
@@ -34,11 +35,17 @@ export function PillTabs<T extends string>({
   labels?: "responsive" | "always" | "icons";
   /** Every pill takes an equal share of a full-width strip, label always shown. */
   fill?: boolean;
+  /**
+   * No strip of its own, for a switch sitting in a page (a sort order): 32px pills,
+   * the active one in the quiet selected fill rows use rather than solid primary.
+   */
+  bare?: boolean;
 }) {
   return (
     <div
       className={cn(
-        "flex w-full items-center gap-1 p-1 clip-corner-lg bg-chrome",
+        "flex w-full items-center gap-1",
+        !bare && "p-1 clip-corner-lg bg-chrome",
         !fill && "overflow-x-auto sm:w-auto sm:shrink-0",
         className,
       )}
@@ -56,13 +63,14 @@ export function PillTabs<T extends string>({
             aria-pressed={isActive}
             aria-label={t.label}
             className={cn(
-              "flex items-center justify-center overflow-hidden py-1.5 text-sm clip-corner-lg touch:py-2.5",
+              "flex items-center justify-center overflow-hidden text-sm clip-corner-lg",
+              bare ? "h-8 touch:h-11" : "py-1.5 touch:py-2.5",
               fill ? "min-w-0 flex-1 px-3" : "px-2 sm:flex-none sm:px-3",
               // Fixed labels: nothing resizes, so only the colors change.
               fixed ? "transition-colors" : "transition-all duration-200 ease-out motion-reduce:transition-none",
               !fill && fixed && "flex-none px-3",
               isActive
-                ? cn("bg-primary font-medium text-primary-foreground", !fixed && (iconsOnPhone ? "flex-none" : "flex-1 sm:flex-none"))
+                ? cn(bare ? "bg-accent/50 font-medium text-foreground" : "bg-primary font-medium text-primary-foreground", !fixed && (iconsOnPhone || bare ? "flex-none" : "flex-1 sm:flex-none"))
                 : cn("text-muted-foreground hover:bg-foreground/5 hover:text-foreground", !fill && "flex-none"),
             )}
           >

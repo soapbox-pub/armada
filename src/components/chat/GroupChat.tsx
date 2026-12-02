@@ -683,7 +683,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
         ) : membershipPending ? (
           <ComposerSkeleton />
         ) : (
-          <div className="border-t p-3 shrink-0 pb-safe">
+          <div className="border-t border-chrome p-3 shrink-0 pb-safe">
             {user ? (
               <p className="text-xs text-muted-foreground text-center py-1">
                 <FormattedMessage id="groupChat.joinToSend" defaultMessage="Join this channel to send messages." />
@@ -698,7 +698,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
                       <Button
                         size="sm"
                         onClick={() => setJoinDialogOpen(true)}
-                        className="clip-corner-lg h-7 touch:h-10 px-4"
+                        className="clip-corner-lg h-8 touch:h-11 px-4"
                       >
                         {chunks}
                       </Button>

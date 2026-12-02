@@ -15,6 +15,7 @@ import { relativeTime } from "@/lib/formatTime";
 import { toast } from "@/hooks/useToast";
 import { common, defineMessage, defineMessages, FormattedMessage, t, useIntl, type MessageDescriptor } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { LIST_CARD } from "@/components/ui/list-card";
 
 import {
   activityByDay,
@@ -61,7 +62,7 @@ function PersonAvatar({ pubkey, size = "size-7", frame }: { pubkey: string; size
             metadata={author.data?.metadata}
             imeta={author.data?.imeta?.picture}
             name={name}
-            className={cn(size, "border border-border/60")}
+            className={cn(size, "border border-chrome")}
             fallbackClassName="text-3xs"
             frame={frame}
           />
@@ -81,12 +82,12 @@ function PeopleStack({ pubkeys }: { pubkeys: string[] }) {
   return (
     <div className="flex items-center -space-x-1.5">
       {visible.map((pk, i) => (
-        <span key={pk} className="relative inline-flex ring-2 ring-card rounded-full" style={{ zIndex: visible.length - i }}>
+        <span key={pk} className="relative inline-flex ring-2 ring-chrome rounded-full" style={{ zIndex: visible.length - i }}>
           <PersonAvatar pubkey={pk} size="size-6" frame={false} />
         </span>
       ))}
       {remaining > 0 && (
-        <span className="relative z-0 flex h-6 min-w-6 items-center justify-center rounded-full bg-muted px-1 text-3xs font-semibold text-muted-foreground ring-2 ring-card">
+        <span className="relative z-0 flex h-6 min-w-6 items-center justify-center rounded-full bg-muted px-1 text-3xs font-semibold text-muted-foreground ring-2 ring-chrome">
           +{remaining}
         </span>
       )}
@@ -200,7 +201,7 @@ function ContributionGraph({ data }: { data: Record<string, number> }) {
           week.map((day) => {
             const key = graphDayKey(day);
             if (key > todayKey) {
-              return <span aria-hidden key={key} className="aspect-square rounded-[22%] border border-border/40" />;
+              return <span aria-hidden key={key} className="aspect-square rounded-[22%] border border-chrome" />;
             }
             const count = data[key] ?? 0;
             const dateLabel = day.toLocaleDateString(intl.locale, { month: "short", day: "numeric" });
@@ -283,7 +284,7 @@ function WorkItemRow({ item, repoName, onOpen, onLabelClick }: { item: ProjectWo
     <Comp
       {...(onOpen ? { type: "button" as const, onClick: onOpen } : {})}
       className={cn(
-        "flex min-w-0 items-center justify-between gap-3 p-3 transition-colors hover:bg-foreground/[0.03]",
+        "flex min-w-0 items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-foreground/[0.03]",
         onOpen && "w-full text-left",
       )}
     >
@@ -330,7 +331,7 @@ function WorkItemRow({ item, repoName, onOpen, onLabelClick }: { item: ProjectWo
                 key={label}
                 onClick={onLabelClick ? (e) => { e.stopPropagation(); onLabelClick(label); } : undefined}
                 className={cn(
-                  "rounded-full border border-border/60 px-1.5 py-px text-3xs",
+                  "rounded-full border border-chrome px-1.5 py-px text-3xs",
                   onLabelClick && "cursor-pointer transition-colors hover:border-primary/50 hover:text-foreground",
                 )}
               >
@@ -356,7 +357,7 @@ function WorkItemRow({ item, repoName, onOpen, onLabelClick }: { item: ProjectWo
 
 function RepoIcon() {
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-muted/40">
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-chrome bg-muted/40">
       <FolderGit2 className="size-[1.125rem] text-muted-foreground" />
     </span>
   );
@@ -370,7 +371,7 @@ function CloneButton({ url }: { url: string }) {
         <Button
           variant="ghost"
           size="icon"
-          className="size-7 touch:size-11 text-muted-foreground hover:text-foreground"
+          className="size-8 touch:size-11 text-muted-foreground hover:text-foreground"
           aria-label={intl.formatMessage({ id: "projectsView.copyCloneUrl", defaultMessage: "Copy clone URL" })}
           onClick={() =>
             writeClipboardText(url).then(
@@ -505,7 +506,7 @@ function RepoCard({ repo, summary, people, selected, onOpen }: {
           {web && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-7 touch:size-11 text-muted-foreground hover:text-foreground" asChild>
+                <Button variant="ghost" size="icon" className="size-8 touch:size-11 text-muted-foreground hover:text-foreground" asChild>
                   <a href={web} target="_blank" rel="noopener noreferrer" aria-label={intl.formatMessage(VIEW_ON_WEB)}>
                     <ExternalLink className="size-3.5" />
                   </a>
@@ -553,7 +554,7 @@ function RepoRow({ repo, summary, people, selected, onOpen }: {
   return (
     <div
       className={cn(
-        "relative flex min-w-0 items-start gap-2.5 px-3 py-2.5 transition-colors",
+        "relative flex min-w-0 items-start gap-2.5 px-4 py-2.5 transition-colors",
         onOpen && "hover:bg-foreground/[0.03]",
         selected && "bg-primary/[0.06]",
       )}
@@ -585,7 +586,7 @@ function RepoRow({ repo, summary, people, selected, onOpen }: {
       </div>
       <div className="relative z-10 flex shrink-0 items-center">
         {web && (
-          <Button variant="ghost" size="icon" className="size-7 touch:size-11 text-muted-foreground hover:text-foreground" asChild>
+          <Button variant="ghost" size="icon" className="size-8 touch:size-11 text-muted-foreground hover:text-foreground" asChild>
             <a href={web} target="_blank" rel="noopener noreferrer" aria-label={intl.formatMessage(VIEW_ON_WEB)}>
               <ExternalLink className="size-3.5" />
             </a>
@@ -606,7 +607,7 @@ const TABS: Array<{ label: MessageDescriptor; value: Filter }> = [
 
 function Tabs({ filter, onChange }: { filter: Filter; onChange: (f: Filter) => void }) {
   return (
-    <div className="flex h-[3.25rem] items-stretch gap-1 overflow-x-auto border-b border-border/60 scrollbar-none [&::-webkit-scrollbar]:hidden">
+    <div className="flex h-[3.25rem] items-stretch gap-1 overflow-x-auto border-b border-chrome scrollbar-none [&::-webkit-scrollbar]:hidden">
       {TABS.map((tab) => {
         const active = filter === tab.value;
         return (
@@ -708,7 +709,7 @@ function Overview({
             <FormattedMessage id="projectsView.recentActivity" defaultMessage="Recent activity" />
           </h3>
           {feed.length > 0 ? (
-            <div className="clip-corner-lg bg-card divide-y divide-border/60">
+            <div className={LIST_CARD}>
               {feed.map((item) => (
                 <WorkItemRow
                   key={item.id}
@@ -781,7 +782,7 @@ function FilteredOutNotice({ onShowAll }: { onShowAll: () => void }) {
 
 function FilterChip({ label, clearLabel, onClear }: { label: string; clearLabel: string; onClear: () => void }) {
   return (
-    <Button variant="secondary" size="sm" className="h-7 max-w-48 gap-1 px-2 text-xs" aria-label={clearLabel} onClick={onClear}>
+    <Button variant="secondary" size="sm" className="h-8 max-w-48 gap-1 px-2 text-xs" aria-label={clearLabel} onClick={onClear}>
       <span className="truncate">{label}</span>
       <X className="size-3 shrink-0" />
     </Button>
@@ -967,7 +968,7 @@ export function ProjectsView({
                     key={value}
                     variant={statusFilter === value ? "secondary" : "ghost"}
                     size="sm"
-                    className="h-7 px-2 text-xs capitalize"
+                    className="h-8 px-2 text-xs capitalize"
                     aria-pressed={statusFilter === value}
                     onClick={() => setStatusFilter(value)}
                   >
@@ -992,7 +993,7 @@ export function ProjectsView({
                 <Button
                   variant={viewMode === "grid" ? "secondary" : "ghost"}
                   size="icon"
-                  className="size-7 touch:size-11"
+                  className="size-8 touch:size-11"
                   aria-label={intl.formatMessage({ id: "projectsView.gridLayout", defaultMessage: "Grid layout" })}
                   aria-pressed={viewMode === "grid"}
                   onClick={() => setViewMode("grid")}
@@ -1002,7 +1003,7 @@ export function ProjectsView({
                 <Button
                   variant={viewMode === "list" ? "secondary" : "ghost"}
                   size="icon"
-                  className="size-7 touch:size-11"
+                  className="size-8 touch:size-11"
                   aria-label={intl.formatMessage({ id: "projectsView.listLayout", defaultMessage: "List layout" })}
                   aria-pressed={viewMode === "list"}
                   onClick={() => setViewMode("list")}
@@ -1046,7 +1047,7 @@ export function ProjectsView({
               ))}
             </div>
           ) : (
-            <div className="clip-corner-lg bg-card divide-y divide-border/60">
+            <div className={LIST_CARD}>
               {visibleRepos.map((repo) => (
                 <RepoRow
                   key={repo.coord}
@@ -1061,7 +1062,7 @@ export function ProjectsView({
           )
         ) : filter === "prs" ? (
           filteredPrs.length > 0 ? (
-            <div className="clip-corner-lg bg-card divide-y divide-border/60">
+            <div className={LIST_CARD}>
               {filteredPrs.map((item) => (
                 <WorkItemRow
                   key={item.id}
@@ -1082,7 +1083,7 @@ export function ProjectsView({
             />
           )
         ) : filteredIssues.length > 0 ? (
-          <div className="clip-corner-lg bg-card divide-y divide-border/60">
+          <div className={LIST_CARD}>
             {filteredIssues.map((item) => (
               <WorkItemRow
                 key={item.id}

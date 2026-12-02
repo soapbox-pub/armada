@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 import type { ChatMsg } from "@/components/chat/transport";
 import type { ReactNode } from "react";
+import { LIST_CARD } from "@/components/ui/list-card";
 
 /** Pages the sentinel auto-loads before handing over to its button. */
 const MAX_AUTO_PAGES = 8;
@@ -44,7 +45,7 @@ function ParticipantStack({ pubkeys }: { pubkeys: readonly string[] }) {
   return (
     <span className="hidden sm:flex -space-x-1.5" aria-hidden>
       {shown.map((pk) => (
-        <UserAvatar key={pk} pubkey={pk} className="size-5 ring-2 ring-card" fallbackClassName="text-xs" frame={false} />
+        <UserAvatar key={pk} pubkey={pk} className="size-5 ring-2 ring-chrome" fallbackClassName="text-xs" frame={false} />
       ))}
     </span>
   );
@@ -78,13 +79,14 @@ const ForumPostRow = memo(function ForumPostRow({
   const load = useCallback(() => revealMessageMedia(rootId), [rootId]);
   const menuLabel = intl.formatMessage({ id: "forumFeed.postActions", defaultMessage: "Post actions" });
   return (
-    <div className={cn("group/post relative", isNew && "bg-primary/5")}>
+    // "New" is the dot and the bold title; the row keeps the card's fill.
+    <div className="group/post relative">
       <button
         type="button"
         onClick={() => onOpen(post)}
         data-event-id={post.root.id}
         className={cn(
-          "flex w-full flex-col p-3 text-left transition-colors hover:bg-foreground/5 focus:outline-none focus-visible:bg-foreground/5",
+          "flex w-full flex-col px-4 py-3 text-left transition-colors hover:bg-foreground/5 focus:outline-none focus-visible:bg-foreground/5",
           heldImage && "pb-1.5",
         )}
       >
@@ -114,16 +116,19 @@ const ForumPostRow = memo(function ForumPostRow({
           </span>
           {/* Room for the actions button, which sits over the row rather than in it. */}
           <span className="flex shrink-0 items-center gap-2 pr-8 touch:pr-10">
+            {/* Nothing for a post without comments: a "0" is noise on every new post. */}
             {hasComments && <ParticipantStack pubkeys={post.participants} />}
-            <span
-              className={cn(
-                "flex items-center gap-1 text-xs tabular-nums",
-                isNew ? "font-medium text-primary" : "text-muted-foreground",
-              )}
-            >
-              <MessagesSquare className="size-3.5" />
-              {post.replyCount}
-            </span>
+            {hasComments && (
+              <span
+                className={cn(
+                  "flex items-center gap-1 text-xs tabular-nums",
+                  isNew ? "font-medium text-primary" : "text-muted-foreground",
+                )}
+              >
+                <MessagesSquare className="size-4" />
+                {post.replyCount}
+              </span>
+            )}
           </span>
         </span>
         {images.length > 0 && !heldImage && <ForumGallery images={images} />}
@@ -135,7 +140,7 @@ const ForumPostRow = memo(function ForumPostRow({
             size="icon"
             aria-label={menuLabel}
             title={menuLabel}
-            className="absolute right-2 top-3.5 size-7 touch:top-2.5 touch:size-10 text-muted-foreground hover:text-foreground opacity-0 group-hover/post:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 touch:opacity-100"
+            className="absolute right-2 top-3 size-8 touch:top-1.5 touch:size-11 text-muted-foreground hover:text-foreground opacity-0 group-hover/post:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 touch:opacity-100"
           >
             <MoreHorizontal className="size-4" />
           </Button>
@@ -289,7 +294,7 @@ function PostGroup({
           {eyebrow}
         </div>
       )}
-      <div className="clip-corner-lg bg-card divide-y divide-border/60">{children}</div>
+      <div className={LIST_CARD}>{children}</div>
     </div>
   );
 }
@@ -377,11 +382,12 @@ export function ForumFeed({
       {banner}
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-stable">
-        <div className="mx-auto w-full max-w-2xl px-3 py-4 sm:px-4">
-          <div className="mt-0.5 mb-[18px] flex flex-wrap items-center gap-2">
-            <PillTabs tabs={sortTabs} value={sort} onChange={onSortChange} className="w-auto" />
+        {/* The timeline's padding: cards meet the composer's edges, starting on the content line. */}
+        <div className="w-full pl-3 pr-0 touch:pr-3 pt-3 pb-4">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <PillTabs tabs={sortTabs} value={sort} onChange={onSortChange} className="w-auto" bare />
             {onNewPost && (
-              <Button size="sm" className="ml-auto clip-corner-lg h-9 gap-1.5 touch:h-11" onClick={onNewPost}>
+              <Button size="sm" className="ml-auto clip-corner-lg h-8 gap-1.5 touch:h-11" onClick={onNewPost}>
                 <Plus className="size-4" />
                 <FormattedMessage id="forumFeed.newPost" defaultMessage="New post" />
               </Button>
@@ -389,7 +395,7 @@ export function ForumFeed({
           </div>
 
           {isLoading ? (
-            <div className="clip-corner-lg bg-card divide-y divide-border/60">
+            <div className={LIST_CARD}>
               {[0, 1, 2, 3].map((i) => (
                 <div key={i} className="flex items-center gap-3 p-3">
                   <Skeleton className="size-8 rounded-full" />

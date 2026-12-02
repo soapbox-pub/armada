@@ -14,7 +14,7 @@ export const ChatHeader = forwardRef<HTMLElement, { className?: string; children
       <header
         ref={ref}
         className={cn(
-          "relative h-12 touch:h-[3.25rem] max-sidebar:h-auto max-sidebar:py-1 mx-gutter mt-1 sidebar:mt-3 px-2 sidebar:px-3 flex items-center gap-1.5 shrink-0 clip-corner-lg bg-chrome",
+          "relative h-12 touch:h-[3.25rem] max-sidebar:h-auto max-sidebar:py-1 mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-1.5 shrink-0 clip-panel bg-chrome",
           className,
         )}
       >
@@ -24,14 +24,14 @@ export const ChatHeader = forwardRef<HTMLElement, { className?: string; children
   },
 );
 
-export function ChatHeaderBack({ onClick }: { onClick: () => void }) {
+export function ChatHeaderBack({ onClick, label }: { onClick: () => void; label?: string }) {
   const intl = useIntl();
   return (
     <Button
       variant="ghost"
       size="icon"
-      aria-label={intl.formatMessage({ id: "chatHeader.back", defaultMessage: "Back to channels" })}
-      className="size-9 touch:size-11 shrink-0 sidebar:hidden"
+      aria-label={label ?? intl.formatMessage({ id: "chatHeader.back", defaultMessage: "Back to channels" })}
+      className="size-8 touch:size-11 shrink-0 sidebar:hidden"
       onClick={onClick}
     >
       <ChevronLeft className="size-5" />
@@ -41,9 +41,9 @@ export function ChatHeaderBack({ onClick }: { onClick: () => void }) {
 
 /** The mobile title's community/server mark: its image, or the name's initial. */
 export function ChatHeaderAvatar({ src, name }: { src: string | null | undefined; name: string | undefined }) {
-  if (src) return <img src={src} alt="" className="size-8 rounded object-cover shrink-0" />;
+  if (src) return <img src={src} alt="" className="size-8 clip-corner-lg object-cover shrink-0" />;
   return (
-    <div className="size-8 rounded shrink-0 bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold uppercase">
+    <div className="size-8 clip-corner-lg shrink-0 bg-muted text-muted-foreground flex items-center justify-center text-sm font-semibold uppercase">
       {name?.trim()?.[0] ?? "#"}
     </div>
   );
@@ -62,6 +62,7 @@ export function ChatHeaderTitle({
   onContextClick,
   contextLabel,
   indicator,
+  form = false,
   className,
 }: {
   /** Rendered at both sizes, so it takes the size class. */
@@ -75,6 +76,11 @@ export function ChatHeaderTitle({
   contextLabel?: string;
   /** A badge pinned to the glyph/avatar corner, positioned by the class given. */
   indicator?: (className: string) => ReactNode;
+  /**
+   * A page of cards (Manage community): on desktop the title drops the glyph and sits
+   * on the cards' 16px text inset, as docked Settings' does.
+   */
+  form?: boolean;
   className?: string;
 }) {
   const mobile = (
@@ -94,10 +100,13 @@ export function ChatHeaderTitle({
   );
   return (
     <>
-      <div className={cn("relative hidden sidebar:flex items-center gap-1.5 min-w-0", className)}>
-        {indicator?.("absolute -bottom-0.5 left-2 z-10")}
-        {glyph("size-5 text-muted-foreground shrink-0")}
-        <div className="min-w-0">
+      {/* The glyph's 40px slot and 12px gap are a message row's avatar and gap, so the title
+          starts on the timeline's text column. */}
+      <div className={cn("relative hidden sidebar:flex items-center gap-3 min-w-0", className)}>
+        {/* Pinned to the glyph's corner, so it goes with the glyph. */}
+        {!form && indicator?.("absolute -bottom-0.5 left-[1.125rem] z-10")}
+        {!form && <span className="flex w-10 shrink-0 justify-center">{glyph("size-5 text-muted-foreground shrink-0")}</span>}
+        <div className={cn("min-w-0", form && "pl-2")}>
           <h1 className="font-semibold truncate leading-tight">{title}</h1>
           {topic && <p className="text-xs text-muted-foreground truncate">{topic}</p>}
         </div>
@@ -124,7 +133,7 @@ export function ChatHeaderTitle({
 
 /** The right-aligned action group. */
 export function ChatHeaderActions({ children }: { children: ReactNode }) {
-  return <div className="ml-auto flex items-center gap-0.5">{children}</div>;
+  return <div className="ml-auto flex items-center gap-2 touch:gap-1">{children}</div>;
 }
 
 /** An icon action with a tooltip; `pressed` makes it a toggle. */
@@ -210,7 +219,8 @@ export function ChatHeaderViewItems({
   onSearch?: () => void;
   onMembers: () => void;
   membersVisible: boolean;
-  onToggleMembers: () => void;
+  /** Omit where the docked list never shows (Manage community). */
+  onToggleMembers?: () => void;
 }) {
   return (
     <>
@@ -224,14 +234,16 @@ export function ChatHeaderViewItems({
         <Users className="size-4" />
         <FormattedMessage id="chatHeader.members" defaultMessage="Members" />
       </DropdownMenuItem>
-      <DropdownMenuItem className="hidden sidebar:flex" onClick={onToggleMembers}>
-        <Users className="size-4" />
-        {membersVisible ? (
-          <FormattedMessage id="chatHeader.hideMembers" defaultMessage="Hide members" />
-        ) : (
-          <FormattedMessage id="chatHeader.showMembers" defaultMessage="Show members" />
-        )}
-      </DropdownMenuItem>
+      {onToggleMembers && (
+        <DropdownMenuItem className="hidden sidebar:flex" onClick={onToggleMembers}>
+          <Users className="size-4" />
+          {membersVisible ? (
+            <FormattedMessage id="chatHeader.hideMembers" defaultMessage="Hide members" />
+          ) : (
+            <FormattedMessage id="chatHeader.showMembers" defaultMessage="Show members" />
+          )}
+        </DropdownMenuItem>
+      )}
     </>
   );
 }

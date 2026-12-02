@@ -30,6 +30,7 @@ import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { toast } from "@/hooks/useToast";
 import { writeClipboardText } from "@/lib/clipboard";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
+import { LIST_CARD } from "@/components/ui/list-card";
 
 /**
  * Invite-link admin panel (CORD-05): Public/Private status (registry, vsk 8),
@@ -244,7 +245,7 @@ export function InvitesView({ community }: { community: Community }) {
           </p>
         )}
         {myLinks.length > 0 && (
-          <ul className="bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t">
+          <ul className={LIST_CARD}>
             {myLinks.map((e) => {
               // Undefined while loading or unfetchable: treat as up to date.
               const servedEpoch = linkEpochs?.[e.token];
@@ -411,7 +412,7 @@ export function InvitesView({ community }: { community: Community }) {
             <FormattedMessage id="invitesView.noLiveLinks" defaultMessage="No live invite links." />
           </p>
         ) : (
-          <ul className="bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t">
+          <ul className={LIST_CARD}>
             {registry.map((r) => (
               <RegistryRow
                 key={r.creator}
@@ -650,7 +651,7 @@ function DiscoverListingsSection({
               defaultMessage="Public posts of this community's invite links. Anyone browsing Discover can use them to join."
             />
           </p>
-          <ul className="bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t">
+          <ul className={LIST_CARD}>
             {rows.map(({ key, copies, newest }) => {
               const mine = !!user && newest.source.pubkey === user.pubkey;
               const myUrl = myLinkSigners.has(newest.linkSigner) ? myUrlFor(newest.linkSigner) : undefined;

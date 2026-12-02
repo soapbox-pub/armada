@@ -1,6 +1,7 @@
 import { Bell, BellOff, ChevronDown } from "lucide-react";
 import { useState } from "react";
 
+import { SidebarMenuItem } from "@/components/layout/SidebarHeaderMenu";
 import {
   ContextMenuItem,
   ContextMenuLabel,
@@ -88,7 +89,6 @@ export function MuteDropdownItems({ until, onMute, onUnmute }: MuteControlProps)
   );
 }
 
-const PANEL_ROW = "flex w-full items-center gap-3 px-3 py-2 text-sm text-left transition-colors clip-corner-lg hover:bg-foreground/10";
 
 /**
  * For a header panel of plain buttons: "Unmute …" while muted, else "Mute …",
@@ -107,39 +107,34 @@ export function MutePanelItems({
   const [choosing, setChoosing] = useState(false);
   if (until !== undefined) {
     return (
-      <button
-        type="button"
-        className={PANEL_ROW}
+      <SidebarMenuItem
+        icon={<Bell className="size-4 shrink-0" />}
         onClick={() => {
           onUnmute();
           onDone();
         }}
       >
-        <Bell className="size-4 shrink-0" />
         <span className="flex min-w-0 flex-col">
           {unmuteLabel}
           <span className="text-xs text-muted-foreground">{status(until)}</span>
         </span>
-      </button>
+      </SidebarMenuItem>
     );
   }
   return (
     <>
-      <button
-        type="button"
-        className={PANEL_ROW}
+      <SidebarMenuItem
+        icon={<BellOff className="size-4 shrink-0" />}
         aria-expanded={choosing}
         onClick={() => setChoosing((v) => !v)}
       >
-        <BellOff className="size-4 shrink-0" />
         <span className="flex-1">{muteLabel}</span>
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", choosing && "rotate-180")} />
-      </button>
+      </SidebarMenuItem>
       {choosing && MUTE_DURATIONS.map((d) => (
-        <button
+        <SidebarMenuItem
           key={d.secs ?? "forever"}
-          type="button"
-          className={cn(PANEL_ROW, "pl-10")}
+          className="pl-8"
           onClick={() => {
             onMute(muteUntilFor(d.secs));
             setChoosing(false);
@@ -147,7 +142,7 @@ export function MutePanelItems({
           }}
         >
           {intl.formatMessage(d.label)}
-        </button>
+        </SidebarMenuItem>
       ))}
     </>
   );

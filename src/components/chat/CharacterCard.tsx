@@ -112,7 +112,7 @@ function CardList({ list, keyPrefix, depth }: { list: MdList; keyPrefix: string;
 
 function CardTable({ table, keyPrefix }: { table: MdTable; keyPrefix: string }) {
   const cellClass = (c: number) => cn(
-    "border border-border px-2 py-1 align-top",
+    "border border-chrome px-2 py-1 align-top",
     table.align[c] === "center" ? "text-center" : table.align[c] === "right" ? "text-right" : "text-left",
   );
   return (
@@ -151,7 +151,7 @@ function CardBlocks({ blocks, keyPrefix }: { blocks: MdBlock[]; keyPrefix: strin
         return <CodeBlock key={key} code={block.code.replace(/\n$/, "")} lang={block.lang} />;
       case "quote":
         return (
-          <div key={key} className="border-l-2 border-border pl-2.5 text-muted-foreground">
+          <div key={key} className="border-l-2 border-chrome pl-2.5 text-muted-foreground">
             <CardBlocks blocks={block.blocks} keyPrefix={`${key}-`} />
           </div>
         );
@@ -164,7 +164,7 @@ function CardBlocks({ blocks, keyPrefix }: { blocks: MdBlock[]; keyPrefix: strin
       case "table":
         return <CardTable key={key} table={block} keyPrefix={key} />;
       case "rule":
-        return <hr key={key} className="my-2 border-border" />;
+        return <hr key={key} className="my-2 border-chrome" />;
       case "text": {
         const text = block.text.replace(/^\n+|\n+$/g, "");
         if (!text) return null;
@@ -178,7 +178,7 @@ function CardBlocks({ blocks, keyPrefix }: { blocks: MdBlock[]; keyPrefix: strin
 function CardProse({ text, name }: { text: string; name: string }) {
   const chats = visibleText(text, name).split(START_RE).map((chat) => chat.trim()).filter(Boolean);
   return chats.map((chat, i) => (
-    <div key={i} className={cn("space-y-1.5", i > 0 && "mt-2 border-t border-border/60 pt-2")}>
+    <div key={i} className={cn("space-y-1.5", i > 0 && "mt-2 border-t border-chrome pt-2")}>
       <CardBlocks blocks={splitMarkdownBlocks(chat)} keyPrefix={`${i}-`} />
     </div>
   ));
@@ -205,7 +205,7 @@ function CopyFieldButton({ text, label }: { text: string; label: string }) {
           () => toast({ title: t({ id: "characterCard.copyFailed", defaultMessage: "Couldn't copy" }), variant: "destructive" }),
         );
       }}
-      className="grid size-6 shrink-0 place-items-center clip-corner text-muted-foreground transition-colors hover:bg-secondary hover:text-primary touch:size-9"
+      className="grid size-8 shrink-0 place-items-center clip-corner text-muted-foreground transition-colors hover:bg-secondary hover:text-primary touch:size-11"
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
     </button>

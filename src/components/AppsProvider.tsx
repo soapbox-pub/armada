@@ -107,7 +107,7 @@ function RunningApp({
             <Button
               variant="ghost"
               size="icon"
-              className="size-6 touch:size-10 text-muted-foreground"
+              className="size-8 touch:size-11 text-muted-foreground"
               aria-label={
                 stageOpen
                   ? intl.formatMessage({ id: "appsProvider.minimize", defaultMessage: "Minimize app" })
@@ -120,7 +120,7 @@ function RunningApp({
             <Button
               variant="ghost"
               size="icon"
-              className="size-6 touch:size-10 text-muted-foreground"
+              className="size-8 touch:size-11 text-muted-foreground"
               aria-label={intl.formatMessage({ id: "appsProvider.close", defaultMessage: "Close app" })}
               onClick={onClose}
             >

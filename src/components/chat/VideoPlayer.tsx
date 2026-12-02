@@ -681,7 +681,7 @@ function VideoDownloadButton({ src, nameHint, mime }: { src: string; nameHint: s
       title={intl.formatMessage({ id: "videoPlayer.download", defaultMessage: "Download" })}
       disabled={busy}
       onClick={handleDownload}
-      className="size-9 touch:size-11 clip-corner-lg bg-black/60 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/80 transition-colors disabled:opacity-60 disabled:cursor-wait"
+      className="size-8 touch:size-11 clip-corner-lg bg-black/60 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/80 transition-colors disabled:opacity-60 disabled:cursor-wait"
     >
       {busy ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />}
     </button>

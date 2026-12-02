@@ -302,7 +302,7 @@ export function Watchalong({ sync }: { sync: AppSync }) {
               className="h-full flex-1 min-w-0 px-1 text-sm"
             />
           </div>
-          <Button size="sm" className="h-9 touch:h-11 clip-corner-lg" onClick={addToQueue} disabled={!urlInput.trim()}>
+          <Button size="sm" className="h-8 touch:h-11 clip-corner-lg" onClick={addToQueue} disabled={!urlInput.trim()}>
             <Plus className="size-4" />
             <FormattedMessage {...common.add} />
           </Button>
@@ -617,13 +617,13 @@ function QueueRow({
         </div>
       </button>
       <div className="flex shrink-0 items-center opacity-0 group-hover/row:opacity-100 touch:opacity-100 focus-within:opacity-100 transition-opacity">
-        <Button variant="ghost" size="icon" className="size-6 touch:size-11 clip-corner-lg text-muted-foreground" aria-label={intl.formatMessage({ id: "watchalong.moveUp", defaultMessage: "Move up" })} disabled={!canUp} onClick={onUp}>
+        <Button variant="ghost" size="icon" className="size-8 touch:size-11 clip-corner-lg text-muted-foreground" aria-label={intl.formatMessage({ id: "watchalong.moveUp", defaultMessage: "Move up" })} disabled={!canUp} onClick={onUp}>
           <ArrowUp className="size-3.5" />
         </Button>
-        <Button variant="ghost" size="icon" className="size-6 touch:size-11 clip-corner-lg text-muted-foreground" aria-label={intl.formatMessage({ id: "watchalong.moveDown", defaultMessage: "Move down" })} disabled={!canDown} onClick={onDown}>
+        <Button variant="ghost" size="icon" className="size-8 touch:size-11 clip-corner-lg text-muted-foreground" aria-label={intl.formatMessage({ id: "watchalong.moveDown", defaultMessage: "Move down" })} disabled={!canDown} onClick={onDown}>
           <ArrowDown className="size-3.5" />
         </Button>
-        <Button variant="ghost" size="icon" className="size-6 touch:size-11 clip-corner-lg text-muted-foreground hover:text-destructive" aria-label={intl.formatMessage({ id: "watchalong.removeFromQueue", defaultMessage: "Remove from queue" })} onClick={onRemove}>
+        <Button variant="ghost" size="icon" className="size-8 touch:size-11 clip-corner-lg text-muted-foreground hover:text-destructive" aria-label={intl.formatMessage({ id: "watchalong.removeFromQueue", defaultMessage: "Remove from queue" })} onClick={onRemove}>
           <Trash2 className="size-3.5" />
         </Button>
       </div>

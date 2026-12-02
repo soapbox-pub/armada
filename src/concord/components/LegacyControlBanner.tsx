@@ -55,7 +55,7 @@ export function LegacyControlBanner({ communityIdHex, onUpgrade }: { communityId
         type="button"
         onClick={dismiss}
         aria-label={intl.formatMessage({ id: "legacyControlBanner.dismiss", defaultMessage: "Dismiss" })}
-        className="flex shrink-0 items-center justify-center size-7 touch:size-11 transition-colors hover:bg-warning/10 clip-corner-lg"
+        className="flex shrink-0 items-center justify-center size-8 touch:size-11 transition-colors hover:bg-warning/10 clip-corner-lg"
       >
         <X className="size-3.5" />
       </button>

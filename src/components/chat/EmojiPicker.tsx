@@ -264,7 +264,7 @@ export function EmojiPicker({ onSelect, customEmojis, onBrowsePacks, packsLinkIn
 function BrowsePacksFooter({ hasCustom, onBrowse }: { hasCustom: boolean; onBrowse: () => void }) {
   const navigate = useStableNavigate();
   return (
-    <div className="flex shrink-0 items-center gap-2 border-t border-foreground/10 px-3 py-1.5">
+    <div className="flex shrink-0 items-center gap-2 border-t border-chrome px-3 py-1.5">
       <div className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         {hasCustom ? (
           <FormattedMessage id="emojiPicker.findMorePacks" defaultMessage="Find more emoji packs" />
@@ -275,7 +275,7 @@ function BrowsePacksFooter({ hasCustom, onBrowse }: { hasCustom: boolean; onBrow
       <Button
         size="sm"
         variant="secondary"
-        className="h-7 touch:h-11 shrink-0 clip-corner-lg px-2 text-xs"
+        className="h-8 touch:h-11 shrink-0 clip-corner-lg px-2 text-xs"
         onClick={() => {
           onBrowse();
           navigate("/discover?tab=emojis");

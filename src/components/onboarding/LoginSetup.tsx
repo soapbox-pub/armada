@@ -1,6 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { BatteryCharging, Bell, Lock, Waypoints } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { BravePushHelpButton } from "@/components/BravePushNotice";
 import { WizardShell, WizardStepBody } from "@/components/onboarding/WizardShell";
@@ -26,6 +26,7 @@ import {
 import { enableForegroundNotifications } from "@/hooks/useForegroundNotificationSettings";
 import { bravePushServiceOff, isBrave } from "@/lib/bravePush";
 import { hasNativeNotificationService } from "@/lib/platform";
+import { DialogGlyph } from "@/components/ui/dialog-glyph";
 import {
   registerConsentPromptOpener,
   resolveConsentPrompt,
@@ -253,9 +254,9 @@ function RelayStep({
     return (
       <WizardStepBody
         glyph={
-          <StepGlyph>
+          <DialogGlyph>
             <Waypoints className="size-9" />
-          </StepGlyph>
+          </DialogGlyph>
         }
         title={intl.formatMessage({ id: "loginSetup.signOut.title", defaultMessage: "sign out?" })}
         description={
@@ -280,9 +281,9 @@ function RelayStep({
   return (
     <WizardStepBody
       glyph={
-        <StepGlyph>
+        <DialogGlyph>
           <Waypoints className="size-9" />
-        </StepGlyph>
+        </DialogGlyph>
       }
       title={intl.formatMessage({ id: "loginSetup.restore.title", defaultMessage: "restore your setup" })}
       description={
@@ -302,13 +303,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
     && (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName));
 }
 
-function StepGlyph({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex size-20 items-center justify-center clip-corner-lg bg-primary/15 text-primary">
-      {children}
-    </div>
-  );
-}
 
 function NotificationsStep({ onDone }: { onDone: (granted: boolean) => void }) {
   const intl = useIntl();
@@ -328,9 +322,9 @@ function NotificationsStep({ onDone }: { onDone: (granted: boolean) => void }) {
   return (
     <WizardStepBody
       glyph={
-        <StepGlyph>
+        <DialogGlyph>
           <Bell className="size-9" />
-        </StepGlyph>
+        </DialogGlyph>
       }
       title={intl.formatMessage({ id: "loginSetup.notifications.title", defaultMessage: "stay in the loop" })}
       description={
@@ -398,9 +392,9 @@ function WebPushStep({ onDone }: { onDone: () => void }) {
     return (
       <WizardStepBody
         glyph={
-          <StepGlyph>
+          <DialogGlyph>
             <Bell className="size-9" />
-          </StepGlyph>
+          </DialogGlyph>
         }
         title={intl.formatMessage({ id: "loginSetup.notifications.title", defaultMessage: "stay in the loop" })}
         description={
@@ -436,9 +430,9 @@ function WebPushStep({ onDone }: { onDone: () => void }) {
   return (
     <WizardStepBody
       glyph={
-        <StepGlyph>
+        <DialogGlyph>
           <Bell className="size-9" />
-        </StepGlyph>
+        </DialogGlyph>
       }
       title={intl.formatMessage({ id: "loginSetup.notifications.title", defaultMessage: "stay in the loop" })}
       description={foreground
@@ -503,9 +497,9 @@ function BatteryStep({ onDone }: { onDone: () => void }) {
   return (
     <WizardStepBody
       glyph={
-        <StepGlyph>
+        <DialogGlyph>
           <BatteryCharging className="size-9" />
-        </StepGlyph>
+        </DialogGlyph>
       }
       title={intl.formatMessage({ id: "loginSetup.battery.title", defaultMessage: "keep it connected" })}
       description={
@@ -547,9 +541,9 @@ function DecryptStep({ onDone }: { onDone: () => void }) {
   return (
     <WizardStepBody
       glyph={
-        <StepGlyph>
+        <DialogGlyph>
           <Lock className="size-9" />
-        </StepGlyph>
+        </DialogGlyph>
       }
       title={intl.formatMessage({ id: "loginSetup.decrypt.title", defaultMessage: "decrypt your messages" })}
       description={

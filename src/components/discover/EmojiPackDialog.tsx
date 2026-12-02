@@ -578,7 +578,7 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
               type="button"
               variant="ghost"
               size="sm"
-              className="ml-auto h-7 touch:h-9 gap-1.5 text-xs text-muted-foreground"
+              className="ml-auto h-8 touch:h-11 gap-1.5 text-xs text-muted-foreground"
               onClick={() => fileInput.current?.click()}
               disabled={busy}
             >
@@ -668,7 +668,7 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
                       }
                     }}
                     className={cn(
-                      "-mr-1 flex h-9 w-5 touch:w-7 shrink-0 touch-none items-center justify-center rounded text-muted-foreground/50 outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                      "-mr-1 flex h-8 w-5 touch:w-7 shrink-0 touch-none items-center justify-center rounded text-muted-foreground/50 outline-none focus-visible:ring-1 focus-visible:ring-ring",
                       sortable ? "cursor-grab hover:text-foreground" : "cursor-default opacity-40",
                     )}
                   >
@@ -703,7 +703,7 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="size-8 touch:size-10 shrink-0 text-muted-foreground hover:text-destructive"
+                    className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
                     onClick={() => removeEntry(e.id)}
                     disabled={busy}
                     aria-label={intl.formatMessage(

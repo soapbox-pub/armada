@@ -67,7 +67,7 @@ export function ZapSuccessScreen({
         </div>
       </div>
 
-      <div className="mx-auto flex items-center gap-3 rounded-full border border-border/70 bg-muted/40 pl-2 pr-4 py-2 max-w-full">
+      <div className="mx-auto flex items-center gap-3 rounded-full border border-chrome bg-muted/40 pl-2 pr-4 py-2 max-w-full">
         <UserAvatar
           pubkey={recipientPubkey}
           metadata={metadata}

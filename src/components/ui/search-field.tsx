@@ -60,7 +60,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
           variant="ghost"
           size="icon"
           aria-label={intl.formatMessage({ id: "searchField.clear", defaultMessage: "Clear search" })}
-          className="size-7 touch:size-9 shrink-0 text-muted-foreground"
+          className="size-8 touch:size-11 shrink-0 text-muted-foreground"
           onClick={() => onChange("")}
         >
           <X className="size-4" />

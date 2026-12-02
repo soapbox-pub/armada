@@ -304,7 +304,7 @@ export function SearchFiltersPopover({
           size="icon"
           aria-label={intl.formatMessage({ id: "search.filters", defaultMessage: "Search filters" })}
           className={cn(
-            "relative size-8 touch:size-10 shrink-0 text-muted-foreground",
+            "relative size-8 touch:size-11 shrink-0 text-muted-foreground",
             count > 0 && "text-foreground",
           )}
         >
@@ -398,7 +398,7 @@ export function SearchTokenSuggest({
     if (!input) return;
     const sync = () => {
       setCaret(input.selectionStart ?? input.value.length);
-      setRect(input.getBoundingClientRect());
+      setRect(placedRect(input));
     };
     const onInput = () => {
       setDismissed(false);
@@ -409,13 +409,22 @@ export function SearchTokenSuggest({
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) sync();
     };
     const onBlur = () => setCaret(null);
+    // The bar slides in from the right as it opens: no box (so no menu) until it
+    // has settled, then measured where it came to rest.
+    const onSettle = () => {
+      if (document.activeElement === input) setRect(placedRect(input));
+    };
     if (document.activeElement === input) sync();
+    window.addEventListener("transitionend", onSettle);
+    window.addEventListener("resize", onSettle);
     input.addEventListener("input", onInput);
     input.addEventListener("focus", sync);
     input.addEventListener("click", sync);
     input.addEventListener("keyup", onKeyUp);
     input.addEventListener("blur", onBlur);
     return () => {
+      window.removeEventListener("transitionend", onSettle);
+      window.removeEventListener("resize", onSettle);
       input.removeEventListener("input", onInput);
       input.removeEventListener("focus", sync);
       input.removeEventListener("click", sync);
@@ -853,4 +862,13 @@ export function SearchResultsView({
       )}
     </div>
   );
+}
+
+/** The input's box, or null while an ancestor is still mid-transform (the bar sliding in). */
+function placedRect(input: HTMLElement): DOMRect | null {
+  for (let el: HTMLElement | null = input.parentElement, i = 0; el && i < 6; el = el.parentElement, i++) {
+    const transform = getComputedStyle(el).transform;
+    if (transform && transform !== "none") return null;
+  }
+  return input.getBoundingClientRect();
 }

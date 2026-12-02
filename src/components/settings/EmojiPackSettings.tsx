@@ -193,7 +193,7 @@ function PackRow({
         {picture ? (
           <FallbackImage
             src={picture}
-            className="size-8 shrink-0 rounded-md object-cover border border-border/60"
+            className="size-8 shrink-0 rounded-md object-cover border border-chrome"
             fallback={packIconPlaceholder}
           />
         ) : (
@@ -227,7 +227,7 @@ function PackRow({
           <Button
             variant="ghost"
             size="icon"
-            className="size-9 touch:size-11 shrink-0 text-muted-foreground hover:text-foreground"
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-foreground"
             onClick={() => pack.event && onEdit(pack.event)}
             disabled={!pack.event}
             aria-label={intl.formatMessage({ id: "emojiPackSettings.edit", defaultMessage: "Edit {name}" }, { name })}
@@ -239,7 +239,7 @@ function PackRow({
           <Button
             variant="ghost"
             size="icon"
-            className="size-9 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
             onClick={onRemove}
             disabled={isPending}
             aria-label={onEdit

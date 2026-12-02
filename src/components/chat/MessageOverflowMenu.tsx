@@ -25,9 +25,9 @@ export function MessageOverflowMenu({ actions }: { actions: MessageActionItem[] 
               size="icon"
               aria-label={intl.formatMessage({ id: "messageOverflowMenu.moreActions", defaultMessage: "More actions" })}
               {...pointerOpened.triggerProps}
-              className="size-9 md:size-7 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
+              className="size-8 md:size-8 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
             >
-              <MoreHorizontal className="size-[18px] md:size-3.5" />
+              <MoreHorizontal className="size-4 touch:size-5" />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>

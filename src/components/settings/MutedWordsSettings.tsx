@@ -46,7 +46,7 @@ export function MutedWordsSettings() {
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage({ id: "mutedWordsSettings.unmute", defaultMessage: "Unmute {word}" }, { word })}
-              className="size-7 text-muted-foreground hover:text-destructive shrink-0 touch:size-11"
+              className="size-8 text-muted-foreground hover:text-destructive shrink-0 touch:size-11"
               onClick={() => handleRemove(word)}
             >
               <X className="size-4" />

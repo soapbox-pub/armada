@@ -32,6 +32,7 @@ import { nip29GroupPath, parseGroupAddress, parseGroupNaddr } from "@/lib/nip29"
 import { bridgePortalUrl, normalizeRelayUrl, relayToHttpUrl, relayToRouteParam } from "@/lib/platform";
 
 import { cn } from "@/lib/utils";
+import { LabelledRule } from "@/components/ui/labelled-rule";
 
 interface AddDialogProps {
   open: boolean;
@@ -98,13 +99,9 @@ function ImportFromDiscordSection({ onOpen }: { onOpen: () => void }) {
 
   return (
     <div className="w-full max-w-sm space-y-2">
-      <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-border" />
-        <span className="text-2xs uppercase tracking-wider text-muted-foreground">
-          <FormattedMessage id="addDialog.or" defaultMessage="or" />
-        </span>
-        <span className="h-px flex-1 bg-border" />
-      </div>
+      <LabelledRule>
+        <FormattedMessage id="addDialog.or" defaultMessage="or" />
+      </LabelledRule>
       <ImportFromDiscordButton onOpen={onOpen} />
     </div>
   );

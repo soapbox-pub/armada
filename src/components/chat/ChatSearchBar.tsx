@@ -21,6 +21,7 @@ export function ChatSearchBar({
   label,
   filters,
   suggestions,
+  className,
 }: {
   open: boolean;
   value: string;
@@ -32,6 +33,7 @@ export function ChatSearchBar({
   filters?: ReactNode;
   /** A caret-driven dropdown bound to the input (Concord's typed filter tokens). */
   suggestions?: (input: RefObject<HTMLInputElement | null>) => ReactNode;
+  className?: string;
 }) {
   const intl = useIntl();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -50,9 +52,11 @@ export function ChatSearchBar({
     <div
       className={cn(
         "absolute inset-y-0 right-0 left-10 sidebar:left-0 z-10 flex items-center gap-1.5 px-2 sidebar:px-3",
-        "bg-chrome clip-corner-lg overflow-hidden",
+        // Covers the top bar, so it takes the bar's container shape.
+        "bg-chrome clip-panel touch:[--pad:0.25rem] overflow-hidden",
         "transition-transform duration-300 ease-in-out",
         open ? "transform-none pointer-events-auto" : "translate-x-full pointer-events-none",
+        className,
       )}
     >
       <Search className="size-4 text-muted-foreground shrink-0" />
@@ -78,7 +82,7 @@ export function ChatSearchBar({
         variant="ghost"
         size="icon"
         aria-label={intl.formatMessage({ id: "chatSearchBar.close", defaultMessage: "Close search" })}
-        className="size-8 touch:size-10 shrink-0 text-muted-foreground"
+        className="size-8 touch:size-11 shrink-0 text-muted-foreground"
         onClick={onClose}
       >
         <X className="size-4" />

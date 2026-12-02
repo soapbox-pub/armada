@@ -94,7 +94,7 @@ function BravePushHelpDialog({ open, onOpenChange, aboveWizard }: {
               <Button
                 size="icon"
                 variant="ghost"
-                className="size-7 touch:size-11"
+                className="size-8 touch:size-11"
                 onClick={copy}
                 aria-label={intl.formatMessage({ id: "bravePush.copyAddress", defaultMessage: "Copy address" })}
               >

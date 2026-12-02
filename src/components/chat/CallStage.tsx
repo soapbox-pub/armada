@@ -1720,7 +1720,7 @@ function CallHero({
   const backdrop = backdropPubkey && (
     <>
       <HeroBackdrop pubkey={backdropPubkey} />
-      <div className="absolute inset-0 bg-chrome-deep/60" />
+      <div className="absolute inset-0 bg-[hsl(var(--chrome-deep)/0.6)]" />
     </>
   );
 

@@ -332,7 +332,7 @@ function ToolbarButton({
           aria-label={label}
           onClick={onClick}
           className={cn(
-            "flex size-7 items-center justify-center text-muted-foreground transition-colors hover:bg-secondary",
+            "flex size-8 items-center justify-center text-muted-foreground transition-colors hover:bg-secondary",
             destructive ? "hover:text-destructive" : "hover:text-foreground",
           )}
         >

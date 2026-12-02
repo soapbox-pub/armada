@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { FormattedMessage } from "@/i18n";
 
 import type { ZapEntry, ZapRail, ZapTally } from "@/lib/zaps";
+import { REACTION_CHIP } from "@/components/chat/reactionChip";
 
 function RailIcon({ rail }: { rail: ZapRail }) {
   if (rail === "onchain") {
@@ -71,10 +72,10 @@ export function ZapPill({
         <button
           type="button"
           className={cn(
-            "flex items-center gap-1.5 rounded-full border px-2.5 py-1 touch:px-3.5 touch:py-2.5 text-sm leading-none transition-colors",
+            REACTION_CHIP,
             tally.mine
-              ? "border-amber-500 bg-amber-500/20 text-amber-500"
-              : "border-amber-500/40 bg-amber-500/10 text-amber-500 hover:border-amber-500/70 hover:bg-amber-500/20",
+              ? "bg-amber-500/25 text-amber-500 hover:bg-amber-500/30"
+              : "bg-amber-500/10 text-amber-500 hover:bg-amber-500/20",
           )}
         >
           {/* 20px box matching the reaction pill's glyph so pills line up. */}
@@ -90,7 +91,7 @@ export function ZapPill({
         sideOffset={8}
         className="w-64 p-0 overflow-hidden"
       >
-        <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+        <div className="flex items-center gap-2 border-b border-chrome px-3 py-2">
           <Zap className="size-4 text-amber-500 fill-current" />
           <span className="text-xs text-muted-foreground">
             <FormattedMessage
@@ -106,11 +107,11 @@ export function ZapPill({
           ))}
         </div>
         {canZap && (
-          <div className="border-t border-border/60 p-1.5">
+          <div className="border-t border-chrome p-1.5">
             <Button
               size="sm"
               variant="default"
-              className="w-full h-7 rounded-lg text-xs"
+              className="w-full h-8 text-xs"
               onClick={() => {
                 setOpen(false);
                 onZap();

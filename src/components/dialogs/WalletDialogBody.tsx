@@ -102,7 +102,7 @@ export function WalletDialogBody({ open, onOpenChange }: WalletDialogProps) {
                 <FormattedMessage id="walletDialog.transactions" defaultMessage="Transactions" />
                 <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
               </summary>
-              <div className="w-full divide-y mt-2">
+              <div className="w-full divide-y divide-chrome mt-2">
                 {transactions.slice(0, 10).map((tx) => (
                   <TxRow key={tx.txid} tx={tx} btcPrice={btcPrice} />
                 ))}

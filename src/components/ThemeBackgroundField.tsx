@@ -111,7 +111,7 @@ export function ThemeBackgroundField({
             <Button
               variant="ghost"
               size="icon"
-              className="size-9 touch:size-11 text-muted-foreground hover:text-destructive"
+              className="size-8 touch:size-11 text-muted-foreground hover:text-destructive"
               aria-label={intl.formatMessage({ id: "themeBackgroundField.remove", defaultMessage: "Remove background" })}
               onClick={() => onChange(undefined)}
             >

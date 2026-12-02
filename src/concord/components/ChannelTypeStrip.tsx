@@ -33,7 +33,7 @@ export function ChannelTypeStrip({ value, onChange, disabled, className }: {
             disabled={disabled}
             onClick={() => onChange(option.view)}
             className={cn(
-              "flex h-9 flex-1 items-center justify-center gap-1.5 clip-corner-lg text-sm font-medium transition-colors disabled:opacity-50 touch:h-11",
+              "flex h-8 flex-1 items-center justify-center gap-1.5 clip-corner-lg text-sm font-medium transition-colors disabled:opacity-50 touch:h-11",
               selected ? "bg-primary/20 text-primary" : "text-muted-foreground hover:text-foreground",
             )}
           >

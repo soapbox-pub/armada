@@ -1,4 +1,5 @@
 import { Bell, Bluetooth, CheckCheck, Compass, Folder, FolderMinus, FolderOpen, Headphones, Lock, LogOut, MailPlus, MessageSquare, PanelLeftDashed, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
 import { nip19 } from "nostr-tools";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1307,7 +1308,7 @@ function RailFolder({
   return (
     <div
       className={cn(
-        "flex flex-col items-center gap-4 sidebar:gap-5 shrink-0 rounded-2xl bg-secondary/40 px-1.5 py-1.5 transition-colors",
+        "flex flex-col items-center gap-3 shrink-0 clip-panel [--pad:0.375rem] bg-secondary/40 p-1.5 transition-colors",
         // Frozen slot geometry must not change mid-gesture.
         dragging && "opacity-40",
       )}
@@ -1675,24 +1676,8 @@ function ServerRailInner({
   const draggable = items.length > 1;
   const reachZone = !useSideBySideLayout();
 
-  // The Settings footer divider only shows when content is scrolled off below.
-  const [contentBelow, setContentBelow] = useState(false);
-  useEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    const measure = () =>
-      setContentBelow(nav.scrollHeight - nav.scrollTop - nav.clientHeight > 1);
-    measure();
-    nav.addEventListener("scroll", measure, { passive: true });
-    if (typeof ResizeObserver === "undefined") return () => nav.removeEventListener("scroll", measure);
-    const ro = new ResizeObserver(measure);
-    ro.observe(nav);
-    for (const child of Array.from(nav.children)) ro.observe(child);
-    return () => {
-      nav.removeEventListener("scroll", measure);
-      ro.disconnect();
-    };
-  }, [renderNodes, user, mesh.available, pendingInvites, recentDms.length]);
+  const fadeRef = useScrollFade<HTMLElement>();
+  const navRefs = useMergedRefs<HTMLElement>(railDrag.attachContainer, fadeRef);
 
   const draggedItem =
     dragSource?.kind === "item" ? (liveByKey.get(dragSource.key) ?? null) : null;
@@ -1787,12 +1772,12 @@ function ServerRailInner({
     <div
       ref={railRef}
       className={cn(
-        "flex flex-col items-center w-[60px] touch:w-[72px] sidebar:w-[72px] shrink-0 overflow-hidden bg-chrome-deep select-none",
+        "flex flex-col items-center w-[60px] touch:w-[72px] sidebar:w-[72px] shrink-0 overflow-hidden select-none",
         className,
       )}
     >
       <nav
-        ref={railDrag.attachContainer}
+        ref={navRefs}
         aria-label={intl.formatMessage({ id: "serverRail.servers", defaultMessage: "Servers" })}
         data-rail-scroller=""
         // Suppress native HTML5 drag, which hijacks the custom reorder gesture.
@@ -1804,10 +1789,10 @@ function ServerRailInner({
         className={cn(
           // `overflow-x-clip` is required: `overflow-y-auto` alone computes overflow-x
           // to `auto`, giving a horizontal scrollbar in the narrow rail.
-          "flex flex-col items-center gap-4 sidebar:gap-5 w-full flex-1 min-h-0",
-          "overflow-y-auto overflow-x-clip [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "flex flex-col items-center gap-3 w-full flex-1 min-h-0",
+          "overflow-y-auto overflow-x-clip scrollbar-hidden",
           "pt-[calc(0.75rem+var(--safe-area-inset-top,env(safe-area-inset-top,0px)))]",
-          "relative pb-2",
+          "relative pb-2 scroll-fade",
           "touch:touch-none",
           reordering && "overflow-hidden",
         )}
@@ -2155,7 +2140,6 @@ function ServerRailInner({
       <div
         className={cn(
           "flex flex-col items-center shrink-0 w-full pt-3",
-          contentBelow && "border-t border-chrome-divider",
           "pb-[var(--bottom-chrome-pad)] sidebar:pb-[calc(var(--safe-area-pad-bottom-tight,0.25rem)+0.5rem)]",
         )}
       >

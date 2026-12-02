@@ -899,7 +899,7 @@ function IncomingCallOverlay({
             <Button
               size="icon"
               aria-label={intl.formatMessage({ id: "dmCallProvider.declineCall", defaultMessage: "Decline call" })}
-              className="size-14 rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="size-14 rounded-full [clip-path:none] bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={onDecline}
             >
               <PhoneOff className="size-6" />
@@ -912,7 +912,7 @@ function IncomingCallOverlay({
             <Button
               size="icon"
               aria-label={intl.formatMessage({ id: "dmCallProvider.acceptCall", defaultMessage: "Accept call" })}
-              className="size-14 rounded-full bg-success text-success-foreground hover:bg-success/90"
+              className="size-14 rounded-full [clip-path:none] bg-success text-success-foreground hover:bg-success/90"
               onClick={onAccept}
             >
               <Phone className="size-6" />

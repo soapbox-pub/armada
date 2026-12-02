@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { nip19 } from "nostr-tools";
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 import { AttachSheet, type AttachAction } from "@/components/chat/AttachSheet";
 import { AttachmentTray, MAX_ALT_CHARS, type TrayItem } from "@/components/chat/AttachmentTray";
@@ -402,7 +402,7 @@ const msg = defineMessages({
   file: { id: "chatComposer.file", defaultMessage: "File" },
 });
 
-const plusButtonClass = "p-2 shrink-0 clip-corner-lg transition-colors flex items-center justify-center size-9 touch:size-11";
+const plusButtonClass = "p-2 shrink-0 clip-corner-lg transition-colors flex items-center justify-center size-8 touch:size-11";
 const preventCloseAutoFocus = (e: Event) => e.preventDefault();
 
 // The toolbar is memoized apart from the composer, which re-renders per keystroke:
@@ -435,7 +435,7 @@ const DesktopPlusMenu = memo(function DesktopPlusMenu({
             ? "text-primary bg-primary/10"
             : "text-muted-foreground hover:text-foreground hover:bg-secondary")}
         >
-          <Plus absoluteStrokeWidth className={cn("size-5 touch:size-6 transition-transform", open && "rotate-45")} />
+          <Plus absoluteStrokeWidth className={cn("size-4 touch:size-5 transition-transform", open && "rotate-45")} />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -486,11 +486,11 @@ const PickerToggleButton = memo(function PickerToggleButton({
           onClick={onClick}
           aria-label={label}
           className={cn(
-            "p-2 shrink-0 clip-corner-lg transition-colors flex items-center justify-center size-9 touch:size-11",
+            "p-2 shrink-0 clip-corner-lg transition-colors flex items-center justify-center size-8 touch:size-11",
             active ? "text-primary bg-primary/10" : "text-muted-foreground hover:text-foreground hover:bg-secondary",
           )}
         >
-          <Icon className="size-5" />
+          <Icon className="size-4 touch:size-5" />
         </button>
       </TooltipTrigger>
       {tooltip && <TooltipContent>{tooltip}</TooltipContent>}
@@ -2363,9 +2363,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
             /* A document wraps: the textarea takes the first line, controls fall onto a toolbar row. */
             <div
               className={cn(
-                // Touch: the 44px controls with an even 4px inset.
-                "clip-corner-lg bg-secondary/60 px-1.5 py-1.5 touch:p-1",
-                isDocument ? "flex flex-wrap items-center gap-0.5 touch:gap-1.5" : "flex items-end gap-0.5 touch:gap-1.5",
+                // 32px controls with an even 8px inset (touch: 44px, 4px); corners grown to match.
+                "clip-panel touch:[--pad:0.25rem] bg-secondary/60 p-2 touch:p-1",
+                isDocument ? "flex flex-wrap items-center gap-2 touch:gap-1.5" : "flex items-end gap-2 touch:gap-1.5",
               )}
             >
               {/* Pointer: a double-click on "+" skips the menu and opens the file picker. */}
@@ -2380,7 +2380,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                       ? "text-primary bg-primary/10"
                       : "text-muted-foreground hover:text-foreground hover:bg-secondary")}
                   >
-                    <Plus absoluteStrokeWidth className={cn("size-5 touch:size-6 transition-transform", plusOpen && "rotate-45")} />
+                    <Plus absoluteStrokeWidth className={cn("size-4 touch:size-5 transition-transform", plusOpen && "rotate-45")} />
                   </button>
                   <AttachSheet
                     open={plusOpen}
@@ -2409,7 +2409,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                     aria-hidden
                     dir="auto"
                     className={cn(
-                      "pointer-events-none select-none absolute inset-x-0 top-0 truncate px-1.5 touch:pl-0.5 touch:pr-2 pt-[7px] pb-[9px] touch:pt-[13px] touch:pb-[11px] text-muted-foreground",
+                      "pointer-events-none select-none absolute inset-x-0 top-0 truncate px-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] text-muted-foreground",
                       isDocument ? "text-chat leading-relaxed" : "text-base md:text-sm leading-5",
                     )}
                   >
@@ -2427,7 +2427,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                   aria-label={placeholderText}
                   rows={isDocument ? 5 : 1}
                   className={cn(
-                    "block w-full resize-none bg-transparent border-0 outline-none px-1.5 touch:pl-0.5 touch:pr-2 pt-[7px] pb-[9px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
+                    "block w-full resize-none bg-transparent border-0 outline-none px-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
                     isDocument
                       ? "text-chat leading-relaxed"
                       : "text-base md:text-sm leading-5 max-h-40",
@@ -2465,7 +2465,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                 />
               </div>
 
-              <div ref={pickerToggleGroupRef} className="flex shrink-0 items-center gap-0.5 touch:gap-1.5">
+              <div ref={pickerToggleGroupRef} className="flex shrink-0 items-center gap-2 touch:gap-1.5">
                 <PickerToggleButton
                   label={intl.formatMessage({ id: "chatComposer.emojiStickers", defaultMessage: "Emoji / Stickers" })}
                   tooltip={!pickerOpen || pickerTab === "gif" ? intl.formatMessage(msg.emoji) : null}
@@ -2505,7 +2505,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                       variant="ghost"
                       size="sm"
                       onClick={onCancel}
-                      className="ml-auto h-9 px-3 text-muted-foreground hover:text-foreground touch:h-11"
+                      className="ml-auto h-8 px-3 text-muted-foreground hover:text-foreground touch:h-11"
                     >
                       <FormattedMessage {...common.cancel} />
                     </Button>
@@ -2516,7 +2516,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={mode === "poll" ? handlePollSubmit : handleSend}
                     disabled={isUploading || (mode === "poll" ? !isPollValid || isSending : !hasContent)}
-                    className={cn("clip-corner-lg h-9 px-4 font-semibold touch:h-11", !onCancel && "ml-auto")}
+                    className={cn("h-8 px-4 font-semibold touch:h-11", !onCancel && "ml-auto")}
                   >
                     {isUploading || (mode === "poll" && isSending) ? <Loader2 className="size-4 animate-spin" /> : null}
                     {mode === "poll" ? intl.formatMessage(msg.publishPoll) : (submitLabel ?? intl.formatMessage({ id: "chatComposer.post", defaultMessage: "Post" }))}
@@ -2529,9 +2529,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                       type="button"
                       onClick={handleStartRecording}
                       aria-label={intl.formatMessage(msg.voiceMessage)}
-                      className="p-2 shrink-0 clip-corner-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors flex items-center justify-center size-9 touch:size-11"
+                      className="p-2 shrink-0 clip-corner-lg text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors flex items-center justify-center size-8 touch:size-11"
                     >
-                      <Mic className="size-5" />
+                      <Mic className="size-4 touch:size-5" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>
@@ -2553,11 +2553,11 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                         ? intl.formatMessage(msg.publishPoll)
                         : intl.formatMessage({ id: "chatComposer.sendMessage", defaultMessage: "Send message" })
                   }
-                  className="p-2 shrink-0 clip-corner-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-40 disabled:bg-transparent disabled:text-muted-foreground flex items-center justify-center size-9 touch:size-11"
+                  className="p-2 shrink-0 clip-corner-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-40 disabled:bg-transparent disabled:text-muted-foreground flex items-center justify-center size-8 touch:size-11"
                 >
                   {isUploading || (mode === "poll" && isSending)
                     ? <Loader2 className="size-4 animate-spin" />
-                    : <ArrowUpRight className="size-5" strokeWidth={2.5} />}
+                    : <ArrowUpRight className="size-4 touch:size-5" strokeWidth={2.5} />}
                 </button>
               )}
             </div>
@@ -2660,7 +2660,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                       )}
                     </button>
                   ))}
-                  <div className="w-px bg-border self-stretch mx-0.5" />
+                  <div className="w-px bg-chrome-divider self-stretch mx-0.5" />
                   {([1, 3, 7, 0] as const).map((d) => (
                     <button
                       key={d}
@@ -2789,43 +2789,57 @@ function ReplyBanner({ event, onCancel, onJump }: { event: NostrRumor; onCancel?
   const intl = useIntl();
 
   return (
-    <div className="flex items-center gap-2 clip-corner-lg bg-secondary/50 py-2 pl-2.5 pr-1 text-sm animate-in slide-in-from-top-2 fade-in-0 duration-200">
+    <ComposerBanner
+      icon={<Reply className="size-4" />}
+      closeLabel={intl.formatMessage({ id: "chatComposer.cancelReply", defaultMessage: "Cancel reply" })}
+      onClose={onCancel}
+    >
       <button
         type="button"
         disabled={!onJump}
         onClick={() => onJump?.(event.id)}
         // Keep the draft focused, so the keyboard stays up while the timeline scrolls.
         onMouseDown={(e) => e.preventDefault()}
-        className="min-w-0 flex-1 flex items-center gap-2 text-left enabled:cursor-pointer disabled:cursor-default"
+        className="min-w-0 flex w-full items-center gap-1.5 text-left text-muted-foreground enabled:cursor-pointer disabled:cursor-default"
       >
-        <Reply className="size-4 text-muted-foreground shrink-0" />
-        <span className="min-w-0 flex-1 flex items-center gap-1.5 text-muted-foreground">
-          {/* Narrow screens: the reply icon says it, and the snippet needs the room. */}
-          <span className="sr-only sm:not-sr-only sm:shrink-0">
-            <FormattedMessage id="chatComposer.replyingTo" defaultMessage="Replying to" />
-          </span>
-          <UserAvatar
-            pubkey={event.pubkey}
-            metadata={metadata}
-            imeta={author.data?.imeta?.picture}
-            name={displayName}
-            alt=""
-            className="size-5 shrink-0"
-            fallbackClassName="text-monogram"
-          />
-          <span className="font-semibold text-primary shrink-0 truncate max-w-[45%]">
-            <DisplayName pubkey={event.pubkey} name={displayName} />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground/70">
-            <ReplyPreview content={event.content} tags={held ? undefined : event.tags} quotesBy={held ? undefined : event.pubkey} />
-          </span>
+        {/* Narrow screens: the reply icon says it, and the snippet needs the room. */}
+        <span className="sr-only sm:not-sr-only sm:shrink-0">
+          <FormattedMessage id="chatComposer.replyingTo" defaultMessage="Replying to" />
+        </span>
+        <UserAvatar
+          pubkey={event.pubkey}
+          metadata={metadata}
+          imeta={author.data?.imeta?.picture}
+          name={displayName}
+          alt=""
+          className="size-5 shrink-0"
+          fallbackClassName="text-monogram"
+        />
+        <span className="font-semibold text-primary shrink-0 truncate max-w-[45%]">
+          <DisplayName pubkey={event.pubkey} name={displayName} />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground/70">
+          <ReplyPreview content={event.content} tags={held ? undefined : event.tags} quotesBy={held ? undefined : event.pubkey} />
         </span>
       </button>
+    </ComposerBanner>
+  );
+}
+
+/**
+ * A bar over the composer (a reply, a quote): the composer bar's own shape, fill and
+ * height, its icon in the "+" column and its text on the draft's text line.
+ */
+function ComposerBanner({ icon, closeLabel, onClose, children }: { icon: ReactNode; closeLabel: string; onClose?: () => void; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 touch:gap-1.5 clip-panel touch:[--pad:0.25rem] bg-secondary/60 p-2 touch:p-1 text-sm animate-in slide-in-from-top-2 fade-in-0 duration-200">
+      <span className="flex size-8 touch:size-11 shrink-0 items-center justify-center text-muted-foreground">{icon}</span>
+      <div className="min-w-0 flex-1 flex items-center px-3">{children}</div>
       <button
         type="button"
-        aria-label={intl.formatMessage({ id: "chatComposer.cancelReply", defaultMessage: "Cancel reply" })}
-        onClick={onCancel}
-        className="-mr-0.5 flex size-8 touch:size-11 items-center justify-center clip-corner-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0"
+        aria-label={closeLabel}
+        onClick={onClose}
+        className="flex size-8 touch:size-11 shrink-0 items-center justify-center clip-corner-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
       >
         <X className="size-4" />
       </button>
@@ -2847,8 +2861,11 @@ function QuoteBanner({ embed, onRemove }: { embed: DetectedEmbed; onRemove: () =
   const intl = useIntl();
 
   return (
-    <div className="flex items-center gap-2 clip-corner-lg bg-secondary/50 py-2 pl-2.5 pr-1 text-sm animate-in slide-in-from-top-2 fade-in-0 duration-200">
-      <Quote className="size-4 text-muted-foreground shrink-0" />
+    <ComposerBanner
+      icon={<Quote className="size-4" />}
+      closeLabel={intl.formatMessage({ id: "chatComposer.removeQuote", defaultMessage: "Remove quote" })}
+      onClose={onRemove}
+    >
       {event ? (
         <QuoteBannerBody event={event} />
       ) : (
@@ -2860,15 +2877,7 @@ function QuoteBanner({ embed, onRemove }: { embed: DetectedEmbed; onRemove: () =
           )}
         </span>
       )}
-      <button
-        type="button"
-        aria-label={intl.formatMessage({ id: "chatComposer.removeQuote", defaultMessage: "Remove quote" })}
-        onClick={onRemove}
-        className="-mr-0.5 flex size-8 touch:size-11 items-center justify-center clip-corner-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors shrink-0"
-      >
-        <X className="size-4" />
-      </button>
-    </div>
+    </ComposerBanner>
   );
 }
 

@@ -142,7 +142,7 @@ export function BuzzDiffRow({ event }: { event: NostrRumor }) {
   return (
     <div className="px-4 py-1.5">
       <div className="clip-hairline-lg [--fill:var(--secondary)/0.4] [--fill-hover:var(--secondary)/0.4] p-px overflow-hidden">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-xs text-muted-foreground border-b border-border/60">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 text-xs text-muted-foreground border-b border-chrome">
           <GitBranch className="size-3.5 shrink-0" />
           <span className="font-medium text-foreground/80"><DisplayName pubkey={event.pubkey} name={name} /></span>
           {file && <code className="font-mono">{file}</code>}
@@ -271,7 +271,7 @@ export function BuzzWorkflowDefinitionRow({ event }: { event: NostrRumor }) {
           <span className="text-3xs text-muted-foreground/60 shrink-0">{shortTimeAgo(event.created_at)}</span>
         </button>
         {expanded && (
-          <pre className="m-0 px-3 py-2 overflow-x-auto text-xs leading-relaxed font-mono border-t border-border/60 whitespace-pre">
+          <pre className="m-0 px-3 py-2 overflow-x-auto text-xs leading-relaxed font-mono border-t border-chrome whitespace-pre">
             {event.content}
           </pre>
         )}

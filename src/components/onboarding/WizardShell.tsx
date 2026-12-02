@@ -72,7 +72,7 @@ export function WizardShell({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-9 touch:size-11 text-muted-foreground hover:text-foreground"
+            className="size-8 touch:size-11 text-muted-foreground hover:text-foreground"
             onClick={onBack}
             aria-label={intl.formatMessage(common.back)}
           >
@@ -86,7 +86,7 @@ export function WizardShell({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-9 touch:size-11 text-muted-foreground hover:text-foreground"
+            className="size-8 touch:size-11 text-muted-foreground hover:text-foreground"
             onClick={onClose}
             aria-label={intl.formatMessage(common.close)}
           >

@@ -166,7 +166,7 @@ export const PaymentTargetsEditor = forwardRef<PaymentTargetsEditorHandle>(
                 return (
                   <div
                     key={draft.key}
-                    className="flex items-center gap-3 clip-hairline-lg [--edge:var(--border)/0.5] [--fill:var(--card)/0.5] [--fill-hover:var(--card)/0.5] p-3"
+                    className="flex items-center gap-3 clip-hairline-lg [--fill:var(--card)/0.5] [--fill-hover:var(--card)/0.5] p-3"
                   >
                     <div className="flex items-center gap-2 w-28 shrink-0 text-sm font-medium">
                       <PaymentMethodIcon method={method} className="text-muted-foreground" />
@@ -187,7 +187,7 @@ export const PaymentTargetsEditor = forwardRef<PaymentTargetsEditorHandle>(
                       variant="ghost"
                       size="icon"
                       onClick={() => removeDraft(draft.key)}
-                      className="h-9 w-9 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
+                      className="h-8 w-8 touch:size-11 shrink-0 text-muted-foreground hover:text-destructive"
                       title={intl.formatMessage(
                         { id: 'paymentTargetsEditor.remove', defaultMessage: 'Remove {method}' },
                         { method: method.label },

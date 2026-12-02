@@ -10,6 +10,7 @@ import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
 import { REPORT_REASONS } from "@/lib/report";
 import { FormattedMessage, useIntl, type IntlShape } from "@/i18n";
+import { LIST_CARD } from "@/components/ui/list-card";
 
 function reasonLabel(intl: IntlShape, reason: string | undefined): string {
   if (!reason) return intl.formatMessage({ id: "reportsView.reported", defaultMessage: "Reported" });
@@ -42,7 +43,7 @@ export function ReportsView({ community }: { community: Community }) {
           <FormattedMessage id="reportsView.empty" defaultMessage="No reports." />
         </div>
       ) : (
-        <ul className="bg-chrome clip-corner-lg overflow-hidden [&>*]:border-chrome [&>*:not(:first-child)]:border-t">
+        <ul className={LIST_CARD}>
           {reports.map((report) => (
             <ReportRow key={report.wrapId} report={report} />
           ))}
@@ -75,7 +76,7 @@ function ReportRow({ report }: { report: ReportEntry }) {
 
       {/* Only when this moderator's store has the message. */}
       {report.messageText && (
-        <blockquote className="border-l-2 border-border pl-2.5 text-muted-foreground line-clamp-4 whitespace-pre-wrap break-words">
+        <blockquote className="border-l-2 border-chrome pl-2.5 text-muted-foreground line-clamp-4 whitespace-pre-wrap break-words">
           {report.messageText}
         </blockquote>
       )}

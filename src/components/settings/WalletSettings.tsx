@@ -264,13 +264,13 @@ export function WalletSettings() {
                     : <FormattedMessage id="walletSettings.fallback" defaultMessage="Fallback {index}" values={{ index: i }} />}
                 </span>
                 <span className="text-xs font-mono truncate flex-1">{url}</span>
-                <Button variant="ghost" size="icon" className="size-7 touch:size-11" onClick={() => handleMoveEsplora(i, -1)} disabled={i === 0} title={intl.formatMessage({ id: "walletSettings.moveUp", defaultMessage: "Move up" })}>
+                <Button variant="ghost" size="icon" className="size-8 touch:size-11" onClick={() => handleMoveEsplora(i, -1)} disabled={i === 0} title={intl.formatMessage({ id: "walletSettings.moveUp", defaultMessage: "Move up" })}>
                   <ArrowUp className="size-3.5" />
                 </Button>
-                <Button variant="ghost" size="icon" className="size-7 touch:size-11" onClick={() => handleMoveEsplora(i, 1)} disabled={i === esploraUrls.length - 1} title={intl.formatMessage({ id: "walletSettings.moveDown", defaultMessage: "Move down" })}>
+                <Button variant="ghost" size="icon" className="size-8 touch:size-11" onClick={() => handleMoveEsplora(i, 1)} disabled={i === esploraUrls.length - 1} title={intl.formatMessage({ id: "walletSettings.moveDown", defaultMessage: "Move down" })}>
                   <ArrowDown className="size-3.5" />
                 </Button>
-                <Button variant="ghost" size="icon" className="size-7 touch:size-11" onClick={() => handleRemoveEsplora(i)} disabled={esploraUrls.length <= 1} title={intl.formatMessage(common.remove)}>
+                <Button variant="ghost" size="icon" className="size-8 touch:size-11" onClick={() => handleRemoveEsplora(i)} disabled={esploraUrls.length <= 1} title={intl.formatMessage(common.remove)}>
                   <Trash2 className="size-3.5 text-destructive" />
                 </Button>
               </div>

@@ -43,6 +43,7 @@ import {
   openYouTubeTargetPage,
 } from "@/lib/nativeYouTube";
 import { cn } from "@/lib/utils";
+import { EMBED_CARD, EMBED_CARD_HOVER } from "@/components/chat/embedCard";
 
 interface LinkEmbedProps {
   url: string;
@@ -304,7 +305,7 @@ function PreviewCard({ url, embed, isLoading, className }: { url: string; embed:
 
   if (isLoading) {
     return (
-      <div className={cn("max-w-md clip-corner-lg border-l-4 border-primary bg-secondary/40 overflow-hidden", className)}>
+      <div className={cn("max-w-md", EMBED_CARD, className)}>
         <div className="px-3 py-2.5 space-y-1.5">
           <Skeleton className="h-3 w-24" />
           <Skeleton className="h-4 w-3/4" />
@@ -327,8 +328,9 @@ function PreviewCard({ url, embed, isLoading, className }: { url: string; embed:
     // `pointer-events-none` content, with the copy button and images as exceptions.
     <div
       className={cn(
-        "group relative block w-fit max-w-md clip-corner-lg border-l-4 border-primary bg-secondary/40 overflow-hidden",
-        "hover:bg-secondary/60 transition-colors",
+        "group block w-fit max-w-md",
+        EMBED_CARD,
+        EMBED_CARD_HOVER,
         className,
       )}
     >

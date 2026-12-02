@@ -34,6 +34,7 @@ import { withConnectPerms } from "@/lib/nostrConnectPerms";
 import { toast } from '@/hooks/useToast';
 import { writeClipboardText } from '@/lib/clipboard';
 import { common, FormattedMessage, t, useIntl, type IntlShape } from '@/i18n';
+import { LabelledRule } from "@/components/ui/labelled-rule";
 
 interface LoginScreenProps {
   isOpen: boolean;
@@ -470,13 +471,9 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
                   >
                     <FormattedMessage id="loginScreen.createAccount" defaultMessage="Create account" />
                   </Button>
-                  <div className='flex items-center gap-3'>
-                    <div className='h-px flex-1 bg-border' />
-                    <span className='text-xs uppercase tracking-wider text-muted-foreground'>
-                      <FormattedMessage id="loginScreen.orLogIn" defaultMessage="or log in" />
-                    </span>
-                    <div className='h-px flex-1 bg-border' />
-                  </div>
+                  <LabelledRule>
+                    <FormattedMessage id="loginScreen.orLogIn" defaultMessage="or log in" />
+                  </LabelledRule>
                 </div>
               )}
 
@@ -499,11 +496,9 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
                   >
                     {isLoading ? <FormattedMessage id="loginScreen.loggingInDots" defaultMessage="Logging in..." /> : <FormattedMessage id="loginScreen.logInWithExtension" defaultMessage="Log in with Extension" />}
                   </Button>
-                  <div className="flex items-center gap-3">
-                    <div className="h-px flex-1 bg-border" />
-                    <span className="text-xs uppercase tracking-wider text-muted-foreground"><FormattedMessage id="loginScreen.or" defaultMessage="or" /></span>
-                    <div className="h-px flex-1 bg-border" />
-                  </div>
+                  <LabelledRule>
+                    <FormattedMessage id="loginScreen.or" defaultMessage="or" />
+                  </LabelledRule>
                 </div>
               )}
 
