@@ -27,6 +27,8 @@ export interface EncryptedRef {
   dim?: string;
   /** NIP-94 `blurhash` hint, display only. */
   blurhash?: string;
+  /** NIP-94 `name`, the sender's filename; names a save or share only. */
+  name?: string;
 }
 
 type State =

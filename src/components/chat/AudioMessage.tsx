@@ -28,6 +28,8 @@ interface AudioMessageProps {
   waveform?: string;
   /** Seconds, from the imeta `duration` field. */
   duration?: string;
+  /** imeta `name`, the sender's filename: what Download names the file. */
+  name?: string;
   className?: string;
 }
 
@@ -73,6 +75,7 @@ export function AudioMessage({
   fallbacks,
   waveform,
   duration,
+  name,
   className,
 }: AudioMessageProps) {
   const intl = useIntl();
@@ -207,7 +210,7 @@ export function AudioMessage({
     if (downloading || !resolvedSrc) return;
     setDownloading(true);
     try {
-      const result = await downloadUrl(resolvedSrc, { nameHint: src, mime });
+      const result = await downloadUrl(resolvedSrc, { nameHint: src, name, mime });
       if (result.status === "downloaded") {
         toast({ title: t({ id: "lightbox.saved", defaultMessage: "Saved" }), description: savedDescription(result.location) });
       } else {

@@ -454,7 +454,7 @@ function LightboxDownloadButton({ item }: { item: LightboxItem }) {
       if (downloading || resolved.status !== "ready") return;
       setDownloading(true);
       try {
-        const result = await downloadUrl(resolved.src, { nameHint: item.url, mime: item.mime });
+        const result = await downloadUrl(resolved.src, { nameHint: item.url, name: item.name, mime: item.mime });
         if (result.status === "downloaded") {
           toast({ title: t({ id: "lightbox.saved", defaultMessage: "Saved" }), description: savedDescription(result.location) });
         } else {
@@ -485,7 +485,7 @@ function LightboxDownloadButton({ item }: { item: LightboxItem }) {
         setDownloading(false);
       }
     },
-    [downloading, resolved, item.url, item.mime, noun],
+    [downloading, resolved, item.url, item.name, item.mime, noun],
   );
 
   if (resolved.status !== "ready") return null;
@@ -525,6 +525,7 @@ function LightboxShareButton({ item }: { item: LightboxItem }) {
       try {
         const shared = await shareFile(resolved.src, {
           nameHint: item.url,
+          name: item.name,
           mime: item.mime,
           dialogTitle: t(
             { id: "lightbox.shareNoun", defaultMessage: "{noun, select, video {Share video} other {Share image}}" },
@@ -545,7 +546,7 @@ function LightboxShareButton({ item }: { item: LightboxItem }) {
         setSharing(false);
       }
     },
-    [sharing, resolved, item.url, item.mime, noun],
+    [sharing, resolved, item.url, item.name, item.mime, noun],
   );
 
   if (resolved.status !== "ready" || !canShareFiles()) return null;
@@ -607,7 +608,7 @@ function LightboxVideo({ video, isActive }: { video: LightboxItem; isActive: boo
  */
 async function saveLightboxImage(src: string, image: EncryptedRef): Promise<void> {
   try {
-    const result = await downloadUrl(src, { nameHint: image.url, mime: image.mime });
+    const result = await downloadUrl(src, { nameHint: image.url, name: image.name, mime: image.mime });
     toast(
       result.status === "downloaded"
         ? { title: t({ id: "lightbox.saved", defaultMessage: "Saved" }), description: savedDescription(result.location) }
@@ -640,6 +641,7 @@ async function saveLightboxImage(src: string, image: EncryptedRef): Promise<void
 async function shareLightboxImage(src: string, image: EncryptedRef): Promise<void> {
   const shared = await shareFile(src, {
     nameHint: image.url,
+    name: image.name,
     mime: image.mime,
     dialogTitle: t(
       { id: "lightbox.shareNoun", defaultMessage: "{noun, select, video {Share video} other {Share image}}" },

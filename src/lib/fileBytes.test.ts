@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filenameFromUrl, safeFilename, sniffImageMime } from "./fileBytes";
+import { filenameFromUrl, mediaFilename, safeFilename, sniffImageMime } from "./fileBytes";
 
 /** Build a header followed by filler, the way a real file starts. */
 const head = (...bytes: number[]) => new Uint8Array([...bytes, ...new Array(16).fill(0)]);
@@ -94,6 +94,32 @@ describe("filenameFromUrl", () => {
         );
       }
     });
+  });
+});
+
+describe("mediaFilename", () => {
+  const url = "https://blossom.test/" + "a".repeat(64) + ".mp4";
+
+  it("uses the sender's name, with the extension the MIME says", () => {
+    expect(mediaFilename(url, "video/mp4", "Holiday clip.mp4")).toBe("Holiday clip.mp4");
+    // A transcoded upload keeps the name of the file that was picked.
+    expect(mediaFilename(url, "video/mp4", "Holiday clip.mov")).toBe("Holiday clip.mp4");
+    expect(mediaFilename(url, "video/mp4", "Holiday clip")).toBe("Holiday clip.mp4");
+  });
+
+  it("keeps the name's own extension when the MIME has no known one", () => {
+    expect(mediaFilename(url, "video/x-matroska", "clip.mkv")).toBe("clip.mkv");
+    expect(mediaFilename(url, undefined, "clip.mkv")).toBe("clip.mkv");
+  });
+
+  it("does not let a sender-chosen name become a path", () => {
+    expect(mediaFilename(url, "video/mp4", "../../databases/armada.sqlite")).toBe("_.._databases_armada.mp4");
+    expect(mediaFilename(url, undefined, "..\\shared_prefs\\prefs.xml")).toBe("_shared_prefs_prefs.xml");
+  });
+
+  it("falls back to the URL's name without one", () => {
+    expect(mediaFilename(url, "video/mp4")).toBe(filenameFromUrl(url, "video/mp4"));
+    expect(mediaFilename(url, "video/mp4", "")).toBe(filenameFromUrl(url, "video/mp4"));
   });
 });
 
