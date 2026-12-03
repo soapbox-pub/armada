@@ -17,6 +17,8 @@
  *     --low-memory     with Desktop › Low memory mode on
  *     --reduce-only <part>  with --reduce-effects: only motion, media, blur or flair
  *     --frames         10s of compositor tracing per phase: what draws frames
+ *     --more-invites <file>  join these too first (one invite per line), so the
+ *                      measured community shares the app with others, as on a real account
  *
  * Phases report PSS (proportional, so shared pages aren't double counted) and
  * CPU as % of one core, per process type; Chromium's memory-infra breakdown of
@@ -52,6 +54,7 @@ const SETTLE = Number(opt("settle", "60"));
 const VISIBLE = Number(opt("visible", "120"));
 const HIDDEN = Number(opt("hidden", "120"));
 const RELOADS = Number(opt("reloads", "3"));
+const MORE_INVITES = opt("more-invites", "");
 const CDP_PORT = 9333;
 const INSPECT_PORT = 9334;
 const OUT = resolve(root, "perf-reports");
@@ -370,6 +373,25 @@ const accept = page.getByRole("button", { name: /accept invite/i });
 await accept.waitFor({ timeout: 90_000 });
 await accept.click();
 await page.waitForURL(/\/c\//, { timeout: 90_000 });
+if (MORE_INVITES) {
+  const measured = new URL(page.url()).pathname.match(/^\/c\/[^/]+/)[0];
+  let joined = 0;
+  for (const url of readFileSync(MORE_INVITES, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && l !== INVITE)) {
+    try {
+      const more = new URL(url);
+      await page.goto(`app://armada${more.pathname}${more.hash}`);
+      const moreAccept = page.getByRole("button", { name: /accept invite/i });
+      await moreAccept.waitFor({ timeout: 90_000 });
+      await moreAccept.click();
+      await page.waitForURL(/\/c\//, { timeout: 90_000 });
+      joined++;
+    } catch (e) {
+      console.log(`  skipped an invite: ${String(e.message).split("\n")[0]}`);
+    }
+  }
+  console.log(`joined ${joined} more communities`);
+  await page.goto(`app://armada${measured}`);
+}
 console.log(`joined; settling ${SETTLE}s`);
 await sleep(SETTLE * 1000);
 // The join pours history into the store: the main process's busiest stretch.
