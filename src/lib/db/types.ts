@@ -52,6 +52,11 @@ export interface ArmadaKV {
    * if it matters. `reverse` reverses, then `limit` takes from the front.
    */
   list<T>(selector?: ArmadaKVSelector, opts?: ArmadaKVListOptions): Promise<ArmadaKVEntry<T>[]>;
+  /**
+   * A queued read of `key` is for what is on screen: send it with the next batch
+   * rather than behind other large reads. Only an adapter that batches has a queue.
+   */
+  prioritize?(key: string): void;
 }
 
 /** One entry from {@link ArmadaKV.list}. */

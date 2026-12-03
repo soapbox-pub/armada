@@ -617,6 +617,42 @@ describe("NativeArmadaDB", () => {
     expect(await Promise.all(reads)).toEqual(folds.flatMap((_, i) => [i, undefined]));
   });
 
+  it("carries small reads past held snapshot reads, and keeps what touches a held key behind it", async () => {
+    const folds = Array.from({ length: 7 }, (_, i) => `folded:concord2-fold:${i}`);
+    await Promise.all([...folds.map((k, i) => db.kv.set(k, i)), db.kv.set("small:a", "a")]);
+    native.kvBatches.length = 0;
+    const reads = folds.map((k) => db.kv.get<number>(k));
+    const small = db.kv.get<string>("small:a");
+    // Queued after the read of the last snapshot, so it must not overtake it.
+    const write = db.kv.set(folds[6]!, 60);
+    const listed = db.kv.list<number>({ prefix: "folded:concord2-fold:" });
+    const after = db.kv.get<number>(folds[6]!);
+    expect(await small).toBe("a");
+    expect(await Promise.all(reads)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    await write;
+    expect((await listed).find((e) => e.key === folds[6])?.value).toBe(60);
+    expect(await after).toBe(60);
+    // The small read crossed first; the write, the list and the re-read after the read they follow.
+    expect(native.kvBatches[0]!.some((op) => op.key === "small:a")).toBe(true);
+    const at = (pred: (op: { op: string; key?: string }) => boolean) => native.kvBatches.findIndex((b) => b.some(pred));
+    const readSix = at((op) => op.op === "get" && op.key === folds[6]);
+    expect(at((op) => op.op === "set" && op.key === folds[6])).toBeGreaterThanOrEqual(readSix);
+    expect(at((op) => op.op === "list")).toBeGreaterThanOrEqual(readSix);
+  });
+
+  it("sends a prioritized snapshot read with the next crossing, queued or not yet", async () => {
+    const folds = Array.from({ length: 9 }, (_, i) => `folded:concord2-fold:${i}`);
+    await Promise.all(folds.map((k, i) => db.kv.set(k, i)));
+    native.kvBatches.length = 0;
+    db.kv.prioritize?.(folds[8]!);
+    const reads = folds.map((k) => db.kv.get<number>(k));
+    db.kv.prioritize?.(folds[7]!);
+    expect(await Promise.all(reads)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const first = native.kvBatches[0]!.map((op) => op.key);
+    expect(first).toContain(folds[8]);
+    expect(first).toContain(folds[7]);
+  });
+
   it("lists a prefix larger than a page a page per crossing, whole and in order", async () => {
     const keys = Array.from({ length: 300 }, (_, i) => `big:${String(i).padStart(4, "0")}`);
     await Promise.all(keys.map((k, i) => db.kv.set(k, i)));

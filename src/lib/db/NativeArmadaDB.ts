@@ -28,7 +28,7 @@ import type {
   NRumorStore,
 } from "./types";
 
-import { resolveKvRange, tenantClass } from "./types";
+import { matchesKvRange, resolveKvRange, tenantClass } from "./types";
 import { WrittenIds } from "./writtenIds";
 
 /** The native surface, as `ArmadaDbPlugin.kt` exposes it. */
@@ -486,7 +486,7 @@ class NativeRumorStore implements NRumorStore {
 }
 
 type PendingKvOp =
-  | { op: "get"; key: string; resolve: (value: unknown) => void }
+  | { op: "get"; key: string; resolve: (value: unknown) => void; urgent?: boolean }
   | { op: "set"; key: string; value: string; resolve: () => void; reject: (error: unknown) => void }
   | { op: "delete"; key: string; resolve: () => void; reject: (error: unknown) => void }
   | {
@@ -515,39 +515,61 @@ export const KV_CROSSING_OPS = 64;
 /** Value chars one crossing writes before the rest waits for the next. */
 export const KV_CROSSING_CHARS = 1 << 20;
 /**
- * Reads known to return up to megabytes (a community's control snapshot, a list
- * scan) one crossing carries. The native side serves one call at a time, so a
- * crossing holding every community's snapshot (8 MB at a cold start) held every
- * query behind it for seconds; between smaller crossings the queries get turns.
+ * Reads of values known to run to megabytes (a community's control snapshot) one
+ * crossing carries. The native side serves one call at a time, so a crossing
+ * holding every community's snapshot (8 MB at a cold start) held every query
+ * behind it for seconds.
  */
 export const KV_CROSSING_HEAVY_READS = 2;
 const HEAVY_KEYS = ["folded:concord2-fold:", "folded:concord2-list:"];
 const isHeavyRead = (op: PendingKvOp) =>
-  op.op === "list" || (op.op === "get" && HEAVY_KEYS.some((prefix) => op.key.startsWith(prefix)));
+  op.op === "get" && !op.urgent && HEAVY_KEYS.some((prefix) => op.key.startsWith(prefix));
+
+/** Whether running `later` before `earlier` could change either's outcome. */
+function kvConflict(earlier: PendingKvOp, later: PendingKvOp): boolean {
+  const writes = (op: PendingKvOp) => op.op === "set" || op.op === "delete";
+  if (!writes(earlier) && !writes(later)) return false;
+  const touches = (op: PendingKvOp, key: string) =>
+    op.op === "list" ? matchesKvRange(key, resolveKvRange(op)) : op.key === key;
+  if (earlier.op !== "list") return touches(later, earlier.key);
+  return later.op !== "list" && touches(earlier, later.key);
+}
 
 /**
- * How many queued ops the next crossing takes. Every result is copied several
- * times on the native heap on its way back (escaped into the plugin's result and
- * again into Capacitor's envelope), so an unbounded boot burst is a heap spike
- * there; later ops simply cross next, in order.
+ * Split the queue into the next crossing and what waits for a later one. Every
+ * result is copied several times on the native heap on its way back (escaped into
+ * the plugin's result and again into Capacitor's envelope), so an unbounded boot
+ * burst is a heap spike there. Small ops ride past heavy reads held for a later
+ * crossing, so a timeline's reads don't queue behind every community's snapshot,
+ * unless they touch what a held op touches: those keep their order behind it.
  */
-export function kvBurstLength(ops: readonly PendingKvOp[]): number {
+export function takeKvCrossing(ops: readonly PendingKvOp[]): { take: PendingKvOp[]; rest: PendingKvOp[] } {
+  const take: PendingKvOp[] = [];
+  const rest: PendingKvOp[] = [];
   const read = new Set<string>();
   let distinct = 0;
   let chars = 0;
   let heavy = 0;
-  for (let i = 0; i < ops.length; i++) {
-    const op = ops[i]!;
-    const repeat = op.op === "get" && read.has(op.key);
+  let full = false;
+  for (const op of ops) {
+    const behindHeld = rest.some((held) => kvConflict(held, op));
+    // A repeated read shares the earlier one's answer, unless a held write sits between them.
+    const repeat = !behindHeld && op.op === "get" && read.has(op.key);
     const weighs = !repeat && isHeavyRead(op);
-    if (!repeat && i > 0 && (distinct >= KV_CROSSING_OPS || chars >= KV_CROSSING_CHARS || (weighs && heavy >= KV_CROSSING_HEAVY_READS))) return i;
+    if (!full && !repeat && take.length > 0 && (distinct >= KV_CROSSING_OPS || chars >= KV_CROSSING_CHARS)) full = true;
+    const hold = behindHeld || (!repeat && (full || (weighs && heavy >= KV_CROSSING_HEAVY_READS && take.length > 0)));
+    if (hold) {
+      rest.push(op);
+      continue;
+    }
+    take.push(op);
     if (weighs) heavy++;
     if (op.op === "get") read.add(op.key);
     else if (op.op === "set" || op.op === "delete") read.delete(op.key);
     if (!repeat) distinct++;
     if (op.op === "set") chars += op.value.length;
   }
-  return ops.length;
+  return { take, rest };
 }
 
 /**
@@ -572,7 +594,9 @@ class NativeKV implements ArmadaKV {
   private async drain(): Promise<void> {
     try {
       while (this.pendingOps.length > 0) {
-        await this.crossing(this.pendingOps.splice(0, kvBurstLength(this.pendingOps)));
+        const { take, rest } = takeKvCrossing(this.pendingOps);
+        this.pendingOps = rest;
+        await this.crossing(take);
       }
     } finally {
       // As in `NativeRumorStore.drain`.
@@ -649,10 +673,27 @@ class NativeKV implements ArmadaKV {
     }
   }
 
+  /** Keys hinted before their read was queued; consumed by it. A handful at a time: one per open community. */
+  private urgentKeys = new Set<string>();
+
+  prioritize(key: string): void {
+    let queued = false;
+    for (const op of this.pendingOps) {
+      if (op.op === "get" && op.key === key) {
+        op.urgent = true;
+        queued = true;
+      }
+    }
+    if (queued) return;
+    if (this.urgentKeys.size >= 16) this.urgentKeys.clear();
+    this.urgentKeys.add(key);
+  }
+
   get<T>(key: string): Promise<T | undefined> {
     return perfTime("kv.get", () =>
       new Promise<T | undefined>((resolve) => {
-        this.pendingOps.push({ op: "get", key, resolve: resolve as (value: unknown) => void });
+        const urgent = this.urgentKeys.delete(key);
+        this.pendingOps.push({ op: "get", key, resolve: resolve as (value: unknown) => void, ...(urgent ? { urgent } : {}) });
         this.schedule();
       }));
   }

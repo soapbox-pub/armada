@@ -223,6 +223,11 @@ export async function readFoldedShared<T>(key: string): Promise<T | undefined> {
   return (await pending) as T | undefined;
 }
 
+/** A fold now on screen: its queued read crosses next (see `ArmadaKV.prioritize`). */
+export function prioritizeFold(key: string): void {
+  getArmadaDB().kv.prioritize?.(foldedKey(key));
+}
+
 const sharedInFlight = new Map<string, Promise<unknown>>();
 /** Keys a shared read found empty, until the next write of the key. */
 const sharedMissing = new Set<string>();

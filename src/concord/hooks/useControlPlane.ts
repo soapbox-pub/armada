@@ -34,7 +34,7 @@ import { markEdition, type AuthorityCitation } from "@/concord/lib/edition";
 import { KIND_WRAP } from "@/concord/lib/kinds";
 import { markControlPlaneStale, openPlaneWraps, mergeOpened, sweepControl } from "@/concord/lib/planeSync";
 import { countPlane, queryDissolvedGraves, queryPlane, readControlSnapshot, writeOpened } from "@/concord/lib/rumorStore";
-import { readFolded, readFoldedShared, writeFolded } from "@/lib/foldedCache";
+import { prioritizeFold, readFolded, readFoldedShared, writeFolded } from "@/lib/foldedCache";
 import { STORE_READ } from "@/lib/storeQuery";
 import { AUTHORITY_VSKS, rosterActivated } from "@/concord/lib/roster";
 import { openWrap, type OpenedEvent, type StreamSigner } from "@/concord/lib/stream";
@@ -528,6 +528,8 @@ class ControlFoldEntry {
   }
 
   private setActive(on: boolean): void {
+    // An open community's snapshot is what its page paints from.
+    if (on && this.restored === undefined) prioritizeFold(this.foldKey);
     // Read once seeded; a covering snapshot is the fold until the plane moves.
     this.events.setOptions({ ...this.events.options, enabled: on && this.stopSeed !== undefined });
     this.snapshot.setOptions({ ...this.snapshot.options, enabled: on && this.refounded });
