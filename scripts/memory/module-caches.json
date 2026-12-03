@@ -188,6 +188,8 @@
   "src/concord/lib/rumorStore.ts#snapshotSets": "unreviewed",
   "src/concord/lib/rumorStore.ts#snapshotSetsReady": "unreviewed",
   "src/concord/lib/rumorStore.ts#snapshotsNoted": "unreviewed",
+  "src/concord/lib/rumorStore.ts#planeCounts": "One count per (memoized plane, joined community), replaced on that plane's next write; cleared on logout.",
+  "src/concord/lib/rumorStore.ts#planeRev": "One counter per (memoized plane, joined community): two planes per community; cleared on logout.",
   "src/concord/lib/rumorStore.ts#tenantRev": "unreviewed",
   "src/concord/lib/rumorStore.ts#TOMBSTONE_TAGS": "unreviewed",
   "src/concord/lib/sealWalk.ts#parked": "unreviewed",

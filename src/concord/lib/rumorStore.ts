@@ -33,6 +33,7 @@ import {
   KIND_WEBXDC,
   PLANE_KINDS,
   PLANE_RULES,
+  VSK_DISSOLVED,
   type Plane,
 } from "@/concord/lib/kinds";
 import { isExpired } from "@/lib/nip17/protocol";
@@ -89,12 +90,20 @@ function rumorBytes(rows: readonly NostrRumor[]): number {
   return n;
 }
 const tenantRev = new Map<string, number>();
+/** Per plane, so a Control write leaves the Guestbook read standing and the reverse. */
+const planeRev = new Map<string, number>();
 const MEMO_PLANES: ReadonlySet<Plane> = new Set(["control", "guestbook"]);
 const planeMemoKey = (communityIdHex: string, plane: Plane) => `${plane}:${communityIdHex}`;
 
-function touchTenant(communityIdHex: string): void {
+/** A write to `plane`, or (absent) to rows of any plane. */
+function touchTenant(communityIdHex: string, plane?: Plane): void {
   tenantRev.set(communityIdHex, (tenantRev.get(communityIdHex) ?? 0) + 1);
-  for (const plane of MEMO_PLANES) planeMemo.delete(planeMemoKey(communityIdHex, plane));
+  for (const p of MEMO_PLANES) {
+    if (plane !== undefined && p !== plane) continue;
+    const key = planeMemoKey(communityIdHex, p);
+    planeRev.set(key, (planeRev.get(key) ?? 0) + 1);
+    planeMemo.delete(key);
+  }
 }
 
 /** Moves on every write that can change a community's stored planes, so a derivation of them can be held until it does. */
@@ -107,6 +116,8 @@ export function clearRumorStoreMemory(): void {
   planeMemo.clear();
   recentChatSeals.clear();
   tenantRev.clear();
+  planeRev.clear();
+  planeCounts.clear();
   guestbookAddrs.clear();
   guestbookAddrsReady.clear();
   guestbookAddrsPending.clear();
@@ -898,8 +909,8 @@ export async function queryPlane(
 ): Promise<OpenedEvent[]> {
   const filter: { kinds: number[]; limit?: number } = { kinds: PLANE_RULES[plane].kinds };
   if (MEMO_PLANES.has(plane) && opts?.limit === undefined) {
-    const rev = tenantRev.get(communityIdHex) ?? 0;
     const key = planeMemoKey(communityIdHex, plane);
+    const rev = planeRev.get(key) ?? 0;
     let memo = planeMemo.get(key);
     if (!memo || memo.rev !== rev) {
       // Never handed a signal: one reader's abort must not fail the others.
@@ -925,6 +936,40 @@ export async function queryPlane(
   if (opts?.limit !== undefined) filter.limit = opts.limit;
   const events = await rumorStore(communityIdHex).query([filter], { signal: opts?.signal });
   return events.map(storedToOpened);
+}
+
+/**
+ * Stored Control rumors that could be the owner's grave (CORD-02 §9): one indexed read
+ * by its author and tags, where scanning the plane read all of it. Candidates only;
+ * the caller authenticates them (`isDissolvedOpened`).
+ */
+export async function queryDissolvedGraves(communityIdHex: string, ownerHex: string): Promise<OpenedEvent[]> {
+  const rows = await rumorStore(communityIdHex).query([
+    { kinds: PLANE_RULES.control.kinds, authors: [ownerHex], "#vsk": [VSK_DISSOLVED], "#eid": [communityIdHex] },
+  ]);
+  return rows.map(storedToOpened);
+}
+
+/** Each memoized plane's row count, held until the next write to it, as its rows are. */
+const planeCounts = new Map<string, { rev: number; count: Promise<number | undefined> }>();
+
+/** How many rows a plane holds, or undefined where the store can only estimate. */
+export async function countPlane(communityIdHex: string, plane: Exclude<Plane, "rekey">): Promise<number | undefined> {
+  const key = planeMemoKey(communityIdHex, plane);
+  const rev = planeRev.get(key) ?? 0;
+  const held = MEMO_PLANES.has(plane) ? planeCounts.get(key) : undefined;
+  if (held && held.rev === rev) return held.count;
+  const count = rumorStore(communityIdHex)
+    .count([{ kinds: PLANE_RULES[plane].kinds }])
+    .then(({ count, approximate }) => (approximate ? undefined : count));
+  if (MEMO_PLANES.has(plane)) {
+    const entry = { rev, count };
+    planeCounts.set(key, entry);
+    count.catch(() => {
+      if (planeCounts.get(key) === entry) planeCounts.delete(key);
+    });
+  }
+  return count;
 }
 
 /**
@@ -1046,7 +1091,8 @@ function writeStored(
   if (opened.length === 0 || !communityIdHex) return Promise.resolve(true);
   // Chat leaves the plane memos standing, but a delete can reach any of its author's kinds (NIP-09).
   const touches = plane !== undefined || opened.some((o) => o.kind === KIND_DELETE);
-  if (touches) touchTenant(communityIdHex);
+  const touched = plane !== undefined && !opened.some((o) => o.kind === KIND_DELETE) ? plane : undefined;
+  if (touches) touchTenant(communityIdHex, touched);
   const db = getArmadaDB();
   const s = db.tenant(communityTenant(communityIdHex));
   const writes: Promise<unknown>[] = [];
@@ -1078,7 +1124,7 @@ function writeStored(
     .then(() => true)
     .catch(() => false)
     .finally(() => {
-      if (touches) touchTenant(communityIdHex);
+      if (touches) touchTenant(communityIdHex, touched);
     });
 }
 

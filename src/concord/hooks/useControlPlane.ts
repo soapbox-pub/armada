@@ -33,7 +33,7 @@ import { bytesToHex, dissolvedGroupKey, editionBinding, grantLocator, hex32 } fr
 import { markEdition, type AuthorityCitation } from "@/concord/lib/edition";
 import { KIND_WRAP } from "@/concord/lib/kinds";
 import { markControlPlaneStale, openPlaneWraps, mergeOpened, sweepControl } from "@/concord/lib/planeSync";
-import { queryPlane, readControlSnapshot, writeOpened } from "@/concord/lib/rumorStore";
+import { countPlane, queryDissolvedGraves, queryPlane, readControlSnapshot, writeOpened } from "@/concord/lib/rumorStore";
 import { readFolded, readFoldedShared, writeFolded } from "@/lib/foldedCache";
 import { STORE_READ } from "@/lib/storeQuery";
 import { AUTHORITY_VSKS, rosterActivated } from "@/concord/lib/roster";
@@ -93,8 +93,9 @@ function acquireControlSeed(
       `${community.idHex.slice(0, 8)} store seed${merge ? " (bus re-seed)" : ""}: ${cached.length} opened edition(s)`,
     );
     if (cached.length === 0) return;
+    // Rows that arrived during the read (a sweep's, with their seals) keep their copies.
     queryClient.setQueryData<OpenedEvent[]>(queryKey, (old) =>
-      merge ? mergeOpened(old ?? [], cached) : old && old.length > 0 ? old : cached,
+      merge ? mergeOpened(old ?? [], cached) : old && old.length > 0 ? mergeOpened(cached, old) : cached,
     );
   };
   void seed(false);
@@ -247,6 +248,52 @@ function floorsFor(community: Community): Map<string, EntityHead> {
   return floorHeads;
 }
 
+/** Which build folded a snapshot: a fold made by other code is not trusted to be this code's. */
+const FOLD_BUILD = import.meta.env.COMMIT_SHA_FULL || "dev";
+
+/**
+ * A fold's {@link FoldedControl.storeMark}: set only when every event came from the
+ * store (a sweep's fresh copies carry their wrap), so the events ARE the stored rows
+ * and their count says which.
+ */
+function storeMarkOf(community: Community, events: readonly OpenedEvent[]): string | undefined {
+  for (const e of events) if (e.wrapId !== undefined) return undefined;
+  return markOf(community, events.length);
+}
+
+/** What of a community its fold reads, besides the plane. */
+function foldInputsOf(community: Community): string {
+  const parts = [community.owner, community.rootEpoch.toString()];
+  for (const c of community.privateChannels) parts.push(`${bytesToHex(c.id)}@${c.epoch}`);
+  parts.push("|");
+  for (const r of community.heldRoots) parts.push(`${r.epoch}:${bytesToHex(r.key)}`);
+  return parts.join(" ");
+}
+
+/** The build, the community's inputs to a fold, and the stored plane's size. */
+function markOf(community: Community, count: number): string {
+  const parts = [FOLD_BUILD, community.owner, community.rootEpoch.toString(), String(count)];
+  for (const c of community.privateChannels) parts.push(`${bytesToHex(c.id)}@${c.epoch}`);
+  return bytesToHex(sha256(new TextEncoder().encode(parts.join(" "))));
+}
+
+/**
+ * Whether folding the stored plane again would give `folded`: it was folded from
+ * exactly the store's rows, by this build, and the store holds no other. The plane
+ * only grows (editions are regular events, removed by nothing but a purge), so the
+ * count names the rows. A fold that left anything `incomplete` is redone, since its
+ * fold is what asks the next sweep to re-read.
+ */
+async function storeCoveredBy(community: Community, folded: FoldedControl | undefined): Promise<boolean> {
+  if (!folded?.storeMark || folded.incomplete.length > 0) return false;
+  try {
+    const count = await countPlane(community.idHex, "control");
+    return count !== undefined && folded.storeMark === markOf(community, count);
+  } catch {
+    return false;
+  }
+}
+
 /** Forget every floor map and cached live pause (decrypted control state). Logout. */
 export function clearControlPlaneMemory(): void {
   for (const entry of [...liveFoldEntries]) entry.purge();
@@ -294,6 +341,10 @@ class ControlFoldEntry {
   /** Logged out: holds nothing, folds nothing, persists nothing. */
   private purged = false;
   private stopSeed?: () => void;
+  /** The stored plane has been read into the events since the seed: until then a fold would see only a sweep's rows. */
+  private storeRead = false;
+  private deciding?: Promise<void>;
+  private stopRing?: () => void;
   private stopSnapshotBus?: () => void;
   private stopEvents?: () => void;
   private stopSnap?: () => void;
@@ -354,6 +405,7 @@ class ControlFoldEntry {
       void sweepControl(nostr, this.community, {
         onFresh: (fresh) => {
           if (fresh.length === 0 || this.holders === 0) return;
+          this.seed();
           this.queryClient.setQueryData<OpenedEvent[]>(this.events.options.queryKey, (old) => mergeOpened(old ?? [], fresh));
         },
       }).catch(() => undefined);
@@ -375,6 +427,8 @@ class ControlFoldEntry {
     if (prev === community) return;
     this.community = community;
     if (prev.privateChannels !== community.privateChannels || prev.owner !== community.owner || prev.heldRoots !== community.heldRoots) {
+      // A re-read list rebuilds every community with equal arrays; only a real change needs the plane.
+      if (foldInputsOf(prev) !== foldInputsOf(community)) this.seed();
       this.schedule();
     }
   }
@@ -387,7 +441,10 @@ class ControlFoldEntry {
   get = (): ControlFoldState => this.state;
 
   /** Stable, as React Query's is: callers list it in effect dependencies. */
-  refetch = (): Promise<unknown> => this.events.refetch();
+  refetch = (): Promise<unknown> => {
+    this.seed();
+    return this.events.refetch();
+  };
 
   /** Drop the fold and stop, for a logout; holders see no data from then on. */
   purge(): void {
@@ -401,7 +458,6 @@ class ControlFoldEntry {
 
   private start(): void {
     this.running = true;
-    this.stopSeed = acquireControlSeed(this.queryClient, this.community, this.epochSig, this.events.options.queryKey);
     this.stopEvents = this.events.subscribe(() => this.schedule());
     this.stopSnap = this.snapshot.subscribe(() => this.schedule());
     if (this.refounded) {
@@ -411,31 +467,69 @@ class ControlFoldEntry {
         if (scopes.has(scope)) void this.queryClient.invalidateQueries({ queryKey: snapKey });
       });
     }
+    const scope = `c2ctl:${this.community.idHex}`;
+    this.stopRing = onWireScopes((scopes) => {
+      if (scopes.has(scope)) this.seed();
+    });
+    this.deciding ??= this.seedUnlessCovered();
+    this.schedule();
+  }
+
+  /**
+   * Read the stored plane into the fold, unless the snapshot already is its fold. A
+   * rail button holds every community at boot, and folding each one's whole plane
+   * there read MBs through the bridge to recompute what the snapshot held.
+   */
+  private async seedUnlessCovered(): Promise<void> {
     if (this.restored === undefined) {
-      void readFoldedShared<FoldedControl>(this.foldKey).then((v) => {
-        if (this.purged || this.holders === 0 || v === undefined || !isCurrentFoldedControl(v) || this.restored !== undefined) return;
+      const v = await readFoldedShared<FoldedControl>(this.foldKey);
+      if (this.purged || !this.running) return;
+      if (v !== undefined && isCurrentFoldedControl(v) && this.restored === undefined) {
         this.restored = v;
         this.publish();
-      });
+      }
     }
-    this.schedule();
+    if (this.stopSeed) return;
+    const restored = this.restored;
+    const covered = await storeCoveredBy(this.community, restored);
+    if (this.purged || !this.running || this.stopSeed) return;
+    if (!covered || restored === undefined) return this.seed();
+    // What the skipped fold would have left behind: its heads as the floors, its stored state.
+    advanceFloors(this.community, floorsFor(this.community), restored);
+  }
+
+  /** Read the stored plane into the fold and keep it read; once per run. */
+  private seed(): void {
+    if (this.stopSeed || !this.running || this.purged) return;
+    this.stopSeed = acquireControlSeed(this.queryClient, this.community, this.epochSig, this.events.options.queryKey);
+    if (this.active > 0) this.events.setOptions({ ...this.events.options, enabled: true });
+    const stopped = this.stopSeed;
+    void this.events.refetch().finally(() => {
+      if (this.stopSeed !== stopped) return;
+      this.storeRead = true;
+      this.schedule();
+    });
   }
 
   private stop(): void {
     this.running = false;
     liveFoldEntries.delete(this);
     this.stopSeed?.();
+    this.stopRing?.();
     this.stopEvents?.();
     this.stopSnap?.();
     this.stopSnapshotBus?.();
-    this.stopSeed = this.stopEvents = this.stopSnap = this.stopSnapshotBus = undefined;
+    this.stopSeed = this.stopRing = this.stopEvents = this.stopSnap = this.stopSnapshotBus = undefined;
+    this.storeRead = false;
+    this.deciding = undefined;
     this.cancelPending();
     if (!this.purged) flushPersist(this.foldKey);
     this.onEmpty();
   }
 
   private setActive(on: boolean): void {
-    this.events.setOptions({ ...this.events.options, enabled: on });
+    // Read once seeded; a covering snapshot is the fold until the plane moves.
+    this.events.setOptions({ ...this.events.options, enabled: on && this.stopSeed !== undefined });
     this.snapshot.setOptions({ ...this.snapshot.options, enabled: on && this.refounded });
     this.publish();
   }
@@ -479,7 +573,7 @@ class ControlFoldEntry {
     const community = this.community;
     const events = this.events.getCurrentResult().data;
     const snapIds = this.snapshot.getCurrentResult().data;
-    if (!events) return undefined;
+    if (!events || !this.storeRead) return undefined;
     // A Refounded community anchors on its snapshot; wait for it rather than
     // folding twice with disagreeing outranking.
     if (this.refounded && !snapIds) return undefined;
@@ -494,10 +588,12 @@ class ControlFoldEntry {
     const floorHeads = floorsFor(community);
     const editions = openControlEditions(events);
     const snapshotIds = this.refounded && snapIds ? new Set(snapIds) : undefined;
-    const folded = foldControlState(editions, community.id, community.owner, floorHeads, snapshotIds, {
+    const base = foldControlState(editions, community.id, community.owner, floorHeads, snapshotIds, {
       ...storedFor(community.idHex),
       heldChannels: community.privateChannels,
     });
+    const storeMark = storeMarkOf(community, events);
+    const folded = storeMark ? { ...base, storeMark } : base;
     advanceFloors(community, floorHeads, folded);
     foldByInputs.set(events, { idHex: community.idHex, rootEpoch: community.rootEpoch, snapIds, folded });
     // A floored entity the served editions can't account for means an edition below
@@ -644,6 +740,17 @@ export async function readLivePause(community: Community, nowSec: number): Promi
     ? await readControlSnapshot(community.idHex, currentControlGroup(community).pk)
     : undefined;
   if (refounded && !snapIds) return undefined; // fail open — see above
+
+  // First read this session: the persisted fold, when it is the store's fold.
+  if (!livePauseFolds.has(community.idHex)) {
+    const snapshot = await readControlFold(community.idHex);
+    if (snapshot && (await storeCoveredBy(community, snapshot))) {
+      advanceFloors(community, floorsFor(community), snapshot);
+      const head = pauseHeadOf(snapshot);
+      livePauseCache.set(community.idHex, { rev, epoch: community.rootEpoch, head });
+      return activePauseOf(head, nowSec);
+    }
+  }
   const stored = await queryPlane(community.idHex, "control");
 
   const floorHeads = floorsFor(community);
@@ -1047,7 +1154,7 @@ export function useDissolved(community: Community | undefined, active = true) {
       const group = dissolvedGroupKey(community!.id);
       // The grave is a control-kind rumor; `isDissolvedOpened` authenticates it by the
       // SEAL SIGNER being the owner.
-      const cached = await queryPlane(community!.idHex, "control");
+      const cached = await queryDissolvedGraves(community!.idHex, community!.owner);
       const cachedGrave = cached.find((o) => isDissolvedOpened(o, community!.owner, community!.id));
       if (cachedGrave) {
         await rememberDissolved(community!.idHex, cachedGrave.ms);

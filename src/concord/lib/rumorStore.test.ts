@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { bytesToHex, channelGroupKey, voiceGroupKey, voiceMediaKey } from "@/concord/lib/derive";
 import { foldTimeline, openChatBatch, type OpenedChat } from "@/concord/lib/chat";
 import { decryptWithDisclosedKeys, discloseKeysFor } from "@/concord/lib/nip44keys";
-import { KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
+import { KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_DISSOLVED } from "@/concord/lib/kinds";
+import { isDissolvedOpened } from "@/concord/lib/control";
 import { buildRumor, channelBindingTags, openWrap, rewrapSeal, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { Channel } from "@/concord/lib/types";
@@ -31,6 +32,8 @@ import {
   queryChannelWindow,
   queryMentionRumors,
   queryPlane,
+  countPlane,
+  queryDissolvedGraves,
   queryReplyParents,
   queryRumorsByChannel,
   queryWebxdcRumors,
@@ -380,6 +383,49 @@ describe("concord rumor store", () => {
       await writeOpened(cid, [await edition("02".repeat(32))], "control");
       await inFlight;
       expect(await queryPlane(cid, "control")).toHaveLength(2);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it("finds the owner's stored grave by its tags, and nobody else's", async () => {
+    const id = new Uint8Array(32).fill(0xd1);
+    const cid = bytesToHex(id);
+    const owner = signer();
+    const other = signer();
+    const control = channelGroupKey(new Uint8Array(32).fill(5), new Uint8Array(32).fill(6), 0);
+    const edition = async (by: typeof owner, vsk: string, eid: string) => {
+      const rumor = buildRumor({ kind: 3308, content: "{}", tags: [["vsk", vsk], ["eid", eid], ["ev", "1"]], pubkey: by.pubkey, ms: null });
+      return openWrap(await wrapSeal(await sealRumor(rumor, KIND_SEAL_PLAINTEXT, control, by), control), control);
+    };
+    const grave = await edition(owner, VSK_DISSOLVED, cid);
+    await writeOpened(cid, [grave, await edition(other, VSK_DISSOLVED, cid), await edition(owner, "0", cid), await edition(owner, VSK_DISSOLVED, "ab".repeat(32))], "control");
+
+    const found = await queryDissolvedGraves(cid, owner.pubkey);
+    expect(found.map((o) => o.rumorId)).toEqual([grave.rumorId]);
+    expect(isDissolvedOpened(found[0], owner.pubkey, id)).toBe(true);
+  });
+
+  it("keeps the Guestbook's shared read across a Control write, and counts a plane's rows", async () => {
+    const cid = "ce".repeat(32);
+    const alice = signer();
+    const control = channelGroupKey(new Uint8Array(32).fill(7), new Uint8Array(32).fill(3), 0);
+    const edition = async (eid: string) => {
+      const rumor = buildRumor({ kind: 3308, content: "{}", tags: [["vsk", "0"], ["eid", eid], ["ev", "1"]], pubkey: alice.pubkey, ms: null });
+      return openWrap(await wrapSeal(await sealRumor(rumor, KIND_SEAL_PLAINTEXT, control, alice), control), control);
+    };
+    const store = getArmadaDB().tenant(`c2:${cid}`);
+    await queryPlane(cid, "guestbook");
+    const query = vi.spyOn(store.constructor.prototype, "query");
+    try {
+      await writeOpened(cid, [await edition("03".repeat(32))], "control");
+      await queryPlane(cid, "guestbook");
+      expect(query).not.toHaveBeenCalled();
+      expect(await countPlane(cid, "control")).toBe(1);
+      expect(await countPlane(cid, "guestbook")).toBe(0);
+      // Held until the plane's next write.
+      await writeOpened(cid, [await edition("04".repeat(32))], "control");
+      expect(await countPlane(cid, "control")).toBe(2);
     } finally {
       query.mockRestore();
     }

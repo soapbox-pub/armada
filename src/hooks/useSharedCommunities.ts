@@ -11,6 +11,7 @@ import {
 } from "@/concord/lib/guestbook";
 import { canActOnMember, Permissions } from "@/concord/lib/roles";
 import { queryPlane } from "@/concord/lib/rumorStore";
+import { useBootGateOpen } from "@/lib/bootGate";
 import type { Community } from "@/concord/lib/types";
 
 export interface CommunityMembership {
@@ -34,6 +35,8 @@ const MEMBERSHIP_STALE_MS = 5 * 60_000;
  */
 export function useCommunityMemberships(enabled = true): CommunityMembership[] | undefined {
   const { data: listData } = useCommunityList();
+  // After first paint: a whole Guestbook per community, for a filter that is off until then anyway.
+  const bootGateOpen = useBootGateOpen();
 
   const communities = useMemo(() => {
     if (!listData) return undefined;
@@ -56,7 +59,7 @@ export function useCommunityMemberships(enabled = true): CommunityMembership[] |
 
   const { data } = useQuery<StoredMembership[]>({
     queryKey: ["dm-community-memberships", communityKey],
-    enabled: enabled && communities !== undefined,
+    enabled: enabled && bootGateOpen && communities !== undefined,
     staleTime: MEMBERSHIP_STALE_MS,
     refetchOnWindowFocus: false,
     // Independent per-tenant reads, issued concurrently: each is a bridge crossing on native.

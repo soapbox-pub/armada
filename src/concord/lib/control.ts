@@ -500,6 +500,7 @@ export interface FoldedCategory {
 /** Where a community's folded control snapshot is cached (`foldedCache`); here so non-React code can import it. */
 export const controlFoldKey = (idHex: string) => `concord2-fold:${idHex}`;
 
+
 /** One folded Community Signal head (vsk 12, CORD-04 §8). */
 export interface FoldedSignal {
   /** The head's decoded content, validated for this signal_id. */
@@ -544,6 +545,12 @@ export interface FoldedControl {
    * Refounding MUST NOT compact while non-empty (CORD-06 §3).
    */
   incomplete: string[];
+  /**
+   * The stored plane this fold was made from, when it was made from exactly the
+   * stored plane (`useControlPlane`'s `storeMarkOf`): a restored snapshot whose mark
+   * still matches the store is what folding the store again would give.
+   */
+  storeMark?: string;
   /**
    * npub → created_at (SECONDS) of the newest AUTHORIZED banlist edition naming
    * them, so a Join predating their latest ban doesn't resurface as a phantom
