@@ -27,6 +27,8 @@ export function settleBook(communityIdHex: string) {
   let read: Owed | undefined;
   let pending: FoldedControl | undefined;
   let pendingAll = false;
+  /** Something is owed, as far as this session has seen: one persisted by an earlier launch is known once a pass begins. */
+  let owedNow = false;
 
   const persist = async (before: FoldedControl) => {
     if ((await readFolded<Owed>(key)) === undefined) await writeFolded(key, before);
@@ -36,6 +38,7 @@ export function settleBook(communityIdHex: string) {
   return {
     /** Owe a settle from `before`, or of everything when there is none. */
     async owe(before: FoldedControl | undefined): Promise<void> {
+      owedNow = true;
       if (running) {
         if (before) pending ??= before;
         else pendingAll = true;
@@ -47,19 +50,26 @@ export function settleBook(communityIdHex: string) {
     async begin(): Promise<SettleRun> {
       running = true;
       read = await readFolded<Owed>(key);
+      if (read !== undefined) owedNow = true;
       return { settle: read !== undefined, ...(read && !isEverything(read) ? { from: read } : {}) };
     },
     /** Close a pass; true when a change made during it still owes one. */
     async end(settled: boolean): Promise<boolean> {
       running = false;
       if (settled && read !== undefined) await deleteFolded(key);
+      const unsettled = read !== undefined && !settled;
       read = undefined;
       const again = pending !== undefined || pendingAll;
+      owedNow = unsettled || again;
       if (pendingAll) await persistAll();
       else if (pending) await persist(pending);
       pending = undefined;
       pendingAll = false;
       return again;
+    },
+    /** Whether a settle is owed: its holder reads the relays again often until it lands. */
+    isOwed(): boolean {
+      return owedNow;
     },
   };
 }

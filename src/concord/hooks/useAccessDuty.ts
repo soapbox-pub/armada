@@ -41,8 +41,16 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { logSync } from "@/lib/syncLog";
 
-/** How often a holder that can rotate reads the Control Plane again for a change it missed. */
+/** How often a holder that can rotate reads the Control Plane again while a settle is owed. */
 const CONTROL_REREAD_MS = 5_000;
+
+/** …and with nothing owed: the backstop for a change its live subscription lost. */
+const CONTROL_REREAD_IDLE_MS = 60_000;
+
+/** Whether a re-read tick reads the relays: at every tick while owing, else once the last whole read is a minute old. */
+export function rereadDue(owing: boolean, lastWholeMs: number, nowMs: number): boolean {
+  return owing || nowMs - lastWholeMs >= CONTROL_REREAD_IDLE_MS;
+}
 
 /** How recent a whole read a pass takes as its own. */
 const WHOLE_FRESH_MS = 3_000;
@@ -350,12 +358,16 @@ export function useAccessDuty(community: Community | undefined): void {
     };
     runNow.current = () => void run();
     const again = setInterval(() => void run(), ACCESS_DUTY_PERIOD_MS);
-    // A holder that can rotate re-reads the Control Plane often: a Roster change its live
+    // A holder that can rotate re-reads the Control Plane: a Roster change its live
     // subscription lost and a withholding relay left out of a read reaches it within one
-    // period, and the fold it moves runs the duty. A delta read from the cursor, so cheap.
+    // period, and the fold it moves runs the duty. Every tick while a settle is owed or a
+    // pass is queued; otherwise once its last whole read is a minute old (a short read
+    // leaves that unmoved, so it is retried at the next tick).
     const reread = setInterval(() => {
+      if (!manages() || running.has(community.idHex)) return;
+      if (!rereadDue(book.isOwed() || rerun.has(community.idHex), lastWhole, Date.now())) return;
       // With the Guestbook, so it is the whole read a pass it starts is judged on.
-      if (manages() && !running.has(community.idHex)) void freshen(true);
+      void freshen(true);
     }, CONTROL_REREAD_MS);
     const offNow = onDutyNow(community.idHex, (before) => void run(true, before));
     return () => {

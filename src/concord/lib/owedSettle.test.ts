@@ -69,4 +69,31 @@ describe("a settle owed until a whole read lands (Vector `owe_settle`, `run_owed
     expect(run.settle).toBe(true);
     expect(run.from).toBeUndefined();
   });
+
+  it("says whether a settle is owed, as passes begin and end", async () => {
+    const book = settleBook(id);
+    expect(book.isOwed()).toBe(false);
+    await book.owe(fold("before"));
+    expect(book.isOwed()).toBe(true);
+    await book.begin();
+    await book.end(false);
+    expect(book.isOwed(), "a failed pass still owes").toBe(true);
+    await book.begin();
+    await book.owe(fold("midrun"));
+    await book.end(true);
+    expect(book.isOwed(), "a change made mid-pass is owed after it").toBe(true);
+    await book.begin();
+    await book.end(true);
+    expect(book.isOwed()).toBe(false);
+  });
+
+  it("learns of a settle an earlier launch left owed when a pass begins", async () => {
+    const book = settleBook(id);
+    await book.owe(undefined);
+    __resetFoldedForTests();
+    const restarted = settleBook(id);
+    expect(restarted.isOwed()).toBe(false);
+    await restarted.begin();
+    expect(restarted.isOwed()).toBe(true);
+  });
 });
