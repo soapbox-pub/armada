@@ -41,6 +41,7 @@ android {
         // through `dumpsys`). A compile-time constant, so a normal build carries
         // none of it. scripts/android-profile.sh builds with it.
         buildConfigField "boolean", "PROFILE", (project.findProperty("armadaProfile") == "true").toString()
+        buildConfigField "boolean", "DEV", (project.findProperty("armadaDev") == "true").toString()
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -95,8 +96,10 @@ android {
                 // its timings were nothing like the release app's.
                 debuggable false
             } else if (project.findProperty("armadaDev") == "true") {
-                // -ParmadaDev=true: the same side-by-side install, without the profiler.
+                // -ParmadaDev=true: the same side-by-side install, without the profiler,
+                // and compiled as a release is, for the same reason.
                 applicationIdSuffix ".dev"
+                debuggable false
             }
         }
         release {
