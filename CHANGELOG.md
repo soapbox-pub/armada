@@ -4,6 +4,39 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.17] - 2026-12-03
+
+A refreshed look, with the same shapes, spacing and menus throughout. Invites
+and nearby mesh chat now live in Messages, and mentions open from an @ button
+beside your account. Calls can hide participants without video and list
+everyone in the call. Armada uses less memory and data while a large community
+is open, and stays smoother while messages load.
+
+### Added
+- Hide participants without video in a call, or hide your own screen share from yourself
+- List everyone in a call from its in-call count
+
+### Changed
+- A refreshed look: the same shapes, spacing and menus across the app, link and post previews in one card style, and lists that fade at their edges
+- Invites and nearby mesh chat now live in Messages, replacing their buttons on the server rail
+- Mentions open from an @ button beside your account, replacing the Notifications page
+- Manage community lists its sections in a sidebar, and on phones opens each one as its own page
+- Buttons in dialogs are easier to tap on touch screens
+- A screen share replaces its sharer's avatar tile in a call
+- Animated custom emoji keep playing for as long as they are on screen
+- Armada uses less memory and downloads less while a large community is open
+- Large communities open faster, especially on Android
+- Scrolling is smoother, and the app stays more responsive while messages load, especially in the browser
+- Android does much less work keeping background notifications up to date
+
+### Fixed
+- Unread marks on direct messages, invites and mentions staying after you read them
+- The call stage or an open app pushing the chat and message box off screen in short windows
+- Long translations overflowing the live badge and the Watch stream button
+- Android sometimes dating older direct messages by when they were caught up instead of when they were sent
+- Pin message being offered on polls, which can't be pinned
+- Patch cards not showing their place in a series
+
 ## [0.69.16] - 2026-12-01
 
 Look around a community before joining it: an invite link, a Direct Invite or a
