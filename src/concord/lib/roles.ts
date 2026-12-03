@@ -664,16 +664,64 @@ export function emptyRoles(): CommunityRoles {
   return { roles: [], grants: [] };
 }
 
+/**
+ * Each roster's Roles by id and by member. Rows and badges ask per author per render,
+ * and a scan of a 600-member roster per ask was most of a phone's boot. A fold builds
+ * its roster by pushing into it, so the index is checked against the arrays it was
+ * built from, and built only once the roster is seen unchanged twice: a fold asking
+ * while it builds scans, as it did.
+ */
+interface RosterIndex {
+  grants: readonly MemberGrant[];
+  grantCount: number;
+  roles: readonly Role[];
+  roleCount: number;
+  byId?: Map<string, Role>;
+  byMember?: Map<string, Role[]>;
+}
+const rosterIndexes = new WeakMap<CommunityRoles, RosterIndex>();
+
+function rosterIndex(roles: CommunityRoles): RosterIndex | undefined {
+  const held = rosterIndexes.get(roles);
+  const current = held !== undefined && held.grants === roles.grants && held.grantCount === roles.grants.length
+    && held.roles === roles.roles && held.roleCount === roles.roles.length;
+  if (!current) {
+    rosterIndexes.set(roles, { grants: roles.grants, grantCount: roles.grants.length, roles: roles.roles, roleCount: roles.roles.length });
+    return undefined;
+  }
+  if (!held.byId) {
+    const byId = new Map<string, Role>();
+    for (const r of roles.roles) if (!byId.has(r.roleId)) byId.set(r.roleId, r);
+    const byMember = new Map<string, Role[]>();
+    for (const g of roles.grants) {
+      let list = byMember.get(g.member);
+      for (const rid of g.roleIds) {
+        const r = byId.get(rid);
+        if (!r) continue;
+        if (!list) byMember.set(g.member, (list = []));
+        list.push(r);
+      }
+    }
+    held.byId = byId;
+    held.byMember = byMember;
+  }
+  return held;
+}
+
 export function roleById(roles: CommunityRoles, roleId: string): Role | undefined {
+  const index = rosterIndex(roles);
+  if (index) return index.byId!.get(roleId);
   return roles.roles.find((r) => r.roleId === roleId);
 }
 
 export function rolesOf(roles: CommunityRoles, memberHex: string): Role[] {
+  const index = rosterIndex(roles);
+  if (index) return index.byMember!.get(memberHex)?.slice() ?? [];
   const out: Role[] = [];
   for (const g of roles.grants) {
     if (g.member !== memberHex) continue;
     for (const rid of g.roleIds) {
-      const r = roleById(roles, rid);
+      const r = roles.roles.find((x) => x.roleId === rid);
       if (r) out.push(r);
     }
   }

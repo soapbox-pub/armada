@@ -67,6 +67,41 @@ const MASK_FONT_FAMILY = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emo
 const MASK_FONT_SIZE = 256;
 const MASK_FONT = `${MASK_FONT_SIZE}px ${MASK_FONT_FAMILY}`;
 
+/**
+ * Settled masks kept across launches: cutting one is a canvas readback and a PNG
+ * encode, a few hundred ms each on a phone, paid again by every cold start.
+ */
+const STORED_MASKS_KEY = 'armada:emoji-masks';
+const STORED_MASKS_MAX = 48;
+/** What the stored masks were cut with: another font stack or browser cuts them again. */
+const storedMasksSig = () => `${MASK_FONT}|${typeof navigator !== 'undefined' ? navigator.userAgent : ''}`;
+let storedMasks: Map<string, string> | undefined;
+
+function readStoredMasks(): Map<string, string> {
+  if (storedMasks) return storedMasks;
+  storedMasks = new Map();
+  try {
+    const raw = localStorage.getItem(STORED_MASKS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { sig?: unknown; masks?: unknown }) : undefined;
+    if (parsed?.sig === storedMasksSig() && parsed.masks && typeof parsed.masks === 'object') {
+      for (const [emoji, url] of Object.entries(parsed.masks as Record<string, unknown>)) {
+        if (typeof url === 'string' && url.startsWith('data:image/png')) storedMasks.set(emoji, url);
+      }
+    }
+  } catch { /* no storage: masks are cut each launch */ }
+  return storedMasks;
+}
+
+function storeMask(emoji: string, url: string): void {
+  const masks = readStoredMasks();
+  masks.delete(emoji);
+  masks.set(emoji, url);
+  while (masks.size > STORED_MASKS_MAX) masks.delete(masks.keys().next().value as string);
+  try {
+    localStorage.setItem(STORED_MASKS_KEY, JSON.stringify({ sig: storedMasksSig(), masks: Object.fromEntries(masks) }));
+  } catch { /* quota: the in-memory cache still holds it */ }
+}
+
 /** Bumped when the mask font finishes loading, so drawn avatars recut their masks. */
 let maskFontVersion = 0;
 const maskFontListeners = new Set<() => void>();
@@ -133,10 +168,16 @@ export function getEmojiMaskUrl(emoji: string): string {
     emojiMaskCache.set(emoji, cached);
     return cached;
   }
+  const stored = readStoredMasks().get(emoji);
+  if (stored !== undefined) {
+    emojiMaskCache.set(emoji, stored);
+    return stored;
+  }
   // A provisional mask (font still loading) is cached too: the load's
   // settling clears the cache and bumps the version, so it is recut once.
-  maskFontReady(emoji);
+  const settled = maskFontReady(emoji);
   const url = renderEmojiMask(emoji);
+  if (settled && url) storeMask(emoji, url);
   emojiMaskCache.set(emoji, url);
   if (emojiMaskCache.size > EMOJI_MASK_CACHE_MAX) {
     emojiMaskCache.delete(emojiMaskCache.keys().next().value as string);
