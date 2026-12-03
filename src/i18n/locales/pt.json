@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "Você precisa entrar.",
   "usePinnedMessages.updateFailed": "Falha ao atualizar as mensagens fixadas",
   "usePins.failure.badPayload": "Esta mensagem é de uma época cujas chaves você não tem mais.",
+  "usePins.failure.kind": "Só mensagens e respostas em threads podem ser fixadas.",
   "usePins.failure.noSeal": "A assinatura original desta mensagem não foi guardada, então ela não pode ser comprovada. Mensagens recebidas a partir de agora podem ser fixadas.",
   "usePins.failure.notEncrypted": "Só mensagens de chat podem ser fixadas.",
   "usePins.failure.pending": "Esta mensagem ainda está sendo enviada. Tente fixá-la de novo em instantes.",

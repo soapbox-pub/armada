@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "Je moet ingelogd zijn.",
   "usePinnedMessages.updateFailed": "Vastzetten bijwerken mislukt",
   "usePins.failure.badPayload": "Dit bericht komt uit een epoch waarvan je de sleutels niet meer hebt.",
+  "usePins.failure.kind": "Alleen berichten en reacties in threads kunnen worden vastgezet.",
   "usePins.failure.noSeal": "De oorspronkelijke handtekening van dit bericht is niet bewaard, dus het kan niet worden bewezen. Berichten die je vanaf nu ontvangt, kunnen worden vastgezet.",
   "usePins.failure.notEncrypted": "Alleen chatberichten kunnen worden vastgezet.",
   "usePins.failure.pending": "Dit bericht wordt nog verzonden. Probeer het zo opnieuw vast te zetten.",

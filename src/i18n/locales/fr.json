@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "Vous devez être connecté.",
   "usePinnedMessages.updateFailed": "Échec de la mise à jour des épingles",
   "usePins.failure.badPayload": "Ce message provient d’une époque dont vous ne détenez plus les clés.",
+  "usePins.failure.kind": "Seuls les messages et les réponses dans les fils peuvent être épinglés.",
   "usePins.failure.noSeal": "La signature d’origine de ce message n’a pas été conservée, il ne peut donc pas être prouvé. Les messages reçus à partir de maintenant pourront être épinglés.",
   "usePins.failure.notEncrypted": "Seuls les messages de chat peuvent être épinglés.",
   "usePins.failure.pending": "Ce message est encore en cours d’envoi. Réessayez de l’épingler dans un instant.",

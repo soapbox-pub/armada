@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "Devi aver effettuato l’accesso.",
   "usePinnedMessages.updateFailed": "Aggiornamento dei messaggi fissati non riuscito",
   "usePins.failure.badPayload": "Questo messaggio proviene da un’epoca di cui non possiedi più le chiavi.",
+  "usePins.failure.kind": "Solo i messaggi e le risposte nei thread possono essere fissati.",
   "usePins.failure.noSeal": "La firma originale di questo messaggio non è stata conservata, quindi non può essere provata. I messaggi ricevuti da ora in poi possono essere fissati.",
   "usePins.failure.notEncrypted": "Solo i messaggi di chat possono essere fissati.",
   "usePins.failure.pending": "Questo messaggio è ancora in invio. Riprova a fissarlo tra un attimo.",

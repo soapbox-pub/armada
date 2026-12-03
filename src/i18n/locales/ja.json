@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "ログインが必要です。",
   "usePinnedMessages.updateFailed": "ピン留めを更新できませんでした",
   "usePins.failure.badPayload": "このメッセージは、鍵をもう保持していないエポックのものです。",
+  "usePins.failure.kind": "ピン留めできるのはメッセージとスレッドの返信だけです。",
   "usePins.failure.noSeal": "このメッセージの元の署名が保持されていないため、証明できません。今後受信するメッセージはピン留めできます。",
   "usePins.failure.notEncrypted": "ピン留めできるのはチャットメッセージだけです。",
   "usePins.failure.pending": "このメッセージはまだ送信中です。少し待ってからもう一度ピン留めしてください。",

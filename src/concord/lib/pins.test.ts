@@ -11,12 +11,13 @@ import type { EventTemplate, NostrEvent } from "nostr-tools/pure";
 import { describe, expect, it } from "vitest";
 
 import { channelGroupKey, bytesToHex, random32 } from "@/concord/lib/derive";
-import { KIND_EDIT, KIND_MESSAGE, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
+import { KIND_COMMENT, KIND_EDIT, KIND_MESSAGE, KIND_POLL, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import {
   PIN_MAX_CONTENT_BYTES,
   PIN_MAX_ENTRIES,
   buildPinEntry,
   buildPinEntryOrReason,
+  isPinnableKind,
   isPlaceholderSeal,
   partitionDeletedPins,
   pinKilledBy,
@@ -494,6 +495,22 @@ describe("pin failure reasons", () => {
     expect(buildPinEntryOrReason(opened, chanB.convKey).reason, "wrong epoch").toBe("bad-payload");
     expect(buildPinEntryOrReason(opened, chanA.convKey).entry, "our own epoch").toBeDefined();
     expect(buildPinEntryOrReason({ ...opened, seal: undefined }, chanA.convKey).reason).toBe("no-seal");
+  });
+
+  it("names a poll by its kind, not as a proof that failed", async () => {
+    // A poll is a timeline row with a genuine seal, so only the kind rule refuses it.
+    const author = signer();
+    const poll = buildRumor({
+      kind: KIND_POLL,
+      content: "Lunch?",
+      tags: [["channel", bytesToHex(CHANNEL_A)], ["epoch", "0"], ["option", "a", "Yes"], ["option", "b", "No"]],
+      pubkey: author.pubkey,
+    });
+    const opened = openWrap(await wrapSeal(await sealRumor(poll, KIND_SEAL_ENCRYPTED, chanA, author), chanA), chanA);
+    expect(buildPinEntryOrReason(opened, chanA.convKey).reason).toBe("kind");
+    expect(buildPinEntryOrReason({ ...opened, seal: undefined }, chanA.convKey).reason, "a store row too").toBe("kind");
+    expect(isPinnableKind(KIND_POLL)).toBe(false);
+    expect(isPinnableKind(KIND_MESSAGE) && isPinnableKind(KIND_COMMENT)).toBe(true);
   });
 });
 

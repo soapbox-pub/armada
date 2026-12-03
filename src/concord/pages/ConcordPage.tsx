@@ -195,6 +195,7 @@ import { RotateKeysDialog } from "@/concord/components/RotateKeysDialog";
 import type { BanPhase } from "@/concord/hooks/useModeration";
 import { hasForeignLiveLinks } from "@/concord/lib/control";
 import { replyTargetOf } from "@/concord/lib/chat";
+import { isPinnableKind } from "@/concord/lib/pins";
 import { communityTimerNotice, messageExpirationOf } from "@/concord/lib/disappearing";
 import { scheduleExpiredSweep } from "@/concord/lib/rumorStore";
 import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
@@ -478,7 +479,8 @@ const ConcordChatMessage = memo(function ConcordChatMessage({
       replyContext={replyContext}
       onDelete={onDelete}
       isPinned={isPinned}
-      onTogglePin={onTogglePin}
+      // A poll is a row but no pin can carry it (CORD-04 §7).
+      onTogglePin={isPinnableKind(event.kind) ? onTogglePin : undefined}
       // Only a failed row gets Retry/Discard closures (keeps ChatMessage's memo).
       onRetry={sendStatus === "failed" && onRetry ? () => onRetry(event) : undefined}
       onDiscard={sendStatus === "failed" && onDiscard ? () => onDiscard(event.id) : undefined}

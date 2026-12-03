@@ -83,8 +83,13 @@ export function buildPinEntry(opened: OpenedEvent, convKey: Uint8Array): PinEntr
   return buildPinEntryOrReason(opened, convKey).entry;
 }
 
+/** The rumor kinds a pin may carry (CORD-04 §7 step 4): a poll is a timeline row but not pinnable. */
+export function isPinnableKind(kind: number): boolean {
+  return kind === KIND_MESSAGE || kind === KIND_COMMENT;
+}
+
 /** Why a message could not be pinned — each cause needs a different answer. */
-export type PinBuildFailure = "no-seal" | "pending" | "not-encrypted" | "bad-payload" | "unverifiable";
+export type PinBuildFailure = "kind" | "no-seal" | "pending" | "not-encrypted" | "bad-payload" | "unverifiable";
 
 /**
  * A just-sent row carries a PLACEHOLDER seal (empty, unsigned) until the signer
@@ -99,6 +104,7 @@ export function buildPinEntryOrReason(
   opened: OpenedEvent,
   convKey: Uint8Array,
 ): { entry?: PinEntry; reason?: PinBuildFailure } {
+  if (!isPinnableKind(opened.kind)) return { reason: "kind" };
   const seal = opened.seal;
   if (!seal) return { reason: "no-seal" };
   if (isPlaceholderSeal(seal)) return { reason: "pending" };
@@ -151,7 +157,7 @@ export function verifyPinEntry(entry: PinEntry, channelIdHex: string): VerifiedP
   if (typeof rumor !== "object" || rumor === null) return undefined;
   // NIP-59 impersonation check.
   if (rumor.pubkey !== seal.pubkey) return undefined;
-  if (rumor.kind !== KIND_MESSAGE && rumor.kind !== KIND_COMMENT) return undefined;
+  if (!isPinnableKind(rumor.kind)) return undefined;
   if (!rumorShapeOk(rumor)) return undefined;
   // Strict channel binding (CORD-01), or a private Channel's keyholder could pin
   // its messages into a public list, disclosing them with proof.

@@ -15,6 +15,7 @@ import {
   PIN_MAX_CONTENT_BYTES,
   PIN_MAX_ENTRIES,
   buildPinEntryOrReason,
+  isPinnableKind,
   isPlaceholderSeal,
   partitionDeletedPins,
   readPinList,
@@ -43,6 +44,7 @@ interface HeldPin {
 }
 
 const PIN_FAILURE_MESSAGE = defineMessages<PinBuildFailure>({
+  kind: { id: "usePins.failure.kind", defaultMessage: "Only messages and thread replies can be pinned." },
   "no-seal": {
     id: "usePins.failure.noSeal",
     defaultMessage: "This message's original signature wasn't kept, so it can't be proven. Messages received from now on can be pinned.",
@@ -224,6 +226,8 @@ export function usePins(
   const pin = useMutation<void, Error, { opened: OpenedEvent }>({
     mutationFn: ({ opened }) => serialize(async () => {
       if (!channel) throw new Error(t({ id: "usePins.notReady", defaultMessage: "Not ready." }));
+      // Before the seal fetch: no seal makes another kind provable.
+      if (!isPinnableKind(opened.kind)) throw new Error(t(PIN_FAILURE_MESSAGE.kind));
       const current = currentPins();
       if (current.length >= PIN_MAX_ENTRIES) {
         throw new Error(t({ id: "usePins.limitReached", defaultMessage: "This channel already has {max} pins. Unpin one first." }, { max: PIN_MAX_ENTRIES }));

@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "Du musst angemeldet sein.",
   "usePinnedMessages.updateFailed": "Anheften konnte nicht aktualisiert werden",
   "usePins.failure.badPayload": "Diese Nachricht stammt aus einer Epoche, deren Schlüssel du nicht mehr hast.",
+  "usePins.failure.kind": "Nur Nachrichten und Antworten in Threads können angeheftet werden.",
   "usePins.failure.noSeal": "Die ursprüngliche Signatur dieser Nachricht wurde nicht aufbewahrt, daher kann sie nicht belegt werden. Ab jetzt empfangene Nachrichten können angeheftet werden.",
   "usePins.failure.notEncrypted": "Nur Chatnachrichten können angeheftet werden.",
   "usePins.failure.pending": "Diese Nachricht wird noch gesendet. Versuch gleich noch einmal, sie anzuheften.",

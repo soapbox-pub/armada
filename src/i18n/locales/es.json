@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "Debes iniciar sesión.",
   "usePinnedMessages.updateFailed": "No se pudieron actualizar los fijados",
   "usePins.failure.badPayload": "Este mensaje es de una época cuyas claves ya no tienes.",
+  "usePins.failure.kind": "Solo se pueden fijar mensajes y respuestas en hilos.",
   "usePins.failure.noSeal": "No se conservó la firma original de este mensaje, así que no se puede demostrar. Los mensajes recibidos a partir de ahora se pueden fijar.",
   "usePins.failure.notEncrypted": "Solo se pueden fijar mensajes de chat.",
   "usePins.failure.pending": "Este mensaje aún se está enviando. Intenta fijarlo de nuevo en un momento.",

@@ -5159,6 +5159,7 @@
   "usePaymentTargets.notLoggedIn": "You must be logged in.",
   "usePinnedMessages.updateFailed": "Pin update failed",
   "usePins.failure.badPayload": "This message is from an epoch whose keys you no longer hold.",
+  "usePins.failure.kind": "Only messages and thread replies can be pinned.",
   "usePins.failure.noSeal": "This message's original signature wasn't kept, so it can't be proven. Messages received from now on can be pinned.",
   "usePins.failure.notEncrypted": "Only chat messages can be pinned.",
   "usePins.failure.pending": "This message is still being sent. Try pinning it again in a moment.",
