@@ -20,8 +20,10 @@ import {
 } from "@/lib/notificationSettingsAuthority";
 import {
   ArmadaNotification,
+  type NativeConfigurePayload,
   type NativeNotificationHealth,
 } from "@/lib/nativeNotifications";
+import { encodeNativeConcordConfig } from "@/lib/nativeConcordConfig";
 import { SELF_SYNC_DTAGS } from "@/lib/selfSyncKinds";
 import { nativeSelfDocs } from "@/lib/settingsKeys";
 import { useSettingsKeys } from "@/hooks/useSettingsKeys";
@@ -42,7 +44,9 @@ import { GIT_REPOSITORY_ANNOUNCEMENT_KIND, parseGitRepositoryAnnouncement } from
 import { registerBeforeAccountExit } from "@/lib/beforeAccountExit";
 import { setNativeServiceWatching } from "@/lib/backgroundQuiet";
 import {
+  configureNative,
   nativeNotificationConfigAction,
+  resetNativeConfigState,
   type NativeNotificationEnablement,
 } from "@/lib/nativeNotificationConfig";
 import { getLanguage, useIntl, languageOf } from "@/i18n";
@@ -112,39 +116,6 @@ export async function enableNativeNotifications(): Promise<boolean> {
 
 let autoChecked = false;
 
-// Serialize + dedupe native writes across instances so a second mount doesn't rebuild every socket.
-let lastRequestedConfig = "";
-let configureQueue: Promise<void> = Promise.resolve();
-let lastForcedConfig = "";
-let lastForcedConfigAt = 0;
-
-function configureNative(
-  payload: Parameters<typeof ArmadaNotification.configure>[0],
-  force = false,
-): Promise<void> {
-  const key = JSON.stringify(payload);
-  if (key === lastRequestedConfig && !force) return configureQueue;
-  if (force) {
-    const now = Date.now();
-    // One repair attempt per stopped snapshot; later polls may retry an OEM-refused FGS.
-    if (key === lastForcedConfig && now - lastForcedConfigAt < 5_000) {
-      return configureQueue;
-    }
-    lastForcedConfig = key;
-    lastForcedConfigAt = now;
-  }
-  lastRequestedConfig = key;
-  configureQueue = configureQueue
-    .catch(() => {})
-    .then(() => ArmadaNotification.configure(payload))
-    .then(() => setNativeServiceWatching(payload.enabled === true))
-    .catch((err) => {
-      if (lastRequestedConfig === key) lastRequestedConfig = "";
-      throw err;
-    });
-  return configureQueue;
-}
-
 /**
  * Awaitable account-exit barrier: clears the outgoing account's sealed signer, watches and tray
  * entries before reload, preserving the on/off intent.
@@ -155,6 +126,7 @@ export async function disableNativeNotificationsForAccountExit(): Promise<void> 
   // Intent is unchanged.
   setEnabledShared("disabled");
   await configureNative({ enabled: false, locale: getLanguage() });
+  resetNativeConfigState();
 }
 
 // One module-wide account-exit subscription so the native teardown doesn't run twice.
@@ -231,7 +203,10 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
   );
   const enabled = enablement === "enabled";
   const [busy, setBusy] = useState(false);
-  const [health, setHealth] = useState<NativeNotificationHealth>();
+  // The last two health polls: a revision is only stale if it stayed unloaded across both.
+  const [healthPolls, setHealthPolls] = useState<{ current?: NativeNotificationHealth; previous?: NativeNotificationHealth }>({});
+  const health = healthPolls.current;
+  const previousHealth = healthPolls.previous;
   const [permissionCheckAttempt, setPermissionCheckAttempt] = useState(0);
   const prefs = config.pushPrefs;
 
@@ -415,6 +390,8 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
     () => concordLevelPolicy(levels, prefs),
     [levels, prefs],
   );
+  // Encoded once per change: it is the largest plane, and the sender fingerprints it by identity.
+  const concordConfig = useMemo(() => encodeNativeConcordConfig(concordSubs), [concordSubs]);
   // The route stays local and is never copied into relay filters.
   const gitRepositories = useMemo<GitRepositoryWireInput[]>(() => {
     const byAddress = new Map<string, GitRepositoryWireInput>();
@@ -456,9 +433,24 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
     ticketRoots: gitTicketRoots.filter((event) => event.tags.some(([name, value]) => name === "a" && value === repository.address)).map((event) => ({ id: event.id, author: event.pubkey, kind: event.kind as 1618 | 1621 })),
   })), [gitRepositories, gitTicketRoots, gitAnnouncements.data]);
 
+  // A stopped or stale service is repaired with a full send. Only an unhealthy
+  // snapshot re-runs the effect: the poll replaces `health` every 15s even when
+  // nothing changed, and the payload is not rebuilt for that.
+  const healthConfigEnabled = health?.configEnabled;
+  const unhealthy = health !== undefined && (
+    !health.configEnabled ||
+    !health.serviceRunning ||
+    // The service reloads a configure asynchronously, so a poll just after one sees
+    // the new revision unloaded. Only the same revision still unloaded a poll later is.
+    (health.loadedConfigRevision !== health.configRevision
+      && previousHealth?.configRevision === health.configRevision
+      && previousHealth.loadedConfigRevision !== previousHealth.configRevision)
+  );
+  const repairSnapshot = unhealthy ? health : undefined;
+
   // Readiness per plane: the bridge replaces ready planes and additively merges unready ones.
-  useEffect(() => {
-    if (!supported) return;
+  const payload = useMemo((): NativeConfigurePayload | null => {
+    if (!supported) return null;
 
     const loggedOut = !user;
     // A boot-fold seed can't REPLACE native config until the 10009 relay read completes.
@@ -483,62 +475,56 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
       enablement,
       allReady,
       nothingToWatch,
-      persistedConfigEnabled: health?.configEnabled,
+      persistedConfigEnabled: healthConfigEnabled,
     });
 
-    let payload: Parameters<typeof ArmadaNotification.configure>[0];
-    if (action === "disable") {
-      payload = { enabled: false, locale };
-    } else if (action === "preserve") {
-      return;
-    } else {
-      payload = {
-        enabled: true,
-        locale,
-        userPubkey: user!.pubkey,
-        groupPlaneReady,
-        dmRelayPlaneReady: dmRelaysReady,
-        dmRosterPlaneReady: dmPeersConfigReady,
-        concordPlaneReady,
-        gitPlaneReady: gitReady,
-        policyPlaneReady: notificationSettingsReady,
-        concordLeftCommunities,
-        dmRelays,
-        dmFollows,
-        dmKnownPeers,
-        dmKnownConversations,
-        dmMutedPeers,
-        ...(dmStrangerFilter ? { dmStrangerFilter } : {}),
-        selfRelays,
-        selfDTags: SELF_SYNC_DTAGS,
-        selfDocs,
-        signer: signerCfg,
-        ...(notificationSettingsReady ? {
-          relayUrls,
-          groupIds,
-          groupSubs,
-          mentionOnlyGroupIds,
-          prefs: prefsRecord,
-          concordSubs,
-          concordLevels,
-          dmLevels,
-          roomMutes,
-          dmRequests: prefs.dmRequests,
-          gitSubs,
-          mediaPolicy,
-        } : {}),
-      };
-    }
+    if (action === "preserve") return null;
+    if (action === "disable") return { enabled: false, locale };
+    return {
+      enabled: true,
+      locale,
+      userPubkey: user!.pubkey,
+      groupPlaneReady,
+      dmRelayPlaneReady: dmRelaysReady,
+      dmRosterPlaneReady: dmPeersConfigReady,
+      concordPlaneReady,
+      gitPlaneReady: gitReady,
+      policyPlaneReady: notificationSettingsReady,
+      concordLeftCommunities,
+      dmRelays,
+      dmFollows,
+      dmKnownPeers,
+      dmKnownConversations,
+      dmMutedPeers,
+      ...(dmStrangerFilter ? { dmStrangerFilter } : {}),
+      selfRelays,
+      selfDTags: SELF_SYNC_DTAGS,
+      selfDocs,
+      signer: signerCfg,
+      ...(notificationSettingsReady ? {
+        relayUrls,
+        groupIds,
+        groupSubs,
+        mentionOnlyGroupIds,
+        prefs: prefsRecord,
+        concord: concordConfig,
+        concordLevels,
+        dmLevels,
+        roomMutes,
+        dmRequests: prefs.dmRequests,
+        gitSubs,
+        mediaPolicy,
+      } : {}),
+    };
+  }, [supported, enablement, user, notificationSettingsReady, selfDocs, relayUrls, groupIds, groupSubs, mentionOnlyGroupIds, prefsRecord, concordSubs, concordConfig, concordLevels, concordSubsReady, concordLeftCommunities, dmRelays, dmRelaysReady, dmFollows, dmKnownPeers, dmKnownConversations, dmLevels, roomMutes, dmMutedPeers, dmStrangerFilter, dmPeersConfigReady, prefs.dmRequests, selfRelays, signerCfg, gitSubs, mediaPolicy, groupList, gitRepositories.length, gitAnnouncements.data, healthConfigEnabled, locale]);
 
-    const nativeNeedsRepair = action === "configure" && health !== undefined && (
-      !health.configEnabled ||
-      !health.serviceRunning ||
-      health.loadedConfigRevision !== health.configRevision
-    );
-    configureNative(payload, nativeNeedsRepair).catch((err) => {
+  useEffect(() => {
+    if (!payload) return;
+    const repair = payload.enabled && repairSnapshot !== undefined;
+    configureNative(payload, repair).catch((err) => {
       console.warn("[native-notif] configure failed:", err);
     });
-  }, [supported, enablement, user, notificationSettingsReady, selfDocs, relayUrls, groupIds, groupSubs, mentionOnlyGroupIds, prefsRecord, concordSubs, concordLevels, concordSubsReady, concordLeftCommunities, dmRelays, dmRelaysReady, dmFollows, dmKnownPeers, dmKnownConversations, dmLevels, roomMutes, dmMutedPeers, dmStrangerFilter, dmPeersConfigReady, prefs.dmRequests, selfRelays, signerCfg, gitSubs, mediaPolicy, groupList, gitRepositories.length, gitAnnouncements.data, health, locale]);
+  }, [payload, repairSnapshot]);
 
   // Auto-enable on launch only if intended AND already granted; never prompts here (LoginSetup
   // and Settings do).
@@ -576,7 +562,7 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
     try {
       const next = await ArmadaNotification.getHealth();
       setNativeServiceWatching(next.serviceRunning && next.configEnabled);
-      setHealth(next);
+      setHealthPolls(({ current }) => ({ current: next, previous: current }));
     } catch {
       // Older APK with a newer WebView: diagnostics are optional.
     }

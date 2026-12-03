@@ -223,7 +223,7 @@ public class NotificationLevelTest {
     }
 
     @Test public void incompleteConcordCoordinateKeepsOldAndAddsNewKeys() throws Exception {
-        String merged = ArmadaNotificationPlugin.mergeConcordSubscriptions(
+        String merged = ArmadaNotificationPlugin.mergeConcord(
                 "[{\"communityId\":\"c\",\"channelId\":\"room\","
                         + "\"mentionOnly\":false,\"relays\":[\"wss://old\"],"
                         + "\"streams\":[{\"pk\":\"old\"}],\"banned\":[\"bad1\"]}]",
@@ -231,31 +231,47 @@ public class NotificationLevelTest {
                         + "\"mentionOnly\":true,\"relays\":[\"wss://new\"],"
                         + "\"streams\":[{\"pk\":\"new\"}],\"banned\":[\"bad2\"]},"
                         + "{\"communityId\":\"c\",\"channelId\":\"added\","
-                        + "\"relays\":[],\"streams\":[]}]");
-        org.json.JSONArray values = new org.json.JSONArray(merged);
-        assertEquals(2, values.length());
-        JSONObject room = values.getJSONObject(0);
-        assertTrue(room.optBoolean("mentionOnly", false));
-        assertEquals(2, room.getJSONArray("relays").length());
-        assertEquals(2, room.getJSONArray("streams").length());
-        assertEquals(2, room.getJSONArray("banned").length());
-        assertEquals("added", values.getJSONObject(1).getString("channelId"));
+                        + "\"relays\":[],\"streams\":[]}]",
+                new java.util.HashSet<>(), null);
+        ConcordConfig config = ConcordConfig.parse(merged);
+        assertEquals(2, config.channels.size());
+        ConcordConfig.Channel room = config.channels.get(ConcordConfig.channelKey("c", "room"));
+        assertTrue(room.mentionOnly);
+        assertEquals(2, room.streams.size());
+        assertEquals(2, config.communities.get("c").relays.size());
+        assertEquals(2, config.communities.get("c").banned.size());
+        assertTrue(config.channels.containsKey(ConcordConfig.channelKey("c", "added")));
     }
 
     @Test public void incompleteConcordMergeStillDropsLeftCommunities() throws Exception {
         java.util.Set<String> left = ArmadaNotificationPlugin.lowerCaseSet("[\"ABC\"]");
-        String merged = ArmadaNotificationPlugin.withoutCommunities(
-                ArmadaNotificationPlugin.mergeConcordSubscriptions(
-                        "[{\"communityId\":\"abc\",\"channelId\":\"room\",\"relays\":[],\"streams\":[]},"
-                                + "{\"communityId\":\"kept\",\"channelId\":\"room\",\"relays\":[],\"streams\":[]}]",
-                        null),
-                left);
-        org.json.JSONArray values = new org.json.JSONArray(merged);
-        assertEquals(1, values.length());
-        assertEquals("kept", values.getJSONObject(0).getString("communityId"));
+        String merged = ArmadaNotificationPlugin.mergeConcord(
+                "[{\"communityId\":\"abc\",\"channelId\":\"room\",\"relays\":[],\"streams\":[]},"
+                        + "{\"communityId\":\"kept\",\"channelId\":\"room\",\"relays\":[],\"streams\":[]}]",
+                null, left, null);
+        ConcordConfig config = ConcordConfig.parse(merged);
+        assertEquals(1, config.channels.size());
+        assertEquals("kept", config.channels.values().iterator().next().communityId);
     }
 
-    // A mute reaches concordSubs only as an OMISSION, which a merge (unready
+    @Test public void restrictedChannelAddressesKeepTheirOwnPostersThroughAMerge() throws Exception {
+        // The read and writer addresses of one channel used to collapse into one
+        // entry on merge, gating the read address by the writers' list.
+        String sent = "[{\"communityId\":\"c\",\"channelId\":\"r\",\"relays\":[\"wss://a\"],"
+                + "\"streams\":[{\"pk\":\"read\"}],\"postAuthors\":[\"p1\",\"p2\"]},"
+                + "{\"communityId\":\"c\",\"channelId\":\"r\",\"relays\":[\"wss://a\"],"
+                + "\"streams\":[{\"pk\":\"write\",\"wepoch\":\"1\"}],\"postAuthors\":[\"w\"]}]";
+        ConcordConfig config = ConcordConfig.parse(
+                ArmadaNotificationPlugin.mergeConcord(sent, sent, new java.util.HashSet<>(), null));
+        ConcordConfig.Channel channel = config.channels.get(ConcordConfig.channelKey("c", "r"));
+        assertEquals(2, channel.streams.size());
+        for (ConcordConfig.Stream s : channel.streams) {
+            if ("read".equals(s.pk)) assertEquals(2, s.postAuthors.size());
+            else assertEquals(java.util.Set.of("w"), s.postAuthors);
+        }
+    }
+
+    // A mute reaches the Concord plane only as an OMISSION, which a merge (unready
     // plane) can't act on, so the level policy rides beside it
     // (useNativeNotifications.mute.test.ts). These replay the bridge's
     // concord2Subs write for that payload.
@@ -281,26 +297,17 @@ public class NotificationLevelTest {
     /** ArmadaNotificationPlugin.configure's concord2Subs write, for a same-account configure. */
     private static String storedAfterConfigure(boolean concordPlaneReady, String levels) {
         boolean replace = NotificationRelayService.shouldReplaceConfigPlane(true, concordPlaneReady);
-        if (replace) return SENT_AFTER_MUTE;
-        return ArmadaNotificationPlugin.applyConcordLevels(
-                ArmadaNotificationPlugin.withoutCommunities(
-                        ArmadaNotificationPlugin.mergeConcordSubscriptions(STORED_BEFORE_MUTE, SENT_AFTER_MUTE),
-                        ArmadaNotificationPlugin.lowerCaseSet("[]")),
-                SENT_AFTER_MUTE, levels);
+        if (replace) return ConcordConfig.parse(SENT_AFTER_MUTE).toJson();
+        return ArmadaNotificationPlugin.mergeConcord(
+                ConcordConfig.parse(STORED_BEFORE_MUTE).toJson(), ConcordConfig.parse(SENT_AFTER_MUTE).toJson(),
+                ArmadaNotificationPlugin.lowerCaseSet("[]"), levels);
     }
 
     /** Whether the service would notify for an ordinary (non-mention) message in this channel. */
-    private static boolean notifiesFor(String stored, String community, String channel)
-            throws Exception {
-        org.json.JSONArray subs = new org.json.JSONArray(stored);
-        for (int i = 0; i < subs.length(); i++) {
-            JSONObject sub = subs.getJSONObject(i);
-            if (!community.equals(sub.optString("communityId"))
-                    || !channel.equals(sub.optString("channelId"))) continue;
-            return NotificationRelayService.wantsResolvedGroupMessage(
-                    sub.optBoolean("mentionOnly", false), false);
-        }
-        return false; // no subscription, no stream: the service never sees the wrap
+    private static boolean notifiesFor(String stored, String community, String channel) {
+        ConcordConfig.Channel ch = ConcordConfig.parse(stored).channels.get(ConcordConfig.channelKey(community, channel));
+        // No subscription, no stream: the service never sees the wrap.
+        return ch != null && NotificationRelayService.wantsResolvedGroupMessage(ch.mentionOnly, false);
     }
 
     @Test public void mutedCommunityStopsNotifyingWhenConcordPlaneReady() throws Exception {
@@ -328,18 +335,21 @@ public class NotificationLevelTest {
         String levels = "{\"default\":\"nothing\","
                 + "\"communities\":{\"soapbox\":\"mentions\"},"
                 + "\"channels\":{\"soapbox:memes\":\"all\"}}";
-        String stored = storedAfterConfigure(false, levels);
-        org.json.JSONArray subs = new org.json.JSONArray(stored);
-        java.util.Map<String, Boolean> mentionOnly = new java.util.HashMap<>();
-        for (int i = 0; i < subs.length(); i++) {
-            JSONObject sub = subs.getJSONObject(i);
-            mentionOnly.put(sub.getString("communityId") + "/" + sub.getString("channelId"),
-                    sub.optBoolean("mentionOnly", false));
-        }
-        assertEquals(Boolean.TRUE, mentionOnly.get("soapbox/general")); // community: mentions
-        assertEquals(Boolean.FALSE, mentionOnly.get("soapbox/memes"));   // channel: all
+        ConcordConfig config = ConcordConfig.parse(storedAfterConfigure(false, levels));
+        assertTrue(config.channels.get(ConcordConfig.channelKey("soapbox", "general")).mentionOnly); // community: mentions
+        assertFalse(config.channels.get(ConcordConfig.channelKey("soapbox", "memes")).mentionOnly);  // channel: all
         // Carried by the snapshot, so already resolved: passes through untouched.
-        assertEquals(Boolean.FALSE, mentionOnly.get("other/general"));
+        assertFalse(config.channels.get(ConcordConfig.channelKey("other", "general")).mentionOnly);
+    }
+
+    @Test public void aDeltaAppliesOnlyToTheRevisionItWasBuiltOn() {
+        assertTrue(ArmadaNotificationPlugin.deltaApplies(true, true, 42L, 42L));
+        // The service recorded a Git ticket root since: the WebView sends whole.
+        assertFalse(ArmadaNotificationPlugin.deltaApplies(true, true, 42L, 43L));
+        // Another account's planes are never patched into this one.
+        assertFalse(ArmadaNotificationPlugin.deltaApplies(true, false, 42L, 42L));
+        assertFalse(ArmadaNotificationPlugin.deltaApplies(false, true, 42L, 42L));
+        assertFalse(ArmadaNotificationPlugin.deltaApplies(true, true, null, 0L));
     }
 
     @Test public void levelKeysMatchCaseInsensitively() throws Exception {

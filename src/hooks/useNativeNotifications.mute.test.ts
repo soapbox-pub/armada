@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Muting a whole Concord community on Android must stop its background
- * notifications. A mute reaches `concordSubs` only as an omission, and an
+ * notifications. A mute reaches the `concord` plane only as an omission, and an
  * unready plane MERGES its snapshot into the stored subscriptions, so the
  * payload carries the level policy (`concordLevels`) for native to apply to the
  * entries a merge keeps. The native half is `NotificationLevelTest`.
@@ -126,7 +126,7 @@ async function lastConfigure(ready: boolean) {
   await waitFor(() => expect(h.configure).toHaveBeenCalled());
   const payload = h.configure.mock.calls.at(-1)![0] as {
     concordPlaneReady: boolean;
-    concordSubs: Array<{ communityId: string; channelId: string; mentionOnly: boolean }>;
+    concord: { channels: Array<{ id: string; mentionOnly?: boolean }> };
     concordLeftCommunities: string[];
     concordLevels?: unknown;
   };
@@ -155,8 +155,8 @@ describe("muting a Concord community, as the Android service is told", { timeout
   it("control: with the Concord plane ready, the muted community is left out of a REPLACING config", async () => {
     const payload = await lastConfigure(true);
     expect(payload.concordPlaneReady).toBe(true);
-    expect(payload.concordSubs.map((s) => s.channelId)).toEqual([OTHER_GENERAL]);
-    // Native replaces `concord2Subs` wholesale, so the Soapbox entries are gone.
+    expect(payload.concord.channels.map((c) => c.id)).toEqual([OTHER_GENERAL]);
+    // Native replaces the stored plane wholesale, so the Soapbox entries are gone.
   });
 
   it("with the Concord plane unready, the mute reaches native as policy a merge applies", async () => {
@@ -164,7 +164,7 @@ describe("muting a Concord community, as the Android service is told", { timeout
     // The bridge merges an unready plane into what it stored last time…
     expect(payload.concordPlaneReady).toBe(false);
     // …where the snapshot's omission of the muted community proves nothing,
-    expect(payload.concordSubs.map((s) => s.channelId)).toEqual([OTHER_GENERAL]);
+    expect(payload.concord.channels.map((c) => c.id)).toEqual([OTHER_GENERAL]);
     // …so the policy names it, for native to resolve the entries it kept.
     expect(payload.concordLevels).toEqual({
       default: "all",

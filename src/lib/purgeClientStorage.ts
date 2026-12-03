@@ -73,6 +73,7 @@ import { WEB_PUSH_RETIREMENT_KEY } from "@/lib/webPushEndpoint";
 import { LOCALE_KEY } from "@/i18n/language";
 import { getLanguage } from "@/i18n/intl";
 import { ArmadaNotification } from "@/lib/nativeNotifications";
+import { resetNativeConfigState } from "@/lib/nativeNotificationConfig";
 import { clearIosPushConfig } from "@/lib/nativePush";
 import { hasNativeNotificationService } from "@/lib/platform";
 import { STAGING_DIR as CALL_RECORDING_STAGING_DIR } from "@/lib/callRecording/protocol";
@@ -212,7 +213,8 @@ async function clearNativePushConfigs(): Promise<void> {
   const clearNotifications = desktop()?.clearNotifications;
   if (clearNotifications) clears.push(clearNotifications().catch(() => {}));
   if (hasNativeNotificationService()) {
-    clears.push(ArmadaNotification.configure({ enabled: false, locale: getLanguage() }).catch(() => {}));
+    resetNativeConfigState();
+    clears.push(ArmadaNotification.configure({ enabled: false, locale: getLanguage() }).then(() => {}, () => {}));
   }
   await Promise.race([Promise.all(clears), new Promise((resolve) => setTimeout(resolve, 2_000))]);
 }

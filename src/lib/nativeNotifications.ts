@@ -4,6 +4,7 @@ import { normalizeRelayUrl } from "@/lib/platform";
 
 import type { ConcordLevelPolicy } from "@/hooks/useNotifLevels";
 import type { MediaPolicyConfig } from "@/lib/mediaPolicy";
+import type { NativeConcordConfig } from "@/lib/nativeConcordConfig";
 import type { NativeSelfDoc } from "@/lib/settingsKeys";
 import type { SwStrangerFilter } from "@/lib/swPushConfig";
 import type { NostrEvent } from "@nostrify/nostrify";
@@ -11,18 +12,6 @@ import type { NostrEvent } from "@nostrify/nostrify";
 // Bridge to the Android background notification service
 // (ArmadaNotificationPlugin.java): a persistent relay REQ that posts native
 // notifications without FCM. No-ops on iOS/web.
-
-/**
- * A community icon for the Android group summary: a public URL, or an encrypted
- * blob the service fetches and AES-256-GCM decrypts (`key`/`nonce` hex, `hash`
- * = hex SHA-256 of plaintext, verified so a swapped blob fails closed).
- */
-export interface CommunityNotifImage {
-  url: string;
-  key?: string;
-  nonce?: string;
-  hash?: string;
-}
 
 /** Android's non-secret diagnostic snapshot for the local notification path. */
 export interface NativeNotificationHealth {
@@ -151,9 +140,25 @@ export interface ArmadaNotificationPlugin {
    * (`dm:<pk>` / `c2:<id>` / `<relayUrl>::<groupId>`) + last-read unix seconds.
    */
   dismissRead(options: { markers: Array<{ room: string; ts: number }> }): Promise<void>;
-  /** Configure and start/stop the service; `enabled: false` or no pubkey/relays stops it and clears config. */
-  configure(options: {
+  /**
+   * Configure and start/stop the service; `enabled: false` or no pubkey/relays stops
+   * it and clears config. Answers the stored revision, or `stale` for a delta whose
+   * `base` it no longer holds (nothing changed). Older binaries answer nothing.
+   */
+  configure(options: NativeConfigurePayload): Promise<{ rev?: number; stale?: boolean } | void>;
+}
+
+/** The configure payload (see `nativeNotificationConfig.ts` for its planes). */
+export interface NativeConfigurePayload {
     enabled: boolean;
+    /**
+     * Only the keys of `planes` (and the account and readiness flags) are present;
+     * every other stored key stays as it is. Applied only while the plugin's
+     * revision is still `base`.
+     */
+    delta?: boolean;
+    base?: number;
+    planes?: string[];
     /**
      * The app's language (one of the shipped locale codes), which every native
      * string follows. Kept across disable/logout; absent = the device's.
@@ -236,25 +241,13 @@ export interface ArmadaNotificationPlugin {
     mediaPolicy?: MediaPolicyConfig;
     /**
      * Concord (CORD-02) subscriptions: kind 1059 by stream pk, opened with the
-     * per-stream NIP-44 conversation key. Stream SECRET keys never cross the bridge;
+     * per-stream NIP-44 conversation key, one record per community and channel
+     * ({@link NativeConcordConfig}). Stream SECRET keys never cross the bridge;
      * quick replies use the stream key from the persisted `c2gkmemo`.
      */
-    concordSubs?: Array<{
-      relays: string[];
-      communityId: string;
-      communityName: string;
-      channelId: string;
-      channelName: string;
-      streams: Array<{ pk: string; convKey: string; epoch: string }>;
-      /** Encrypted CORD-02 §6 icon pointer ({@link CommunityNotifImage}); omitted without an icon. */
-      communityImage?: CommunityNotifImage;
-      /** "mentions only" — suppress non-mention messages (older binaries notify all). */
-      mentionOnly?: boolean;
-      /** CORD-08 disappearing timer (seconds; 0/absent = off), stamped as NIP-40 on quick replies. */
-      timerSecs?: number;
-    }>;
+    concord?: NativeConcordConfig;
     /**
-     * The level policy `concordSubs` was resolved by. An unready plane merges, and
+     * The level policy `concord` was resolved by. An unready plane merges, and
      * keeps entries the snapshot omitted, so native re-resolves those by this —
      * otherwise a mute (sent only as an omission) never reaches them.
      */
@@ -278,7 +271,6 @@ export interface ArmadaNotificationPlugin {
       attachments: Array<{ communityId: string; channelId: string; attachedAt: number; detachedAt?: number }>;
       ticketRoots: Array<{ id: string; author: string; kind: 1618 | 1621 }>;
     }>;
-  }): Promise<void>;
 }
 
 export const ArmadaNotification =

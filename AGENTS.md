@@ -203,6 +203,16 @@ reports.
 - **A session memo holding decrypted data is cleared in `purgeClientStorage`**
   (before and after the purge). Otherwise logout leaves plaintext in memory and
   the next account can read it.
+- **The Android notification config crosses the bridge in planes, and a change
+  sends only its plane** (`nativeNotificationConfig.ts`; the plugin applies a
+  delta only to the revision it was built on). Data shared by a community's
+  channels is written once (`nativeConcordConfig.ts` / `ConcordConfig.java`):
+  repeated per channel it made the config 3 MB, re-sent every ~20 s, rewritten
+  to SharedPreferences and reparsed each time. Keep plane values memoized (the
+  sender fingerprints them per object), and don't let the configure effect
+  depend on anything that changes while the config doesn't (the 15 s health
+  poll did). `NativeConfigBenchmarkTest` and `nativeNotificationConfig.perf.test.ts`
+  measure it.
 - **The notification service must not reconnect on a configure.** A config
   reload keeps live sockets and the signer and re-sends only changed
   subscriptions. After AUTH it re-sends only the walled subscriptions. NIP-42

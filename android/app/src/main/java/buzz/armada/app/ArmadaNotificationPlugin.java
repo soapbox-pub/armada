@@ -856,7 +856,18 @@ public class ArmadaNotificationPlugin extends Plugin {
         // The documents under keys derived from the settings root, with the
         // read-state ones' conversation keys (see NotificationRelayService.selfDocs).
         String selfDocsRaw = arrayToString(call.getArray("selfDocs"));
-        String concordSubsRaw = arrayToString(call.getArray("concordSubs"));
+        // The Concord plane: `concord` (nativeConcordConfig.ts) or, from an older
+        // bundle, the per-channel `concordSubs` array. Either is stored as v3.
+        String concordRaw = null;
+        try {
+            if (call.getObject("concord") != null) concordRaw = call.getObject("concord").toString();
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to read Concord config", e);
+        }
+        if (concordRaw == null) {
+            String legacy = arrayToString(call.getArray("concordSubs"));
+            if (legacy != null) concordRaw = ConcordConfig.parse(legacy).toJson();
+        }
         String gitSubsRaw = arrayToString(call.getArray("gitSubs"));
         java.util.Set<String> concordLeft =
                 lowerCaseSet(arrayToString(call.getArray("concordLeftCommunities")));
@@ -909,17 +920,33 @@ public class ArmadaNotificationPlugin extends Plugin {
         boolean sameAccountConfig = prefs.getBoolean("enabled", false)
                 && userPubkey != null
                 && userPubkey.equals(prefs.getString("userPubkey", null));
+        // A delta (nativeNotificationConfig.ts) carries only the planes that changed
+        // and leaves every other stored key alone. It applies only to the revision
+        // the WebView last saw; otherwise nothing changes and it sends everything.
+        java.util.Set<String> sentPlanes = null;
+        if (Boolean.TRUE.equals(call.getBoolean("delta", false))) {
+            if (!deltaApplies(enabled, sameAccountConfig, call.getLong("base"), prefs.getLong("rev", 0L))) {
+                if (ServiceProfiler.ON) ServiceProfiler.count("plugin.configure stale");
+                JSObject stale = new JSObject();
+                stale.put("stale", true);
+                call.resolve(stale);
+                return;
+            }
+            sentPlanes = new java.util.HashSet<>(parseStringList(call.getArray("planes")));
+            if (ServiceProfiler.ON) ServiceProfiler.count("plugin.configure delta");
+        }
         boolean incomingHasWatch = hasArrayItems(relayUrlsRaw)
                 || hasArrayItems(groupSubsRaw)
                 || hasArrayItems(dmRelaysRaw)
                 || hasArrayItems(selfRelaysRaw)
-                || hasArrayItems(concordSubsRaw)
+                || ConcordConfig.hasChannels(concordRaw)
                 || hasArrayItems(gitSubsRaw);
         // A partial same-account refresh may contain no currently-ready watch
         // at all (for example, the group-list relay is offline while only a
         // local preference changed). Keep the service alive from its last-good
         // watch set; a complete authoritative empty view is sent as
         // {enabled:false} by the WebView and still clears everything below.
+        JSObject result = new JSObject();
         boolean hasConfig = enabled && userPubkey != null
                 && NotificationRelayService.hasUsableNotificationPolicy(
                         sameAccountConfig, policyPlaneReady)
@@ -937,6 +964,8 @@ public class ArmadaNotificationPlugin extends Plugin {
             boolean replaceGit = NotificationRelayService.shouldReplaceConfigPlane(
                     sameAccountConfig, gitPlaneReady);
 
+            final java.util.Set<String> planes = sentPlanes;
+            java.util.function.Predicate<String> sent = plane -> planes == null || planes.contains(plane);
             SharedPreferences.Editor editor = prefs.edit();
             // Never merge the outgoing account into a new one. Even a useful
             // partial fresh bootstrap starts from a blank slate; unready-plane
@@ -954,7 +983,9 @@ public class ArmadaNotificationPlugin extends Plugin {
             editor
                     .putBoolean("enabled", true)
                     .putString("userPubkey", userPubkey);
-            if (replaceGroup) {
+            if (!sent.test("group")) {
+                // Unchanged since the revision this delta was built on.
+            } else if (replaceGroup) {
                 putOrRemove(editor, "relayUrls", relayUrlsRaw);
                 putOrRemove(editor, "groupIds", groupIdsRaw);
                 putOrRemove(editor, "groupSubs", groupSubsRaw);
@@ -978,13 +1009,17 @@ public class ArmadaNotificationPlugin extends Plugin {
                         prefs.getString("mentionOnlyGroupIds", null),
                         mentionOnlyGroupIdsRaw, groupIdsRaw));
             }
-            if (replaceDmRelays) {
+            if (!sent.test("dmRelays")) {
+                // Unchanged.
+            } else if (replaceDmRelays) {
                 putOrRemove(editor, "dmRelays", dmRelaysRaw);
             } else {
                 putOrRemove(editor, "dmRelays", mergeStringArrays(
                         prefs.getString("dmRelays", null), dmRelaysRaw));
             }
-            if (replaceDmRoster) {
+            if (!sent.test("dmRoster")) {
+                // Unchanged.
+            } else if (replaceDmRoster) {
                 putOrRemove(editor, "dmFollows", dmFollowsRaw);
                 putOrRemove(editor, "dmKnownPeers", dmKnownPeersRaw);
                 putOrRemove(editor, "dmKnownConversations", dmKnownConversationsRaw);
@@ -1008,36 +1043,33 @@ public class ArmadaNotificationPlugin extends Plugin {
             if (dmStrangerFilterRaw != null) {
                 editor.putString("dmStrangerFilter", dmStrangerFilterRaw);
             }
-            if (policyPlaneReady) {
+            if (policyPlaneReady && sent.test("policy")) {
                 putOrRemove(editor, "dmLevels", dmLevelsRaw);
                 putOrRemove(editor, "roomMutes", roomMutesRaw);
                 putOrRemove(editor, "dmRequests", dmRequestsRaw);
                 putOrRemove(editor, "prefs", prefsRaw);
                 putOrRemove(editor, "mediaPolicy", mediaPolicyRaw);
             }
-            putOrRemove(editor, "selfRelays", selfRelaysRaw);
-            // Absent leaves the pref absent, which the service reads as
-            // SelfState.DEFAULT_D_TAGS — never as an empty set, which would
-            // drop the kind-30078 subscription entirely. That is also what an
-            // older WebView (which doesn't send this) gets.
-            putOrRemove(editor, "selfDTags", selfDTagsRaw);
-            putOrRemove(editor, "selfDocs", selfDocsRaw);
+            if (sent.test("self")) {
+                putOrRemove(editor, "selfRelays", selfRelaysRaw);
+                // Absent leaves the pref absent, which the service reads as
+                // SelfState.DEFAULT_D_TAGS — never as an empty set, which would
+                // drop the kind-30078 subscription entirely. That is also what an
+                // older WebView (which doesn't send this) gets.
+                putOrRemove(editor, "selfDTags", selfDTagsRaw);
+                putOrRemove(editor, "selfDocs", selfDocsRaw);
+            }
             // The "concord2Subs" PREF key keeps its old spelling on purpose:
             // the service reads it on boot, before the WebView can re-register.
             // Respelling it would leave an upgraded device with no Concord
             // notifications until the user next opens the app.
-            if (replaceConcord) {
-                putOrRemove(editor, "concord2Subs", concordSubsRaw);
+            if (!sent.test("concord")) {
+                // Unchanged.
+            } else if (replaceConcord) {
+                putOrRemove(editor, "concord2Subs", concordRaw);
             } else {
-                // A merge keeps whatever the unready snapshot didn't mention,
-                // which for a community the member LEFT is every channel of it.
-                // The tombstone is positive knowledge, so drop those here.
-                // Entries it kept are re-resolved against the current levels, or a
-                // channel muted since they were stored would keep notifying.
-                putOrRemove(editor, "concord2Subs", applyConcordLevels(
-                        withoutCommunities(mergeConcordSubscriptions(
-                                prefs.getString("concord2Subs", null), concordSubsRaw), concordLeft),
-                        concordSubsRaw, concordLevelsRaw));
+                putOrRemove(editor, "concord2Subs", mergeConcord(
+                        prefs.getString("concord2Subs", null), concordRaw, concordLeft, concordLevelsRaw));
             }
             if (signerSealed != null) {
                 editor.putString("signerSealed", signerSealed);
@@ -1049,7 +1081,9 @@ public class ArmadaNotificationPlugin extends Plugin {
             // Missing login material and a transient sealing failure both keep
             // the same account's last-good signer. Logout/account replacement
             // clears first, so another identity can never inherit it.
-            if (replaceGit) {
+            if (!sent.test("git")) {
+                // Unchanged.
+            } else if (replaceGit) {
                 if (gitSubsRaw != null) {
                     editor.putString("gitSubs", mergeGitRoots(
                             sameAccountConfig ? prefs.getString("gitSubs", null) : null,
@@ -1069,11 +1103,13 @@ public class ArmadaNotificationPlugin extends Plugin {
             editor.putInt("schemaVersion", 2);
             // Bump a revision so the running service's SharedPreferences
             // listener always fires even if the values look unchanged.
-            editor.putLong("rev", nextConfigRevision(prefs));
+            long revision = nextConfigRevision(prefs);
+            editor.putLong("rev", revision);
             editor.apply();
+            result.put("rev", revision);
             if (BuildConfig.DEBUG) Log.d(TAG, "Configured: relays=" + relayUrlsRaw + " groups=" + groupIdsRaw
                     + " dmRelays=" + dmRelaysRaw
-                    + " concordSubs=" + (concordSubsRaw != null ? "yes" : "none"));
+                    + " concord=" + (concordRaw != null ? concordRaw.length() + "B" : "none"));
         } else {
             prefs.edit().clear().apply();
             // Drop any un-drained read markers too, so they can't apply to a
@@ -1088,7 +1124,7 @@ public class ArmadaNotificationPlugin extends Plugin {
         }
 
         manageService(hasConfig);
-        call.resolve();
+        call.resolve(result);
     }
 
     private void manageService(boolean start) {
@@ -1104,6 +1140,25 @@ public class ArmadaNotificationPlugin extends Plugin {
             ctx.stopService(serviceIntent);
             Log.d(TAG, "Stopped NotificationRelayService");
         }
+    }
+
+    /**
+     * Whether a delta built on {@code base} may be applied to what's stored: the
+     * same account, still enabled, and nothing written since (the WebView or the
+     * service itself, which records Git ticket roots).
+     */
+    static boolean deltaApplies(boolean enabled, boolean sameAccount, Long base, long storedRevision) {
+        return enabled && sameAccount && base != null && base == storedRevision;
+    }
+
+    private static java.util.List<String> parseStringList(JSONArray arr) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String value = arr.optString(i, "");
+            if (!value.isEmpty()) out.add(value);
+        }
+        return out;
     }
 
     private static String arrayToString(JSONArray arr) {
@@ -1130,7 +1185,7 @@ public class ArmadaNotificationPlugin extends Plugin {
                 || hasArrayItems(prefs.getString("groupSubs", null))
                 || hasArrayItems(prefs.getString("dmRelays", null))
                 || hasArrayItems(prefs.getString("selfRelays", null))
-                || hasArrayItems(prefs.getString("concord2Subs", null))
+                || ConcordConfig.hasChannels(prefs.getString("concord2Subs", null))
                 || hasArrayItems(prefs.getString("gitSubs", null));
     }
 
@@ -1179,34 +1234,22 @@ public class ArmadaNotificationPlugin extends Plugin {
         }
     }
 
-    /** Additive same-account Concord merge, including nested relay/key sets. */
-    static String mergeConcordSubscriptions(String oldJson, String nextJson) {
-        if (nextJson == null) return oldJson;
-        if (oldJson == null) return nextJson;
-        try {
-            java.util.LinkedHashMap<String, JSONObject> values =
-                    objectMap(new JSONArray(oldJson), "communityId", "channelId");
-            JSONArray incoming = new JSONArray(nextJson);
-            for (int i = 0; i < incoming.length(); i++) {
-                JSONObject next = incoming.optJSONObject(i);
-                String identity = objectIdentity(next, "communityId", "channelId");
-                if (next == null || identity == null) continue;
-                JSONObject old = values.get(identity);
-                JSONObject merged = new JSONObject(next.toString());
-                if (old != null) {
-                    putMergedArray(merged, "relays", mergeStringArrays(
-                            arrayString(old, "relays"), arrayString(next, "relays")));
-                    putMergedArray(merged, "streams", mergeObjectArrays(
-                            arrayString(old, "streams"), arrayString(next, "streams"), "pk"));
-                    putMergedArray(merged, "banned", mergeStringArrays(
-                            arrayString(old, "banned"), arrayString(next, "banned")));
-                }
-                values.put(identity, merged);
-            }
-            return objectValues(values).toString();
-        } catch (Exception ignored) {
-            return nextJson;
-        }
+    /**
+     * The Concord plane merged while the WebView can't vouch for it: whatever the
+     * snapshot didn't mention is kept, except every channel of a community the
+     * member LEFT (the tombstone is positive knowledge), and what's kept is
+     * re-resolved against the current levels, or a channel muted since it was
+     * stored would keep notifying.
+     */
+    static String mergeConcord(String storedJson, String incomingJson,
+            java.util.Set<String> leftCommunities, String policyJson) {
+        if (storedJson == null && incomingJson == null) return null;
+        ConcordConfig merged = ConcordConfig.parse(storedJson);
+        ConcordConfig incoming = ConcordConfig.parse(incomingJson);
+        merged.mergeFrom(incoming);
+        merged.removeCommunities(leftCommunities);
+        merged.applyLevels(incoming, parsePolicy(policyJson));
+        return merged.toJson();
     }
 
     /** Lower-cased members of a JSON string array; empty for null/invalid input. */
@@ -1223,24 +1266,6 @@ public class ArmadaNotificationPlugin extends Plugin {
             // No removals rather than a guess.
         }
         return out;
-    }
-
-    /** Concord subscriptions minus every channel of the named communities. */
-    static String withoutCommunities(String json, java.util.Set<String> communityIds) {
-        if (json == null || communityIds.isEmpty()) return json;
-        try {
-            JSONArray input = new JSONArray(json);
-            JSONArray kept = new JSONArray();
-            for (int i = 0; i < input.length(); i++) {
-                JSONObject value = input.optJSONObject(i);
-                if (value == null) continue;
-                String community = value.optString("communityId", "").toLowerCase(java.util.Locale.ROOT);
-                if (!communityIds.contains(community)) kept.put(value);
-            }
-            return kept.toString();
-        } catch (Exception ignored) {
-            return json;
-        }
     }
 
     /**
@@ -1268,44 +1293,6 @@ public class ArmadaNotificationPlugin extends Plugin {
             return new JSONObject(policyJson);
         } catch (Exception ignored) {
             return null;
-        }
-    }
-
-    /**
-     * Merged Concord subscriptions with every entry the incoming snapshot did NOT
-     * carry re-resolved by {@code policyJson}: dropped at "nothing", mention-only
-     * at "mentions". Incoming entries are already resolved and pass through.
-     */
-    static String applyConcordLevels(String mergedJson, String incomingJson, String policyJson) {
-        JSONObject policy = parsePolicy(policyJson);
-        if (mergedJson == null || policy == null) return mergedJson;
-        try {
-            java.util.Set<String> incoming = new java.util.HashSet<>();
-            if (incomingJson != null) {
-                incoming.addAll(objectMap(new JSONArray(incomingJson), "communityId", "channelId").keySet());
-            }
-            JSONArray input = new JSONArray(mergedJson);
-            JSONArray kept = new JSONArray();
-            for (int i = 0; i < input.length(); i++) {
-                JSONObject value = input.optJSONObject(i);
-                if (value == null) continue;
-                String identity = objectIdentity(value, "communityId", "channelId");
-                if (identity == null || incoming.contains(identity)) {
-                    kept.put(value);
-                    continue;
-                }
-                String level = concordLevel(
-                        policy, value.optString("communityId"), value.optString("channelId"));
-                if ("nothing".equals(level)) continue;
-                if ("mentions".equals(level) || "all".equals(level)) {
-                    value = new JSONObject(value.toString());
-                    value.put("mentionOnly", "mentions".equals(level));
-                }
-                kept.put(value);
-            }
-            return kept.toString();
-        } catch (Exception ignored) {
-            return mergedJson;
         }
     }
 

@@ -456,6 +456,9 @@ public class NotificationRelayService extends Service {
     // When the default network was first seen unvalidated (elapsedRealtime), 0 when validated.
     private long unvalidatedSince = 0;
     private SharedPreferences.OnSharedPreferenceChangeListener configListener;
+    /** The Concord plane as last parsed, and the wording its names were built in. */
+    private String loadedConcordRaw;
+    private String loadedConcordWording;
     private final Runnable configReloadRunnable = this::loadConfigAndReconnect;
 
     // Active connections, one per relay URL.
@@ -936,16 +939,6 @@ public class NotificationRelayService extends Service {
     }
 
     /** A JSON array of keys as a set, or null where the field is absent. */
-    private static Set<String> optKeySet(JSONArray arr) {
-        if (arr == null) return null;
-        Set<String> out = new HashSet<>();
-        for (int j = 0; j < arr.length(); j++) {
-            String pk = arr.optString(j, null);
-            if (pk != null && !pk.isEmpty()) out.add(pk);
-        }
-        return out;
-    }
-
     private static final class GitAttachment {
         final String communityId, channelId; final long attachedAt, detachedAt;
         GitAttachment(String communityId, String channelId, long attachedAt, long detachedAt) {
@@ -1214,22 +1207,9 @@ public class NotificationRelayService extends Service {
         } catch (JSONException ignored) {
             counts.groups = parseStringArray(sp.getString("groupIds", null)).size();
         }
-        try {
-            JSONArray concord = new JSONArray(sp.getString("concord2Subs", "[]"));
-            for (int i = 0; i < concord.length(); i++) {
-                JSONObject sub = concord.optJSONObject(i);
-                if (sub == null) continue;
-                JSONArray subRelays = sub.optJSONArray("relays");
-                if (subRelays != null) {
-                    for (int j = 0; j < subRelays.length(); j++) {
-                        String relay = subRelays.optString(j);
-                        if (!relay.isEmpty()) relays.add(relay);
-                    }
-                }
-                JSONArray streams = sub.optJSONArray("streams");
-                if (streams != null) counts.concordStreams += streams.length();
-            }
-        } catch (JSONException ignored) {}
+        ConcordConfig concord = ConcordConfig.parse(sp.getString("concord2Subs", null));
+        for (ConcordConfig.Community c : concord.communities.values()) relays.addAll(c.relays);
+        counts.concordStreams = concord.streamCount();
         relays.remove("");
         counts.relays = relays.size();
         return counts;
@@ -2020,7 +2000,19 @@ public class NotificationRelayService extends Service {
         } catch (JSONException e) {
             prefs = new JSONObject();
         }
-        parseConcordSubs(sp.getString("concord2Subs", null));
+        // The largest plane, and most reloads don't touch it (a delta leaves it
+        // stored as it was): reparse only when it or the language its names are
+        // worded in changed. Nothing mutates the parsed maps between reloads.
+        String concordRaw = sp.getString("concord2Subs", null);
+        String concordWording = str(R.string.notif_room_title, str(R.string.notif_community), str(R.string.notif_channel));
+        if (accountChanged || !java.util.Objects.equals(concordRaw, loadedConcordRaw)
+                || !concordWording.equals(loadedConcordWording)) {
+            parseConcordSubs(concordRaw);
+            loadedConcordRaw = concordRaw;
+            loadedConcordWording = concordWording;
+        } else if (ServiceProfiler.ON) {
+            ServiceProfiler.count("config.reload concord kept");
+        }
         parseGitSubs(sp.getString("gitSubs", null));
 
         // The user's shared signer credential (Keystore-sealed by the plugin):
@@ -2240,19 +2232,17 @@ public class NotificationRelayService extends Service {
     }
 
     /**
-     * Build a {@link CommunityRef} from a subscription's community fields. The
-     * optional {@code communityImage} object is the conversation's avatar: either
-     * a plain https URL ({@code {url}} only) or an encrypted-blob pointer
-     * ({@code {url,key,nonce,hash}} hex) the service fetches and AES-GCM
-     * decrypts itself. Key/nonce present but malformed ⇒ treated as no image.
+     * A community's {@link CommunityRef}. Its {@code image} is the conversation's
+     * avatar: a plain https URL ({@code {url}} only) or an encrypted-blob pointer
+     * ({@code {url,key,nonce,hash}} hex) the service fetches and AES-GCM decrypts
+     * itself. Key/nonce present but malformed ⇒ treated as no image.
      */
-    private static CommunityRef communityRefFromSub(
-            JSONObject sub, String groupKey, String title, String url) {
+    private static CommunityRef communityRef(ConcordConfig.Community c, String groupKey, String title, String url) {
         String imageUrl = null;
         byte[] imgKey = null;
         byte[] imgNonce = null;
         String imgHash = null;
-        JSONObject img = sub.optJSONObject("communityImage");
+        JSONObject img = c.image;
         if (img != null) {
             String u = img.optString("url", "");
             if (!u.isEmpty()) {
@@ -2340,13 +2330,11 @@ public class NotificationRelayService extends Service {
     }
 
     /**
-     * Parse the Concord subscriptions JSON
-     * ([{relays:[],communityId,communityName,channelId,channelName,
-     *    streams:[{pk,convKey,epoch}]}, …])
-     * into the lookup maps: stream-pubkey→decrypt-material and relay→{pk…}.
-     * V2 traffic is kind-1059 wraps AUTHORED BY the derived stream keys (no
-     * routing tag); the per-stream conversation key opens wrap → seal → rumor
-     * for a rich "<sender>: <preview>" body.
+     * Read the Concord plane ({@link ConcordConfig}) into the lookup maps:
+     * stream-pubkey→decrypt-material and relay→{pk…}. Concord traffic is kind-1059
+     * wraps AUTHORED BY the derived stream keys (no routing tag); the per-stream
+     * conversation key opens wrap → seal → rumor for a rich "<sender>: <preview>"
+     * body. A community's lists and names are built once and shared by its streams.
      */
     private void parseConcordSubs(String json) {
         pkToStream2.clear();
@@ -2354,127 +2342,60 @@ public class NotificationRelayService extends Service {
         concordPublishRelays.clear();
         communityRelays.clear();
         communityPks.clear();
-        if (json == null) return;
-        try {
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject sub = arr.optJSONObject(i);
-                if (sub == null) continue;
-                String community = sub.optString("communityName", str(R.string.notif_community));
-                String channel = sub.optString("channelName", str(R.string.notif_channel));
-                String communityId = sub.optString("communityId", "");
-                String channelId = sub.optString("channelId", "");
-                if (communityId.isEmpty() || channelId.isEmpty()) continue;
-                boolean mentionOnly = sub.optBoolean("mentionOnly", false);
-                String name = str(R.string.notif_room_title, community, channel);
-                String url = "/c/" + uriEncode(communityId) + "/" + uriEncode(channelId);
-                JSONArray streams = sub.optJSONArray("streams");
-                JSONArray relays = sub.optJSONArray("relays");
-                if (streams == null || relays == null) continue;
-
-                // The community's banned authors (CORD-04) — every channel's
-                // sub carries the same set. A banned member's rumor is stored
-                // like any other (the timeline folds it away on read) but never
-                // notifies.
-                Set<String> banned = new HashSet<>();
-                JSONArray bannedArr = sub.optJSONArray("banned");
-                if (bannedArr != null) {
-                    for (int j = 0; j < bannedArr.length(); j++) {
-                        String pk = bannedArr.optString(j, null);
-                        if (pk != null && !pk.isEmpty()) banned.add(pk);
-                    }
-                }
-                Set<String> mentionEveryoneAuthors = new HashSet<>();
-                JSONArray mentionEveryoneArr = sub.optJSONArray("mentionEveryoneAuthors");
-                if (mentionEveryoneArr != null) {
-                    for (int j = 0; j < mentionEveryoneArr.length(); j++) {
-                        String pk = mentionEveryoneArr.optString(j, null);
-                        if (pk != null && !pk.isEmpty()) mentionEveryoneAuthors.add(pk);
-                    }
-                }
-                List<RoleMentions.Held> roleMentions = RoleMentions.parse(sub.optJSONArray("roleMentions"));
-                Set<String> sendDenied = new HashSet<>();
-                JSONArray deniedArr = sub.optJSONArray("sendDenied");
-                if (deniedArr != null) {
-                    for (int j = 0; j < deniedArr.length(); j++) {
-                        String pk = deniedArr.optString(j, null);
-                        if (pk != null && !pk.isEmpty()) sendDenied.add(pk);
-                    }
-                }
-                Set<String> postAuthors = null;
-                JSONArray postersArr = sub.optJSONArray("postAuthors");
-                if (postersArr != null) {
-                    postAuthors = new HashSet<>();
-                    for (int j = 0; j < postersArr.length(); j++) {
-                        String pk = postersArr.optString(j, null);
-                        if (pk != null && !pk.isEmpty()) postAuthors.add(pk);
-                    }
-                }
-                Set<String> reactDenied = optKeySet(sub.optJSONArray("reactDenied"));
-                Set<String> reactors = optKeySet(sub.optJSONArray("reactors"));
-                Map<String, String> nicknames = new HashMap<>();
-                JSONObject nicksObj = sub.optJSONObject("nicknames");
-                if (nicksObj != null) {
-                    for (java.util.Iterator<String> it = nicksObj.keys(); it.hasNext(); ) {
-                        String pk = it.next();
-                        String nick = nicksObj.optString(pk, "");
-                        if (!nick.isEmpty()) nicknames.put(pk, nick);
-                    }
-                }
-                Map<String, long[]> timeouts = new HashMap<>();
-                JSONArray timeoutsArr = sub.optJSONArray("timeouts");
-                if (timeoutsArr != null) {
-                    for (int j = 0; j < timeoutsArr.length(); j++) {
-                        JSONObject t = timeoutsArr.optJSONObject(j);
-                        if (t == null || t.optString("pk", "").isEmpty()) continue;
-                        timeouts.put(t.optString("pk"), new long[] { t.optLong("fromSecs", 0), t.optLong("until", 0) });
-                    }
-                }
-                Set<String> roleMentionAuthors = new HashSet<>();
-                JSONArray roleAuthorsArr = sub.optJSONArray("roleMentionAuthors");
-                if (roleAuthorsArr != null) {
-                    for (int j = 0; j < roleAuthorsArr.length(); j++) {
-                        String pk = roleAuthorsArr.optString(j, null);
-                        if (pk != null && !pk.isEmpty()) roleMentionAuthors.add(pk);
-                    }
-                }
-
-                // The community this channel belongs to — its image/name
-                // brand the channel's notification. The community ref
-                // deep-links to the community; the notification itself links
-                // to the channel.
-                CommunityRef ref = communityRefFromSub(
-                        sub, GROUP_PREFIX + "c2:" + communityId, community,
-                        "/c/" + uriEncode(communityId));
-
-                List<String> pkList = new ArrayList<>();
-                for (int j = 0; j < streams.length(); j++) {
-                    JSONObject s = streams.optJSONObject(j);
-                    if (s == null) continue;
-                    String pk = s.optString("pk", null);
-                    byte[] convKey = ConcordCrypto.hexToBytes(s.optString("convKey", null));
-                    if (pk == null || pk.isEmpty() || convKey == null || convKey.length != 32) continue;
-                    pkList.add(pk);
-                    pkToStream2.put(pk, new ConcordStream(
-                            convKey, communityId, channelId, s.optString("epoch", ""),
-                            name, url, ref, Math.max(0, sub.optLong("timerSecs", 0)),
-                            mentionOnly, banned, mentionEveryoneAuthors, sub.optBoolean("mentionEveryoneAnyone", false),
-                            roleMentions, roleMentionAuthors, sub.optLong("clockOffsetMs", 0), sendDenied, postAuthors,
-                            reactDenied, reactors, timeouts, nicknames,
-                            Math.max(0, sub.optLong("joinedAtMs", 0)),
-                            s.has("wepoch") ? s.optString("wepoch", "") : null));
-                }
-                Set<String> listed = communityRelays.computeIfAbsent(communityId, k -> new LinkedHashSet<>());
-                communityPks.computeIfAbsent(communityId, k -> new LinkedHashSet<>()).addAll(pkList);
-                for (int j = 0; j < relays.length(); j++) {
-                    String relay = relays.optString(j);
-                    if (!isValidRelayUrl(relay)) continue;
-                    listed.add(relay);
-                    concordPublishRelays.computeIfAbsent(relay, k -> new LinkedHashSet<>()).addAll(pkList);
+        ConcordConfig config = ConcordConfig.parse(json);
+        Map<String, CommunityRef> refs = new HashMap<>();
+        Map<String, Map<String, String>> nicknamesBy = new HashMap<>();
+        Map<String, Map<String, long[]>> timeoutsBy = new HashMap<>();
+        Map<String, List<RoleMentions.Held>> roleMentionsBy = new HashMap<>();
+        for (ConcordConfig.Community c : config.communities.values()) {
+            String title = c.name.isEmpty() ? str(R.string.notif_community) : c.name;
+            refs.put(c.id, communityRef(c, GROUP_PREFIX + "c2:" + c.id, title, "/c/" + uriEncode(c.id)));
+            Map<String, String> nicknames = new HashMap<>();
+            if (c.nicknames != null) {
+                for (java.util.Iterator<String> it = c.nicknames.keys(); it.hasNext(); ) {
+                    String pk = it.next();
+                    String nick = c.nicknames.optString(pk, "");
+                    if (!nick.isEmpty()) nicknames.put(pk, nick);
                 }
             }
-        } catch (JSONException e) {
-            Log.w(TAG, "Failed to parse concordSubs", e);
+            nicknamesBy.put(c.id, nicknames);
+            Map<String, long[]> timeouts = new HashMap<>();
+            if (c.timeouts != null) {
+                for (int j = 0; j < c.timeouts.length(); j++) {
+                    JSONObject t = c.timeouts.optJSONObject(j);
+                    if (t == null || t.optString("pk", "").isEmpty()) continue;
+                    timeouts.put(t.optString("pk"), new long[] { t.optLong("fromSecs", 0), t.optLong("until", 0) });
+                }
+            }
+            timeoutsBy.put(c.id, timeouts);
+            roleMentionsBy.put(c.id, RoleMentions.parse(c.roleMentions));
+        }
+        for (ConcordConfig.Channel ch : config.channels.values()) {
+            ConcordConfig.Community c = config.communities.get(ch.communityId);
+            if (c == null) continue;
+            String community = c.name.isEmpty() ? str(R.string.notif_community) : c.name;
+            String channel = ch.name.isEmpty() ? str(R.string.notif_channel) : ch.name;
+            String name = str(R.string.notif_room_title, community, channel);
+            String url = "/c/" + uriEncode(c.id) + "/" + uriEncode(ch.id);
+            List<String> pkList = new ArrayList<>();
+            for (ConcordConfig.Stream s : ch.streams) {
+                byte[] convKey = ConcordCrypto.hexToBytes(s.convKey);
+                if (convKey == null || convKey.length != 32) continue;
+                pkList.add(s.pk);
+                pkToStream2.put(s.pk, new ConcordStream(
+                        convKey, c.id, ch.id, s.epoch, name, url, refs.get(c.id), c.timerSecs,
+                        ch.mentionOnly, c.banned, ch.mentionEveryoneAuthors, c.mentionEveryoneAnyone,
+                        roleMentionsBy.get(c.id), c.roleMentionAuthors, c.clockOffsetMs, ch.sendDenied,
+                        s.postAuthors, ch.reactDenied, ch.reactors, timeoutsBy.get(c.id), nicknamesBy.get(c.id),
+                        c.joinedAtMs, s.wepoch));
+            }
+            Set<String> listed = communityRelays.computeIfAbsent(c.id, k -> new LinkedHashSet<>());
+            communityPks.computeIfAbsent(c.id, k -> new LinkedHashSet<>()).addAll(pkList);
+            for (String relay : c.relays) {
+                if (!isValidRelayUrl(relay)) continue;
+                listed.add(relay);
+                concordPublishRelays.computeIfAbsent(relay, k -> new LinkedHashSet<>()).addAll(pkList);
+            }
         }
     }
 
