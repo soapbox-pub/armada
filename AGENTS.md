@@ -264,6 +264,11 @@ nothing. Every rule below was a crash before it was a rule.
   chat and ~28 KB on an access plane (NIP-44 allows ~64 KB), so "4096 entries"
   ranged from 6 MB to hundreds. Caches of wraps, seals or decoded content take
   a `maxSize`.
+- **A budget earns its memory, measured.** Every `BoundedMap` reports its hits,
+  misses and evictions in the census (`__armadaPerf.memory()`, and per run in
+  `perf-profile.mjs`'s idle reports). A cache whose hits all come soon after a
+  set takes `maxAgeMs`, so an idle app doesn't keep it full: the wrap memo held
+  6 MB for no hit, and nearly all of `verify:hashed`'s hits came within a minute.
 - **Don't keep a wrap once it is opened.** Hold the opening, or just the id
   (`useChannelAccess`'s slimmed plane reads), not the ciphertext from every
   relay that served it.

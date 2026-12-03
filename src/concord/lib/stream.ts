@@ -478,12 +478,15 @@ export async function openWrapsBatched(
 }
 
 /** Wraps already opened this session, by wrap id. Holds plaintext: cleared on logout. */
-// 4096 entries and 16 MB of rumor and seal content: each entry holds both, and a
-// plane delivery runs tens of KB, so a count alone allowed hundreds of MB.
+// What reaches here twice is a burst's repeat (one typing or presence wrap from every
+// relay): plane reads drop the ids they already hold before opening. Sized for that; what
+// a sweep opens goes to the store, so a larger or longer-kept memo only keeps plaintext
+// nobody reads again.
 const openedWraps = new BoundedMap<string, { streamPk: string; opened: OpenedWireEvent }>({
   name: "concord:openedWraps",
-  max: 4096,
-  maxSize: 16 * 1024 * 1024,
+  max: 1024,
+  maxSize: 2 * 1024 * 1024,
+  maxAgeMs: 60_000,
   sizeOf: ({ opened }) => opened.content.length + opened.seal.content.length,
   touchOnGet: false,
 });

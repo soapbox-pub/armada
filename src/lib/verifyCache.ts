@@ -92,10 +92,13 @@ type Hashed = Pick<NostrEvent, "pubkey" | "created_at" | "kind" | "tags" | "cont
  * wraps run ~28 KB, so the count alone let this hold hundreds of MB on a phone. An
  * evicted copy is only hashed again. Cleared on logout: it holds decrypted seals.
  */
+// …and two minutes: its hits are a batch's checks just after `primeHashes` and the other
+// relays' copies a moment later, so an older entry is only memory a quiet app keeps.
 const hashed = new BoundedMap<string, Hashed>({
   name: "verify:hashed",
   max: 16_384,
   maxSize: 16 * 1024 * 1024,
+  maxAgeMs: 2 * 60_000,
   // The content, plus what every entry carries beside it (pubkey, tags, the object).
   sizeOf: (h) => 200 + h.content.length + h.tags.reduce((n, t) => n + 32 + t.reduce((m, v) => m + v.length, 0), 0),
 });

@@ -5,8 +5,16 @@
  */
 import { BoundedMap } from "@/lib/boundedMap";
 
-/** Past 4096 the least recently used go; a miss decrypts again through the signer's cache. */
-const plaintextById = new BoundedMap<string, string>({ name: "dm:plaintext", max: 4096 });
+/**
+ * Past 4096, or 4M characters (one DM can be a long paste), the least recently used go;
+ * a miss decrypts again through the signer's cache.
+ */
+const plaintextById = new BoundedMap<string, string>({
+  name: "dm:plaintext",
+  max: 4096,
+  maxSize: 4_000_000,
+  sizeOf: (text) => 64 + text.length,
+});
 
 function remember(id: string, plaintext: string): void {
   plaintextById.set(id, plaintext);

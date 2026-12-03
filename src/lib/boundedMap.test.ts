@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BoundedMap, clearBoundedMaps } from "@/lib/boundedMap";
 
@@ -47,5 +47,48 @@ describe("BoundedMap", () => {
 
   it("refuses a size budget it can't measure", () => {
     expect(() => new BoundedMap({ name: "test:bad", max: 1, maxSize: 1 })).toThrow();
+  });
+
+  describe("maxAgeMs", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("lets entries untouched for that long go, and keeps one a lookup touched", () => {
+      vi.useFakeTimers();
+      const evicted: string[] = [];
+      const map = new BoundedMap<string, number>({ name: "test:age", max: 10, maxAgeMs: 60_000, onEvict: (_v, k) => evicted.push(k) });
+      map.set("a", 1).set("b", 2);
+      vi.advanceTimersByTime(30_000);
+      expect(map.get("b")).toBe(2);
+      vi.advanceTimersByTime(40_000);
+      expect([...map.keys()]).toEqual(["b"]);
+      expect(evicted).toEqual(["a"]);
+      vi.advanceTimersByTime(60_000);
+      expect(map.size).toBe(0);
+      expect(evicted).toEqual(["a", "b"]);
+    });
+
+    it("ages by the set alone when a lookup doesn't touch", () => {
+      vi.useFakeTimers();
+      const map = new BoundedMap<string, number>({ name: "test:age-peek", max: 10, maxAgeMs: 60_000, touchOnGet: false });
+      map.set("a", 1);
+      vi.advanceTimersByTime(30_000);
+      map.get("a");
+      vi.advanceTimersByTime(40_000);
+      expect(map.size).toBe(0);
+    });
+
+    it("schedules nothing while empty, and nothing after a clear", () => {
+      vi.useFakeTimers();
+      const map = new BoundedMap<string, number>({ name: "test:age-idle", max: 10, maxAgeMs: 60_000 });
+      expect(vi.getTimerCount()).toBe(0);
+      map.set("a", 1);
+      expect(vi.getTimerCount()).toBe(1);
+      map.clear();
+      expect(vi.getTimerCount()).toBe(0);
+      map.set("b", 2);
+      vi.advanceTimersByTime(70_000);
+      expect(map.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

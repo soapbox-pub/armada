@@ -30,6 +30,11 @@ export interface BoundedMapOptions<K, V> {
   touchOnGet?: boolean;
   /** Survive logout. Default false. */
   keepOnLogout?: boolean;
+  /**
+   * Entries untouched this long go too (a `get` touches unless `touchOnGet` is false), for a
+   * cache whose hits all come soon after a set: past that it only holds memory.
+   */
+  maxAgeMs?: number;
   /** Told about each entry the bound evicts (not ones deleted or cleared): to revoke a URL, say. */
   onEvict?: (value: V, key: K) => void;
 }
@@ -37,14 +42,27 @@ export interface BoundedMapOptions<K, V> {
 const registry = new Set<BoundedMap<unknown, unknown>>();
 
 export class BoundedMap<K, V> {
-  private readonly map = new Map<K, { value: V; size: number }>();
+  private readonly map = new Map<K, { value: V; size: number; at: number }>();
+  private ageTimer: ReturnType<typeof setTimeout> | undefined;
   private total = 0;
+  /** Lookups answered and not, and entries the bound pushed out: whether a budget earns its memory. */
+  private hits = 0;
+  private misses = 0;
+  private evicted = 0;
+  /** `has` lookups, apart: some callers check membership before acting, others only to dedupe. */
+  private hasHits = 0;
+  private hasMisses = 0;
 
   constructor(private readonly opts: BoundedMapOptions<K, V>) {
     if (opts.maxSize !== undefined && !opts.sizeOf) throw new Error(`BoundedMap ${opts.name}: maxSize needs sizeOf`);
     registry.add(this as BoundedMap<unknown, unknown>);
     registerMemoryProbe(opts.name, () => this.map.size);
     if (opts.maxSize !== undefined) registerMemoryProbe(`${opts.name}:size`, () => this.total);
+    registerMemoryProbe(`${opts.name}:hits`, () => this.hits);
+    registerMemoryProbe(`${opts.name}:misses`, () => this.misses);
+    registerMemoryProbe(`${opts.name}:evicted`, () => this.evicted);
+    registerMemoryProbe(`${opts.name}:hasHits`, () => this.hasHits);
+    registerMemoryProbe(`${opts.name}:hasMisses`, () => this.hasMisses);
   }
 
   get size(): number {
@@ -62,15 +80,23 @@ export class BoundedMap<K, V> {
   }
 
   has(key: K): boolean {
-    return this.map.has(key);
+    const found = this.map.has(key);
+    if (found) this.hasHits++;
+    else this.hasMisses++;
+    return found;
   }
 
   get(key: K): V | undefined {
     const entry = this.map.get(key);
-    if (!entry) return undefined;
+    if (!entry) {
+      this.misses++;
+      return undefined;
+    }
+    this.hits++;
     if (this.opts.touchOnGet !== false) {
       this.map.delete(key);
       this.map.set(key, entry);
+      if (this.opts.maxAgeMs !== undefined) entry.at = Date.now();
     }
     return entry.value;
   }
@@ -87,9 +113,10 @@ export class BoundedMap<K, V> {
       this.total -= prior.size;
     }
     const size = this.opts.sizeOf ? this.opts.sizeOf(value, key) : 0;
-    this.map.set(key, { value, size });
+    this.map.set(key, { value, size, at: Date.now() });
     this.total += size;
     this.enforce(key);
+    this.scheduleAging();
     return this;
   }
 
@@ -104,6 +131,8 @@ export class BoundedMap<K, V> {
   clear(): void {
     this.map.clear();
     this.total = 0;
+    clearTimeout(this.ageTimer);
+    this.ageTimer = undefined;
   }
 
   keys(): IterableIterator<K> {
@@ -122,6 +151,31 @@ export class BoundedMap<K, V> {
     return this.entries();
   }
 
+  /**
+   * One timer, for when the oldest entry comes of age, and none while the map is empty. The
+   * map is in order of last touch, so the oldest are at the front.
+   */
+  private scheduleAging(): void {
+    const { maxAgeMs } = this.opts;
+    if (maxAgeMs === undefined || this.ageTimer !== undefined) return;
+    const oldest = this.map.values().next();
+    if (oldest.done) return;
+    this.ageTimer = setTimeout(() => {
+      this.ageTimer = undefined;
+      const cutoff = Date.now() - maxAgeMs;
+      for (const [key, entry] of this.map) {
+        if (entry.at > cutoff) break;
+        this.map.delete(key);
+        this.total -= entry.size;
+        this.evicted++;
+        this.opts.onEvict?.(entry.value, key);
+      }
+      this.scheduleAging();
+    }, Math.max(0, oldest.value.at + maxAgeMs - Date.now()) + 1_000);
+    // Not what keeps a Node process (a test) alive.
+    (this.ageTimer as { unref?: () => void }).unref?.();
+  }
+
   /** Evict from the front until within bounds; the entry just set is never the one evicted. */
   private enforce(keep: K): void {
     const { max, maxSize, onEvict } = this.opts;
@@ -130,6 +184,7 @@ export class BoundedMap<K, V> {
       if (key === keep) continue;
       this.map.delete(key);
       this.total -= entry.size;
+      this.evicted++;
       onEvict?.(entry.value, key);
     }
   }
