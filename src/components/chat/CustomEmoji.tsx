@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 
 import { emojify } from "@/components/chat/emojify";
-import { AVATAR_LOOPS } from "@/components/ui/avatarLoops";
 import { useImageFallback } from "@/hooks/useBlossomCandidates";
 import { buildEmojiMap } from "@/lib/customEmoji";
 import { isLocalNetworkUrl } from "@/lib/sanitizeUrl";
@@ -17,7 +16,10 @@ interface CustomEmojiImgProps {
   fallback?: React.ReactNode;
 }
 
-/** A NIP-30 custom emoji; pixelated scaling at ≤16×16 natural size. */
+/**
+ * A NIP-30 custom emoji; pixelated scaling at ≤16×16 natural size. Loops for as
+ * long as it is on screen, unlike an avatar (`AVATAR_LOOPS`): the animation is the content.
+ */
 export function CustomEmojiImg({
   name,
   url,
@@ -51,7 +53,6 @@ export function CustomEmojiImg({
       onLoad={handleLoad}
       onError={onError}
       originalWhilePending
-      loops={AVATAR_LOOPS}
     />
   );
 }
