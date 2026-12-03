@@ -11,6 +11,7 @@
  *   node scripts/perf-profile.mjs --only concord-switch --cpu-profile   # + hot functions
  *   node scripts/perf-profile.mjs --react-timings   # per-component self ms (inflates CPU)
  *   node scripts/perf-profile.mjs --cpu-throttle 4   # the main thread N× slower, nearer a phone
+ *   node scripts/perf-profile.mjs --only concord-idle --listener-sites   # where idle listeners pile up
  *
  * Scenarios (each a fresh page on the same seeded origin):
  *   dm-walk      a fresh account whose 3000 DMs are on its DM relay and none
@@ -111,6 +112,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
+import { SourceMapConsumer } from "source-map-js";
 
 import { formatDiff } from "./heap-diff.mjs";
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, nip19, nip44 } from "nostr-tools";
@@ -326,6 +328,78 @@ function notePublish(key, host) {
 // inbound frame, which a history walk's megabytes turn into most of the
 // renderer's CPU — the harness measuring itself.
 await page.exposeFunction("__armadaHarnessPublish", notePublish);
+// `--listener-sites`: every listener added to any EventTarget (AbortSignals and
+// sockets included, which no DOM walk finds), by the call site that added it, so
+// an idle window can say which site's live listeners grew. Targets are held
+// weakly; a listener goes when it is removed, its `signal` aborts or its target
+// is collected. `once` listeners are left out: they go when they fire.
+if (flag("listener-sites")) {
+  await context.addInitScript(() => {
+    const proto = EventTarget.prototype;
+    const add = proto.addEventListener;
+    const remove = proto.removeEventListener;
+    const recs = new WeakMap();
+    const refs = [];
+    const captureOf = (opts) => (typeof opts === "boolean" ? opts : Boolean(opts && opts.capture));
+    const siteOf = () =>
+      (new Error().stack || "").split("\n").slice(3, 7).map((l) => l.trim().replace(/^at /, "")).join(" < ");
+    proto.addEventListener = function (type, fn, opts) {
+      try {
+        if (fn && !(opts && typeof opts === "object" && opts.once)) {
+          let byType = recs.get(this);
+          if (!byType) {
+            byType = new Map();
+            recs.set(this, byType);
+            refs.push(new WeakRef(this));
+          }
+          const key = `${type}${captureOf(opts) ? "|capture" : ""}`;
+          let fns = byType.get(key);
+          if (!fns) byType.set(key, (fns = new Map()));
+          if (!fns.has(fn)) {
+            fns.set(fn, siteOf());
+            const signal = opts && typeof opts === "object" ? opts.signal : undefined;
+            if (signal) add.call(signal, "abort", () => fns.delete(fn), { once: true });
+          }
+        }
+      } catch { /* the census never breaks the app */ }
+      return add.call(this, type, fn, opts);
+    };
+    proto.removeEventListener = function (type, fn, opts) {
+      try {
+        recs.get(this)?.get(`${type}${captureOf(opts) ? "|capture" : ""}`)?.delete(fn);
+      } catch { /* as above */ }
+      return remove.call(this, type, fn, opts);
+    };
+    window.__armadaListenerSites = () => {
+      const sites = {};
+      let live = 0;
+      for (let i = refs.length - 1; i >= 0; i--) {
+        const target = refs[i].deref();
+        if (!target) {
+          refs.splice(i, 1);
+          continue;
+        }
+        const name = target.constructor?.name ?? "?";
+        for (const [key, fns] of recs.get(target) ?? []) {
+          for (const site of fns.values()) {
+            const k = `${name} ${key} @ ${site}`;
+            sites[k] = (sites[k] ?? 0) + 1;
+            live++;
+          }
+        }
+      }
+      // Sockets by host and state: a closed one still alive is held by something.
+      const sockets = {};
+      for (const ref of refs) {
+        const target = ref.deref();
+        if (!(target instanceof WebSocket)) continue;
+        const k = `${new URL(target.url).host} ${["connecting", "open", "closing", "closed"][target.readyState]}`;
+        sockets[k] = (sockets[k] ?? 0) + 1;
+      }
+      return { live, sites, sockets };
+    };
+  });
+}
 await context.addInitScript(() => {
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
@@ -773,6 +847,7 @@ function processCost(a, b, wallSec) {
 
 /** Measure `seconds` of whatever the page is doing, with fresh counters. */
 async function measureIdle(page, cdp, seconds) {
+  const sitesBefore = flag("listener-sites") ? await listenerSites(cdp) : undefined;
   await resetCounters(page);
   const a = await metrics(cdp);
   const pa = processCpuSec();
@@ -792,7 +867,51 @@ async function measureIdle(page, cdp, seconds) {
   }
   const b = await metrics(cdp);
   const wall = (Date.now() - t) / 1000;
-  return { ...cost(a, b, wall), processPct: processCost(pa, processCpuSec(), wall), processPctPer30s: series, listenersPer30s: listenerSeries, heapFloorMB: await heapFloorMB(cdp) };
+  const heapFloor = await heapFloorMB(cdp);
+  const listenersAfterGc = (await metrics(cdp)).JSEventListeners;
+  const sites = sitesBefore && listenerSiteGrowth(sitesBefore, await listenerSites(cdp));
+  if (sites) {
+    console.log(`  live listeners by --listener-sites: ${sites.live}; grew at:`);
+    for (const line of sites.grew.slice(0, 15)) console.log(`    ${line}`);
+    console.log(`  sockets alive before ${JSON.stringify(sites.socketsBefore)}\n  sockets alive after  ${JSON.stringify(sites.socketsAfter)}`);
+  }
+  // What the caches hold at the end, against their budgets.
+  const census = await page.evaluate(() => window.__armadaPerf.memory?.()).catch(() => undefined);
+  return { ...cost(a, b, wall), processPct: processCost(pa, processCpuSec(), wall), processPctPer30s: series, listenersPer30s: listenerSeries, listenersAfterGc, heapFloorMB: heapFloor, census, ...(sites ? { listenerSites: sites } : {}) };
+}
+
+/** `--listener-sites`: the page's live listeners by the site that added them, after a full GC. */
+async function listenerSites(cdp) {
+  await heapFloorMB(cdp);
+  return page.evaluate(() => window.__armadaListenerSites());
+}
+
+/** Sites whose live listeners grew between two censuses, resolved through the build's sourcemaps. */
+function listenerSiteGrowth(before, after) {
+  const grew = Object.entries(after.sites)
+    .map(([site, n]) => [site, n - (before.sites[site] ?? 0)])
+    .filter(([, d]) => d > 0)
+    .sort((x, y) => y[1] - x[1])
+    .map(([site, d]) => `+${d} ${resolveSite(site)}`);
+  return { live: after.live, liveBefore: before.live, grew, socketsBefore: before.sockets, socketsAfter: after.sockets };
+}
+
+const sourceMaps = new Map();
+/** `fn (http://…/assets/x.js:1:234)` frames in a site, as the source positions they were built from. */
+function resolveSite(site) {
+  return site.replace(/\(?(?:https?:\/\/[^/]+)?\/assets\/([^:]+):(\d+):(\d+)\)?/g, (whole, file, line, col) => {
+    let map = sourceMaps.get(file);
+    if (map === undefined) {
+      try {
+        map = new SourceMapConsumer(JSON.parse(readFileSync(resolve(root, "dist-perf/assets", `${file}.map`), "utf8")));
+      } catch {
+        map = null;
+      }
+      sourceMaps.set(file, map);
+    }
+    const pos = map?.originalPositionFor({ line: Number(line), column: Number(col) - 1 });
+    return pos?.source ? `(${pos.source.replace(/^.*?\/(src|node_modules)\//, "$1/")}:${pos.line})` : whole;
+  });
 }
 
 /** Router navigation without a reload: what clicking a conversation does. */
