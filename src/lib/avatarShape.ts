@@ -1,5 +1,6 @@
 import type React from 'react';
 
+import { BoundedMap } from '@/lib/boundedMap';
 import { canvasReadbackIntact } from '@/lib/canvasProbe';
 
 /** Kind-0 `shape`: an emoji used as a mask. Absent/invalid renders a circle. */
@@ -72,14 +73,20 @@ const MASK_FONT = `${MASK_FONT_SIZE}px ${MASK_FONT_FAMILY}`;
  * encode, a few hundred ms each on a phone, paid again by every cold start.
  */
 const STORED_MASKS_KEY = 'armada:emoji-masks';
-const STORED_MASKS_MAX = 48;
 /** What the stored masks were cut with: another font stack or browser cuts them again. */
 const storedMasksSig = () => `${MASK_FONT}|${typeof navigator !== 'undefined' ? navigator.userAgent : ''}`;
-let storedMasks: Map<string, string> | undefined;
+/** The stored masks as read once per launch. Emptied on logout, as the purge empties the store. */
+const storedMasks = new BoundedMap<string, string>({
+  name: 'storedEmojiMasks',
+  max: 48,
+  maxSize: 3_000_000,
+  sizeOf: (url) => url.length,
+});
+let storedMasksRead = false;
 
-function readStoredMasks(): Map<string, string> {
-  if (storedMasks) return storedMasks;
-  storedMasks = new Map();
+function readStoredMasks(): BoundedMap<string, string> {
+  if (storedMasksRead) return storedMasks;
+  storedMasksRead = true;
   try {
     const raw = localStorage.getItem(STORED_MASKS_KEY);
     const parsed = raw ? (JSON.parse(raw) as { sig?: unknown; masks?: unknown }) : undefined;
@@ -94,11 +101,9 @@ function readStoredMasks(): Map<string, string> {
 
 function storeMask(emoji: string, url: string): void {
   const masks = readStoredMasks();
-  masks.delete(emoji);
   masks.set(emoji, url);
-  while (masks.size > STORED_MASKS_MAX) masks.delete(masks.keys().next().value as string);
   try {
-    localStorage.setItem(STORED_MASKS_KEY, JSON.stringify({ sig: storedMasksSig(), masks: Object.fromEntries(masks) }));
+    localStorage.setItem(STORED_MASKS_KEY, JSON.stringify({ sig: storedMasksSig(), masks: Object.fromEntries(masks.entries()) }));
   } catch { /* quota: the in-memory cache still holds it */ }
 }
 

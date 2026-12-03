@@ -72,4 +72,16 @@ describe("stored emoji masks", () => {
     expect(getEmojiMaskUrl("🐙")).toBe("data:image/png;base64,Y3V0");
     expect(h.draws).toBe(1);
   });
+
+  it("writes back no mask from before a logout", async () => {
+    const { getEmojiMaskUrl } = await freshModule();
+    getEmojiMaskUrl("🐙");
+    const { clearBoundedMaps } = await import("@/lib/boundedMap");
+    // As the logout purge does: the memory, then the store.
+    clearBoundedMaps();
+    localStorage.clear();
+    getEmojiMaskUrl("🦊");
+    const stored = JSON.parse(localStorage.getItem(KEY)!) as { masks: Record<string, string> };
+    expect(Object.keys(stored.masks)).toEqual(["🦊"]);
+  });
 });
