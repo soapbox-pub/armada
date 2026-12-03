@@ -178,6 +178,7 @@ const KIND_META: Record<number, KindMeta> = {
   31923: { label: KIND_LABELS.calendarEvent, Icon: CalendarDays },
   [EBOOK_KIND]: { label: KIND_LABELS.ebook, Icon: BookOpen },
   34139: { label: KIND_LABELS.playlist, Icon: Music },
+  34235: { label: KIND_LABELS.video, Icon: Film },
   34236: { label: KIND_LABELS.shortVideo, Icon: Film },
   [MAGAZINE_KIND]: { label: KIND_LABELS.magazine, Icon: Newspaper },
   36787: { label: KIND_LABELS.music, Icon: Music },
@@ -194,8 +195,8 @@ export function embedKindLabel(kind: number): MessageDescriptor | undefined {
 
 /** NIP-68 photo kinds (images in imeta). */
 const PHOTO_KINDS = new Set([20]);
-/** NIP-71 video kinds + vines (media in imeta). */
-const VIDEO_KINDS = new Set([21, 22, 34236]);
+/** NIP-71 video kinds, regular and addressable (media in imeta). */
+const VIDEO_KINDS = new Set([21, 22, 34235, 34236]);
 
 /**
  * NIP-21 `nostr:` URI: `naddr` for addressable events, else `nevent` with the
@@ -607,9 +608,12 @@ function EmbeddedPhotoCard({ event, meta }: { event: NostrRumor; meta: KindMeta 
   );
 }
 
-/** NIP-71 video (21/22/34236) via {@link VideoPlayer}; tag preview when no imeta media resolves. */
+/** NIP-71 video (21/22/34235/34236) via {@link VideoPlayer}; tag preview when no imeta media resolves. */
 function EmbeddedVideoCard({ event, meta }: { event: NostrRumor; meta: KindMeta }) {
-  const title = event.tags.find(([n]) => n === "title")?.[1];
+  const tag = (name: string) => event.tags.find(([n]) => n === name)?.[1];
+  const title = tag("title");
+  // NIP-71's content is the video's description.
+  const description = (event.content.trim() || tag("summary"))?.replace(/\n\s*\n/g, "\n");
   const imeta = useMemo(() => parseImetaMap(event.tags), [event.tags]);
   const first = useMemo(() => {
     for (const e of imeta.values()) {
@@ -627,14 +631,18 @@ function EmbeddedVideoCard({ event, meta }: { event: NostrRumor; meta: KindMeta 
       <div className="overflow-hidden rounded-xl" onClick={(e) => e.stopPropagation()}>
         <VideoPlayer
           src={first.url}
-          poster={first.entry.thumbnail}
+          poster={first.entry.thumbnail ?? (tag("image") || tag("thumb"))}
           dim={first.entry.dim}
           blurhash={first.entry.blurhash}
           mime={first.entry.mime}
           encryption={first.entry.encryption}
           fallbacks={first.entry.fallbacks}
+          title={title}
         />
       </div>
+      {description && (
+        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3 whitespace-pre-line break-words">{description}</p>
+      )}
     </div>
   );
 }
