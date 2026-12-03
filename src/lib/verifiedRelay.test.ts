@@ -86,8 +86,8 @@ describe("RelayInbox", () => {
     const inbox = new RelayInbox((msg) => out.push(msg), { ecVerify: held.verify });
 
     inbox.push(["EVENT", "s", signed()]);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(held.batches, "the verify is in flight").toEqual([1]);
+    // The round primes the event's hash with WebCrypto first, which a loaded run can hold past one turn.
+    await vi.waitFor(() => expect(held.batches, "the verify is in flight").toEqual([1]));
 
     inbox.push(["AUTH", "challenge"]);
     inbox.push(["OK", "id", true, ""]);
