@@ -171,10 +171,17 @@ function vouchedAt(communityId: Uint8Array, ledger: Ledger, deliveries: readonly
   const widen = (p: string, r: Rights) => out.set(p, widenRights(out.get(p), r));
   const minter = minterOf(ledger, e);
   if (minter) widen(minter, "full");
+  // Only what could still widen a writer's rights is verified: every re-delivery carries
+  // fresh signatures for every writer, and checking them all ran thousands of Schnorr
+  // verifies per pass, more than the verdict cache could hold.
+  const covered = (w: string, r: Rights) => {
+    const had = out.get(w);
+    return had !== undefined && rightsCover(had, r);
+  };
   for (const d of deliveries) {
     if (Number(d.newEpoch) !== e || !vouching(d.deliverer, e)) continue;
-    for (const [w, c] of d.certs) if (certifies(communityId, ledger, e, w, c)) widen(w, "full");
-    for (const [w, c, r] of d.scoped) if (certifiesScoped(communityId, ledger, e, w, r, c)) widen(w, r);
+    for (const [w, c] of d.certs) if (!covered(w, "full") && certifies(communityId, ledger, e, w, c)) widen(w, "full");
+    for (const [w, c, r] of d.scoped) if (!covered(w, r) && certifiesScoped(communityId, ledger, e, w, r, c)) widen(w, r);
   }
   return out;
 }

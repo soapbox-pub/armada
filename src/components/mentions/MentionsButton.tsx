@@ -9,6 +9,7 @@ import type { CommunityListEntry } from "@/concord/lib/communityList";
 import { ReplyPreview } from "@/components/chat/ChatMessage";
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
+import { MountWhenOpened } from "@/components/MountWhenOpened";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { PillTabs, type PillTab } from "@/components/ui/pill-tabs";
@@ -385,12 +386,15 @@ export function MentionsButton({ className }: { className?: string }) {
       {isMobile ? (
         <>
           {trigger}
-          <Drawer open={open} onOpenChange={setOpen}>
-            <DrawerContent className="h-[80dvh]">
-              <DrawerTitle className="sr-only"><FormattedMessage {...messages.title} /></DrawerTitle>
-              {open && <MentionsList onNavigate={close} />}
-            </DrawerContent>
-          </Drawer>
+          {/* A closed vaul root still renders with every probe report. */}
+          <MountWhenOpened open={open}>
+            <Drawer open={open} onOpenChange={setOpen}>
+              <DrawerContent className="h-[80dvh]">
+                <DrawerTitle className="sr-only"><FormattedMessage {...messages.title} /></DrawerTitle>
+                {open && <MentionsList onNavigate={close} />}
+              </DrawerContent>
+            </Drawer>
+          </MountWhenOpened>
         </>
       ) : (
         <Popover open={open} onOpenChange={setOpen}>

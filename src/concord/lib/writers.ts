@@ -544,16 +544,24 @@ export function certEventId(certifier: string, digest: Uint8Array): string {
 }
 
 /**
- * Verdicts by `certifier:digest:cert`. A verdict is a pure function of those three, and
- * render paths (`useWriterAccess`) check every restricted Channel's certificate per render.
+ * Verdicts by a digest of `certifier:digest:cert`. A verdict is a pure function of those
+ * three, and render paths (`useWriterAccess`) check every restricted Channel's certificate
+ * per render. The key is a cryptographic digest because anyone can write a certificate:
+ * one that matched a valid one's key would be taken as valid.
  */
 const certVerdicts = new Map<string, boolean>();
-// Every duty pass re-checks each restricted Channel's certificates across every community.
-const CERT_VERDICTS_MAX = 8192;
+/**
+ * Every duty pass walks each restricted Channel's certificates in the same order, which
+ * evicts first-in-first-out the moment they outnumber the cache: then every pass misses
+ * every verdict. Sized above a large community's writers across its live epochs (~3 MB if
+ * full, at a 16-byte key).
+ */
+const CERT_VERDICTS_MAX = 32_768;
+const encoder = new TextEncoder();
 
 export function verifyWriterCert(certifier: string, digest: Uint8Array, certHex: string): boolean {
   if (!/^[0-9a-fA-F]{128}$/.test(certHex)) return false;
-  const key = `${certifier}:${bytesToHex(digest)}:${certHex.toLowerCase()}`;
+  const key = bytesToHex(sha256(encoder.encode(`${certifier}:${bytesToHex(digest)}:${certHex.toLowerCase()}`)).subarray(0, 16));
   const known = certVerdicts.get(key);
   if (known !== undefined) return known;
   let ok: boolean;
