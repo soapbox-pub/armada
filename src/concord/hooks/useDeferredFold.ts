@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { encode, readFoldedShared, writeFolded } from "@/lib/foldedCache";
+import { encodeFold, readFoldedShared, writeFolded } from "@/lib/foldedCache";
 
 /**
  * Process-lifetime memory of the last live fold per key, so a key coming back
@@ -66,7 +66,7 @@ export function flushPersist(key: string): void {
   persistPending.delete(key);
   if (value === persistedValue.get(key)) return;
   persistedValue.set(key, value);
-  const serialized = encode(value);
+  const serialized = encodeFold(key, value);
   void writeFolded(key, value, serialized);
 }
 

@@ -514,6 +514,16 @@ export const KV_LIST_PAGE = 128;
 export const KV_CROSSING_OPS = 64;
 /** Value chars one crossing writes before the rest waits for the next. */
 export const KV_CROSSING_CHARS = 1 << 20;
+/**
+ * Reads known to return up to megabytes (a community's control snapshot, a list
+ * scan) one crossing carries. The native side serves one call at a time, so a
+ * crossing holding every community's snapshot (8 MB at a cold start) held every
+ * query behind it for seconds; between smaller crossings the queries get turns.
+ */
+export const KV_CROSSING_HEAVY_READS = 2;
+const HEAVY_KEYS = ["folded:concord2-fold:", "folded:concord2-list:"];
+const isHeavyRead = (op: PendingKvOp) =>
+  op.op === "list" || (op.op === "get" && HEAVY_KEYS.some((prefix) => op.key.startsWith(prefix)));
 
 /**
  * How many queued ops the next crossing takes. Every result is copied several
@@ -525,10 +535,13 @@ export function kvBurstLength(ops: readonly PendingKvOp[]): number {
   const read = new Set<string>();
   let distinct = 0;
   let chars = 0;
+  let heavy = 0;
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i]!;
     const repeat = op.op === "get" && read.has(op.key);
-    if (!repeat && i > 0 && (distinct >= KV_CROSSING_OPS || chars >= KV_CROSSING_CHARS)) return i;
+    const weighs = !repeat && isHeavyRead(op);
+    if (!repeat && i > 0 && (distinct >= KV_CROSSING_OPS || chars >= KV_CROSSING_CHARS || (weighs && heavy >= KV_CROSSING_HEAVY_READS))) return i;
+    if (weighs) heavy++;
     if (op.op === "get") read.add(op.key);
     else if (op.op === "set" || op.op === "delete") read.delete(op.key);
     if (!repeat) distinct++;

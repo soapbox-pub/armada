@@ -6,6 +6,8 @@
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { perfCount, perfTime } from "@/lib/perf";
 import { BoundedMap } from "@/lib/boundedMap";
+import { controlFoldCodec } from "@/concord/lib/controlFoldCodec";
+import { onBootGateOpen } from "@/lib/bootGate";
 
 const KEY_PREFIX = "folded:";
 
@@ -86,6 +88,30 @@ export function encode(value: unknown): string {
 }
 
 /**
+ * A stored form for the folds under one key prefix: what's written is
+ * `toStored(value)`, and a read hands back `fromStored(decoded)`. For folds that
+ * carry what they can rebuild.
+ */
+export interface FoldCodec {
+  toStored(value: unknown): unknown;
+  fromStored(value: unknown): unknown;
+  /** A snapshot in an older stored form, rewritten in this one once read. */
+  outdated?(value: unknown): boolean;
+}
+const CODECS: ReadonlyArray<[prefix: string, codec: FoldCodec]> = [["concord2-fold:", controlFoldCodec]];
+
+function codecFor(key: string): FoldCodec | undefined {
+  for (const [prefix, codec] of CODECS) if (key.startsWith(prefix)) return codec;
+  return undefined;
+}
+
+/** {@link encode} of `key`'s stored form. */
+export function encodeFold(key: string, value: unknown): string {
+  const codec = codecFor(key);
+  return encode(codec && value !== undefined ? codec.toStored(value) : value);
+}
+
+/**
  * Deserialize a string produced by {@link encode}, or undefined on failure.
  * The walk starts at the parse result itself: the ROOT may be a tagged value
  * (`rekey.ts` persists a bare `Uint8Array`).
@@ -148,9 +174,15 @@ export async function readFolded<T>(key: string): Promise<T | undefined> {
     // A write during the read is newer than what the read saw.
     if (typeof json === "string" && knownEncoding.get(key) === before) rememberEncoding(key, json);
     // A non-string (undefined normalized to null) reads as a miss.
-    return typeof json === "string"
-      ? await perfTime("fold.decode", async () => decode<T>(json), () => json.length, "chars")
-      : undefined;
+    if (typeof json !== "string") return undefined;
+    const decoded = await perfTime("fold.decode", async () => decode<unknown>(json), () => json.length, "chars");
+    const codec = codecFor(key);
+    if (!codec || decoded === undefined) return decoded as T | undefined;
+    const outdated = codec.outdated?.(decoded) ?? false;
+    const value = codec.fromStored(decoded);
+    // Once, after the first paint: a fold nobody opens never refolds, so its old form would stay.
+    if (outdated) onBootGateOpen(() => void writeFolded(key, value));
+    return value as T;
   } catch {
     return undefined;
   }
@@ -229,7 +261,7 @@ export async function writeFolded(key: string, value: unknown, encoded?: string)
   try {
     const reading = readsInFlight.get(key);
     if (reading) await reading.catch(() => undefined);
-    const json = encoded ?? encode(value);
+    const json = encoded ?? encodeFold(key, value);
     if (knownEncoding.get(key) === json) return;
     // Set before the await so concurrent identical writes collapse to one.
     rememberEncoding(key, json);

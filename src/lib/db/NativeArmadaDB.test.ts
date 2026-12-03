@@ -179,7 +179,7 @@ vi.mock("@capacitor/core", () => ({
   registerPlugin: () => native.plugin,
 }));
 
-const { hasNativeArmadaDB, KV_CROSSING_CHARS, KV_CROSSING_OPS, KV_LIST_PAGE, NativeArmadaDB, READ_CHARS, READ_PAGE } = await import("./NativeArmadaDB");
+const { hasNativeArmadaDB, KV_CROSSING_CHARS, KV_CROSSING_HEAVY_READS, KV_CROSSING_OPS, KV_LIST_PAGE, NativeArmadaDB, READ_CHARS, READ_PAGE } = await import("./NativeArmadaDB");
 const { kvPages } = await import("./kvPages");
 const { SqliteArmadaDB } = await import("./SqliteArmadaDB");
 
@@ -603,6 +603,18 @@ describe("NativeArmadaDB", () => {
     expect(native.kvBatches.flat().filter((op) => op.op === "get")).toHaveLength(1);
     expect(await Promise.all(reads)).toEqual(Array(100).fill(0));
     expect((await listed).length).toBe(KV_CROSSING_OPS * 2 + 5);
+  });
+
+  it("carries every community's control snapshot a few to a crossing, with small reads alongside", async () => {
+    const folds = Array.from({ length: 7 }, (_, i) => `folded:concord2-fold:${i}`);
+    await Promise.all(folds.map((k, i) => db.kv.set(k, i)));
+    native.kvBatches.length = 0;
+    const reads = folds.flatMap((k) => [db.kv.get<number>(k), db.kv.get<number>(`small:${k}`)]);
+    await Promise.all(reads);
+    const heavyPer = native.kvBatches.map((batch) => batch.filter((op) => String(op.key ?? "").startsWith("folded:concord2-fold:")).length);
+    expect(heavyPer).toEqual([2, 2, 2, 1]);
+    expect(Math.max(...heavyPer)).toBe(KV_CROSSING_HEAVY_READS);
+    expect(await Promise.all(reads)).toEqual(folds.flatMap((_, i) => [i, undefined]));
   });
 
   it("lists a prefix larger than a page a page per crossing, whole and in order", async () => {

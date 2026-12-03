@@ -30,6 +30,7 @@ import { useDeferredFold } from "./useDeferredFold";
 // runs, and a real read would race the scheduler with its own state update.
 vi.mock("@/lib/foldedCache", () => ({
   encode: (value: unknown) => JSON.stringify(value),
+  encodeFold: (_key: string, value: unknown) => JSON.stringify(value),
   readFolded: vi.fn(async () => undefined),
   readFoldedShared: vi.fn(async () => undefined),
   writeFolded: vi.fn(async () => undefined),
