@@ -106,7 +106,7 @@ function JoinRoute() {
 
 /**
  * Signed-out: render the landing here (`/` is its address). Signed-in: first
- * rail item, else the mesh in Messages (where available), else DMs/Discover.
+ * rail item, else Messages (Discover when DMs are off and there is no mesh).
  */
 function HomeRedirect() {
   const { config } = useAppContext();
@@ -166,25 +166,22 @@ function HomeRedirect() {
     return <WelcomePage />;
   }
 
-  // Offline: mesh is the only working transport, but only on Android with BLE.
-  // Wait briefly for the availability probe.
+  // Offline: mesh is the only working transport, but only on Android with BLE,
+  // and only once the user has turned it on. Wait briefly for the availability probe.
   if (!online) {
     if (mesh.probing) {
       return <BootSplash />;
     }
-    if (mesh.available) {
+    if (mesh.available && mesh.enabled) {
       return <Navigate to={NEARBY_ROUTE} replace />;
     }
   }
 
   if (!firstRoute) {
-    // No community yet: mesh where available, else DMs. Don't force the landing,
-    // or community-less users are re-onboarded on every relaunch.
-    if (mesh.available) {
-      return <Navigate to={NEARBY_ROUTE} replace />;
-    }
-    // With DMs off, Messages would hold nothing but invites.
-    return <Navigate to={config.dmsDisabled ? "/discover" : "/dm"} replace />;
+    // No community yet: Messages, which lists Nearby where mesh can run. Don't force
+    // the landing, or community-less users are re-onboarded on every relaunch.
+    // With DMs off and no mesh, Messages would hold nothing but invites.
+    return <Navigate to={config.dmsDisabled && !mesh.available ? "/discover" : "/dm"} replace />;
   }
   return <Navigate to={firstRoute} replace state={landingState} />;
 }
