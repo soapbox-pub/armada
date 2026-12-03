@@ -218,6 +218,26 @@ describe("useCommunityFeed", () => {
     expect(h.windows.length).toBe(1);
   });
 
+  it("re-reads the store when its pane is opened again, so a message sent elsewhere shows", async () => {
+    h.rows.set(BUSY, [row("before", BUSY, 100)]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(
+      ({ active }) => useCommunityFeed({ idHex: COMMUNITY } as never, [{ idHex: BUSY }] as never, active),
+      {
+        initialProps: { active: true },
+        wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+      },
+    );
+    await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(["before"]));
+
+    // Off to a channel, where the reader sends; the pane hears no ring while closed.
+    rerender({ active: false });
+    h.rows.set(BUSY, [row("mine", BUSY, 200, ME), row("before", BUSY, 100)]);
+    rerender({ active: true });
+
+    await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(["mine", "before"]));
+  });
+
   it("does not touch the store while its pane is closed", async () => {
     h.rows.set(BUSY, [row("m", BUSY, 100)]);
 

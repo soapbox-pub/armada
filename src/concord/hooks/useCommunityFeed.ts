@@ -91,7 +91,9 @@ export function useCommunityFeed(
     enabled: active && !!communityIdHex && channelIds.length > 0,
     // Backstop for writes from another tab; the wire bus below is the live path.
     refetchInterval: 60_000,
-    staleTime: Infinity,
+    // The ring below is ignored while the pane is closed, so reopening it (or
+    // remounting for another community) must re-read what was written meanwhile.
+    staleTime: 0,
   });
 
   // Re-fold when the persisted quarantine memory warms or grows.
