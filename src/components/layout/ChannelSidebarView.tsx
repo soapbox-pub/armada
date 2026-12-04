@@ -24,6 +24,8 @@ interface ChannelSidebarViewProps {
    */
   titleMenu?: { open: boolean; onToggle: () => void; label: string; disabled?: boolean };
   banner?: ReactNode;
+  /** What the community is about, atop the list on narrow screens (the desktop layout omits it). */
+  about?: ReactNode;
   badge?: ReactNode;
   /** Label for the add-channel action; hidden when omitted. */
   addChannelLabel?: string;
@@ -52,6 +54,7 @@ export function ChannelSidebarView({
   titleExpansion,
   titleMenu,
   banner,
+  about,
   badge,
   addChannelLabel,
   onAddChannel,
@@ -150,6 +153,7 @@ export function ChannelSidebarView({
       {/* pan-y: a scroller re-allows every pan, letting the browser claim a drawer swipe. */}
       <div ref={listRef} className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome touch-pan-y px-2 pt-3 pb-2 flex flex-col">
         {list ?? (<>
+        {about && <div className="sidebar:hidden pb-3">{about}</div>}
         {preChannels && <div className="space-y-0.5">{preChannels}</div>}
 
         <div className="space-y-0.5">

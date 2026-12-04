@@ -17,6 +17,7 @@ import { AccountBar } from "@/components/auth/AccountBar";
 import { JoinButton } from "@/components/auth/JoinButton";
 import { MemberList } from "@/components/chat/MemberList";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
+import { CommunityAbout } from "@/concord/components/CommunityAbout";
 import { CommunityBoosters } from "@/concord/components/CommunityBoosters";
 import { useCommunityDiscoverListings } from "@/concord/hooks/useDiscoverListings";
 import type { RolePickerOption } from "@/components/chat/RolePickerItems";
@@ -3528,6 +3529,7 @@ function ConcordCommunityPage() {
         ) : undefined
       }
       banner={folded?.metadata?.banner ? <Banner banner={folded.metadata.banner} /> : undefined}
+      about={folded?.metadata?.description?.trim() ? <CommunityAbout description={folded.metadata.description} /> : undefined}
       addChannelLabel={user && community && canManageChannels ? intl.formatMessage({ id: "concordPage.addChannel", defaultMessage: "Add channel" }) : undefined}
       onAddChannel={user && community && canManageChannels ? () => setCreatingChannel((v) => !v) : undefined}
       addChannelOpen={creatingChannel}
