@@ -6,11 +6,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import type { HapticIntensity, ReplyGestures } from "@/contexts/AppContext";
 import type { FloodSensitivity } from "@/concord/lib/floodPolicy";
+import type { DataSaverMode } from "@/lib/dataSaver";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { FormattedMessage, useIntl } from "@/i18n";
 import { canVibrate, impact, setHapticIntensity } from "@/lib/haptics";
+import { canDetectMeteredNetwork } from "@/lib/meteredNetwork";
 import { sendsOnEnter } from "@/lib/sendOnEnter";
 
 /** Settings › Chats: composing, typing status and reactions, everywhere you chat. */
@@ -158,6 +160,36 @@ export function ChatSettings() {
             />
           </SettingsRow>
         )}
+      </SettingsGroup>
+
+      <SettingsGroup
+        id="data-saver"
+        footer={intl.formatMessage({ id: "chatSettings.dataSaver.footer", defaultMessage: "New messages and notifications still arrive everywhere. Search covers only what you've opened while data saver is on." })}
+      >
+        <SettingsRow
+          label={intl.formatMessage({ id: "chatSettings.dataSaver", defaultMessage: "Data saver" })}
+          description={intl.formatMessage(
+            { id: "chatSettings.dataSaverDescription", defaultMessage: "{mode, select, metered {On mobile data, only the chat you have open loads its history, and community images, videos and link previews wait for you to tap Load.} always {Only the chat you have open loads its history, and community images, videos and link previews wait for you to tap Load.} other {Armada loads the history of every channel and conversation in the background, so search covers it.}}" },
+            { mode: config.dataSaver },
+          )}
+        >
+          <Select
+            value={config.dataSaver}
+            onValueChange={(value) => updateConfig((current) => ({ ...current, dataSaver: value as DataSaverMode }))}
+          >
+            <SelectTrigger className="w-40 shrink-0" aria-label={intl.formatMessage({ id: "chatSettings.dataSaver", defaultMessage: "Data saver" })}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="off"><FormattedMessage id="chatSettings.dataSaver.off" defaultMessage="Off" /></SelectItem>
+              {/* Safari, WKWebView and Firefox can't tell mobile data from Wi-Fi. */}
+              {(canDetectMeteredNetwork() || config.dataSaver === "metered") && (
+                <SelectItem value="metered"><FormattedMessage id="chatSettings.dataSaver.metered" defaultMessage="On mobile data" /></SelectItem>
+              )}
+              <SelectItem value="always"><FormattedMessage id="chatSettings.dataSaver.always" defaultMessage="Always" /></SelectItem>
+            </SelectContent>
+          </Select>
+        </SettingsRow>
       </SettingsGroup>
 
       <SettingsGroup

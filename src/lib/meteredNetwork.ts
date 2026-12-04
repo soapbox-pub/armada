@@ -17,6 +17,11 @@ function connection(): NetworkInformationLike | undefined {
   return (navigator as Navigator & { connection?: NetworkInformationLike }).connection;
 }
 
+/** Whether this runtime can tell a metered connection at all. */
+export function canDetectMeteredNetwork(): boolean {
+  return connection() !== undefined;
+}
+
 export function isMeteredNetwork(): boolean {
   const info = connection();
   if (!info) return false;

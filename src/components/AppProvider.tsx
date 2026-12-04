@@ -16,6 +16,7 @@ import { applyBlocklistSetting } from "@/lib/blocklistStore";
 import { setClientTagEnabled } from "@/lib/clientTag";
 import { setUltraShown } from "@/lib/ultra";
 import { setPowDifficulty } from "@/lib/pow";
+import { setDataSaverMode } from "@/lib/dataSaver";
 import { setHapticIntensity } from "@/lib/haptics";
 import { useThemePreview } from "@/lib/themePreview";
 import { hslStringToHex, isDarkTheme } from "@/lib/colorUtils";
@@ -158,6 +159,10 @@ export function AppProvider({ storageKey, children }: AppProviderProps) {
   useLayoutEffect(() => {
     setHapticIntensity(config.hapticIntensity);
   }, [config.hapticIntensity]);
+
+  useLayoutEffect(() => {
+    setDataSaverMode(config.dataSaver);
+  }, [config.dataSaver]);
 
   // Ahead of the initial sync's blocklist read, like the ones above.
   useLayoutEffect(() => {

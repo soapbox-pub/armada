@@ -7,6 +7,7 @@ import { getPreferredVoiceServer } from "@/lib/voiceDevices";
 import type { FloodSensitivity } from "@/concord/lib/floodPolicy";
 import type { MediaAutoload } from "@/concord/lib/mediaTrust";
 import type { BlossomServerMetadata } from "@/lib/blossom";
+import type { DataSaverMode } from "@/lib/dataSaver";
 import type { LevelRecords, MuteRecords } from "@/lib/notifRecords";
 import type { PaymentTargetType } from "@/lib/paymentTargets";
 import type { RailLayoutNode } from "@/lib/railLayout";
@@ -321,6 +322,12 @@ export interface AppConfig {
    * it. Per-device: motors differ between phones.
    */
   hapticIntensity: HapticIntensity;
+  /**
+   * Data saver (`lib/dataSaver.ts`, default off): only the open conversation syncs
+   * and community media waits for Load; `metered` applies it on mobile data only.
+   * Per-device: a phone on a data plan is not the desktop on Wi-Fi.
+   */
+  dataSaver: DataSaverMode;
   /** Unit money amounts are shown/entered in. Synced (wallet connections stay local). */
   currencyDisplay: CurrencyDisplay;
   /**
@@ -463,6 +470,7 @@ export const PER_DEVICE_CONFIG_KEYS = [
   "meshEnabled",
   "androidBackLeavesApp",
   "hapticIntensity",
+  "dataSaver",
   "powDifficulty",
   "discoverUnfiltered",
 ] as const satisfies ReadonlyArray<keyof AppConfig>;
@@ -524,6 +532,7 @@ export const defaultConfig: AppConfig = {
   meshEnabled: false,
   androidBackLeavesApp: true,
   hapticIntensity: "medium",
+  dataSaver: "off",
   currencyDisplay: "usd",
   defaultZapMethod: "bitcoin",
   zapsEnabled: true,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defaultConfig, HAPTIC_INTENSITIES, REPLY_GESTURES } from "@/contexts/AppContext";
+import { DATA_SAVER_MODES } from "@/lib/dataSaver";
 import { PAYMENT_METHOD_LIST, type PaymentTargetType } from "@/lib/paymentTargets";
 import { MAX_POW_DIFFICULTY } from "@/lib/pow";
 
@@ -212,6 +213,7 @@ export const AppConfigSchema = z.object({
   meshEnabled: z.boolean().catch(defaultConfig.meshEnabled),
   androidBackLeavesApp: z.boolean().catch(defaultConfig.androidBackLeavesApp),
   hapticIntensity: z.enum(HAPTIC_INTENSITIES).catch(defaultConfig.hapticIntensity),
+  dataSaver: z.enum(DATA_SAVER_MODES).catch(defaultConfig.dataSaver),
 });
 
 // Encrypted NIP-78 settings documents: one kind-30078 per domain, NIP-44 to self
