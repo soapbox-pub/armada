@@ -1051,6 +1051,7 @@
   "communityListingCard.memberCount": "{count, plural, other {メンバー#人}}",
   "communityListingCard.memberCountHint": "Vector Hub による集計",
   "communityListingCard.open": "開く",
+  "communityListingCard.ownedBy": "{name} が所有",
   "communityListingCard.preview": "プレビュー",
   "communityListingCard.removeFailed": "掲載を削除できませんでした",
   "communityListingCard.removeFromDiscover": "見つけるから削除",

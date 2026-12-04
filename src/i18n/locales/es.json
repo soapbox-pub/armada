@@ -1051,6 +1051,7 @@
   "communityListingCard.memberCount": "{count, plural, one {# miembro} other {# miembros}}",
   "communityListingCard.memberCountHint": "Según el recuento del Vector Hub",
   "communityListingCard.open": "Abrir",
+  "communityListingCard.ownedBy": "Propiedad de {name}",
   "communityListingCard.preview": "Vista previa",
   "communityListingCard.removeFailed": "No se pudo quitar el listado",
   "communityListingCard.removeFromDiscover": "Quitar de Descubrir",

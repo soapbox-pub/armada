@@ -1051,6 +1051,7 @@
   "communityListingCard.memberCount": "{count, plural, one {# membre} other {# membres}}",
   "communityListingCard.memberCountHint": "Selon le décompte du Vector Hub",
   "communityListingCard.open": "Ouvrir",
+  "communityListingCard.ownedBy": "Appartient à {name}",
   "communityListingCard.preview": "Aperçu",
   "communityListingCard.removeFailed": "Impossible de retirer la fiche",
   "communityListingCard.removeFromDiscover": "Retirer de Découvrir",

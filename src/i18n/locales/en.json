@@ -1051,6 +1051,7 @@
   "communityListingCard.memberCount": "{count, plural, one {# member} other {# members}}",
   "communityListingCard.memberCountHint": "As counted by the Vector Hub",
   "communityListingCard.open": "Open",
+  "communityListingCard.ownedBy": "Owned by {name}",
   "communityListingCard.preview": "Preview",
   "communityListingCard.removeFailed": "Couldn't remove the listing",
   "communityListingCard.removeFromDiscover": "Remove from Discover",
