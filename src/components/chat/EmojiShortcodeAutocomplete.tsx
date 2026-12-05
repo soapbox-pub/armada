@@ -209,9 +209,6 @@ export function EmojiShortcodeAutocomplete({
     const textarea = textareaRef.current;
     if (!textarea) return;
 
-    const handleInput = () => {
-      detectShortcode(textarea.value, textarea.selectionStart);
-    };
     const handleClick = () => detectShortcode();
     const handleKeyUp = (e: KeyboardEvent) => {
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
@@ -219,17 +216,16 @@ export function EmojiShortcodeAutocomplete({
       }
     };
 
-    textarea.addEventListener("input", handleInput);
     textarea.addEventListener("click", handleClick);
     textarea.addEventListener("keyup", handleKeyUp);
 
     return () => {
-      textarea.removeEventListener("input", handleInput);
       textarea.removeEventListener("click", handleClick);
       textarea.removeEventListener("keyup", handleKeyUp);
     };
-  }, [textareaRef, detectShortcode, content]);
+  }, [textareaRef, detectShortcode]);
 
+  // Typed or inserted, every change of the text re-detects.
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;

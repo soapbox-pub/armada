@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { AtSign, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { BotPill } from "@/components/BotPill";
 import { DisplayName } from "@/components/DisplayName";
@@ -38,6 +39,10 @@ const NO_MEMBERS: string[] = [];
 /** Must match the list's `max-h-[240px]`. */
 const DROPDOWN_HEIGHT = 240;
 
+/**
+ * Detects an `@query` at the caret on every keystroke, so it stays cheap: the
+ * candidate search (profile queries, follow list, mutes) mounts only while open.
+ */
 export function MentionAutocomplete({
   textareaRef,
   content,
@@ -50,30 +55,22 @@ export function MentionAutocomplete({
 }: MentionAutocompleteProps) {
   const [mentionQuery, setMentionQuery] = useState("");
   const [mentionStart, setMentionStart] = useState(-1);
-  const [selectedIndex, setSelectedIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
-  const [dropdownPos, setDropdownPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [dropdownPos, setDropdownPos] = useState<DropdownPos | null>(null);
 
   const handleClose = useCallback(() => setIsOpen(false), []);
-  const { renderPortal } = usePortalDropdown({
+  usePortalDropdown({
     textareaRef,
     isOpen,
     onClose: handleClose,
     dropdownHeight: DROPDOWN_HEIGHT,
   });
 
-  const restricted = Array.isArray(restrictToPubkeys);
-  const { data: searchProfiles } = useSearchProfiles(isOpen && !restricted ? mentionQuery : "");
-  // Closed, it ranks nobody: a public community's roster is thousands of members.
-  const memberProfiles = useMemberProfiles(isOpen && restrictToPubkeys ? restrictToPubkeys : NO_MEMBERS, isOpen ? mentionQuery : "");
-  const profiles = restricted ? memberProfiles : searchProfiles;
-  const showEveryone = allowEveryone
-    && "everyone".startsWith(mentionQuery.trim().toLowerCase());
-  const query = mentionQuery.trim().toLowerCase();
-  const roleMatches = (roles ?? []).filter((r) => r.name !== "" && r.name.toLowerCase().startsWith(query)).slice(0, 8);
-  const profileCount = profiles?.length ?? 0;
-  const itemCount = profileCount + roleMatches.length + (showEveryone ? 1 : 0);
+  const reset = useCallback(() => {
+    setIsOpen(false);
+    setMentionQuery("");
+    setMentionStart(-1);
+  }, []);
 
   const detectMention = useCallback((text?: string, cursorPos?: number) => {
     const textarea = textareaRef.current;
@@ -95,25 +92,20 @@ export function MentionAutocomplete({
     }
 
     if (atPos === -1 || isMentionStart?.(atPos)) {
-      setIsOpen(false);
-      setMentionQuery("");
-      setMentionStart(-1);
+      reset();
       return;
     }
 
     const query = value.slice(atPos + 1, cursor);
 
     if (query.length > 50) {
-      setIsOpen(false);
-      setMentionQuery("");
-      setMentionStart(-1);
+      reset();
       return;
     }
 
     setMentionQuery(query);
     setMentionStart(atPos);
     setIsOpen(true);
-    setSelectedIndex(0);
 
     // Anchor the bottom just above the textarea, or the top just below it when
     // the list would not fit above (an edit box near the top of the page).
@@ -122,15 +114,12 @@ export function MentionAutocomplete({
     const left = Math.max(8, Math.min(rect.left + caret.left, window.innerWidth - 280 - 8));
     const below = rect.top < DROPDOWN_HEIGHT + 14 && window.innerHeight - rect.bottom > rect.top;
     setDropdownPos(below ? { top: rect.bottom + 6, left } : { bottom: window.innerHeight - rect.top + 6, left });
-  }, [textareaRef, isMentionStart]);
+  }, [textareaRef, isMentionStart, reset]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
 
-    const handleInput = () => {
-      detectMention(textarea.value, textarea.selectionStart);
-    };
     const handleClick = () => detectMention();
     const handleKeyUp = (e: KeyboardEvent) => {
       if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
@@ -138,23 +127,86 @@ export function MentionAutocomplete({
       }
     };
 
-    textarea.addEventListener("input", handleInput);
     textarea.addEventListener("click", handleClick);
     textarea.addEventListener("keyup", handleKeyUp);
 
     return () => {
-      textarea.removeEventListener("input", handleInput);
       textarea.removeEventListener("click", handleClick);
       textarea.removeEventListener("keyup", handleKeyUp);
     };
-  }, [textareaRef, detectMention, content]);
+  }, [textareaRef, detectMention]);
 
-  // Re-detect on external content changes (e.g. emoji insertion).
+  // Typed or inserted (an emoji, a paste), every change of the text re-detects.
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
     detectMention(content, textarea.selectionStart);
   }, [content, detectMention, textareaRef]);
+
+  if (!isOpen || !dropdownPos) return null;
+  return (
+    <MentionList
+      textareaRef={textareaRef}
+      mentionQuery={mentionQuery}
+      mentionStart={mentionStart}
+      dropdownPos={dropdownPos}
+      onInsertMention={onInsertMention}
+      restrictToPubkeys={restrictToPubkeys}
+      allowEveryone={allowEveryone}
+      roles={roles}
+      onPickRole={onPickRole}
+      onClose={handleClose}
+      onDone={reset}
+    />
+  );
+}
+
+type DropdownPos = { top?: number; bottom?: number; left: number };
+
+function MentionList({
+  textareaRef,
+  mentionQuery,
+  mentionStart,
+  dropdownPos,
+  onInsertMention,
+  restrictToPubkeys,
+  allowEveryone,
+  roles,
+  onPickRole,
+  onClose,
+  onDone,
+}: {
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  mentionQuery: string;
+  mentionStart: number;
+  dropdownPos: DropdownPos;
+  onInsertMention: MentionAutocompleteProps["onInsertMention"];
+  restrictToPubkeys?: string[];
+  allowEveryone: boolean;
+  roles?: readonly MentionRole[];
+  onPickRole?: (roleId: string) => void;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  // Each new query starts at the top of its list.
+  const [selectedFor, setSelectedFor] = useState(mentionQuery);
+  if (selectedFor !== mentionQuery) {
+    setSelectedFor(mentionQuery);
+    setSelectedIndex(0);
+  }
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const restricted = Array.isArray(restrictToPubkeys);
+  const { data: searchProfiles } = useSearchProfiles(restricted ? "" : mentionQuery);
+  const memberProfiles = useMemberProfiles(restrictToPubkeys ?? NO_MEMBERS, mentionQuery);
+  const profiles = restricted ? memberProfiles : searchProfiles;
+  const showEveryone = allowEveryone
+    && "everyone".startsWith(mentionQuery.trim().toLowerCase());
+  const query = mentionQuery.trim().toLowerCase();
+  const roleMatches = (roles ?? []).filter((r) => r.name !== "" && r.name.toLowerCase().startsWith(query)).slice(0, 8);
+  const profileCount = profiles?.length ?? 0;
+  const itemCount = profileCount + roleMatches.length + (showEveryone ? 1 : 0);
 
   const selectProfile = useCallback((profile: SearchProfile) => {
     const npub = nip19.npubEncode(profile.pubkey);
@@ -167,30 +219,24 @@ export function MentionAutocomplete({
       replacement,
     });
 
-    setIsOpen(false);
-    setMentionQuery("");
-    setMentionStart(-1);
-  }, [mentionStart, mentionQuery, textareaRef, onInsertMention]);
+    onDone();
+  }, [mentionStart, mentionQuery, textareaRef, onInsertMention, onDone]);
 
   const selectEveryone = useCallback(() => {
     const cursor = textareaRef.current?.selectionStart ?? mentionStart + mentionQuery.length + 1;
     onInsertMention({ start: mentionStart, end: cursor, replacement: "@everyone " });
-    setIsOpen(false);
-    setMentionQuery("");
-    setMentionStart(-1);
-  }, [mentionStart, mentionQuery, textareaRef, onInsertMention]);
+    onDone();
+  }, [mentionStart, mentionQuery, textareaRef, onInsertMention, onDone]);
 
   const selectRole = useCallback((role: MentionRole) => {
     const cursor = textareaRef.current?.selectionStart ?? mentionStart + mentionQuery.length + 1;
     onInsertMention({ start: mentionStart, end: cursor, replacement: `@${role.name} ` });
     onPickRole?.(role.id);
-    setIsOpen(false);
-    setMentionQuery("");
-    setMentionStart(-1);
-  }, [mentionStart, mentionQuery, textareaRef, onInsertMention, onPickRole]);
+    onDone();
+  }, [mentionStart, mentionQuery, textareaRef, onInsertMention, onPickRole, onDone]);
 
   useEffect(() => {
-    if (!isOpen || itemCount === 0) return;
+    if (itemCount === 0) return;
 
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -215,25 +261,27 @@ export function MentionAutocomplete({
           break;
         case "Escape":
           e.preventDefault();
-          setIsOpen(false);
+          onClose();
           break;
       }
     };
 
     textarea.addEventListener("keydown", handleKeyDown);
     return () => textarea.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, itemCount, profiles, profileCount, roleMatches, selectedIndex, textareaRef, selectProfile, selectRole, selectEveryone, showEveryone]);
+  }, [itemCount, profiles, profileCount, roleMatches, selectedIndex, textareaRef, selectProfile, selectRole, selectEveryone, showEveryone, onClose]);
 
+  // Follows the arrow keys, not the opening: the first row already shows.
+  const scrolledFor = useRef(selectedIndex);
   useEffect(() => {
+    if (scrolledFor.current === selectedIndex) return;
+    scrolledFor.current = selectedIndex;
     if (selectedIndex >= 0 && listRef.current) {
       const items = listRef.current.querySelectorAll("[data-mention-item]");
       items[selectedIndex]?.scrollIntoView({ block: "nearest" });
     }
   }, [selectedIndex]);
 
-  if (!isOpen || !dropdownPos || itemCount === 0) {
-    return null;
-  }
+  if (itemCount === 0) return null;
 
   const dropdown = (
     <div
@@ -274,7 +322,7 @@ export function MentionAutocomplete({
   );
 
   // Portal escapes overflow clipping.
-  return renderPortal(dropdown, document.body);
+  return createPortal(dropdown, document.body);
 }
 
 function RoleMentionItem({
