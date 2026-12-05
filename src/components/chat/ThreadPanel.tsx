@@ -820,10 +820,13 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
       </div>
 
       <div className="flex-1 min-h-0 relative">
+        {/* Positioned, not `h-full`: WebKit can resolve a percentage height under a flex
+            item before the item is sized, leaving the scroller as tall as its content
+            (unscrollable) until some later relayout. */}
         <div
           ref={scrollerRef}
           onScroll={handleScroll}
-          className="h-full overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable scroll-fade fade-on-chrome [--fade-top:0px]"
+          className="absolute inset-0 overflow-y-auto overflow-x-clip overscroll-contain [overflow-anchor:none] scrollbar-stable scroll-fade fade-on-chrome [--fade-top:0px]"
         >
           {/* Room for the root's floated toolbar above its row. */}
           <div ref={contentRef} className="relative pt-3">
