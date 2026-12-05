@@ -340,6 +340,8 @@ export interface AppConfig {
   powDifficulty?: number;
   /** Whether what this account signs carries the NIP-89 `client` tag (`lib/clientTag.ts`, default on). Synced. */
   clientTag: boolean;
+  /** Whether joining a voice channel while in another call asks first (default on). Synced. */
+  confirmVoiceSwitch: boolean;
   /** Whether anyone's Armada Ultra (badges, name styles, halos, effects, gifts) is drawn. Synced. */
   showUltra: boolean;
   /**
@@ -378,6 +380,7 @@ export const METADATA_CONFIG_KEYS = [
   "broadcastRelays",
   "communityRelays",
   "preferredVoiceServer",
+  "confirmVoiceSwitch",
   "useAppRelays",
   "useUserRelays",
   "dmTypingIndicators",
@@ -529,6 +532,7 @@ export const defaultConfig: AppConfig = {
   zapsEnabled: true,
   accountStandingSeen: false,
   clientTag: true,
+  confirmVoiceSwitch: true,
   showUltra: true,
   blocklistAuthors: "",
 };

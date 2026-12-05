@@ -206,6 +206,7 @@ export const AppConfigSchema = z.object({
   accountStandingSeen: z.boolean().catch(defaultConfig.accountStandingSeen),
   powDifficulty: PowDifficultySchema.optional().catch(undefined),
   clientTag: z.boolean().catch(defaultConfig.clientTag),
+  confirmVoiceSwitch: z.boolean().catch(defaultConfig.confirmVoiceSwitch),
   showUltra: z.boolean().catch(defaultConfig.showUltra),
   blocklistAuthors: z.string().catch(defaultConfig.blocklistAuthors),
   meshIncognito: z.boolean().catch(defaultConfig.meshIncognito),
@@ -280,6 +281,8 @@ export const MetadataDocSchema = z.looseObject({
   zapsEnabled: z.boolean().optional(),
   accountStandingSeen: z.boolean().optional(),
   clientTag: z.boolean().optional(),
+  /** Ask before a voice join leaves the current call. */
+  confirmVoiceSwitch: z.boolean().optional(),
   showUltra: z.boolean().optional(),
   /** Blocklist moderation keys: "" = the deployment's, "none" = none, else comma-separated hex. */
   blocklistAuthors: z.string().optional(),

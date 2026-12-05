@@ -46,6 +46,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ProfileRelayHints } from "@/components/ProfileRelayHints";
 import { ServerScopeProvider } from "@/components/ServerScopeProvider";
+import { useVoiceSwitchGuard } from "@/components/VoiceSwitchGuard";
 import { ChannelGlyph } from "@/concord/components/ChannelGlyph";
 import { ChannelNavContext } from "@/contexts/ChannelNavContext";
 import { ChatScopeContext } from "@/contexts/ChatScopeContext";
@@ -203,6 +204,7 @@ export function GroupPage() {
   const channelKey = relayUrl && groupId ? channelMuteKey(relayUrl, groupId) : undefined;
   const serverKey = relayUrl ? communityMuteKey(relayUrl) : undefined;
   const { activeCall, joinCall } = useCall();
+  const { guard: guardVoiceSwitch, dialog: voiceSwitchDialog } = useVoiceSwitchGuard();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [membersVisible, toggleMembersVisible] = useMemberListVisible();
@@ -463,7 +465,7 @@ export function GroupPage() {
                   : intl.formatMessage({ id: "groupPage.joinVoice", defaultMessage: "Join voice" })}
                 className={cn(inThisCall && "text-success")}
                 disabled={inThisCall}
-                onClick={() => joinCall(relayUrl, groupId)}
+                onClick={() => guardVoiceSwitch(group?.name ?? groupId, () => joinCall(relayUrl, groupId))}
               />
             )}
             <ChatHeaderAction
@@ -739,6 +741,7 @@ export function GroupPage() {
           onOpenChange={setInviteOpen}
         />
       )}
+      {voiceSwitchDialog}
       <ServerProfileDialog
         relayUrl={relayUrl}
         open={serverProfileOpen}
