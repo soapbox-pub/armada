@@ -43,6 +43,12 @@ export const KIND_DM_DELETE = 5;
  */
 export const KIND_DM_TIMER = 1740;
 /**
+ * Pin state of one message (Armada extension). Tags: peer `p` + `["e", <rumor id>]`,
+ * content `"pin"` or `"unpin"`; per target the newest rumor from any participant
+ * wins. Carries the target's NIP-40 `expiration`, so it never outlives it.
+ */
+export const KIND_DM_PIN = 1741;
+/**
  * Typing indicator (Armada extension; same kind as Concord's, CORD-02 Appendix B).
  * Empty content, peer `p`, no expiration. NOT in {@link DM_RUMOR_KINDS}: never stored.
  */
@@ -88,14 +94,15 @@ export const DM_RUMOR_KINDS = [
   KIND_DM_CHAT,
   KIND_DM_FILE,
   KIND_DM_TIMER,
+  KIND_DM_PIN,
   KIND_DM_WEBXDC,
 ];
 
 /**
- * Kinds a thread read asks for: everything stored except app state, which is
- * unbounded and would compete for the thread filter's single `limit`.
+ * Kinds a thread read asks for: everything stored except app state and pins,
+ * which have their own reads and would compete for the thread filter's single `limit`.
  */
-export const DM_THREAD_KINDS = DM_RUMOR_KINDS.filter((kind) => kind !== KIND_DM_WEBXDC);
+export const DM_THREAD_KINDS = DM_RUMOR_KINDS.filter((kind) => kind !== KIND_DM_WEBXDC && kind !== KIND_DM_PIN);
 
 /** NIP-59: outer (seal + wrap) timestamps are tweaked into the past, ≤ 2 days. */
 export const MAX_WRAP_BACKDATE_SECS = 2 * 24 * 60 * 60;
@@ -268,6 +275,45 @@ export function dmTimerTags(peers: readonly string[], seconds: number): string[]
     ...peers.map((peer) => ["p", peer]),
     ["timer", String(Math.max(0, Math.floor(seconds)))],
   ];
+}
+
+/** Tags for a kind-1741 pin-state rumor; `expiresAt` is the target's own deadline. */
+export function dmPinTags(peers: readonly string[], targetId: string, expiresAt?: number): string[][] {
+  const tags = [...peers.map((peer) => ["p", peer]), ["e", targetId]];
+  if (expiresAt !== undefined) tags.push(["expiration", String(expiresAt)]);
+  return tags;
+}
+
+/** One pinned message as {@link foldDmPins} reports it. */
+export interface DmPin {
+  targetId: string;
+  /** Who pinned it, and when (unix seconds). */
+  by: string;
+  pinnedAt: number;
+}
+
+/**
+ * Current pins from a conversation's kind-1741 rumors, newest pin first. Per target
+ * the newest rumor wins (ties by id, so every reader agrees); malformed ones are skipped.
+ */
+export function foldDmPins(
+  rumors: readonly { id: string; pubkey: string; created_at: number; content: string; tags: readonly string[][] }[],
+): DmPin[] {
+  const latest = new Map<string, (typeof rumors)[number]>();
+  for (const r of rumors) {
+    if (r.content !== "pin" && r.content !== "unpin") continue;
+    const target = r.tags.find(([name, value]) => name === "e" && value)?.[1];
+    if (!target) continue;
+    const prev = latest.get(target);
+    if (!prev || r.created_at > prev.created_at || (r.created_at === prev.created_at && r.id > prev.id)) {
+      latest.set(target, r);
+    }
+  }
+  const out: DmPin[] = [];
+  for (const [targetId, r] of latest) {
+    if (r.content === "pin") out.push({ targetId, by: r.pubkey, pinnedAt: r.created_at });
+  }
+  return out.sort((a, b) => b.pinnedAt - a.pinnedAt || (a.targetId < b.targetId ? -1 : 1));
 }
 
 /**

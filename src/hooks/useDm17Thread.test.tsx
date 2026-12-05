@@ -129,6 +129,18 @@ vi.mock("@/lib/nip17/dm17Store", async (importOriginal) => {
       );
     },
     queryDm17Timer: async () => 0,
+    queryDm17Pins: async (_self: string, peers: readonly string[]) => {
+      const conversation = peers.join(",");
+      const inThread = h.rows.filter((row) => row.peers.join(",") === conversation);
+      const { foldDmPins } = await import("@/lib/nip17/protocol");
+      const pins = foldDmPins(inThread.filter((row) => row.kind === 1741).map((row) => ({
+        id: row.rumorId, pubkey: row.author, created_at: row.createdAt, content: row.content, tags: row.tags,
+      })));
+      return pins.flatMap((pin) => {
+        const message = inThread.find((row) => row.rumorId === pin.targetId);
+        return message ? [{ ...message, pinnedBy: pin.by, pinnedAt: pin.pinnedAt }] : [];
+      });
+    },
     readDm17Cursor: async () => h.cursor,
     readDm17SeenWrapIds: async () => [],
     updateDm17Cursor: async () => undefined,
@@ -366,5 +378,35 @@ describe("useDm17Thread history window", () => {
     });
     expect(result.current.messages.some((message) => message.rumorId === focused.rumorId)).toBe(true);
     expect(h.queryLimits.at(-1)).toBe(300);
+  });
+});
+
+describe("useDm17Thread pins", () => {
+  it("pins and unpins a message for the conversation, carrying the message's deadline", async () => {
+    // Real pubkeys: a pin is a rumor this side builds and hashes.
+    h.self = "1".repeat(64);
+    h.peer = "2".repeat(64);
+    const target = { ...row(1, 1_700_000_000), tags: [["p", h.self], ["expiration", "1900000000"]] };
+    h.rows = [target, row(2, 1_700_000_001)];
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+    });
+    const { result } = renderHook(() => useDm17Thread(h.peer), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    expect(result.current.canSend).toBe(true);
+    expect(result.current.pins).toEqual([]);
+
+    act(() => result.current.setPin(target.rumorId, true));
+    await waitFor(() => expect(result.current.pins.map((p) => p.rumorId)).toEqual([target.rumorId]));
+    const pinRumor = h.rows.find((r) => r.kind === 1741)!;
+    expect(pinRumor.content).toBe("pin");
+    expect(pinRumor.tags).toEqual([["p", h.peer], ["e", target.rumorId], ["expiration", "1900000000"]]);
+    // Pin rumors are conversation state, never rows of the thread.
+    expect(result.current.messages).toHaveLength(2);
+
+    // An unpin in the same second still postdates the pin, so it wins the fold.
+    act(() => result.current.setPin(target.rumorId, false));
+    await waitFor(() => expect(result.current.pins).toEqual([]));
+    expect(h.rows.find((r) => r.kind === 1741 && r.content === "unpin")!.createdAt).toBeGreaterThan(pinRumor.createdAt);
   });
 });

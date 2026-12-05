@@ -8,14 +8,22 @@ import { useCallback, useMemo, useState } from "react";
 import { Lightbox } from "@/components/chat/Lightbox";
 import { PinAttachments } from "@/concord/components/PinAttachments";
 import { pinImageRefs } from "@/concord/lib/pinAttachments";
-import type { VerifiedPin } from "@/concord/lib/pins";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
-type BarPin = VerifiedPin & { staleEdit?: boolean };
+/** What a row shows: a Concord {@link import("@/concord/lib/pins").VerifiedPin} or a DM's pinned message. */
+export interface BarPin {
+  rumorId: string;
+  author: string;
+  content: string;
+  tags: string[][];
+  createdAt: number;
+  edited?: object;
+  staleEdit?: boolean;
+}
 
 /** URLs dropped: attachments render inline below. */
 function previewText(content: string): string {
@@ -25,6 +33,7 @@ function previewText(content: string): string {
 /** Everything comes from the verified proof, so it renders for members without the history. */
 function PinRow({
   pin,
+  proven,
   canUnpin,
   busy,
   onJump,
@@ -32,6 +41,7 @@ function PinRow({
   onOpenImage,
 }: {
   pin: BarPin;
+  proven: boolean;
   canUnpin: boolean;
   busy: boolean;
   onJump?: (rumorId: string) => void;
@@ -56,17 +66,19 @@ function PinRow({
           <span className="text-2xs font-semibold text-primary truncate">
             <DisplayName pubkey={pin.author} name={name} />
           </span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <ShieldCheck className="size-3 shrink-0 text-success" />
-            </TooltipTrigger>
-            <TooltipContent className="max-w-56 text-xs">
-              <FormattedMessage
-                id="pinnedBar.proven"
-                defaultMessage="Proven: this author signed exactly these words. Verified from the pin itself, with no history and no old keys."
-              />
-            </TooltipContent>
-          </Tooltip>
+          {proven && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ShieldCheck className="size-3 shrink-0 text-success" />
+              </TooltipTrigger>
+              <TooltipContent className="max-w-56 text-xs">
+                <FormattedMessage
+                  id="pinnedBar.proven"
+                  defaultMessage="Proven: this author signed exactly these words. Verified from the pin itself, with no history and no old keys."
+                />
+              </TooltipContent>
+            </Tooltip>
+          )}
           <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
             {shortTimeAgo(pin.createdAt)}
           </span>
@@ -119,28 +131,31 @@ function PinRow({
 
 /**
  * Pinned messages (CORD-04 §7); every row is fully verified. Pins sealed under
- * an epoch this member never held render as locked, not empty.
+ * an epoch this member never held render as locked, not empty. A DM's pins
+ * pass `proven={false}`: their proof is the conversation's own encryption.
  */
 export function PinnedBar({
   open,
   pins,
-  dark,
+  proven = true,
+  dark = false,
   canUnpin,
   isUnpinning,
-  staleEdits,
-  isRefreshingEdits,
+  staleEdits = 0,
+  isRefreshingEdits = false,
   onRefreshEdits,
   onJump,
   onUnpin,
   onClose,
 }: {
   open: boolean;
-  pins: BarPin[];
-  dark: boolean;
+  pins: readonly BarPin[];
+  proven?: boolean;
+  dark?: boolean;
   canUnpin: boolean;
   isUnpinning: boolean;
-  staleEdits: number;
-  isRefreshingEdits: boolean;
+  staleEdits?: number;
+  isRefreshingEdits?: boolean;
   onRefreshEdits?: () => void;
   onJump?: (rumorId: string) => void;
   onUnpin: (rumorId: string) => void;
@@ -238,6 +253,7 @@ export function PinnedBar({
               <PinRow
                 key={pin.rumorId}
                 pin={pin}
+                proven={proven}
                 canUnpin={canUnpin}
                 busy={isUnpinning}
                 onJump={onJump}

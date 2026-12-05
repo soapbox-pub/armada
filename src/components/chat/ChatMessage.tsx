@@ -568,7 +568,8 @@ const ChatMessageInner = memo(function ChatMessageInner({
     !diceRoll &&
     Boolean(onEdit);
   const canDelete = Boolean(onDelete) && ((isOwn && !isPending && !isFailed) || canModerate);
-  const canPin = Boolean(onTogglePin) && canModerate && !isPending && !isFailed;
+  // Who may pin is the caller's call (moderators in a channel, anyone in a DM): it passes `onTogglePin` or not.
+  const canPin = Boolean(onTogglePin) && !isPending && !isFailed;
   const wasEdited = event.tags.some(([name]) => name === "edited");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);

@@ -9,12 +9,14 @@ import {
   dmChatTags,
   dmDeleteTags,
   dmExpiresAt,
+  dmPinTags,
   dmReactionTags,
   dmTimerSeconds,
   dmTimerTags,
   dmTypingTags,
   DM_RUMOR_KINDS,
   expirationOf,
+  foldDmPins,
   isExpired,
   KIND_DM_CHAT,
   KIND_DM_DELETE,
@@ -366,6 +368,34 @@ describe("disappearing messages (NIP-40)", () => {
     expect(dmTimerSeconds({ tags: [["p", recipientPk]] })).toBeUndefined();
     expect(dmTimerSeconds({ tags: [["timer", "soon"]] })).toBeUndefined();
     expect(dmTimerSeconds({ tags: [["timer", "-5"]] })).toBeUndefined();
+  });
+
+  it("stamps a pin with its target's deadline only", () => {
+    expect(dmPinTags([recipientPk], "rid")).toEqual([["p", recipientPk], ["e", "rid"]]);
+    expect(dmPinTags([recipientPk], "rid", 1_800_000_000)).toContainEqual(["expiration", "1800000000"]);
+  });
+
+  it("folds pins newest state per message, from either side, newest pin first", () => {
+    const pin = (id: string, pubkey: string, created_at: number, target: string, content: string) =>
+      ({ id, pubkey, created_at, content, tags: dmPinTags([recipientPk], target) });
+    expect(foldDmPins([
+      pin("1", senderPk, 100, "a", "pin"),
+      pin("2", recipientPk, 200, "b", "pin"),
+      pin("3", recipientPk, 300, "a", "unpin"),
+      pin("4", senderPk, 250, "c", "pin"),
+      // Out-of-order arrival: an older unpin doesn't undo a newer pin.
+      pin("5", senderPk, 150, "c", "unpin"),
+      // Malformed: unknown content, no target.
+      pin("6", senderPk, 400, "d", "maybe"),
+      { id: "7", pubkey: senderPk, created_at: 400, content: "pin", tags: [["p", recipientPk]] },
+    ])).toEqual([
+      { targetId: "c", by: senderPk, pinnedAt: 250 },
+      { targetId: "b", by: recipientPk, pinnedAt: 200 },
+    ]);
+    // A same-second tie resolves by id, so every reader agrees whatever order it read in.
+    const tie = [pin("aa", senderPk, 100, "x", "pin"), pin("bb", recipientPk, 100, "x", "unpin")];
+    expect(foldDmPins(tie)).toEqual([]);
+    expect(foldDmPins([...tie].reverse())).toEqual([]);
   });
 
   it("treats a malformed expiration as absent rather than as expired", () => {

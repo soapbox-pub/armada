@@ -39,6 +39,7 @@ import {
   dmChatTags,
   dmDeleteTags,
   dmReactionTags,
+  dmPinTags,
   dmTimerTags,
   dmWebxdcTags,
   expirationOf,
@@ -47,6 +48,7 @@ import {
   KIND_DM_DELETE,
   KIND_DM_FILE,
   KIND_DM_PEER_SIGNAL,
+  KIND_DM_PIN,
   KIND_DM_REACTION,
   KIND_DM_TIMER,
   KIND_DM_WEBXDC,
@@ -69,6 +71,7 @@ import {
   mergeFreshDm17,
   onFreshDm17,
   queryDm17Conversations,
+  queryDm17Pins,
   queryDm17Rumor,
   queryDm17Thread,
   queryDm17Timer,
@@ -84,6 +87,7 @@ import {
   type Dm17ConversationRow,
   type Dm17Cursor,
 } from "@/lib/nip17/dm17Store";
+import type { Dm17PinnedMessage } from "@/lib/nip17/dm17Store";
 import { persistDm17ThreadSnapshot, prewarmDm17ThreadSnapshot } from "@/lib/nip17/threadSnapshot";
 import {
   parseDmPeerSignal,
@@ -102,6 +106,7 @@ import { nowSecs } from "@/lib/relayClock";
 import { withClientTag } from "@/lib/clientTag";
 
 const SYNC_MIN_INTERVAL_MS = 30_000;
+const EMPTY_PINS: Dm17PinnedMessage[] = [];
 /** Wraps are backdated ≤ 2 days; a FULL scan re-reads this far behind the cursor. */
 const RESYNC_SLACK_SECS = MAX_WRAP_BACKDATE_SECS + 3600;
 /**
@@ -992,6 +997,10 @@ export interface Dm17Thread {
   resolveTimer: () => Promise<number>;
   /** Both sides' messages then carry `sent_at + seconds` as their NIP-40 expiration. */
   setTimer: (seconds: number) => void;
+  /** Pinned messages, newest pin first, wherever they sit in the history. */
+  pins: Dm17PinnedMessage[];
+  /** Pin or unpin a NIP-17 message for everyone in the conversation; either side may. */
+  setPin: (targetId: string, pinned: boolean) => void;
   isLoading: boolean;
   /**
    * Whether NIP-17's first local paint has resolved (snapshot prewarm settled). The merged
@@ -1162,6 +1171,19 @@ export function useDm17Thread(
   });
   const timer = timerQuery.data;
 
+  // Read separately for the same reason: a pin can name a message far out of the window.
+  const pinsQueryKey = useMemo(
+    () => ["dm17", "pins", self, conversation] as const,
+    [self, conversation],
+  );
+  const pinsQuery = useQuery<Dm17PinnedMessage[]>({
+    queryKey: pinsQueryKey,
+    enabled: !!self && peers.length > 0 && support,
+    queryFn: ({ signal }) => queryDm17Pins(self!, peers, { signal }),
+    staleTime: 10_000,
+  });
+  const pins = pinsQuery.data ?? EMPTY_PINS;
+
   // `dm:wrap` — decrypt buffered live wraps directly (no refetch / NIP-42 re-auth); an
   // empty buffer falls back to a forced fetch.
   // `dm-thread:<peer>` — a durable write changed this conversation; re-read only (decrypting
@@ -1177,6 +1199,7 @@ export function useDm17Thread(
     if (scopes.has(dmThreadScope(conversation))) {
       void queryClient.invalidateQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: timerQueryKey });
+      void queryClient.invalidateQueries({ queryKey: pinsQueryKey });
     }
   });
 
@@ -1526,6 +1549,43 @@ export function useDm17Thread(
     [canSend, self, peers, resolveTimer, openedOf, publishRumor, queryClient, timerQueryKey],
   );
 
+  // A ref: the target is looked up at call time, so the setter keeps its identity.
+  const pinTargetsRef = useRef({ messages, pins });
+  pinTargetsRef.current = { messages, pins };
+  // This session's own toggles by target rumor id (unique, so never reset).
+  const lastPinAtRef = useRef(new Map<string, number>());
+
+  /** Written locally first, then published wrapped to every participant, like a timer change. */
+  const setPin = useCallback(
+    (targetId: string, pinned: boolean) => {
+      if (!canSend || !self || peers.length === 0) return;
+      const { messages: loaded, pins: current } = pinTargetsRef.current;
+      const target = loaded.find((m) => m.rumorId === targetId)
+        ?? current.find((p) => p.rumorId === targetId);
+      if (!target) return;
+      // Newest wins per target, so a toggle must postdate the state it replaces, even within a second.
+      const prior = Math.max(
+        lastPinAtRef.current.get(targetId) ?? 0,
+        current.find((p) => p.rumorId === targetId)?.pinnedAt ?? 0,
+      );
+      const createdAt = Math.max(nowSecs(), prior + 1);
+      lastPinAtRef.current.set(targetId, createdAt);
+      const rumor = buildDmRumor({
+        kind: KIND_DM_PIN,
+        content: pinned ? "pin" : "unpin",
+        tags: dmPinTags(peers, targetId, expirationOf(target.tags)),
+        pubkey: self,
+        createdAt,
+      });
+      void (async () => {
+        await writeDm17Rumors(self, [openedOf(rumor)]);
+        await queryClient.invalidateQueries({ queryKey: pinsQueryKey });
+        await publishRumor(rumor).catch(() => {});
+      })();
+    },
+    [canSend, self, peers, openedOf, publishRumor, queryClient, pinsQueryKey],
+  );
+
   /**
    * Write the kind-5 locally at once (the store's NIP-09 pass removes the target), publish
    * in the background.
@@ -1661,6 +1721,8 @@ export function useDm17Thread(
     timer,
     resolveTimer,
     setTimer,
+    pins,
+    setPin,
     // Wait for a focused row's local lookup so the permalink hunter doesn't backfill first.
     isLoading: query.isLoading || (Boolean(focusedRumorId) && focusedQuery.isLoading),
     firstPaintReady,

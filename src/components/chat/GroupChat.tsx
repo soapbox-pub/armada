@@ -193,7 +193,7 @@ function Nip29ChatMessage({
       replyContext={replyContext}
       onRetry={handleRetry}
       onDiscard={handleDiscard}
-      onTogglePin={transport.togglePin}
+      onTogglePin={transport.canModerate ? transport.togglePin : undefined}
       onDelete={transport.deleteMessage}
       onOpenThread={handleOpenThread}
       onReply={onReply}
