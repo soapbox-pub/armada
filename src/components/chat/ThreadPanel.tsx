@@ -609,6 +609,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
   // Treat a muted root (reachable by permalink) like an unloadable one.
   const rootMuted = mutesReady && mutedPubkeys.has(root.pubkey);
   const { config } = useAppContext();
+  const isTouch = useIsTouch();
   const reactionsFor = transport.reactionsFor;
   const zapsFor = isIosApp() ? undefined : transport.zapsFor;
   const zapEnabled = config.zapsEnabled && Boolean(transport.zapsFor);
@@ -870,7 +871,9 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
           placeholder={placeholder ?? (isPost ? intl.formatMessage({ id: "threadPanel.placeholderComment", defaultMessage: "Add a comment…" }) : intl.formatMessage({ id: "threadPanel.placeholderReply", defaultMessage: "Reply in thread…" }))}
           draftScope={`thread:${root.id}`}
           // No `shareRoute`: the room's own composer is the share destination.
-          autoFocus={autoFocus}
+          // Not on touch, like the channel composer: iOS takes a focus from outside the tap
+          // without raising the keyboard, and the thread won't scroll until it is blurred.
+          autoFocus={autoFocus && !isTouch}
           canSend={transport.canSend}
           sendOverride={async (text, tags) => {
             await transport.sendThreadReply?.(root, text, tags);

@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMsg, ChatTransport } from "@/components/chat/transport";
 
 vi.mock("@/hooks/useAppContext", () => ({ useAppContext: () => ({ config: {} }) }));
-vi.mock("@/hooks/useIsMobile", () => ({ useIsTouch: () => false, useIsMobile: () => false }));
+const touch = vi.hoisted(() => ({ value: false }));
+vi.mock("@/hooks/useIsMobile", () => ({ useIsTouch: () => touch.value, useIsMobile: () => false }));
 vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: undefined }) }));
 vi.mock("@/hooks/useMuteList", () => ({
@@ -26,6 +27,7 @@ vi.mock("@/hooks/useResolvedMediaSrc", () => ({ useResolvedMediaSrc: () => ({ sr
 vi.mock("@/components/chat/ProfilePreviewCard", () => ({
   ProfilePreviewCard: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
+vi.mock("@/components/chat/MessageActionSheet", () => ({ MessageActionSheet: () => null }));
 vi.mock("@/components/UserAvatar", () => ({ UserAvatar: () => null }));
 vi.mock("@/components/DisplayName", () => ({ DisplayName: () => <span>Alice</span> }));
 vi.mock("@/components/BotPill", () => ({ BotPill: () => null }));
@@ -34,8 +36,8 @@ vi.mock("@/components/chat/mentionRoster", async (orig) => ({
   useMentionRoster: () => [],
 }));
 vi.mock("@/components/chat/ChatComposer", () => ({
-  ChatComposer: ({ mentionRoles }: { mentionRoles?: readonly { id: string; name: string }[] }) => (
-    <div data-testid="composer" data-roles={(mentionRoles ?? []).map((r) => r.name).join(",")} />
+  ChatComposer: ({ mentionRoles, autoFocus }: { mentionRoles?: readonly { id: string; name: string }[]; autoFocus?: boolean }) => (
+    <div data-testid="composer" data-roles={(mentionRoles ?? []).map((r) => r.name).join(",")} data-autofocus={String(Boolean(autoFocus))} />
   ),
 }));
 
@@ -57,7 +59,7 @@ const transport = {
   mentionRoles: [{ id: "d".repeat(64), name: "Moderator" }],
 } as unknown as ChatTransport;
 
-function panel(props: { canWrite: boolean; postNotice?: string }) {
+function panel(props: { canWrite: boolean; postNotice?: string; autoFocus?: boolean }) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
@@ -70,7 +72,10 @@ function panel(props: { canWrite: boolean; postNotice?: string }) {
 // jsdom has no layout, so no scrolling either.
 Element.prototype.scrollTo = () => {};
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  touch.value = false;
+});
 
 describe("ThreadPanel's composer", () => {
   it("is there for a member who can post", () => {
@@ -93,5 +98,18 @@ describe("ThreadPanel's composer", () => {
     panel({ canWrite: false });
     expect(screen.queryByTestId("composer")).toBeNull();
     expect(screen.getByText("Join this channel to reply.")).toBeInTheDocument();
+  });
+});
+
+describe("ThreadPanel's composer focus on open", () => {
+  it("takes focus with a mouse and keyboard", () => {
+    panel({ canWrite: true, autoFocus: true });
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-autofocus", "true");
+  });
+
+  it("doesn't on touch, where a scripted focus leaves iOS with a keyboard-less field holding the thread", () => {
+    touch.value = true;
+    panel({ canWrite: true, autoFocus: true });
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-autofocus", "false");
   });
 });
