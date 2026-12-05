@@ -73,6 +73,7 @@ import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentio
 import type { ChatMsg, ChatTransport, MessageReactions, MessageZaps, OnchainZapAnnouncement, ZapPayment } from "@/components/chat/transport";
 import { reducedMotion } from "@/lib/reducedMotion";
 import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
+import { useRefreshScrollerOnSettle } from "@/hooks/useRefreshScrollerOnSettle";
 import { LabelledRule } from "@/components/ui/labelled-rule";
 
 /** Continuation window; matches MessageTimeline's `CONTINUATION_WINDOW_SECONDS`. */
@@ -652,6 +653,8 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
   const distanceRef = useRef(0);
   const readingAnchorRef = useRef<ScrollAnchor | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  // The slot slides the panel in, and on a cold start the replies arrive after it opens.
+  useRefreshScrollerOnSettle(scrollRef, open);
 
   const captureReadingAnchor = useCallback(() => {
     const el = scrollRef.current;
