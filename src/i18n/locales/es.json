@@ -5356,6 +5356,8 @@
   "voiceDeviceSettings.openMicSettings": "Abrir ajustes del micrófono",
   "voiceDeviceSettings.openingShortcutSettings": "Abriendo los ajustes de atajos del sistema…",
   "voiceDeviceSettings.osMicBlocked": "El acceso al micrófono está desactivado para las apps en los ajustes del sistema.",
+  "voiceDeviceSettings.p2pCalls": "Llamadas entre pares",
+  "voiceDeviceSettings.p2pCallsHelp": "Únete a los canales de voz de las comunidades mediante enlaces directos con cada miembro en lugar de un servidor de voz. Cada persona a la que llamas recibe tu voz y tu vídeo por separado, así que es para llamadas pequeñas: hasta 15 personas, menos con cámaras o pantallas activas. Los miembros que siguen en un servidor de voz te oyen, y tú a ellos, mediante su propio enlace directo. Se aplica a las próximas llamadas a las que te unas.",
   "voiceDeviceSettings.p2pNoRelays": "Ninguno. Las llamadas entre pares solo se inician en comunidades que configuran sus propios relés.",
   "voiceDeviceSettings.p2pRelays": "Relés entre pares",
   "voiceDeviceSettings.p2pRelaysHelp": "Los usan las llamadas que conectan a los miembros entre sí mediante iroh, como llama Vector, en comunidades que no configuran relés propios. Una comunidad que los configura usa solo esos. Los relés ven tu dirección IP y cuándo llamas, nunca lo que se dice.",

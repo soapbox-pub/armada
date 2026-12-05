@@ -11,6 +11,8 @@ export interface ConcordVoiceContext {
   community: Community;
   channel: Channel;
   broker: string | null;
+  /** Joined peer to peer by this device's setting, not for want of a LiveKit server. */
+  peerToPeer?: boolean;
 }
 
 /**

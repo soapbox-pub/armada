@@ -23,6 +23,7 @@ const SCREEN_SHARE_VOLUME_KEY = "armada:voice:screenShareVolumes";
 export const MAX_PLAYBACK_VOLUME = 2;
 
 const VOICE_SERVER_KEY = "armada:voice:preferredServer";
+const PEER_TO_PEER_KEY = "armada:voice:peerToPeer";
 
 function read(key: string): string | undefined {
   try {
@@ -190,6 +191,27 @@ export function preferredVoiceServerOrigin(): string | undefined {
     return `https://${u.host.toLowerCase()}`;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Whether this device joins Concord calls peer to peer over iroh (CORD-07 §8) instead of
+ * on a LiveKit server. Per-device: whether a direct link works depends on the network.
+ */
+export function getPeerToPeerCalls(): boolean {
+  try {
+    return localStorage.getItem(PEER_TO_PEER_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setPeerToPeerCalls(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(PEER_TO_PEER_KEY, "1");
+    else localStorage.removeItem(PEER_TO_PEER_KEY);
+  } catch {
+    // localStorage unavailable — ignore.
   }
 }
 

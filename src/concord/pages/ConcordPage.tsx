@@ -224,7 +224,7 @@ import { EMPTY_SEARCH_FILTERS, resolveTypedTokens, searchText, type SearchFilter
 import { useConcordThreads, type ConcordThread } from "@/concord/hooks/useConcordThreads";
 import { useTyping, useTypingPublisher } from "@/concord/hooks/useTyping";
 import { resolveVoiceBroker, useVoiceBroker, useVoicePresence } from "@/concord/hooks/useVoice";
-import { peerToPeerAvailable } from "@/concord/hooks/useIrohVoice";
+import { joinPeerToPeer, peerToPeerAvailable } from "@/concord/hooks/useIrohVoice";
 import { communityVoiceRelays } from "@/concord/lib/irohVoice";
 import { communityAvBrokers, connectionOf, voiceRowTransports } from "@/concord/lib/voice";
 import { useRegisterChannelStreamKeys } from "@/concord/hooks/useStreamAuth";
@@ -2190,6 +2190,11 @@ function ConcordCommunityPage() {
       if (activeCall?.concord?.channel.idHex === ch.idHex) return; // already there
       if (!mayConnect(folded, ch.idHex, ch.isPrivate, user.pubkey)) {
         toast({ title: t({ id: "concordPage.voice.cantConnect", defaultMessage: "You can't connect to this channel" }), variant: "destructive" });
+        return;
+      }
+      if (await joinPeerToPeer(voiceRelays)) {
+        // This device chose to call over iroh: no LiveKit server is asked (CORD-07 §8).
+        joinConcordCall({ community, channel: ch, broker: null, peerToPeer: true });
         return;
       }
       let resolved = broker;

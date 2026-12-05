@@ -5356,6 +5356,8 @@
   "voiceDeviceSettings.openMicSettings": "Open microphone settings",
   "voiceDeviceSettings.openingShortcutSettings": "Opening system shortcut settings…",
   "voiceDeviceSettings.osMicBlocked": "Microphone access is turned off for apps in your system settings.",
+  "voiceDeviceSettings.p2pCalls": "Peer-to-peer calls",
+  "voiceDeviceSettings.p2pCallsHelp": "Join community voice channels over direct links to each member instead of a voice server. Everyone you call receives your voice and video separately, so it suits small calls: up to 15 people, fewer with cameras or screens on. Members still on a voice server hear you, and you them, through their own direct link. Applies to calls you join next.",
   "voiceDeviceSettings.p2pNoRelays": "None. Peer-to-peer calls start only in communities that set their own relays.",
   "voiceDeviceSettings.p2pRelays": "Peer-to-peer relays",
   "voiceDeviceSettings.p2pRelaysHelp": "Used by calls that connect members to each other over iroh, the way Vector calls, in communities that set no relays of their own. A community that sets them uses only those. The relays see your IP address and when you call, never what is said.",

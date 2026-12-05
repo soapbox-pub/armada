@@ -5356,6 +5356,8 @@
   "voiceDeviceSettings.openMicSettings": "Apri impostazioni microfono",
   "voiceDeviceSettings.openingShortcutSettings": "Apertura delle impostazioni delle scorciatoie di sistema…",
   "voiceDeviceSettings.osMicBlocked": "L’accesso al microfono è disattivato per le app nelle impostazioni di sistema.",
+  "voiceDeviceSettings.p2pCalls": "Chiamate peer-to-peer",
+  "voiceDeviceSettings.p2pCallsHelp": "Entra nei canali vocali delle community tramite collegamenti diretti con ogni membro invece che tramite un server vocale. Ogni persona che chiami riceve la tua voce e il tuo video separatamente, quindi è adatto alle chiamate piccole: fino a 15 persone, meno con videocamere o schermi attivi. I membri ancora su un server vocale ti sentono, e tu loro, tramite il proprio collegamento diretto. Vale per le prossime chiamate a cui partecipi.",
   "voiceDeviceSettings.p2pNoRelays": "Nessuno. Le chiamate peer-to-peer partono solo nelle community che impostano relay propri.",
   "voiceDeviceSettings.p2pRelays": "Relay peer-to-peer",
   "voiceDeviceSettings.p2pRelaysHelp": "Usati dalle chiamate che collegano i membri tra loro tramite iroh, come fa Vector, nelle community che non impostano relay propri. Una community che li imposta usa solo quelli. I relay vedono il tuo indirizzo IP e quando chiami, mai cosa viene detto.",

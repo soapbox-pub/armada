@@ -67,6 +67,6 @@ export function useCallSync(ctx: ConcordVoiceContext, onLeave: () => void): void
       `${ctx.community.idHex.slice(0, 8)} call sync: epoch rolled — rejoining #${decision.channel.name} at epoch ${decision.channel.current.epoch}`,
     );
     // Keep the current broker; §5 migration re-runs in the remounted room.
-    joinConcordCall({ community: decision.community, channel: decision.channel, broker: ctx.broker });
+    joinConcordCall({ community: decision.community, channel: decision.channel, broker: ctx.broker, peerToPeer: ctx.peerToPeer });
   }, [ctx, listData, community, folded, coalesced, channels, entry, user, dissolvedAtMs, blocked, onLeave, joinConcordCall]);
 }
