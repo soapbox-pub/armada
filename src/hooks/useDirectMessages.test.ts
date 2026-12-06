@@ -18,6 +18,7 @@ import {
   mergeDmThread,
   nextDirectionCursor,
   queryRelaysDmPage,
+  queryRelaysMerged,
   isEmptyThreadAwaitingPull,
   type DecryptedDM,
   type RelayCursors,
@@ -594,6 +595,30 @@ describe("queryRelaysDmPage", () => {
     expect(result.events).toEqual([late]);
     expect(queryStrict).toHaveBeenCalledWith(expect.any(Array), { signal, idleMs: 8_000, firstMs: 30_000 });
     expect(query).not.toHaveBeenCalled();
+  });
+});
+
+describe("queryRelaysMerged", () => {
+  const filters = [{ kinds: [4], authors: [PEER1], "#p": [SELF], limit: DM_PAGE_SIZE }];
+
+  it("rejects an all-relays failure rather than answering it as nothing", async () => {
+    // A top-up would move its floor past what it never read, and a thread would stop paging.
+    const nostr = { relay: () => ({ query: vi.fn().mockRejectedValue(new Error("offline")) }) };
+    await expect(queryRelaysMerged(nostr as never, ["wss://one.example", "wss://two.example"], filters, AbortSignal.timeout(1_000)))
+      .rejects.toThrow(/Every DM relay query failed/);
+  });
+
+  it("merges what the relays that answered hold, an empty answer included", async () => {
+    const reply = dmEvent({ id: "ok", from: PEER1, to: SELF });
+    const nostr = {
+      relay: (url: string) => ({
+        query: url.includes("one") ? vi.fn().mockRejectedValue(new Error("offline")) : vi.fn().mockResolvedValue([reply]),
+      }),
+    };
+    await expect(queryRelaysMerged(nostr as never, ["wss://one.example", "wss://two.example"], filters, AbortSignal.timeout(1_000)))
+      .resolves.toEqual([reply]);
+    const empty = { relay: () => ({ query: vi.fn().mockResolvedValue([]) }) };
+    await expect(queryRelaysMerged(empty as never, ["wss://one.example"], filters, AbortSignal.timeout(1_000))).resolves.toEqual([]);
   });
 });
 

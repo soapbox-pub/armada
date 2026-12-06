@@ -449,9 +449,10 @@ export async function queryRelaysDmPage(
 /**
  * Query each relay individually for fixed filters and merge by id. A pooled
  * query aborts all relays 300ms after the first EOSE, cutting off auth-gated
- * relays mid NIP-42. Best-effort per relay.
+ * relays mid NIP-42. Best-effort per relay, but an all-relays failure throws:
+ * taken as an empty answer, a top-up moves its floor past it and a thread stops paging.
  */
-async function queryRelaysMerged(
+export async function queryRelaysMerged(
   nostr: NostrPool,
   relays: string[],
   filters: NostrFilter[],
@@ -463,6 +464,9 @@ async function queryRelaysMerged(
   const results = await Promise.allSettled(
     relays.map((url) => queryDmRelay(nostr, url, filters, signal, idleMs)),
   );
+  if (relays.length > 0 && results.every((r) => r.status === "rejected")) {
+    throw new Error("Every DM relay query failed");
+  }
   for (const r of results) {
     if (r.status === "fulfilled") for (const e of r.value) byId.set(e.id, e);
   }
@@ -584,7 +588,9 @@ export function useDMConversations(options?: { decryptPreviews?: boolean }) {
                   ? [{ kinds: [KIND_DM], authors: scopedKnownPeers, "#p": [pubkey], since, limit: DM_PAGE_SIZE }]
                   : []),
               ],
-              AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+              // By idleness: a page of DM_PAGE_SIZE may wait in its connection's queue behind bulk reads.
+              AbortSignal.any([signal, AbortSignal.timeout(INBOX_SCAN_CAP_MS)]),
+              INBOX_IDLE_MS,
             );
             if (signal.aborted) return;
             // Only an answered top-up moves the floor.
@@ -604,8 +610,9 @@ export function useDMConversations(options?: { decryptPreviews?: boolean }) {
             pubkey,
             {}, // first page per relay (no `until`)
             scopedKnownPeers,
-            AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+            AbortSignal.any([signal, AbortSignal.timeout(INBOX_SCAN_CAP_MS)]),
             mergeRelayEvents,
+            INBOX_IDLE_MS,
           );
           if (signal.aborted) return;
           cursorsRef.current = cursors;
@@ -947,7 +954,9 @@ export function useDirectMessages(peer: string | undefined) {
               { kinds: [KIND_DM], authors: [self!], "#p": [peer!], limit: 1000 },
               { kinds: [KIND_DM], authors: [peer!], "#p": [self!], limit: 1000 },
             ],
-            AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+            // By idleness: a page of 1000 may wait in its connection's queue behind bulk reads.
+            AbortSignal.any([signal, AbortSignal.timeout(INBOX_SCAN_CAP_MS)]),
+            INBOX_IDLE_MS,
           );
           if (signal.aborted) {
             pulls.delete(pullKey);
