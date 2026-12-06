@@ -15,6 +15,7 @@ import type { NostrClientREQ, NostrEvent, NostrFilter, NostrRelayMsg } from "@no
 import { matchFilter } from "nostr-tools";
 
 import { isHotRead } from "@/lib/hotAuthors";
+import { nowSecs } from "@/lib/relayClock";
 
 /**
  * Unanswered REQs on the shared connection. Enough to keep a round trip's worth in
@@ -127,13 +128,19 @@ const linkHold = new HotHold();
  * never finished. Its re-send asks only for the rest.
  */
 interface FilterProgress {
-  /** Events of the filter received. */
+  /** Events of the filter received, each counted once. */
   n: number;
-  /** The oldest `created_at` among them, and how many share it. */
+  /** The newest and oldest `created_at` among them, how many share the oldest, and their ids (the first `atOldest` of `oldestIds`). */
+  newest: number;
   oldest: number;
   atOldest: number;
+  oldestIds: string[];
   /** For an `ids` filter, the ids received. */
   ids?: Set<string>;
+  /** A re-send went out: its answer repeats the oldest second (`until` is inclusive). */
+  resent?: boolean;
+  /** It asked for what is newer than the answer, from this `created_at` on. */
+  headFrom?: number;
   /** Not newest-first (NIP-01): the rest can't be asked for by `until`. */
   unordered?: boolean;
 }
@@ -143,7 +150,7 @@ interface QueuedReq {
   msg: NostrClientREQ;
   /** What goes on the wire for a re-send: `msg` less what has already arrived. */
   wire?: NostrClientREQ;
-  /** Per filter of `msg`, from the first send on. */
+  /** Per filter of `msg`, from the first send on, until it is answered. */
   got?: FilterProgress[];
   /** Arrival order, kept across a re-send. */
   seq: number;
@@ -155,6 +162,11 @@ interface QueuedReq {
   bulk: boolean;
   /** EOSE seen: a live subscription, holding no slot. */
   answered: boolean;
+  /**
+   * CLOSED by the relay: it holds no slot, and is kept with what arrived until its caller
+   * closes it, as NRelay1 sends one CLOSED for AUTH again once authenticated.
+   */
+  closed?: boolean;
   /** When it was sent. */
   sentAt: number;
   /** When it was first asked for. */
@@ -168,6 +180,8 @@ export interface ReqSchedulerOpts {
   /** Sends a hot read on its own connection; `false` when there is none to send it on. */
   lane?: (msg: NostrClientREQ) => boolean;
   now?: () => number;
+  /** Corrected unix seconds (`relayClock.ts`), which events' dates are judged against. */
+  clock?: () => number;
   window?: number;
   bulkWindow?: number;
   stallMs?: number;
@@ -176,12 +190,19 @@ export interface ReqSchedulerOpts {
 
 export class ReqScheduler {
   private readonly reqs = new Map<string, QueuedReq>();
+  /**
+   * The caller's REQ, by id, once a remainder of it went on the wire: NRelay1 holds the
+   * REQ it last sent and sends that again, and a remainder taken of a remainder asks for
+   * too little. Until the caller closes it.
+   */
+  private readonly originals = new Map<string, NostrClientREQ>();
   private seq = 0;
   private pumpQueued = false;
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly hot: (filters: readonly NostrFilter[]) => boolean;
   private readonly lane: (msg: NostrClientREQ) => boolean;
   private readonly now: () => number;
+  private readonly clock: () => number;
   private readonly window: number;
   private readonly bulkWindow: number;
   private readonly stallMs: number;
@@ -195,6 +216,7 @@ export class ReqScheduler {
     this.hot = opts.hot ?? isHotRead;
     this.lane = opts.lane ?? (() => false);
     this.now = opts.now ?? Date.now;
+    this.clock = opts.clock ?? nowSecs;
     this.window = opts.window ?? REQ_WINDOW;
     this.bulkWindow = opts.bulkWindow ?? REQ_BULK_WINDOW;
     this.stallMs = opts.stallMs ?? REQ_STALL_MS;
@@ -207,19 +229,22 @@ export class ReqScheduler {
    * to the relay, so it queues again, in its old place.
    */
   request(msg: NostrClientREQ): void {
-    const prev = this.reqs.get(msg[1]);
+    const id = msg[1];
+    const original = this.originals.get(id) ?? msg;
+    const prev = this.reqs.get(id);
     if (prev?.hot) this.hold.done(prev, this.now());
     // A re-send of one still unanswered asks only for what hasn't arrived.
     const got = prev && !prev.answered ? prev.got : undefined;
-    const wire = got ? remainderOf(msg, got) : undefined;
-    this.reqs.set(msg[1], {
-      msg,
+    const wire = got ? remainderOf(original, got, this.clock()) : undefined;
+    if (wire) this.originals.set(id, original);
+    this.reqs.set(id, {
+      msg: original,
       ...(wire ? { wire } : {}),
       ...(got ? { got } : {}),
       seq: prev?.seq ?? this.seq++,
       sent: false,
       ...(prev?.owed ? { owed: prev.owed } : {}),
-      bulk: isBulk(msg.slice(2) as NostrFilter[]),
+      bulk: isBulk(original.slice(2) as NostrFilter[]),
       answered: false,
       sentAt: 0,
       queuedAt: prev?.queuedAt ?? this.now(),
@@ -232,11 +257,12 @@ export class ReqScheduler {
    * An unknown id owes the shared connection, as it did before this queue.
    */
   forget(id: string): "main" | "lane" | false {
+    this.originals.delete(id);
     const held = this.reqs.get(id);
     if (!held) return "main";
     this.reqs.delete(id);
     if (held.hot) this.hold.done(held, this.now());
-    if (held.sent && held.owed === "main") this.pumpSoon();
+    if (held.sent && held.owed === "main" && !held.closed) this.pumpSoon();
     return held.owed ?? false;
   }
 
@@ -249,7 +275,7 @@ export class ReqScheduler {
     const now = this.now();
     const moved: string[] = [];
     for (const [id, held] of this.reqs) {
-      if (!held.hot || !held.sent || held.owed !== "main" || held.answered || now - held.sentAt < LANE_MOVE_MS || held.got?.some((g) => g.n > 0)) continue;
+      if (!held.hot || !held.sent || held.owed !== "main" || held.answered || held.closed || now - held.sentAt < LANE_MOVE_MS || held.got?.some((g) => g.n > 0)) continue;
       if (!this.lane(held.wire ?? held.msg)) break;
       held.owed = "lane";
       held.sentAt = now;
@@ -278,21 +304,23 @@ export class ReqScheduler {
   receive(msg: NostrRelayMsg): void {
     if (msg[0] === "EVENT") {
       const held = this.reqs.get(msg[1]);
-      if (held && held.sent && !held.answered) {
+      if (held && held.sent && !held.answered && !held.closed) {
         noteProgress(held, msg[2]);
         if (held.hot) this.hold.heard(held, this.now());
       }
     } else if (msg[0] === "EOSE") {
       const held = this.reqs.get(msg[1]);
-      if (held && !held.answered) {
+      if (held && !held.answered && !held.closed) {
         held.answered = true;
+        // Only a re-send before the answer ends asks for less: a live subscription's ids go.
+        delete held.got;
         if (held.hot) this.hold.done(held, this.now());
         if (held.owed === "main") this.pumpSoon();
       }
     } else if (msg[0] === "CLOSED") {
       const held = this.reqs.get(msg[1]);
-      if (held) {
-        this.reqs.delete(msg[1]);
+      if (held && !held.closed) {
+        held.closed = true;
         if (held.hot) this.hold.done(held, this.now());
         if (held.owed === "main") this.pumpSoon();
       }
@@ -329,7 +357,7 @@ export class ReqScheduler {
     const queued: Array<{ held: QueuedReq; hot: boolean }> = [];
     for (const held of this.reqs.values()) {
       if (!held.sent) queued.push({ held, hot: this.hot(held.msg.slice(2) as NostrFilter[]) });
-      else if (held.owed === "main" && !held.answered && now - held.sentAt < this.stallMs) {
+      else if (held.owed === "main" && !held.answered && !held.closed && now - held.sentAt < this.stallMs) {
         busy++;
         if (held.bulk) bulkBusy++;
         nextStall = Math.min(nextStall, held.sentAt + this.stallMs);
@@ -388,17 +416,32 @@ export class ReqScheduler {
 /** Record `event` against each filter of `held`'s REQ it answers. */
 function noteProgress(held: QueuedReq, event: NostrEvent): void {
   const filters = held.msg.slice(2) as NostrFilter[];
-  const got = (held.got ??= filters.map((): FilterProgress => ({ n: 0, oldest: Infinity, atOldest: 0 })));
+  const got = (held.got ??= filters.map((): FilterProgress => ({ n: 0, newest: -Infinity, oldest: Infinity, atOldest: 0, oldestIds: [] })));
   filters.forEach((filter, i) => {
     // What NRelay1 would drop as not asked for doesn't count toward the answer.
     if (!matchFilter(filter, event)) return;
     const g = got[i];
-    if (filter.ids) (g.ids ??= new Set()).add(event.id);
-    if (event.created_at > g.oldest) g.unordered = true;
-    else if (event.created_at === g.oldest) g.atOldest++;
-    else {
-      g.oldest = event.created_at;
+    if (filter.ids) {
+      const ids = (g.ids ??= new Set());
+      if (ids.has(event.id)) return;
+      ids.add(event.id);
+      g.n++;
+      return;
+    }
+    const at = event.created_at;
+    if (g.headFrom !== undefined && at >= g.headFrom) g.newest = Math.max(g.newest, at);
+    else if (at < g.oldest) {
+      if (g.n === 0) g.newest = at;
+      g.oldest = at;
+      g.oldestIds[0] = event.id;
       g.atOldest = 1;
+    } else if (at === g.oldest) {
+      // A re-send's answer repeats this second: count each of its events once.
+      if (g.resent && g.oldestIds.lastIndexOf(event.id, g.atOldest - 1) !== -1) return;
+      g.oldestIds[g.atOldest++] = event.id;
+    } else {
+      g.unordered = true;
+      return;
     }
     g.n++;
   });
@@ -406,25 +449,37 @@ function noteProgress(held: QueuedReq, event: NostrEvent): void {
 
 /**
  * `msg` less what `got` says has arrived: each filter from its oldest event received on
- * (inclusive, so that second's rest still comes), its limit less what is newer, an `ids`
- * filter less the ids received. A filter whose answer is whole is left out; with none
- * left, the REQ asks for nothing, so it still ends in EOSE. Unchanged where the answer
- * wasn't newest-first, or the filter is a search.
+ * (inclusive, so that second's rest still comes) with its limit less what is newer, and,
+ * unless bounded by `until`, from just past its newest on, so a subscription stays live;
+ * an `ids` filter less the ids received. A filter left nothing to ask is left out; with
+ * none left, the REQ asks for nothing, so it still ends in EOSE. Unchanged where the
+ * answer wasn't newest-first, or the filter is a search. Records the re-send on `got`.
  */
-export function remainderOf(msg: NostrClientREQ, got: readonly FilterProgress[]): NostrClientREQ | undefined {
+export function remainderOf(msg: NostrClientREQ, got: readonly FilterProgress[], nowSecs: number): NostrClientREQ | undefined {
   const filters = msg.slice(2) as NostrFilter[];
   let changed = false;
   const rest = filters.flatMap((filter, i): NostrFilter[] => {
     const g = got[i];
-    if (!g || g.n === 0 || g.unordered || filter.search !== undefined) return [filter];
-    changed = true;
+    if (!g || g.n === 0 || filter.search !== undefined) return [filter];
     if (filter.ids) {
+      changed = true;
       const ids = filter.ids.filter((id) => !g.ids?.has(id));
       return ids.length > 0 ? [{ ...filter, ids }] : [];
     }
-    if (filter.limit !== undefined && g.n >= filter.limit) return [];
-    const limit = filter.limit === undefined ? undefined : filter.limit - (g.n - g.atOldest);
-    return [{ ...filter, until: Math.min(filter.until ?? Infinity, g.oldest), ...(limit !== undefined ? { limit } : {}) }];
+    if (g.unordered) return [filter];
+    changed = true;
+    g.resent = true;
+    const out: NostrFilter[] = [];
+    if (filter.limit === undefined || g.n < filter.limit) {
+      const limit = filter.limit === undefined ? undefined : filter.limit - (g.n - g.atOldest);
+      out.push({ ...filter, until: Math.min(filter.until ?? Infinity, g.oldest), ...(limit !== undefined ? { limit } : {}) });
+    }
+    if (filter.until === undefined) {
+      // Not past now, where a future-dated event would put it.
+      g.headFrom = Math.max(filter.since ?? 0, Math.min(g.newest + 1, nowSecs));
+      out.push({ ...filter, since: g.headFrom });
+    }
+    return out;
   });
   if (!changed) return undefined;
   return ["REQ", msg[1], ...(rest.length > 0 ? rest : [{ ...filters[0], limit: 0 }])];

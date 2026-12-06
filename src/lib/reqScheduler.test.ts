@@ -166,12 +166,16 @@ describe("ReqScheduler", () => {
     let wire: NostrClientREQ[];
     let r: ReqScheduler;
     const ev = (id: string, at: number, kind = 1059) => ({ id, created_at: at, kind, pubkey: "p", tags: [], content: "", sig: "" }) as never;
+    /** What NRelay1 sends again after a reconnect: the REQ it last handed the socket under `id`. */
+    const held = (id: string) => wire.findLast((m) => m[1] === id)!;
     beforeEach(() => {
       wire = [];
-      r = new ReqScheduler((msg) => wire.push(msg), { now: () => now, window: 4, hold: new HotHold() });
+      // A clock past the events' dates, as a relay's are.
+      now = 1_000_000_000;
+      r = new ReqScheduler((msg) => wire.push(msg), { now: () => now, clock: () => Math.floor(now / 1000), window: 4, hold: new HotHold() });
     });
 
-    it("asks only for what hasn't arrived: from its oldest event on, the limit less what is newer", async () => {
+    it("asks only for what hasn't arrived: from its oldest event on, the limit less what is newer, and what is newer than it all", async () => {
       const msg: NostrClientREQ = ["REQ", "a", { kinds: [1059], authors: ["p"], limit: 200 }];
       r.request(msg);
       await flush();
@@ -179,29 +183,59 @@ describe("ReqScheduler", () => {
       r.receive(["EVENT", "a", ev("y", 200)]);
       r.receive(["EVENT", "a", ev("z", 200)]);
       // The socket dropped: NRelay1 sends the REQ it holds again.
-      r.request(msg);
+      r.request(held("a"));
       await flush();
-      expect(wire.at(-1)).toEqual(["REQ", "a", { kinds: [1059], authors: ["p"], limit: 199, until: 200 }]);
-      // A second drop counts from the first send on.
+      expect(wire.at(-1)).toEqual([
+        "REQ", "a",
+        { kinds: [1059], authors: ["p"], limit: 199, until: 200 },
+        { kinds: [1059], authors: ["p"], limit: 200, since: 301 },
+      ]);
+      // A second drop counts from the first send on, the repeated second once, though
+      // what NRelay1 holds now is the remainder.
       r.receive(["EVENT", "a", ev("y", 200)]);
       r.receive(["EVENT", "a", ev("w", 100)]);
-      r.request(msg);
+      r.receive(["EVENT", "a", ev("new", 400)]);
+      r.request(held("a"));
       await flush();
-      expect(wire.at(-1)).toEqual(["REQ", "a", { kinds: [1059], authors: ["p"], limit: 196, until: 100 }]);
+      expect(wire.at(-1)).toEqual([
+        "REQ", "a",
+        { kinds: [1059], authors: ["p"], limit: 196, until: 100 },
+        { kinds: [1059], authors: ["p"], limit: 200, since: 401 },
+      ]);
       expect(msg).toEqual(["REQ", "a", { kinds: [1059], authors: ["p"], limit: 200 }]);
     });
 
-    it("asks for nothing more of a whole answer, still for its EOSE, and leaves an ids filter only what is missing", async () => {
+    it("keeps asking a subscription for what is newer, past its whole stored answer, and leaves an ids filter only what is missing", async () => {
       r.request(["REQ", "a", { kinds: [1059], limit: 2 }]);
       r.request(["REQ", "b", { ids: ["x", "y", "z"] }]);
       await flush();
       r.receive(["EVENT", "a", ev("x", 300)]);
       r.receive(["EVENT", "a", ev("y", 200)]);
       r.receive(["EVENT", "b", ev("y", 200)]);
-      r.request(["REQ", "a", { kinds: [1059], limit: 2 }]);
-      r.request(["REQ", "b", { ids: ["x", "y", "z"] }]);
+      r.request(held("a"));
+      r.request(held("b"));
       await flush();
-      expect(wire.slice(-2)).toEqual([["REQ", "a", { kinds: [1059], limit: 0 }], ["REQ", "b", { ids: ["x", "z"] }]]);
+      expect(wire.slice(-2)).toEqual([["REQ", "a", { kinds: [1059], limit: 2, since: 301 }], ["REQ", "b", { ids: ["x", "z"] }]]);
+    });
+
+    it("asks for nothing more of a whole answer bounded by `until`, still for its EOSE", async () => {
+      r.request(["REQ", "a", { kinds: [1059], until: 500, limit: 2 }]);
+      await flush();
+      r.receive(["EVENT", "a", ev("x", 300)]);
+      r.receive(["EVENT", "a", ev("y", 200)]);
+      r.request(held("a"));
+      await flush();
+      expect(wire.at(-1)).toEqual(["REQ", "a", { kinds: [1059], until: 500, limit: 0 }]);
+    });
+
+    it("doesn't ask past now for what is newer than a future-dated event", async () => {
+      r.request(["REQ", "live", { kinds: [1], since: 100 }]);
+      await flush();
+      r.receive(["EVENT", "live", ev("ahead", now / 1000 + 3_600, 1)]);
+      r.receive(["EVENT", "live", ev("x", 300, 1)]);
+      r.request(held("live"));
+      await flush();
+      expect(wire.at(-1)).toEqual(["REQ", "live", { kinds: [1], since: 100, until: 300 }, { kinds: [1], since: now / 1000 }]);
     });
 
     it("re-sends unchanged an answer that wasn't newest-first, and one already answered", async () => {
@@ -212,8 +246,8 @@ describe("ReqScheduler", () => {
       r.receive(["EVENT", "a", ev("y", 200)]);
       r.receive(["EVENT", "live", ev("x", 100)]);
       r.receive(["EOSE", "live"]);
-      r.request(["REQ", "a", { kinds: [1059], limit: 10 }]);
-      r.request(["REQ", "live", { kinds: [1059], limit: 10 }]);
+      r.request(held("a"));
+      r.request(held("live"));
       await flush();
       expect(wire.slice(-2)).toEqual([["REQ", "a", { kinds: [1059], limit: 10 }], ["REQ", "live", { kinds: [1059], limit: 10 }]]);
     });
@@ -225,9 +259,23 @@ describe("ReqScheduler", () => {
       r.receive(["EVENT", "a", ev("x", 300, 7)]);
       // Not what was asked for: counts toward no filter.
       r.receive(["EVENT", "a", ev("q", 200, 9)]);
-      r.request(msg);
+      r.request(held("a"));
       await flush();
-      expect(wire.at(-1)).toEqual(["REQ", "a", { kinds: [1], limit: 5 }, { kinds: [7], limit: 5, until: 300 }]);
+      expect(wire.at(-1)).toEqual(["REQ", "a", { kinds: [1], limit: 5 }, { kinds: [7], limit: 5, until: 300 }, { kinds: [7], limit: 5, since: 301 }]);
+    });
+
+    it("asks only for the rest when sent again after a CLOSED for AUTH, once authenticated", async () => {
+      r.request(["REQ", "a", { kinds: [1059], authors: ["p"], until: 500, limit: 10 }]);
+      await flush();
+      r.receive(["EVENT", "a", ev("x", 300)]);
+      r.request(held("a"));
+      await flush();
+      // The new socket isn't authenticated yet: NRelay1 sends the REQ again once it is.
+      r.receive(["CLOSED", "a", "auth-required: authenticate first"]);
+      r.request(held("a"));
+      await flush();
+      expect(wire.at(-1)).toEqual(["REQ", "a", { kinds: [1059], authors: ["p"], until: 300, limit: 10 }]);
+      expect(r.forget("a")).toBe("main");
     });
   });
 
