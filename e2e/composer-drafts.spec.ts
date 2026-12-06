@@ -55,15 +55,15 @@ test("a draft typed right before a channel switch is kept for its channel", asyn
   await page.goto(`/c/${communityId}/${channelIds[0]}`);
   await settle(page, () => page.getByText("in general").isVisible().catch(() => false));
 
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
   await page.keyboard.type("half a thought");
   // Inside the save debounce: only the unmount can persist it.
   await page.getByRole("button", { name: "random", exact: true }).first().click();
   await settle(page, () => page.getByText("in random").isVisible().catch(() => false));
-  await expect(page.getByRole("textbox").last()).toHaveValue("");
+  await expect(page.locator("main textarea")).toHaveValue("");
 
   await page.getByRole("button", { name: "general", exact: true }).first().click();
   await settle(page, () => page.getByText("in general").isVisible().catch(() => false));
-  await expect(page.getByRole("textbox").last()).toHaveValue("half a thought");
+  await expect(page.locator("main textarea")).toHaveValue("half a thought");
 });

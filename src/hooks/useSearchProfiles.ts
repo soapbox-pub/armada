@@ -265,6 +265,8 @@ export function useSearchProfiles(query: string) {
     ...relayResults,
     data: visible,
     followedPubkeys,
+    /** The follows' kind-0s, unfiltered: `useMemberProfiles`'s `loaded` for a member no row has cached. */
+    followProfiles,
   };
 }
 

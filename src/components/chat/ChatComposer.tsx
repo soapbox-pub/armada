@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { nip19 } from "nostr-tools";
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type MutableRefObject, type ReactNode, type RefObject } from "react";
 
 import { AttachSheet, type AttachAction } from "@/components/chat/AttachSheet";
 import { AttachmentTray, MAX_ALT_CHARS, type TrayItem } from "@/components/chat/AttachmentTray";
@@ -36,7 +36,7 @@ import { MentionAutocomplete, type MentionRole } from "@/components/chat/Mention
 import { useMentionRoster } from "@/components/chat/mentionRoster";
 import { roleMentionTags } from "@/concord/lib/roleMentions";
 import { RichTextarea } from "@/components/chat/RichTextarea";
-import { useRichText } from "@/components/chat/useRichText";
+import { useRichText, type RichTextHandle } from "@/components/chat/useRichText";
 import { SlashCommandAutocomplete } from "@/components/chat/SlashCommandAutocomplete";
 import { StickerPicker } from "@/components/chat/StickerPicker";
 import { WebxdcGamePicker } from "@/components/chat/WebxdcGamePicker";
@@ -229,6 +229,61 @@ function writeDraft(key: string, content: string, attachments: Map<string, strin
   } else {
     draftCache.delete(key);
   }
+}
+
+/**
+ * The draft's canonical text, outside React state: a keystroke re-renders only
+ * the field subscribed to it, and the composer only for what it derives.
+ */
+interface DraftText {
+  get(): string;
+  set(next: string | ((prev: string) => string)): void;
+  subscribe(listener: () => void): () => void;
+}
+
+function createDraftText(initial: string): DraftText {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next) {
+      const resolved = typeof next === "function" ? next(value) : next;
+      if (resolved === value) return;
+      value = resolved;
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+/**
+ * A snapshot of `text.get()` through `derive`, recomputed when the text or `derive`
+ * changes: an inline `derive` that reads props stays current. Pass a stable one when
+ * it is costly.
+ */
+function useDraftDerived<T>(text: DraftText, derive: (value: string) => T): T {
+  const memo = useRef<{ value: string; derive: (value: string) => T; result: T } | null>(null);
+  const deriveRef = useRef(derive);
+  deriveRef.current = derive;
+  const snapshot = () => {
+    const value = text.get();
+    const current = deriveRef.current;
+    if (memo.current?.value !== value || memo.current.derive !== current) {
+      memo.current = { value, derive: current, result: current(value) };
+    }
+    return memo.current.result;
+  };
+  return useSyncExternalStore(text.subscribe, snapshot, snapshot);
+}
+
+const NOTE_REFERENCE = /(?:nostr:)?\b(nevent1|note1|naddr1)([023456789acdefghjklmnpqrstuvwxyz]+)\b/g;
+
+/** The note references a draft quotes, in order, as one string (a stable snapshot). */
+function quotedReferences(content: string): string {
+  return Array.from(withoutCode(content).matchAll(NOTE_REFERENCE), (m) => m[0]).join(" ");
 }
 
 interface PendingUpload {
@@ -498,6 +553,195 @@ const PickerToggleButton = memo(function PickerToggleButton({
   );
 });
 
+interface ComposerFieldProps {
+  draftText: DraftText;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** Receives the field's edit handle, for the composer's own insertions. */
+  handleRef: MutableRefObject<RichTextHandle | null>;
+  remeasureRef: MutableRefObject<() => void>;
+  layout: "bar" | "document";
+  maxLength: number;
+  emojiUrl: (shortcode: string) => string | undefined;
+  completeEdit: (display: string, caret: number, prev: string) => { start: number; end: number; replacement: string } | null;
+  placeholder: string;
+  onTyping: () => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
+  onInsert: (edit: { start: number; end: number; replacement: string }) => void;
+  mentionsEnabled: boolean;
+  memberPubkeys: string[] | undefined;
+  canMentionEveryone: boolean;
+  mentionRoles: readonly MentionRole[] | undefined;
+  onPickRole: (id: string) => void;
+  canModerate: boolean;
+  slashCapabilities: ReadonlySet<SlashCapability>;
+  onRunCommand: (command: SlashCommand) => void;
+  botEntries: BotCommandEntry[];
+  botCount: number;
+  botsLoading: boolean;
+  botRecents: string[];
+  onRunBotCommand: (entry: BotCommandEntry) => void;
+}
+
+/**
+ * The text field and its autocompletes: the one part of the composer a
+ * keystroke re-renders. Every prop is stable, and the text comes from `draftText`.
+ */
+const ComposerField = memo(function ComposerField({
+  draftText,
+  textareaRef,
+  handleRef,
+  remeasureRef,
+  layout,
+  maxLength,
+  emojiUrl,
+  completeEdit,
+  placeholder,
+  onTyping,
+  onKeyDown,
+  onPaste,
+  onInsert,
+  mentionsEnabled,
+  memberPubkeys,
+  canMentionEveryone,
+  mentionRoles,
+  onPickRole,
+  canModerate,
+  slashCapabilities,
+  onRunCommand,
+  botEntries,
+  botCount,
+  botsLoading,
+  botRecents,
+  onRunBotCommand,
+}: ComposerFieldProps) {
+  const isDocument = layout === "document";
+  const content = useSyncExternalStore(draftText.subscribe, draftText.get, draftText.get);
+  const rich = useRichText({ value: content, onValueChange: draftText.set, textareaRef, maxLength, emojiUrl, completeEdit });
+  useLayoutEffect(() => {
+    handleRef.current = rich.handle;
+    return () => {
+      handleRef.current = null;
+    };
+  }, [handleRef, rich.handle]);
+
+  // Auto-resize, also on viewport resize (the font shrinks at `md:`). The
+  // `height: auto` probe re-lays-out the whole pane, so skip it for an empty
+  // field (cached per layout) and for append-only edits (compare `scrollHeight`).
+  const measuredContentRef = useRef<string | null>(null);
+  const shown = rich.display;
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const previous = measuredContentRef.current;
+    measuredContentRef.current = shown;
+    const bounds = () => ({
+      max: layout === "document" ? Math.max(240, Math.round(window.innerHeight * 0.5)) : 160,
+      min: layout === "document" ? 120 : 0,
+    });
+    // The wrapper is held at its height during the probe: a collapsed composer
+    // would grow the timeline for the forced layout and clamp its scrollTop.
+    const measure = () => {
+      const { max, min } = bounds();
+      const box = el.parentElement;
+      const held = box?.style.height ?? "";
+      if (box) box.style.height = `${box.offsetHeight}px`;
+      el.style.height = "auto";
+      const height = Math.min(Math.max(el.scrollHeight, min), max);
+      el.style.height = `${height}px`;
+      if (box) box.style.height = held;
+      return height;
+    };
+    // No viewport height in the key: an empty field sits far below the 240px
+    // floor of `max`, so it can't change the result — and would grow the map.
+    // The query, not `innerWidth`: that forces the layout this cache exists to skip.
+    const emptyKey = `${layout}:${window.matchMedia(`(min-width: ${MD_BREAKPOINT_PX}px)`).matches}`;
+    const set = parseFloat(el.style.height);
+    if (shown === "") {
+      const known = emptyHeights.get(emptyKey);
+      if (known !== undefined) el.style.height = `${known}px`;
+      else emptyHeights.set(emptyKey, measure());
+    } else if (previous !== null && shown.startsWith(previous) && Number.isFinite(set)) {
+      const { max, min } = bounds();
+      const needed = Math.min(Math.max(el.scrollHeight, min), max);
+      if (needed > set) el.style.height = `${needed}px`;
+    } else {
+      measure();
+    }
+    remeasureRef.current = () => {
+      if (el.value !== "") measure();
+    };
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [shown, layout, textareaRef, remeasureRef]);
+
+  return (
+    <>
+      {/* Overlay, not the `placeholder` attribute: a wrapped native placeholder
+          inflates scrollHeight and the empty composer to two lines. */}
+      {!content && (
+        <div
+          aria-hidden
+          dir="auto"
+          className={cn(
+            "pointer-events-none select-none absolute inset-x-0 top-0 truncate pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] text-muted-foreground",
+            isDocument ? "text-chat leading-relaxed" : "text-base md:text-sm leading-5",
+          )}
+        >
+          {placeholder}
+        </div>
+      )}
+      <RichTextarea
+        rich={rich}
+        dir="auto"
+        onInput={(e) => {
+          if (isTypingInput(e.currentTarget.value, (e.nativeEvent as InputEvent).inputType)) onTyping();
+        }}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+        aria-label={placeholder}
+        rows={isDocument ? 5 : 1}
+        className={cn(
+          "block w-full resize-none bg-transparent border-0 outline-none pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
+          isDocument
+            ? "text-chat leading-relaxed"
+            : "text-base md:text-sm leading-5 max-h-40",
+        )}
+      />
+      {mentionsEnabled && (
+        <MentionAutocomplete
+          textareaRef={textareaRef}
+          content={rich.display}
+          isMentionStart={rich.handle.isMentionStart}
+          onInsertMention={onInsert}
+          restrictToPubkeys={memberPubkeys}
+          allowEveryone={canMentionEveryone}
+          roles={mentionRoles}
+          onPickRole={onPickRole}
+        />
+      )}
+      <SlashCommandAutocomplete
+        textareaRef={textareaRef}
+        content={rich.display}
+        canModerate={canModerate}
+        capabilities={slashCapabilities}
+        onInsertCommand={onInsert}
+        onRunCommand={onRunCommand}
+        botEntries={botEntries}
+        botCount={botCount}
+        botsLoading={botsLoading}
+        botRecents={botRecents}
+        onRunBotCommand={onRunBotCommand}
+      />
+      <EmojiShortcodeAutocomplete
+        textareaRef={textareaRef}
+        content={rich.display}
+        onInsertEmoji={onInsert}
+      />
+    </>
+  );
+});
+
 /**
  * Rich chat composer: mentions, shortcodes, pickers, uploads with NIP-92 imeta,
  * voice, NIP-88 polls, replies, NIP-18 quotes, drafts. With `sendOverride` it
@@ -555,7 +799,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
 
   const draftKey = composerDraftKey({ relayUrl, groupId, draftScope });
 
-  const [content, setContent] = useState(() => readDraft(draftKey).content);
+  const [draftText] = useState(() => createDraftText(readDraft(draftKey).content));
+  const setContent = draftText.set;
 
   // Bot commands (kind-10304 manifests). Explicit opt-in only (`botCommands` /
   // `botDmPeer`), never inferred from the roster: routing tags must not reach a
@@ -565,10 +810,10 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const armedRef = useRef<ArmedCommand | undefined>(undefined);
   // A pick routes only the draft it filled: once that stops naming the command (cleared,
   // sent, rewritten), hand-typed text goes back to local commands first.
-  useEffect(() => {
+  useEffect(() => draftText.subscribe(() => {
     const armed = armedRef.current;
-    if (armed && !draftNamesCommand(content, armed.name)) armedRef.current = undefined;
-  }, [content]);
+    if (armed && !draftNamesCommand(draftText.get(), armed.name)) armedRef.current = undefined;
+  }), [draftText]);
   // Concord rides the "dm" sentinel and hands in its community's relays.
   const botRelays = useMemo(
     () => conversationRelays ?? (isDM ? undefined : [relayUrl]),
@@ -677,18 +922,24 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         ? completedShortcodeAt(display, caret, customShortcodes)
         : null,
   );
-  // `content` stays canonical (`nostr:npub1…`, `:shortcode:`); the field shows `@Name` and emoji images.
+  // The draft stays canonical (`nostr:npub1…`, `:shortcode:`); the field shows `@Name` and emoji images.
   const emojiUrl = useMemo(() => {
     const urls = new Map(customEmojis.map((e) => [e.shortcode, e.url]));
     return (shortcode: string) => urls.get(shortcode);
   }, [customEmojis]);
-  const rich = useRichText({ value: content, onValueChange: setContent, textareaRef, maxLength: maxChars, emojiUrl, completeEdit: completeShortcode });
-  const { replaceRange, insertAtSelection: insertEmoji } = rich.handle;
+  /** The field's edit handle, set while it is mounted. */
+  const richHandleRef = useRef<RichTextHandle | null>(null);
+  // A voice recording or a bot command form unmounts the field; the mention bus
+  // and the emoji picker still insert, at the draft's end as the field would.
+  const insertEmoji = useStableCallback((text: string) => {
+    if (richHandleRef.current) richHandleRef.current.insertAtSelection(text);
+    else setContent((prev) => prev + text);
+  });
   const insertAtCursor = useStableCallback(
-    ({ start, end, replacement }: { start: number; end: number; replacement: string }) => replaceRange(start, end, replacement),
+    ({ start, end, replacement }: { start: number; end: number; replacement: string }) =>
+      richHandleRef.current?.replaceRange(start, end, replacement),
   );
-  const contentRef = useRef(content);
-  contentRef.current = content;
+  const hasText = useDraftDerived(draftText, (value) => value.trim().length > 0);
 
   const togglePickerTab = useStableCallback((tab: "emoji" | "gif") => {
     if (pickerOpen && pickerTab === tab) {
@@ -732,59 +983,10 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     return () => {
       cancelled = true;
     };
-  }, [draftKey]);
+  }, [draftKey, setContent]);
 
-  // Auto-resize, also on viewport resize (the font shrinks at `md:`). The
-  // `height: auto` probe re-lays-out the whole pane, so skip it for an empty
-  // field (cached per layout) and for append-only edits (compare `scrollHeight`).
-  const measuredContentRef = useRef<string | null>(null);
-  const shown = rich.display;
   // Called when the field's width settles after the compact controls animate.
   const remeasureRef = useRef<() => void>(() => {});
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const previous = measuredContentRef.current;
-    measuredContentRef.current = shown;
-    const bounds = () => ({
-      max: layout === "document" ? Math.max(240, Math.round(window.innerHeight * 0.5)) : 160,
-      min: layout === "document" ? 120 : 0,
-    });
-    // The wrapper is held at its height during the probe: a collapsed composer
-    // would grow the timeline for the forced layout and clamp its scrollTop.
-    const measure = () => {
-      const { max, min } = bounds();
-      const box = el.parentElement;
-      const held = box?.style.height ?? "";
-      if (box) box.style.height = `${box.offsetHeight}px`;
-      el.style.height = "auto";
-      const height = Math.min(Math.max(el.scrollHeight, min), max);
-      el.style.height = `${height}px`;
-      if (box) box.style.height = held;
-      return height;
-    };
-    // No viewport height in the key: an empty field sits far below the 240px
-    // floor of `max`, so it can't change the result — and would grow the map.
-    // The query, not `innerWidth`: that forces the layout this cache exists to skip.
-    const emptyKey = `${layout}:${window.matchMedia(`(min-width: ${MD_BREAKPOINT_PX}px)`).matches}`;
-    const set = parseFloat(el.style.height);
-    if (shown === "") {
-      const known = emptyHeights.get(emptyKey);
-      if (known !== undefined) el.style.height = `${known}px`;
-      else emptyHeights.set(emptyKey, measure());
-    } else if (previous !== null && shown.startsWith(previous) && Number.isFinite(set)) {
-      const { max, min } = bounds();
-      const needed = Math.min(Math.max(el.scrollHeight, min), max);
-      if (needed > set) el.style.height = `${needed}px`;
-    } else {
-      measure();
-    }
-    remeasureRef.current = () => {
-      if (el.value !== "") measure();
-    };
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [shown, layout]);
 
   // Deferred a frame: a context menu still trapping focus would pull it back.
   useEffect(() => {
@@ -847,21 +1049,29 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       const persistable = new Map(
         [...uploadedFileGroups].filter(([url]) => !attachmentEncryption.current.has(url)),
       );
-      writeDraft(draftKey, content, persistable);
+      writeDraft(draftKey, draftText.get(), persistable);
     };
-    pendingDraftRef.current = save;
-    const timer = setTimeout(save, 300);
-    return () => clearTimeout(timer);
-  }, [content, uploadedFileGroups, draftKey, draftsReady]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      pendingDraftRef.current = save;
+      clearTimeout(timer);
+      timer = setTimeout(save, 300);
+    };
+    schedule();
+    const unsubscribe = draftText.subscribe(schedule);
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [draftText, uploadedFileGroups, draftKey, draftsReady]);
   // Leaving the conversation unmounts the composer: save what the debounce still holds.
   useEffect(() => () => pendingDraftRef.current?.(), []);
 
+  const quoted = useDraftDerived(draftText, quotedReferences);
   const detectedEmbeds = useMemo(() => {
     const embeds: DetectedEmbed[] = [];
-    const matches = withoutCode(content).matchAll(
-      /(?:nostr:)?\b(nevent1|note1|naddr1)([023456789acdefghjklmnpqrstuvwxyz]+)\b/g,
-    );
-    for (const match of matches) {
+    // The references are re-read from their joined snapshot, in the draft's order.
+    for (const match of quoted.matchAll(NOTE_REFERENCE)) {
       const bech32 = `${match[1]}${match[2]}`;
       try {
         const decoded = nip19.decode(bech32);
@@ -893,7 +1103,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       }
     }
     return embeds.sort((a, b) => a.index - b.index);
-  }, [content]);
+  }, [quoted]);
 
   const visibleEmbeds = useMemo(
     () => detectedEmbeds.filter((embed) => !removedEmbeds.has(embed.value)),
@@ -1496,7 +1706,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     };
     consume();
     return onShareStashChanged(consume);
-  }, [handleFiles, shareRoute, canonicalizeLinks]);
+  }, [handleFiles, shareRoute, canonicalizeLinks, setContent]);
 
   const handlePaste = useStableCallback((e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
@@ -1819,7 +2029,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const executeSlashRef = useRef(executeSlash);
   executeSlashRef.current = executeSlash;
   const runSlashFromMenu = useStableCallback((command: SlashCommand) => {
-    const parsed = parseSlashCommand(contentRef.current);
+    const parsed = parseSlashCommand(draftText.get());
     void executeSlashRef.current(command, parsed?.command === command ? parsed.arg : "");
   });
 
@@ -1896,7 +2106,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     // Its URL isn't in `attachments` yet; sending now would drop the file.
     if (isUploading) return;
 
-    const text = canonicalizeLinks(content.trim());
+    const text = canonicalizeLinks(draftText.get().trim());
 
     if (text.startsWith("/") && attachments.length === 0) {
       const armed = armedRef.current;
@@ -1944,8 +2154,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   });
 
   const pollFilledCount = pollOptions.filter((o) => o.label.trim()).length;
-  const isPollValid = content.trim().length > 0 && pollFilledCount >= 2;
-  const hasContent = content.trim().length > 0 || attachments.length > 0;
+  const isPollValid = hasText && pollFilledCount >= 2;
+  const hasContent = hasText || attachments.length > 0;
   // Touch bar while there's something to send: the GIF button folds into the picker's tabs.
   const compact = isTouch && layout === "bar" && hasContent;
   // Reduced motion leaves the GIF button's fold with no transition, so no transitionend to remeasure on.
@@ -1960,7 +2170,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const showPickerTabs = pickerTab !== "games" && (compact || (pickerTab !== "gif" && pickerTabs.length > 1));
 
   const handlePollSubmit = useStableCallback(async () => {
-    const finalContent = canonicalizeLinks(content.trim());
+    const finalContent = canonicalizeLinks(draftText.get().trim());
     const filledOptions = pollOptions
       .filter((o) => o.label.trim())
       .map((o) => ({ id: o.id, label: o.label.trim() }));
@@ -2132,6 +2342,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     }
   };
 
+  const onFieldKeyDown = useStableCallback(handleKeyDown);
+  const onFieldTyping = useStableCallback(() => onTyping?.());
+
   const onPickerChange = useStableCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files) handleFiles(Array.from(files));
@@ -2236,7 +2449,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   );
   const toggleGifPicker = useStableCallback(() => togglePickerTab("gif"));
 
-  const charCount = content.length;
+  // Only near the limit does the count show, so only then does each keystroke re-render for it.
+  const charCount = useDraftDerived(draftText, (value) => (value.length > maxChars * 0.8 ? value.length : 0));
   const placeholderText = mode === "poll"
     ? intl.formatMessage({ id: "chatComposer.askQuestion", defaultMessage: "Ask a question…" })
     : (placeholder ?? intl.formatMessage({ id: "chatComposer.placeholder", defaultMessage: "Message this channel…" }));
@@ -2403,66 +2617,33 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
               )}
 
               <div className={cn("relative flex-1 min-w-0", isDocument && "order-first basis-full")}>
-                {/* Overlay, not the `placeholder` attribute: a wrapped native placeholder
-                    inflates scrollHeight and the empty composer to two lines. */}
-                {!content && (
-                  <div
-                    aria-hidden
-                    dir="auto"
-                    className={cn(
-                      "pointer-events-none select-none absolute inset-x-0 top-0 truncate pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] text-muted-foreground",
-                      isDocument ? "text-chat leading-relaxed" : "text-base md:text-sm leading-5",
-                    )}
-                  >
-                    {placeholderText}
-                  </div>
-                )}
-                <RichTextarea
-                  rich={rich}
-                  dir="auto"
-                  onInput={(e) => {
-                    if (isTypingInput(e.currentTarget.value, (e.nativeEvent as InputEvent).inputType)) onTyping?.();
-                  }}
-                  onKeyDown={handleKeyDown}
-                  onPaste={handlePaste}
-                  aria-label={placeholderText}
-                  rows={isDocument ? 5 : 1}
-                  className={cn(
-                    "block w-full resize-none bg-transparent border-0 outline-none pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
-                    isDocument
-                      ? "text-chat leading-relaxed"
-                      : "text-base md:text-sm leading-5 max-h-40",
-                  )}
-                />
-                {mentionsEnabled && (
-                  <MentionAutocomplete
-                    textareaRef={textareaRef}
-                    content={rich.display}
-                    isMentionStart={rich.handle.isMentionStart}
-                    onInsertMention={insertAtCursor}
-                    restrictToPubkeys={memberPubkeys}
-                    allowEveryone={canMentionEveryone}
-                    roles={mentionRoles}
-                    onPickRole={pickRole}
-                  />
-                )}
-                <SlashCommandAutocomplete
+                <ComposerField
+                  draftText={draftText}
                   textareaRef={textareaRef}
-                  content={rich.display}
+                  handleRef={richHandleRef}
+                  remeasureRef={remeasureRef}
+                  layout={layout}
+                  maxLength={maxChars}
+                  emojiUrl={emojiUrl}
+                  completeEdit={completeShortcode}
+                  placeholder={placeholderText}
+                  onTyping={onFieldTyping}
+                  onKeyDown={onFieldKeyDown}
+                  onPaste={handlePaste}
+                  onInsert={insertAtCursor}
+                  mentionsEnabled={mentionsEnabled}
+                  memberPubkeys={memberPubkeys}
+                  canMentionEveryone={canMentionEveryone}
+                  mentionRoles={mentionRoles}
+                  onPickRole={pickRole}
                   canModerate={canModerate}
-                  capabilities={slashCapabilities}
-                  onInsertCommand={insertAtCursor}
+                  slashCapabilities={slashCapabilities}
                   onRunCommand={runSlashFromMenu}
                   botEntries={botEntries}
                   botCount={botPubkeys.length}
                   botsLoading={botsLoading}
                   botRecents={botRecents}
                   onRunBotCommand={runBotFromMenu}
-                />
-                <EmojiShortcodeAutocomplete
-                  textareaRef={textareaRef}
-                  content={rich.display}
-                  onInsertEmoji={insertAtCursor}
                 />
               </div>
 
