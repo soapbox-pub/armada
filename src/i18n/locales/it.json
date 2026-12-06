@@ -3075,6 +3075,7 @@
   "motionSettings.flairHint": "Anelli luminosi attorno agli avatar e particelle del profilo.",
   "motionSettings.label": "Riduci effetti",
   "motionSettings.media": "Metti in pausa GIF ed emoji animate",
+  "motionSettings.mediaAloneHint": "Solo questa parte di Riduci effetti. GIF, immagini animate ed emoji personalizzate restano ferme finché non ci passi sopra con il puntatore o le tocchi.",
   "motionSettings.mediaHint": "GIF, immagini animate ed emoji personalizzate restano ferme finché non ci passi sopra con il puntatore o le tocchi.",
   "motionSettings.motion": "Ferma le animazioni",
   "motionSettings.motionHint": "Transizioni, indicatori di caricamento e scorrimento fluido.",

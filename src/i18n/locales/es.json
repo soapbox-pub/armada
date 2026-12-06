@@ -3075,6 +3075,7 @@
   "motionSettings.flairHint": "Anillos brillantes en los avatares y partículas del perfil.",
   "motionSettings.label": "Reducir efectos",
   "motionSettings.media": "Pausar GIF y emojis animados",
+  "motionSettings.mediaAloneHint": "Solo esta parte de Reducir efectos. Los GIF, las imágenes animadas y los emojis personalizados se quedan quietos hasta que pasas el cursor por encima o los tocas.",
   "motionSettings.mediaHint": "Los GIF, las imágenes animadas y los emojis personalizados se quedan quietos hasta que pasas el cursor por encima o los tocas.",
   "motionSettings.motion": "Detener animaciones",
   "motionSettings.motionHint": "Transiciones, indicadores de carga y desplazamiento suave.",

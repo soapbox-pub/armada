@@ -4,7 +4,7 @@ import { defineMessage, useIntl, type MessageDescriptor } from "@/i18n";
 import { setEffectPart, setReduceEffects, setStillMedia, useEffectSettings, type EffectPart } from "@/lib/reducedMotion";
 import { useUltraShown } from "@/lib/ultra";
 
-/** Media is its own row: it applies with or without the master. */
+/** Media has its own row below the master: it applies with or without it. */
 const PARTS: Array<{ part: Exclude<EffectPart, "media">; label: MessageDescriptor; hint: MessageDescriptor }> = [
   {
     part: "motion",
@@ -41,6 +41,25 @@ export function MotionSettings() {
       >
         <Switch checked={settings.enabled} disabled={settings.system} onCheckedChange={setReduceEffects} />
       </SettingsRow>
+      {/* The media part of Reduce effects, which also applies on its own: one switch either way. */}
+      <SettingsRow
+        label={intl.formatMessage({ id: "motionSettings.media", defaultMessage: "Pause GIFs and animated emoji" })}
+        description={
+          settings.enabled
+            ? intl.formatMessage({
+                id: "motionSettings.mediaHint",
+                defaultMessage: "GIFs, animated images and custom emoji stay still until you hover over or tap them.",
+              })
+            : intl.formatMessage({
+                id: "motionSettings.mediaAloneHint",
+                defaultMessage:
+                  "Just this part of Reduce effects. GIFs, animated images and custom emoji stay still until you hover over or tap them.",
+              })
+        }
+        className={settings.enabled ? "pl-8" : undefined}
+      >
+        <Switch checked={settings.media} onCheckedChange={setStillMedia} />
+      </SettingsRow>
       {settings.enabled &&
         PARTS.filter(({ part }) => part !== "flair" || ultraShown).map(({ part, label, hint }) => (
           <SettingsRow key={part} label={intl.formatMessage(label)} description={intl.formatMessage(hint)} className="pl-8">
@@ -52,15 +71,6 @@ export function MotionSettings() {
             />
           </SettingsRow>
         ))}
-      <SettingsRow
-        label={intl.formatMessage({ id: "motionSettings.media", defaultMessage: "Pause GIFs and animated emoji" })}
-        description={intl.formatMessage({
-          id: "motionSettings.mediaHint",
-          defaultMessage: "GIFs, animated images and custom emoji stay still until you hover over or tap them.",
-        })}
-      >
-        <Switch checked={settings.media} onCheckedChange={setStillMedia} />
-      </SettingsRow>
     </>
   );
 }

@@ -3075,6 +3075,7 @@
   "motionSettings.flairHint": "アバターの光るリングとプロフィールのパーティクル。",
   "motionSettings.label": "エフェクトを減らす",
   "motionSettings.media": "GIFとアニメーション絵文字を一時停止",
+  "motionSettings.mediaAloneHint": "「エフェクトを減らす」のこの項目だけを使います。GIF、アニメーション画像、カスタム絵文字は、カーソルを合わせるかタップするまで静止したままです。",
   "motionSettings.mediaHint": "GIF、アニメーション画像、カスタム絵文字は、カーソルを合わせるかタップするまで静止したままです。",
   "motionSettings.motion": "アニメーションを止める",
   "motionSettings.motionHint": "トランジション、読み込み中の表示、スムーズスクロール。",

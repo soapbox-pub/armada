@@ -3075,6 +3075,7 @@
   "motionSettings.flairHint": "Glowing avatar rings and profile particles.",
   "motionSettings.label": "Reduce effects",
   "motionSettings.media": "Pause GIFs and animated emoji",
+  "motionSettings.mediaAloneHint": "Just this part of Reduce effects. GIFs, animated images and custom emoji stay still until you hover over or tap them.",
   "motionSettings.mediaHint": "GIFs, animated images and custom emoji stay still until you hover over or tap them.",
   "motionSettings.motion": "Stop animations",
   "motionSettings.motionHint": "Transitions, spinners and smooth scrolling.",

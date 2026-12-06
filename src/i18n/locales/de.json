@@ -3075,6 +3075,7 @@
   "motionSettings.flairHint": "Leuchtende Avatar-Ringe und Profilpartikel.",
   "motionSettings.label": "Effekte reduzieren",
   "motionSettings.media": "GIFs und animierte Emojis anhalten",
+  "motionSettings.mediaAloneHint": "Nur dieser Teil von „Effekte reduzieren“. GIFs, animierte Bilder und eigene Emojis bleiben still, bis du mit dem Mauszeiger darauf zeigst oder sie antippst.",
   "motionSettings.mediaHint": "GIFs, animierte Bilder und eigene Emojis bleiben still, bis du mit dem Mauszeiger darauf zeigst oder sie antippst.",
   "motionSettings.motion": "Animationen stoppen",
   "motionSettings.motionHint": "Übergänge, Ladekreise und sanftes Scrollen.",

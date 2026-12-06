@@ -3075,6 +3075,7 @@
   "motionSettings.flairHint": "Gloeiende ringen rond avatars en profieldeeltjes.",
   "motionSettings.label": "Effecten beperken",
   "motionSettings.media": "Gifs en geanimeerde emoji pauzeren",
+  "motionSettings.mediaAloneHint": "Alleen dit deel van Effecten beperken. Gifs, geanimeerde afbeeldingen en eigen emoji staan stil tot je erboven zweeft of erop tikt.",
   "motionSettings.mediaHint": "Gifs, geanimeerde afbeeldingen en eigen emoji staan stil tot je erboven zweeft of erop tikt.",
   "motionSettings.motion": "Animaties stoppen",
   "motionSettings.motionHint": "Overgangen, laadindicatoren en vloeiend scrollen.",
