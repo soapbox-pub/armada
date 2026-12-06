@@ -19,6 +19,7 @@ import { authorsReadableOn } from "@/concord/lib/streamAuth";
 import {
   CHAT_ROW_KINDS,
   clearStreamExhausted,
+  prioritizeStreamCursor,
   queryChannelRumors,
   queryChannelRumorsByIds,
   readStreamCursor,
@@ -175,7 +176,8 @@ export async function backfillStore(
     since?: number;
     maxPages?: number;
     freezeRetired?: boolean;
-    beforeRelay?: (url: string) => Promise<void>;
+    /** Per-relay gate before its page; `signal` aborts once the page is settled without it. */
+    beforeRelay?: (url: string, signal: AbortSignal) => Promise<void>;
     /** Consume each page's wraps as it lands (so the timeline paints progressively) instead of accumulating. */
     onPage?: (events: NostrEvent[]) => Promise<void>;
     /**
@@ -240,7 +242,7 @@ export async function backfillStore(
         const graced = () => pageController.signal.aborted && !signal.aborted;
         try {
           // Per-relay auth gate: each relay waits only for ITS OWN stream AUTHs.
-          await opts.beforeRelay?.(relay.url);
+          await opts.beforeRelay?.(relay.url, pageSignal);
           if (pageSignal.aborted) return { relay, events: [] as NostrEvent[], ok: false, cut: graced(), pf };
           const handle = nostr.relay(relay.url);
           const querySignal = AbortSignal.any([pageSignal, AbortSignal.timeout(8000)]);
@@ -585,6 +587,7 @@ export async function syncChannelRound(
   try {
     // Heal a POISONED cursor: `exhausted` with `oldest === 0` was sealed by an
     // all-empty run and never paged; clear it so history gets pulled.
+    if (!budget.background) prioritizeStreamCursor(idHex);
     let saved = await readStreamCursor(idHex);
     if (saved?.exhausted && !saved.oldest) {
       saved = { ...saved, exhausted: false };
@@ -608,7 +611,8 @@ export async function syncChannelRound(
         await resetStreamCursor(idHex, streams);
       }
     }
-    if (!saved) await updateStreamCursor(idHex, { streams });
+    // Not awaited: later patches queue behind it (`withCursorLock`), and nothing here reads it back.
+    if (!saved) void updateStreamCursor(idHex, { streams }).catch(() => undefined);
     if (signal.aborted) return ABORTED;
     // Sealed wraps already stored aren't fetched again; a store that lost the channel's rows reads past the memo.
     const known = ignoreSeen ? undefined : await processedPlaneWraps();
@@ -620,7 +624,7 @@ export async function syncChannelRound(
 
     // Hold each relay's pages until THAT relay ACKs our stream AUTHs: a kind-1059
     // REQ racing NIP-42 gets CLOSED and reads as empty.
-    const authGate = (url: string) => whenAuthSettled(url, () => channel.streams.map((s) => s.group));
+    const authGate = (url: string, pageSignal: AbortSignal) => whenAuthSettled(url, () => channel.streams.map((s) => s.group), pageSignal);
     let synced = 0;
     const tick = () => {
       if (synced > 0) task?.update({

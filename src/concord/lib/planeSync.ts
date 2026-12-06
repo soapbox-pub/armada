@@ -53,17 +53,28 @@ interface NostrLike {
   relay(url: string): {
     query(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]>;
     /** Rejects on CLOSED, where `query` answers empty (NostrBatcher). */
-    queryStrict?(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]>;
+    queryStrict?(filters: NostrFilter[], opts?: { signal?: AbortSignal; idleMs?: number }): Promise<NostrEvent[]>;
   };
 }
 
 /**
- * One page of a sweep: a CLOSED page (auth-required, rate-limited) rejects rather than
- * reading as empty, which would count the relay as having reached the plane's end.
+ * What a sweep page may take in all while its relay's connection stays open: on a phone
+ * its answer queues behind every other on the socket, and one given up on still arrives,
+ * to be asked for again at the next sweep, which never got further.
  */
-function sweepPage(nostr: NostrLike, url: string, filters: NostrFilter[], signal: AbortSignal): Promise<NostrEvent[]> {
+const SWEEP_PAGE_CEILING_MS = 5 * 60_000;
+
+/**
+ * One page of a sweep: a CLOSED page (auth-required, rate-limited) rejects rather than
+ * reading as empty, which would count the relay as having reached the plane's end. It
+ * fails after {@link paging}'s `queryTimeoutMs` with nothing arriving only while the
+ * relay's connection is down (`queryRelayStrict`).
+ */
+function sweepPage(nostr: NostrLike, url: string, filters: NostrFilter[]): Promise<NostrEvent[]> {
   const relay = nostr.relay(url);
-  return relay.queryStrict ? relay.queryStrict(filters, { signal }) : relay.query(filters, { signal });
+  return relay.queryStrict
+    ? relay.queryStrict(filters, { signal: AbortSignal.timeout(SWEEP_PAGE_CEILING_MS), idleMs: paging.queryTimeoutMs })
+    : relay.query(filters, { signal: AbortSignal.timeout(paging.queryTimeoutMs) });
 }
 
 /** Auth gate timing (test seam via {@link _configureAuthWaitForTests}). */
@@ -95,12 +106,13 @@ async function whenAuthReady(url: string, groupsOf: () => StreamKeyView[]): Prom
 /**
  * Wait until `url` has ACKED the AUTHs for every group, only if it challenged
  * this socket. Gate for non-sweep reads (backfills, login warm-up): a kind-1059
- * REQ racing NIP-42 is CLOSED and reads back as an empty page.
+ * REQ racing NIP-42 is CLOSED and reads back as an empty page. Ends early once
+ * `signal` aborts: a page another relay already answered waits on nothing.
  */
-export async function whenAuthSettled(url: string, groupsOf: () => StreamKeyView[]): Promise<void> {
+export async function whenAuthSettled(url: string, groupsOf: () => StreamKeyView[], signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + authWait.maxWaitMs;
   for (;;) {
-    if (streamAuthsSettled(url, groupsOf().map((g) => g.pk)) || Date.now() >= deadline) return;
+    if (signal?.aborted || streamAuthsSettled(url, groupsOf().map((g) => g.pk)) || Date.now() >= deadline) return;
     await new Promise((r) => setTimeout(r, Math.max(1, Math.min(50, deadline - Date.now()))));
   }
 }
@@ -259,7 +271,7 @@ const paging = {
   wallPage: 10_000,
   /** Hard ceiling for an EXHAUSTIVE sweep, so a relay serving endless junk can't hang a Refounding. */
   exhaustiveCeiling: 500_000,
-  /** Per-REQ deadline; generous for Tor/VPN on poor mobile links. */
+  /** A page's silence while its relay is unreachable; generous for Tor/VPN on poor mobile links. */
   queryTimeoutMs: 25_000,
 };
 
@@ -691,7 +703,7 @@ async function fetchCompleteScope(
       return { total: seen.size, truncated: true, stoppedAt: cursor };
     }
     const page = mine(
-      await sweepPage(nostr, url, [{ ...filter, until: cursor }], AbortSignal.timeout(paging.queryTimeoutMs)),
+      await sweepPage(nostr, url, [{ ...filter, until: cursor }]),
       cursor,
     );
     full = page.length >= paging.pageLimit;
@@ -707,7 +719,7 @@ async function fetchCompleteScope(
       // A full page that didn't move the cursor is a same-second wall (created_at
       // is publisher-chosen). Ask for the whole second in one go.
       const drained = mine(
-        await sweepPage(nostr, url, [{ ...filter, since: cursor, until: cursor, limit: paging.wallPage }], AbortSignal.timeout(paging.queryTimeoutMs)),
+        await sweepPage(nostr, url, [{ ...filter, since: cursor, until: cursor, limit: paging.wallPage }]),
         cursor,
       );
       const stillNew = drained.filter((e) => !seen.has(e.id));
@@ -829,7 +841,7 @@ async function readScopes(
     }
     bumpVerdicts();
     try {
-      const events = await sweepPage(nostr, url, filters, AbortSignal.timeout(paging.queryTimeoutMs));
+      const events = await sweepPage(nostr, url, filters);
       // A REQ that raced NIP-42 reads back empty; re-ask once behind the gate.
       const authSettled = streamAuthsSettled(url, scopes.flatMap((s) => s.groups.map((g) => g.pk)));
       if (!authSettled && events.length === 0 && attempt < 2) {

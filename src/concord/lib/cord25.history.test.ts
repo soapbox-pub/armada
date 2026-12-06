@@ -234,6 +234,18 @@ describe("reading the rotations that minted an epoch (Vector `fetch_rekey_chunks
     const got = await readMintingRotations(nostr as never, community, ch, epoch, new AbortController().signal);
     expect(got.length).toBe(mintingRotations(groupRotations(real.map((e) => parseRekey(openWrap(e, address)))), actors.channel, epoch).length);
     expect(got.length).toBeGreaterThan(0);
+
+    // After a reload, the rotations found are the store's: no relay is asked, and each
+    // keeps what the duty reads of it (rotator, publish time, every blob's locator).
+    const { clearAccessDutyMemory } = await import("@/concord/hooks/useAccessDuty");
+    clearAccessDutyMemory();
+    const asked = { n: 0 };
+    const offline = { relay: () => ({ query: async () => ((asked.n += 1), Promise.reject(new Error("offline"))) }) };
+    const again = await readMintingRotations(offline as never, community, ch, epoch, new AbortController().signal);
+    expect(asked.n).toBe(0);
+    expect(again.map((r) => ({ rotator: r.rotator, at: r.at, locators: r.blobs.map((b) => b.locator) }))).toEqual(
+      got.map((r) => ({ rotator: r.rotator, at: r.at, locators: r.blobs.map((b) => b.locator.toLowerCase()) })),
+    );
   });
 });
 

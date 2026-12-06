@@ -244,14 +244,20 @@ describe("streamAuth per-relay ack state", () => {
     expect(streamAuthsSettled(RELAY, [a.pk, b.pk])).toBe(true);
   });
 
-  it("a rejected AUTH (OK false) does not settle, and unknown OK ids are ignored", () => {
+  it("unknown OK ids are ignored, and a refused AUTH settles: waiting on it can only stall a read", () => {
     const a = makeKey();
-    registerStreamKeys([a], [RELAY]);
+    const b = makeKey();
+    registerStreamKeys([a, b], [RELAY]);
     noteRelayChallenged(RELAY);
     noteStreamAuthSent(RELAY, "ev-a", a.pk);
+    noteStreamAuthSent(RELAY, "ev-b", b.pk);
     noteAuthResult(RELAY, "unrelated-publish-ok", true); // e.g. an EVENT's OK
-    noteAuthResult(RELAY, "ev-a", false);
     expect(streamAuthsSettled(RELAY, [a.pk])).toBe(false);
+    noteAuthResult(RELAY, "ev-a", false);
+    expect(streamAuthsSettled(RELAY, [a.pk])).toBe(true);
+    // A rate-limited refusal is re-sent, so it still waits.
+    noteAuthResult(RELAY, "ev-b", false, "rate-limited: slow down");
+    expect(streamAuthsSettled(RELAY, [a.pk, b.pk])).toBe(false);
   });
 
   it("resetRelayAuth clears the live-socket session (reconnect = fresh unauthenticated socket)", () => {

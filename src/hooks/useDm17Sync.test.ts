@@ -53,6 +53,22 @@ describe("NIP-17 per-relay inbox queries", () => {
     expect(result.failed).toEqual(["wss://slow.example"]);
   });
 
+  it("waits on a relay by idleness when asked, so a large page on a slow link still completes", async () => {
+    const page = [event("a", 100)];
+    const queryStrict = vi.fn().mockResolvedValue(page);
+    const query = vi.fn().mockResolvedValue([]);
+    const nostr = { relay: () => ({ query, queryStrict }) };
+    const signal = new AbortController().signal;
+
+    const idle = await queryWrapsPerRelay(nostr as never, ["wss://slow.example"], { kinds: [1059] }, signal, 8000);
+    expect(idle.pages).toEqual([{ url: "wss://slow.example", events: page }]);
+    expect(queryStrict).toHaveBeenCalledWith([{ kinds: [1059] }], { signal, idleMs: 8000, firstMs: 30_000 });
+    expect(query).not.toHaveBeenCalled();
+
+    await queryWrapsPerRelay(nostr as never, ["wss://slow.example"], { kinds: [1059] }, signal);
+    expect(query).toHaveBeenCalledWith([{ kinds: [1059] }], { signal });
+  });
+
   it("reports no successful pages when every relay fails", async () => {
     const nostr = {
       relay: () => ({ query: vi.fn().mockRejectedValue(new Error("offline")) }),
@@ -410,6 +426,21 @@ const series = (prefix: string, n: number, from: number) =>
   Array.from({ length: n }, (_, i) => event(`${prefix}${i.toString(16).padStart(4, "0")}`, from + i));
 
 describe("pageForwardRest", () => {
+  it("takes a page shorter than its limit and the relay's stated cap as the whole answer", async () => {
+    const relay = pagingRelay(series("c", 250, 10_000));
+    const filter = { kinds: [1059], "#p": ["me"], since: 10_000, limit: 500 };
+    const first = await relay.query([filter]);
+    const rest = await pageForwardRest({ relay: () => relay } as never, "wss://a.example", filter, first, undefined, 1000);
+    expect(rest).toMatchObject({ complete: true });
+    expect(rest.events).toHaveLength(250);
+    expect(relay.asked).toHaveLength(1);
+    // At the cap it may have been cut, so it still pages on.
+    const capped = pagingRelay(series("d", 250, 10_000), 100);
+    const page = await capped.query([filter]);
+    const all = await pageForwardRest({ relay: () => capped } as never, "wss://a.example", filter, page, undefined, 100);
+    expect(all.events).toHaveLength(250);
+  });
+
   it("follows a capped burst down to its since instead of stopping at the first page", async () => {
     const relay = pagingRelay(series("a", 250, 10_000), 100);
     const filter: NostrFilter = { kinds: [1059], "#p": ["2".repeat(64)], since: 10_000, limit: 500 };

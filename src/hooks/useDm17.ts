@@ -9,6 +9,7 @@
  *   Optimistic: the rumor id is computable synchronously.
  */
 
+import { relayMaxLimit } from "@/hooks/useRelayInfo";
 import { useNostr } from "@nostrify/react";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -116,6 +117,17 @@ const RESUME_MIN_AWAY_MS = 30_000;
 const FOREGROUND_SYNC_MIN_MS = 30_000;
 const lastForegroundSyncAt = new Map<string, number>();
 const INBOX_PAGE = 500;
+/**
+ * An inbox read gives up on a relay this long after it last sent anything while its
+ * connection is down (`queryRelayStrict`), and the scan as a whole after
+ * {@link INBOX_SCAN_CAP_MS}. A fixed total failed every full read on a slow link (two
+ * days of wraps is ~400 KB a relay, 20-30 s on LTE), so the watermark never moved and
+ * each launch downloaded the same window again.
+ */
+const INBOX_IDLE_MS = 8_000;
+/** The least a relay's first message is waited for, connected or not (a large `#p` scan is slow to start). */
+const INBOX_FIRST_MS = 30_000;
+const INBOX_SCAN_CAP_MS = 180_000;
 const DECRYPT_WAVE = 4;
 const THREAD_WINDOW = 300;
 const SWEEP_MIN_INTERVAL_MS = 60_000;
@@ -476,14 +488,13 @@ export async function queryWrapsPerRelay(
   relays: string[],
   filter: NostrFilter | ((url: string) => NostrFilter),
   signal: AbortSignal,
+  /** Give up on a relay after this long with nothing from it, rather than at `signal`'s fixed total. */
+  idleMs?: number,
 ): Promise<Dm17RelayQueryResult> {
   const settled = await Promise.allSettled(
     relays.map(async (url): Promise<Dm17RelayPage> => ({
       url,
-      events: await nostr.relay(url).query(
-        [typeof filter === "function" ? filter(url) : filter],
-        { signal },
-      ),
+      events: await queryRelay(nostr, url, [typeof filter === "function" ? filter(url) : filter], signal, idleMs),
     })),
   );
   const pages: Dm17RelayPage[] = [];
@@ -512,25 +523,42 @@ const CAPPED_PAGE_FLOOR = 100;
 /** Pages a scan follows one relay's burst down before leaving it to the next scan. */
 const FORWARD_MAX_PAGES = 10;
 
+/** One relay's answer: by idleness through `queryStrict` where the handle has it, else whole by `signal`. */
+function queryRelay(nostr: Pick<NostrPool, "relay">, url: string, filters: NostrFilter[], signal: AbortSignal, idleMs?: number): Promise<NostrEvent[]> {
+  const handle = nostr.relay(url) as ReturnType<NostrPool["relay"]> & {
+    queryStrict?: (filters: NostrFilter[], opts: { signal: AbortSignal; idleMs?: number; firstMs?: number }) => Promise<NostrEvent[]>;
+  };
+  return idleMs !== undefined && handle.queryStrict
+    ? handle.queryStrict(filters, { signal, idleMs, firstMs: Math.max(idleMs, INBOX_FIRST_MS) })
+    : handle.query(filters, { signal });
+}
+
 /**
  * Page a since-bounded relay answer down to its `since` while pages keep coming
  * back full, so a burst wider than one page isn't skipped by the watermark.
- * `complete` is false if the floor wasn't reached.
+ * `complete` is false if the floor wasn't reached. With `cap`, the relay's own stated
+ * most-per-filter (NIP-11 `max_limit`), a page shorter than it and the limit is whole.
  */
 export async function pageForwardRest(
   nostr: Pick<NostrPool, "relay">,
   relay: string,
   filter: NostrFilter,
   first: NostrEvent[],
+  idleMs?: number,
+  cap?: number,
 ): Promise<{ events: NostrEvent[]; complete: boolean }> {
   const events = [...first];
   let page = first;
-  for (let n = 1; page.length >= CAPPED_PAGE_FLOOR; n++) {
+  const mayBeCut = (p: NostrEvent[]) =>
+    p.length >= CAPPED_PAGE_FLOOR && (cap === undefined || p.length >= Math.min(filter.limit ?? Infinity, cap));
+  for (let n = 1; mayBeCut(page); n++) {
     if (n >= FORWARD_MAX_PAGES) return { events, complete: false };
     const until = Math.min(...page.map((event) => event.created_at)) - 1;
     if (filter.since !== undefined && until < filter.since) break;
     try {
-      page = await nostr.relay(relay).query([{ ...filter, until }], { signal: AbortSignal.timeout(8000) });
+      page = idleMs !== undefined
+        ? await queryRelay(nostr, relay, [{ ...filter, until }], AbortSignal.timeout(INBOX_SCAN_CAP_MS), idleMs)
+        : await nostr.relay(relay).query([{ ...filter, until }], { signal: AbortSignal.timeout(8000) });
     } catch {
       return { events, complete: false };
     }
@@ -620,12 +648,14 @@ async function runInboxSync(
         if (ok) opts?.onPageStored?.();
       });
     };
-    const signal = AbortSignal.timeout(8000);
+    const signal = AbortSignal.timeout(INBOX_SCAN_CAP_MS);
     // A since-bounded page that came back full is the top of a burst, not all of it.
     const unfinished = new Set<string>();
     const result: Dm17RelayQueryResult = { pages: [], failed: [] };
     await Promise.all(scan.map(async (url) => {
-      const first = await queryWrapsPerRelay(ctx.nostr, [url], filterFor, signal);
+      // Asked alongside the page, which it decides the next ask for: whether a long page was cut.
+      const maxLimit = filterFor(url).since !== undefined ? relayMaxLimit(url) : undefined;
+      const first = await queryWrapsPerRelay(ctx.nostr, [url], filterFor, signal, INBOX_IDLE_MS);
       const page = first.pages[0];
       if (!page) {
         result.failed.push(url);
@@ -634,7 +664,9 @@ async function runInboxSync(
       const filter = filterFor(url);
       let events = page.events;
       if (filter.since !== undefined) {
-        const rest = await pageForwardRest(ctx.nostr, url, filter, page.events);
+        // Only a page long enough to have been cut waits for it: the relay may say it wasn't.
+        const cap = page.events.length >= CAPPED_PAGE_FLOOR ? await maxLimit : undefined;
+        const rest = await pageForwardRest(ctx.nostr, url, filter, page.events, INBOX_IDLE_MS, cap);
         if (!rest.complete) unfinished.add(url);
         events = rest.events;
       }

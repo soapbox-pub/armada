@@ -43,6 +43,12 @@
   "src/concord/hooks/useChannel.ts#pageCursors": "unreviewed",
   "src/concord/hooks/useChannel.ts#ROW_KINDS": "unreviewed",
   "src/concord/hooks/useChannel.ts#TIMEOUT_REFUSED_KINDS": "unreviewed",
+  "src/concord/hooks/useChannelAccess.ts#hydratedPlanes": "one entry per access plane read this session (a Private Channel of a joined Community); cleared on logout",
+  "src/concord/hooks/useChannelAccess.ts#memberWalksInFlight": "member walks under way only, each deleted when it settles; cleared on logout",
+  "src/concord/hooks/useChannelAccess.ts#planeRaces": "one entry per plane a member walk is under way on, deleted when its last walk leaves and nothing waits; cleared on logout",
+  "src/concord/hooks/useChannelAccess.ts#hotWalkWaiters": "other planes' pages waiting on the open Channel's walk, each removed when it ends or after HOT_WALK_YIELD_MS; released on logout",
+  "src/concord/hooks/useChannelAccess.ts#memberWalks": "one entry per relay and plane a member read stopped short on (at most PARTIAL_DEPTH ids each), deleted when its walk ends; cleared on logout",
+  "src/concord/hooks/useChannelAccess.ts#planeWalks": "one entry per relay and plane whose whole read was cut off, deleted when it ends; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#openedPlaneWraps": "FIFO 32768 openings, held without the seal; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#openingPlaneWraps": "openings under way only, each deleted when it settles",
   "src/concord/hooks/useChannelAccess.ts#planeReads": "expired planes dropped, 4096 wraps across all planes, a wrap slimmed to its id once opened; cleared on logout",
@@ -253,6 +259,7 @@
   "src/hooks/usePressDrag.ts#handScrolling": "unreviewed",
   "src/hooks/usePublishProfileTheme.ts#BOOKKEEPING_TAGS": "unreviewed",
   "src/hooks/useRelayInfo.ts#latencies": "unreviewed",
+  "src/hooks/useRelayInfo.ts#maxLimits": "one entry per DM relay the inbox scan pages (a handful); a failed ask is removed",
   "src/hooks/useSettingsDoc.ts#decodedDocs": "unreviewed",
   "src/hooks/useSettingsDoc.ts#settingsWriteChains": "unreviewed",
   "src/hooks/useSettingsKeys.ts#announced": "unreviewed",
@@ -442,5 +449,7 @@
   "src/wire/WireSync.tsx#catchUpsInFlight": "unreviewed",
   "src/wire/WireSync.tsx#purgedChannels": "unreviewed",
   "src/wire/WireSync.tsx#replayedRelays": "unreviewed",
-  "src/lib/gitEventKinds.ts#GIT_EVENT_CARD_KINDS": "Constant: the NIP-34 kinds with a card, fixed at module load."
+  "src/lib/gitEventKinds.ts#GIT_EVENT_CARD_KINDS": "Constant: the NIP-34 kinds with a card, fixed at module load.",
+  "src/lib/hotAuthors.ts#holders": "one entry per mounted channel timeline (its stream addresses), removed on unmount",
+  "src/lib/hotAuthors.ts#idHolders": "one entry per by-id fetch under way for an open channel's sealed history, removed when it settles"
 }

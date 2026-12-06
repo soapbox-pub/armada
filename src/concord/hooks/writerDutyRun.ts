@@ -183,7 +183,7 @@ async function dutyFor(
   const certifying = ledger && current ? heldCertifier(community.idHex, ledger, current.epoch) : undefined;
   // Nothing to plan, so nothing to read: the read is every relay's whole plane.
   if (!writerDutyMayAct(folded, me, certifying !== undefined)) return;
-  const planes = await readAccessPlanes(env.nostr, community, [ch], env.signal);
+  const planes = await readAccessPlanes(env.nostr, community, [ch], env.signal, { me: env.user.pubkey });
   const deliveries = planes.flatMap((p) => parseDelivery(p.opened) ?? []);
   const live = heldLiveSecret(community.idHex, ledger);
   const posters = postersOf(folded, members, ch);

@@ -11,7 +11,7 @@ import { channelAccessGroupKey, hex32, type GroupKey } from "@/concord/lib/deriv
 import { buildHistoryRumor, encodeHistoryPlaintext, historyLocator, MAX_HISTORY_BLOBS_PER_EVENT, type HistoryView } from "@/concord/lib/history";
 import { KIND_REKEY, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { channelPermissions, hasPermission, isAuthorized, Permissions, type CommunityRoles } from "@/concord/lib/roles";
-import { bytesToBase64, encodeWrappedKey, MAX_REKEY_BLOBS_RECEIVED, myLocator, parseRekeyBlobs, REKEY_BLOBS_PER_EVENT, uniqueTag, type RekeyBlob } from "@/concord/lib/rekey";
+import { bytesToBase64, deriveLocator, encodeWrappedKey, MAX_REKEY_BLOBS_RECEIVED, myLocator, parseRekeyBlobs, REKEY_BLOBS_PER_EVENT, uniqueTag, type RekeyBlob } from "@/concord/lib/rekey";
 import { buildRumor, type OpenedEvent } from "@/concord/lib/stream";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { Community } from "@/concord/lib/types";
@@ -87,6 +87,27 @@ export function parseDelivery(opened: OpenedEvent): ParsedDelivery | undefined {
     ...(mint ? { mint } : {}),
     blobs,
   };
+}
+
+/**
+ * A delivery as `me` needs it held: every blob's locator, which is how the duties judge
+ * who was served, but the ciphertext only of the blob `me` opens (its locator is
+ * {@link myLocator} of the deliverer, `me`, the delivery's scope and epoch, for every
+ * form: access, writer, certifier and history alike). Held openings of a busy Community's
+ * planes are thousands of deliveries to other members, each carrying their ciphertexts.
+ * Anything that isn't a well-formed delivery is returned as it is.
+ */
+export function compactDeliveryFor(opened: OpenedEvent, me: string): OpenedEvent {
+  if (opened.kind !== KIND_REKEY) return opened;
+  const scope = uniqueTag(opened.tags, "scope");
+  const epoch = uniqueTag(opened.tags, "newepoch");
+  if (!scope || !HEX64.test(scope) || !epoch || !DECIMAL.test(epoch) || BigInt(epoch) >= 1n << 64n || !HEX64.test(opened.author) || !HEX64.test(me)) return opened;
+  const blobs = parseRekeyBlobs(opened.content);
+  if (!blobs) return opened;
+  const mine = deriveLocator(opened.author, me, scope.toLowerCase(), BigInt(epoch));
+  if (blobs.every((b) => b.wrapped === "" || b.locator.toLowerCase() === mine)) return opened;
+  const kept = blobs.map((b) => (b.locator.toLowerCase() === mine ? b : { locator: b.locator, wrapped: "" }));
+  return { ...opened, content: JSON.stringify(kept) };
 }
 
 /**

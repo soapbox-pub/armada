@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Boost entfernen",
   "communityListLocked.decryptFailed": "Deine Liste verschlüsselter Communitys wurde gefunden, aber dein Signer hat sie nicht entschlüsselt. Prüfe, ob er verbunden ist und Entschlüsselung erlaubt, und versuche es dann erneut.",
   "communityListLocked.noNip44": "Dein Signer kann nicht entschlüsseln (NIP-44), daher können verschlüsselte Communitys weder angezeigt noch betreten werden. Melde dich mit einem Signer an, der das unterstützt, um sie zu nutzen.",
+  "communityListLocked.staleBody": "Dein Signer hat deine Community-Liste nicht entschlüsselt, daher siehst du die auf diesem Gerät gespeicherte Kopie. Erlaube die Entschlüsselung und versuche es dann erneut.",
+  "communityListLocked.staleTitle": "Deine Communitys sind möglicherweise veraltet",
   "communityListLocked.title": "Deine Communitys konnten nicht entschlüsselt werden",
   "communityListLocked.trying": "Wird versucht…",
   "communityListingCard.activeAgo": "Aktiv {time}",

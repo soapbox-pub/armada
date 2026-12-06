@@ -592,7 +592,8 @@ export function myLocator(rotatorHex: string, myHex: string, scopeIdHex: string,
   return locator;
 }
 
-function deriveLocator(rotatorHex: string, myHex: string, scopeIdHex: string, newEpoch: bigint): string {
+/** {@link myLocator} without its memo: for a caller deriving one per delivery it holds, which would flush it. */
+export function deriveLocator(rotatorHex: string, myHex: string, scopeIdHex: string, newEpoch: bigint): string {
   const hexToBytes32 = (h: string) => {
     const out = new Uint8Array(32);
     for (let i = 0; i < 32; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);

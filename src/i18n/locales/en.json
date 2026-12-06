@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Remove boost",
   "communityListLocked.decryptFailed": "Your list of encrypted communities was found, but your signer didn't decrypt it. Check that it's connected and allows decryption, then try again.",
   "communityListLocked.noNip44": "Your signer can't decrypt (NIP-44), so encrypted communities can't be shown or joined. Sign in with a signer that supports it to use them.",
+  "communityListLocked.staleBody": "Your signer didn't decrypt your community list, so you're seeing the copy saved on this device. Allow decryption, then try again.",
+  "communityListLocked.staleTitle": "Your communities may be out of date",
   "communityListLocked.title": "Your communities couldn't be decrypted",
   "communityListLocked.trying": "Trying…",
   "communityListingCard.activeAgo": "Active {time}",

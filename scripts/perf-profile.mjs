@@ -36,6 +36,18 @@
  *                holds it). --leak-rounds <n> (10)
  *                   (--ranked seeds the community on the vsk-13 Roster, so the
  *                   owner's background Concord duties stay mounted)
+ *   actions      what each common action costs on its own, repeated (--action-reps, 8):
+ *                main-thread ms per action until the page goes quiet (script, layout,
+ *                style), and what it leaves behind once collected (heap KB, DOM
+ *                nodes and listeners per action: the slope of the post-GC floors);
+ *                --alloc-profile samples where each action allocates (what its GC costs);
+ *                --action-renders lists the components each action renders (with
+ *                --react-timings, their self ms);
+ *                --action-heap <a,b> diffs a heap snapshot from the second repetition
+ *                against the last, for each action whose name contains one of them
+ *   row-anatomy  what one message row costs while mounted: a channel not yet opened
+ *                against a page with no timeline (DOM nodes, listeners, heap per row;
+ *                with --listener-sites, which code added the listeners)
  *   concord-type    composing in #general: per-keystroke cost to the next frame
  *   concord-type-touch  the same, phone-sized with touch emulation
  *   concord-walk    a community with only each channel's newest page on disk and
@@ -1395,7 +1407,7 @@ try {
     });
   }
 
-  const concordScenarios = ["concord-boot", "concord-idle", "concord-scroll", "concord-switch", "concord-open-touch", "concord-type", "concord-type-touch", "leak"];
+  const concordScenarios = ["concord-boot", "concord-idle", "concord-scroll", "concord-switch", "concord-open-touch", "concord-type", "concord-type-touch", "actions", "row-anatomy", "leak"];
   if (concordScenarios.some(wants)) {
     // Seed a community: a 3000-message #general and seven small channels.
     await page.goto("/e2e/concordSeed.html");
@@ -1589,6 +1601,182 @@ try {
         await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
         await page.setViewportSize({ width: 1280, height: 800 });
       }
+    }
+
+    if (wants("row-anatomy")) {
+      console.log("▶ row-anatomy (a channel's rows against a page with none)");
+      mark = errors.length;
+      const census = async () => {
+        await page.waitForTimeout(2500);
+        const floor = await memoryFloor(cdp);
+        const sites = flag("listener-sites") ? await listenerSites(cdp) : undefined;
+        const rows = await page.evaluate(() => document.querySelectorAll("[data-scroll-anchor]").length);
+        return { ...floor, sites, rows };
+      };
+      await softNavigate(page, "/settings");
+      const before = await census();
+      // The last of the small channels, which no scenario before this one opened.
+      await softNavigate(page, channelPath(concord.channelIds.length - 1));
+      const after = await census();
+      // Menu roots render nothing of their own; their triggers say where they are.
+      const menus = await page.evaluate(() => {
+        const where = (el) => (el.closest("[data-scroll-anchor]") ? "message row" : el.closest("aside") ? "aside" : el.closest("header") ? "header" : el.closest("nav") ? "nav" : el.closest("main") ? "main" : "elsewhere");
+        const out = {};
+        for (const el of document.querySelectorAll('[aria-haspopup="menu"]')) out[where(el)] = (out[where(el)] ?? 0) + 1;
+        return out;
+      });
+      console.log(`  menu triggers on the page: ${JSON.stringify(menus)}`);
+      const rows = Math.max(1, after.rows - before.rows);
+      const per = (k) => Math.round(((after[k] - before[k]) / rows) * 10) / 10;
+      const r = {
+        rows: after.rows,
+        perRow: { domNodes: per("domNodes"), listeners: per("listeners"), heapKB: Math.round(((after.heapMB - before.heapMB) * 1024) / rows) },
+        listenerSites: before.sites && listenerSiteGrowth(before.sites, after.sites).grew.slice(0, 25),
+      };
+      console.log(`  ${r.rows} rows mounted: per row ${r.perRow.domNodes} DOM nodes, ${r.perRow.listeners} listeners, ~${r.perRow.heapKB} KB heap (the timeline's chrome included)`);
+      if (r.listenerSites) for (const line of r.listenerSites) console.log(`    ${line}`);
+      save("row-anatomy", { ...r, errors: errorsSince(mark) });
+    }
+
+    if (wants("actions")) {
+      const reps = Math.max(4, Number(opt("action-reps", "8")));
+      console.log(`▶ actions (${reps} repetitions of each: CPU per action, what each leaves behind)`);
+      mark = errors.length;
+      const box = () => page.locator("main textarea:visible").first();
+      // Each action moves between states, so every repetition is the same work.
+      const go = (...paths) => paths.map((p) => () => softNavigate(page, p));
+      const actions = [
+        { name: "channel switch (60-message channels)", steps: go(channelPath(1), channelPath(2)) },
+        { name: "channel switch (#general 3000 ↔ 60)", steps: go(channelPath(0), channelPath(1)) },
+        { name: "DM switch (small threads)", steps: go(`/dm/${world.peers[1].npub}`, `/dm/${world.peers[2].npub}`) },
+        { name: "DM switch (3000-message thread ↔ small)", steps: go(`/dm/${big.npub}`, `/dm/${world.peers[1].npub}`) },
+        { name: "community ↔ DM list", steps: go(channelPath(1), "/dm") },
+        { name: "profile ↔ channel", steps: go(`/${world.peers[1].npub}`, channelPath(1)) },
+        { name: "settings ↔ channel", steps: go("/settings", channelPath(1)) },
+        { name: "notifications ↔ channel", steps: go("/notifications", channelPath(1)) },
+        {
+          name: "send a message (60-message channel)",
+          setup: () => softNavigate(page, channelPath(3)),
+          steps: [async (i) => {
+            await box().click();
+            await box().fill(`perf action message ${i}`);
+            await page.keyboard.press("Enter");
+          }],
+        },
+      ];
+      /** Until the main thread is quiet: two 250 ms windows under 20 ms busy each, or `maxMs`. */
+      const settle = async (maxMs = 6000) => {
+        const end = Date.now() + maxMs;
+        let quiet = 0;
+        let prev = (await metrics(cdp)).TaskDuration;
+        while (Date.now() < end && quiet < 2) {
+          await page.waitForTimeout(250);
+          const now = (await metrics(cdp)).TaskDuration;
+          quiet = now - prev < 0.02 ? quiet + 1 : 0;
+          prev = now;
+        }
+      };
+      const med = (xs) => {
+        const v = [...xs].sort((a, b) => a - b);
+        return Math.round(v[Math.floor(v.length / 2)] * 10) / 10;
+      };
+      const p90 = (xs) => {
+        const v = [...xs].sort((a, b) => a - b);
+        return Math.round(v[Math.min(v.length - 1, Math.floor(v.length * 0.9))] * 10) / 10;
+      };
+      const heapFor = opt("action-heap", "");
+      const results = [];
+      for (const action of actions) {
+        const snap = heapFor.split(",").some((t) => t !== "" && action.name.includes(t)) && !flag("no-heap-snapshot");
+        const file = (n) => `actions-${action.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${n}.heapsnapshot`;
+        await action.setup?.();
+        // Every state once first: lazy chunks and first-open caches aren't one repetition's.
+        for (const step of action.steps) {
+          await step(-1);
+          await settle();
+          await dismissRestore(page);
+        }
+        await resetCounters(page);
+        if (flag("action-renders")) await page.evaluate(() => window.__armadaPerf?.renders?.(true));
+        const floors = [await memoryFloor(cdp)];
+        const per = { task: [], script: [], layout: [], style: [], transientKB: [] };
+        const slug = action.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+        if (flag("alloc-profile")) {
+          await cdp.send("HeapProfiler.enable");
+          await cdp.send("HeapProfiler.startSampling", { samplingInterval: 16384 });
+        }
+        const { hot } = await cpuProfile(`actions-${slug}`, async () => {
+        for (let i = 0; i < reps; i++) {
+          for (const step of action.steps) {
+            const a = await metrics(cdp);
+            await step(i);
+            await settle();
+            const b = await metrics(cdp);
+            per.task.push((b.TaskDuration - a.TaskDuration) * 1000);
+            per.script.push((b.ScriptDuration - a.ScriptDuration) * 1000);
+            per.layout.push((b.LayoutDuration - a.LayoutDuration) * 1000);
+            per.style.push((b.RecalcStyleDuration - a.RecalcStyleDuration) * 1000);
+            per.transientKB.push((b.JSHeapUsedSize - a.JSHeapUsedSize) / 1024);
+          }
+          // The profiler's own counters are measurement, not the app (kept while counting renders).
+          if (!flag("action-renders")) await resetCounters(page);
+          floors.push(await memoryFloor(cdp));
+          if (snap && (i === 1 || i === reps - 1)) await writeHeapSnapshot(cdp, file(i === 1 ? "early" : "late"));
+        }
+        });
+        let allocs;
+        if (flag("alloc-profile")) {
+          const { profile } = await cdp.send("HeapProfiler.stopSampling");
+          // Self bytes sampled per function, over every navigation of the action.
+          const self = new Map();
+          const walk = (node) => {
+            const { functionName, url, lineNumber, columnNumber } = node.callFrame;
+            const key = `${functionName || "(anonymous)"} (${url.replace(/^.*\/assets\//, "/assets/")}:${lineNumber + 1}:${columnNumber + 1})`;
+            self.set(key, (self.get(key) ?? 0) + node.selfSize);
+            for (const child of node.children) walk(child);
+          };
+          walk(profile.head);
+          const navs = reps * action.steps.length;
+          const total = [...self.values()].reduce((a, b) => a + b, 0);
+          allocs = {
+            perActionKB: Math.round(total / navs / 1024),
+            top: [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, bytes]) => `${Math.round(bytes / navs / 1024)}KB ${resolveSite(k)}`),
+          };
+        }
+        const diff = snap ? runHeapDiff(file("early"), file("late"), file("diff").replace(".heapsnapshot", "")) : undefined;
+        if (diff && !diff.error) console.log(`\n  heap diff for ${action.name}:\n${formatDiff(diff).split("\n").slice(0, 40).map((l) => "    " + l).join("\n")}\n`);
+        const perAction = (ys) => Math.round((slope(ys) / action.steps.length) * 10) / 10;
+        const r = {
+          action: action.name,
+          cpuMs: { p50: med(per.task), p90: p90(per.task) },
+          scriptMs: med(per.script),
+          layoutMs: med(per.layout),
+          styleMs: med(per.style),
+          heapTransientKB: Math.round(med(per.transientKB)),
+          retainedKB: perAction(floors.map((f) => f.heapMB * 1024)),
+          domNodes: perAction(floors.map((f) => f.domNodes)),
+          listeners: perAction(floors.map((f) => f.listeners)),
+          heapFloorMB: floors.map((f) => f.heapMB),
+          censusGrowth: censusGrowth(floors[0]?.census, floors.at(-1)?.census),
+          hot: hot?.map(resolveSite),
+          allocs,
+          renders: flag("action-renders")
+            ? (await report(page)).runtime.react.components.slice(0, 15).map((c) => `${c.name} ×${((c.renders + c.mounts) / (reps * action.steps.length)).toFixed(1)}/action${c.selfMs ? ` ${(c.selfMs / (reps * action.steps.length)).toFixed(1)}ms` : ""}${c.why ? ` why: ${c.why}` : ""}`)
+            : undefined,
+        };
+        results.push(r);
+        console.log(`  ${r.action.padEnd(42)} cpu ${String(r.cpuMs.p50).padStart(7)}ms (p90 ${r.cpuMs.p90}) script ${r.scriptMs} layout ${r.layoutMs} style ${r.styleMs} | retained ${r.retainedKB}KB/action, dom ${r.domNodes}, listeners ${r.listeners}`);
+        if (r.hot) for (const line of r.hot.slice(0, Number(opt("hot-lines", "12")))) console.log(`      ${line}`);
+        if (r.renders) {
+          console.log("      renders per action:");
+          for (const line of r.renders) console.log(`        ${line.slice(0, 200)}`);
+        }
+        if (r.allocs) {
+          console.log(`      sampled allocation per action: ~${r.allocs.perActionKB} KB`);
+          for (const line of r.allocs.top.slice(0, 10)) console.log(`        ${line}`);
+        }
+      }
+      save("actions", { reps, actions: results, errors: errorsSince(mark), report: await report(page) });
     }
 
     if (wants("leak")) {

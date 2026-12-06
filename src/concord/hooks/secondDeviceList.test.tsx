@@ -5,7 +5,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { getConversationKey, decrypt as nip44Decrypt, encrypt as nip44Encrypt } from "nostr-tools/nip44";
 import { matchFilters, type Filter } from "nostr-tools/filter";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
@@ -20,6 +20,7 @@ class FakeRelay {
   stored: NostrEvent[] = [];
 
   async query(filters: Filter[]): Promise<NostrEvent[]> {
+    h.log.push("query");
     return this.stored.filter((ev) => matchFilters(filters, ev));
   }
 
@@ -31,6 +32,8 @@ class FakeRelay {
 const h = vi.hoisted(() => ({
   relays: new Map<string, unknown>(),
   user: undefined as unknown,
+  /** Relay reads and signer decrypts, in the order they happened. */
+  log: [] as string[],
 }));
 
 function relayAt(url: string): FakeRelay {
@@ -102,6 +105,25 @@ function deviceUser(nip44Works: boolean): NUser {
   } as unknown as NUser;
 }
 
+/**
+ * The account through Din's window.nostr, which asks the user before each
+ * decrypt and rejects a "no" with a NotAllowedError.
+ */
+function dinUser(answers: { allow: boolean }): NUser {
+  const user = deviceUser(true);
+  const nip44 = user.signer.nip44!;
+  (user as { method: string }).method = "extension";
+  (user.signer as { nip44: unknown }).nip44 = {
+    encrypt: nip44.encrypt,
+    decrypt: async (pk: string, ciphertext: string) => {
+      h.log.push("decrypt");
+      if (!answers.allow) throw new DOMException("User rejected the request", "NotAllowedError");
+      return nip44.decrypt(pk, ciphertext);
+    },
+  };
+  return user;
+}
+
 /** What the phone left on the account-state relay: a one-fragment list with one community. */
 async function phonePublishedList() {
   const { mintCommunity } = await import("@/concord/lib/community");
@@ -154,6 +176,7 @@ beforeEach(() => {
   SK = generateSecretKey();
   PUBKEY = getPublicKey(SK);
   h.relays.clear();
+  h.log.length = 0;
 });
 
 afterEach(() => {
@@ -192,5 +215,49 @@ describe("the laptop, signed in to the phone's account", { timeout: 30_000 }, ()
     h.user = user;
     await railNotice();
     expect(await screen.findByRole("button", NOTICE)).toBeTruthy();
+  });
+});
+
+describe("the laptop in Din, whose signer asks the user before decrypting", { timeout: 30_000 }, () => {
+  it("is asked once per read when the answer is no, and the list is held for Try again", async () => {
+    await phonePublishedList();
+    const laptop = await openOnLaptop(dinUser({ allow: false }));
+
+    expect(laptop.current.list.data?.decryptFailed).toBe(true);
+    // The read decodes the fragment several times over (combined, wire, per relay):
+    // each used to put the question to the user again.
+    expect(h.log.filter((entry) => entry === "decrypt")).toHaveLength(1);
+    // Not polled, as each poll would ask again; still not authoritative membership.
+    expect(laptop.current.list.data?.refused).toBe(true);
+    expect(laptop.current.list.data?.repairPending).toBe(true);
+    expect(laptop.current.list.data?.unopened).toHaveLength(1);
+    expect(laptop.current.live).toEqual([]);
+  });
+
+  it("Try again asks the signer before reading any relay, then shows the community", async () => {
+    const { communityId } = await phonePublishedList();
+    const answers = { allow: false };
+    h.user = dinUser(answers);
+    const { CommunityListLocked } = await import("@/concord/components/CommunityListLocked");
+    const { useLiveCommunities } = await import("@/concord/hooks/useCommunityList");
+    function Rail() {
+      const live = useLiveCommunities();
+      return <ul>{live.map((entry) => <li key={entry.community_id}>{entry.community_id}</li>)}</ul>;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<><CommunityListLocked /><Rail /></>, { wrapper: wrapperFor(client) });
+
+    fireEvent.click(await screen.findByRole("button", NOTICE));
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    // Din asks with a dialog only right after a press in the page, and the user allows it.
+    answers.allow = true;
+    h.log.length = 0;
+    fireEvent.click(tryAgain);
+
+    expect(await screen.findByText(communityId)).toBeTruthy();
+    expect(h.log[0]).toBe("decrypt");
+    expect(h.log.filter((entry) => entry === "decrypt")).toHaveLength(1);
+    expect(h.log).toContain("query");
+    expect(screen.queryByRole("button", NOTICE)).toBeNull();
   });
 });

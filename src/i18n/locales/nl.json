@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Boost verwijderen",
   "communityListLocked.decryptFailed": "Je lijst met versleutelde community’s is gevonden, maar je signer heeft hem niet ontsleuteld. Controleer of hij verbonden is en ontsleutelen toestaat, en probeer het dan opnieuw.",
   "communityListLocked.noNip44": "Je signer kan niet ontsleutelen (NIP-44), dus versleutelde community’s kunnen niet worden getoond of betreden. Log in met een signer die dit ondersteunt om ze te gebruiken.",
+  "communityListLocked.staleBody": "Je signer heeft je communitylijst niet ontsleuteld, dus je ziet de kopie die op dit apparaat is opgeslagen. Sta ontsleutelen toe en probeer het dan opnieuw.",
+  "communityListLocked.staleTitle": "Je community’s zijn mogelijk verouderd",
   "communityListLocked.title": "Je community’s konden niet worden ontsleuteld",
   "communityListLocked.trying": "Proberen…",
   "communityListingCard.activeAgo": "Actief {time}",

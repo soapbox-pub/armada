@@ -9,11 +9,13 @@
  */
 
 import { NRelay1, type NRelay1Opts } from "@nostrify/nostrify";
-import type { NostrEvent, NostrRelayMsg } from "@nostrify/types";
+import type { NostrClientMsg, NostrClientREQ, NostrEvent, NostrRelayMsg } from "@nostrify/types";
 
 import { relayMsgSchema } from "./relayMsgParse";
 import { type EcVerifyBatch, idIsHash, primeHashes, verifyEventsOnce } from "./verifyCache";
 import { ecVerifyBatch } from "./verifyPool";
+import { HotLane } from "@/lib/hotLane";
+import { ReqScheduler } from "@/lib/reqScheduler";
 
 // Replace NRelay1's zod frame parser app-wide with the hand-written one (same verdicts).
 (NRelay1 as unknown as { msgSchema: typeof relayMsgSchema }).msgSchema = relayMsgSchema;
@@ -108,18 +110,95 @@ export class RelayInbox {
 
 export interface VerifiedRelayOpts extends Omit<NRelay1Opts, "verifyEvent">, RelayInboxOpts {}
 
+/** How long a relay goes without a second connection after one failed, doubling to {@link LANE_REST_MAX_MS}. */
+const LANE_REST_MS = 30_000;
+const LANE_REST_MAX_MS = 5 * 60_000;
+
 /** `NRelay1` with its EVENT verification routed through a {@link RelayInbox}. */
 export class VerifiedRelay extends NRelay1 {
   private readonly inbox: RelayInbox;
+  private readonly reqs: ReqScheduler;
+  private readonly laneUrl: string;
+  private lane: HotLane | undefined;
+  /** No second connection for this relay: it wants hot reads authenticated. */
+  private laneOff = false;
+  /** No second connection before this: the last one wouldn't open, or dropped with reads on it. */
+  private laneRestUntil = 0;
+  private laneRest = LANE_REST_MS;
 
   constructor(url: string, opts: VerifiedRelayOpts = {}) {
     const { skipVerify, ecVerify, ...relayOpts } = opts;
     // Replaced, not disabled: the inbox verifies before `super.receive`.
     super(url, { ...relayOpts, verifyEvent: () => true });
+    this.laneUrl = url;
     this.inbox = new RelayInbox((msg) => super.receive(msg), { skipVerify, ecVerify });
+    this.reqs = new ReqScheduler((req) => super.send(req), { lane: (req) => this.toLane(req) });
+  }
+
+  /** Whether the shared connection is open now. */
+  connected(): boolean {
+    return this.socket.readyState === WebSocket.OPEN;
   }
 
   protected override receive(msg: NostrRelayMsg): void {
+    // A read moved to the lane takes the shared connection's answer too, but not its refusal of the CLOSE.
+    if (msg[0] === "CLOSED" && this.reqs.onLane(msg[1])) return;
+    this.fromRelay(msg);
+  }
+
+  private fromRelay(msg: NostrRelayMsg): void {
+    // Before the inbox: an EOSE frees the queue's slot whatever is still being verified.
+    this.reqs.receive(msg);
     this.inbox.push(msg);
+  }
+
+  /** Every REQ goes through the connection's queue (`reqScheduler.ts`); each CLOSE goes where its REQ went. */
+  protected override send(msg: NostrClientMsg): void {
+    if (msg[0] === "REQ") return this.reqs.request(msg);
+    if (msg[0] === "CLOSE") {
+      const owed = this.reqs.forget(msg[1]);
+      if (owed === "lane") return this.lane?.close(msg[1]);
+      if (!owed) return;
+    }
+    super.send(msg);
+  }
+
+  override async close(): Promise<void> {
+    this.laneOff = true;
+    this.lane?.shutdown();
+    this.lane = undefined;
+    await super.close();
+  }
+
+  /** A hot read on the relay's second connection (`hotLane.ts`); `false` when there is none. */
+  private toLane(req: NostrClientREQ): boolean {
+    if (this.laneOff || Date.now() < this.laneRestUntil) return false;
+    if (this.lane && !this.lane.ready) return false;
+    this.lane ??= new HotLane(this.laneUrl, {
+      deliver: (msg) => this.fromRelay(msg),
+      gated: (id) => {
+        this.laneOff = true;
+        this.reqs.toMain(id);
+      },
+      late: (ids) => {
+        for (const id of ids) this.reqs.toMain(id);
+      },
+      up: () => {
+        this.laneRest = LANE_REST_MS;
+        for (const id of this.reqs.toLane()) super.send(["CLOSE", id]);
+      },
+      down: (ids, refused) => {
+        // One that dropped with reads on it rests before the next, longer each time: a relay
+        // closing every second connection would otherwise have each read hop to a new one.
+        if (refused || ids.length > 0) {
+          this.laneRestUntil = Date.now() + this.laneRest;
+          this.laneRest = Math.min(this.laneRest * 2, LANE_REST_MAX_MS);
+        }
+        this.lane = undefined;
+        for (const id of ids) this.reqs.toMain(id);
+      },
+    });
+    this.lane.send(req);
+    return true;
   }
 }

@@ -28,6 +28,8 @@ export interface RelayInfoDocument {
     auth_required?: boolean;
     payment_required?: boolean;
     restricted_writes?: boolean;
+    /** The most events the relay returns for one filter, whatever `limit` asks. */
+    max_limit?: number;
   };
   fees?: {
     admission?: { amount: number; unit: string }[];
@@ -89,11 +91,12 @@ export function sanitizeRelayInfo(payload: unknown): RelayInfoDocument {
   if (typeof payload.auth_required === 'boolean') info.auth_required = payload.auth_required;
   if (typeof payload.payment_required === 'boolean') info.payment_required = payload.payment_required;
   if (isRecord(payload.limitation)) {
-    const { auth_required, payment_required, restricted_writes } = payload.limitation;
+    const { auth_required, payment_required, restricted_writes, max_limit } = payload.limitation;
     info.limitation = {
       ...(typeof auth_required === 'boolean' && { auth_required }),
       ...(typeof payment_required === 'boolean' && { payment_required }),
       ...(typeof restricted_writes === 'boolean' && { restricted_writes }),
+      ...(Number.isSafeInteger(max_limit) && (max_limit as number) > 0 && { max_limit: max_limit as number }),
     };
   }
   if (isRecord(payload.fees)) {
@@ -129,13 +132,14 @@ export function relayLatency(relayUrl: string | undefined): number | undefined {
 export async function fetchRelayInfoDoc(
   relayUrl: string,
   signal?: AbortSignal,
+  timeoutMs = 8000,
 ): Promise<RelayInfoDocument> {
   const httpUrl = relayToHttpUrl(relayUrl);
   if (!httpUrl) {
     throw new Error('Invalid relay URL');
   }
 
-  const signals = [AbortSignal.timeout(8000), ...(signal ? [signal] : [])];
+  const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
   const started = performance.now();
   const response = await fetch(httpUrl, {
     headers: { Accept: 'application/nostr+json' },
@@ -155,6 +159,39 @@ export async function fetchRelayInfoDoc(
   const info = sanitizeRelayInfo(payload);
   writeCachedInfo(relayUrl, info);
   return info;
+}
+
+/**
+ * Whether `relayUrl`'s stored NIP-11 document lists `nip`: undefined when no document is
+ * held (or it lists none), so a caller can still try.
+ */
+export function relayListsNip(relayUrl: string, nip: number): boolean | undefined {
+  const nips = readCachedInfo(relayUrl)?.supported_nips;
+  return nips && nips.length > 0 ? nips.includes(nip) : undefined;
+}
+
+/** {@link relayMaxLimit}'s answer per relay this session, absence included (one entry per relay asked). */
+const maxLimits = new Map<string, Promise<number | undefined>>();
+
+/**
+ * The most events `relayUrl` says it returns for one filter (NIP-11 `max_limit`), from
+ * its persisted document or a fetch; undefined when it doesn't say or can't be asked.
+ * Background work: a fetch on a busy phone link waits out handshakes at a queued RTT.
+ */
+export function relayMaxLimit(relayUrl: string): Promise<number | undefined> {
+  let answer = maxLimits.get(relayUrl);
+  if (!answer) {
+    answer = (async () => {
+      await relayInfoCache.ready();
+      const cached = readCachedInfo(relayUrl)?.limitation?.max_limit;
+      if (cached !== undefined) return cached;
+      return (await fetchRelayInfoDoc(relayUrl, undefined, 30_000))?.limitation?.max_limit;
+    })();
+    // A failed ask is asked again next time; an answer, absence included, is kept.
+    answer.catch(() => maxLimits.delete(relayUrl));
+    maxLimits.set(relayUrl, answer);
+  }
+  return answer.catch(() => undefined);
 }
 
 export function useRelayInfo(relayUrl: string | undefined) {

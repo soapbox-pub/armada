@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "ブーストを取り消す",
   "communityListLocked.decryptFailed": "暗号化コミュニティのリストは見つかりましたが、署名アプリが復号しませんでした。接続されていて復号を許可しているか確認してから、もう一度お試しください。",
   "communityListLocked.noNip44": "署名アプリが復号 (NIP-44) に対応していないため、暗号化コミュニティを表示したり参加したりできません。利用するには、対応している署名アプリでログインしてください。",
+  "communityListLocked.staleBody": "署名アプリがコミュニティのリストを復号しなかったため、このデバイスに保存されたコピーを表示しています。復号を許可してから、もう一度お試しください。",
+  "communityListLocked.staleTitle": "コミュニティが最新ではない可能性があります",
   "communityListLocked.title": "コミュニティを復号できませんでした",
   "communityListLocked.trying": "試行中…",
   "communityListingCard.activeAgo": "アクティブ: {time}",

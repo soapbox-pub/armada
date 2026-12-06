@@ -3,20 +3,21 @@ import { act, renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The planes each read named: one REQ per plane, issued together, so a read is a microtask's batch. */
+/**
+ * The planes each read named: one REQ per plane, a plane after another with no timer
+ * between them, so a read is what was asked at one instant of the fake clock.
+ */
 const reads: string[][] = [];
-let batch: string[] | undefined;
+let batch: { at: number; planes: string[] } | undefined;
 const nostr = {
   relay: () => ({
     query: async (filters: Array<{ authors: string[] }>) => {
-      if (!batch) {
-        const open: string[] = (batch = []);
-        queueMicrotask(() => {
-          reads.push(open.sort());
-          batch = undefined;
-        });
+      if (!batch || batch.at !== Date.now() || !reads.includes(batch.planes)) {
+        batch = { at: Date.now(), planes: [] };
+        reads.push(batch.planes);
       }
-      batch.push(...filters[0].authors);
+      batch.planes.push(...filters[0].authors);
+      batch.planes.sort();
       return [];
     },
   }),

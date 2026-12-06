@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Retirer le boost",
   "communityListLocked.decryptFailed": "Votre liste de communautés chiffrées a été trouvée, mais votre signataire ne l’a pas déchiffrée. Vérifiez qu’il est connecté et autorise le déchiffrement, puis réessayez.",
   "communityListLocked.noNip44": "Votre signataire ne peut pas déchiffrer (NIP-44), les communautés chiffrées ne peuvent donc être ni affichées ni rejointes. Connectez-vous avec un signataire compatible pour les utiliser.",
+  "communityListLocked.staleBody": "Votre signataire n’a pas déchiffré votre liste de communautés : vous voyez donc la copie enregistrée sur cet appareil. Autorisez le déchiffrement, puis réessayez.",
+  "communityListLocked.staleTitle": "Vos communautés ne sont peut-être pas à jour",
   "communityListLocked.title": "Vos communautés n’ont pas pu être déchiffrées",
   "communityListLocked.trying": "Tentative…",
   "communityListingCard.activeAgo": "Active {time}",

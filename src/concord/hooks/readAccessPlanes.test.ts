@@ -12,11 +12,13 @@ vi.mock("@/concord/lib/stream", async (orig) => {
   };
 });
 
-import { clearAccessPlaneMemory, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
-import { accessPlane } from "@/concord/lib/delivery";
+import { _configurePartialSlotHoldForTests, clearAccessPlaneMemory, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
+import { accessPlane, parseDelivery } from "@/concord/lib/delivery";
+import { myLocator } from "@/concord/lib/rekey";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { buildRumor, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";
+import { getArmadaDB } from "@/lib/db/armadaDB";
 
 const root = randomBytes(32);
 const channel = bytesToHex(randomBytes(32));
@@ -50,6 +52,16 @@ async function realWraps(n: number, at: number | ((i: number) => number), on = p
   }));
 }
 
+/** `n` real deliveries on the plane at epoch 1, each with a blob for `a` and one for `b`. */
+async function deliveries(n: number, at: number, a: string, b: string): Promise<NostrEvent[]> {
+  const author = getPublicKey(sk);
+  return Promise.all(Array.from({ length: n }, async (_, i) => {
+    const blobs = [{ locator: myLocator(author, a, channel, 1n), wrapped: `A${i}` }, { locator: myLocator(author, b, channel, 1n), wrapped: `B${i}` }];
+    const rumor = buildRumor({ kind: 3303, content: JSON.stringify(blobs), tags: [["scope", channel], ["newepoch", "1"], ["delivery", "access"]], pubkey: author, createdAtSecs: at });
+    return wrapSeal(await sealRumor(rumor, KIND_SEAL_ENCRYPTED, plane, signer), plane, { createdAt: at });
+  }));
+}
+
 /** A relay answering like strfry: newest first, ties by id, `limit` honored up to `cap`. */
 function relayOver(events: NostrEvent[], seen: NostrFilter[], cap = Infinity) {
   return {
@@ -65,8 +77,22 @@ function relayOver(events: NostrEvent[], seen: NostrFilter[], cap = Infinity) {
 
 const signal = new AbortController().signal;
 
+/** Every stored plane read and opening, gone: a fresh install. */
+async function wipeStore(): Promise<void> {
+  const kv = getArmadaDB().kv;
+  for (const prefix of ["c2pw:", "c2pr:"]) for (const { key } of await kv.list({ prefix })) await kv.delete(key);
+}
+
+/** The store's keys under `prefix`, once the writes a read left behind have landed. */
+async function storedKeys(prefix: string): Promise<string[]> {
+  return (await getArmadaDB().kv.list({ prefix })).map(({ key }) => key);
+}
+
 describe("readAccessPlanes", () => {
-  beforeEach(() => clearAccessPlaneMemory());
+  beforeEach(async () => {
+    clearAccessPlaneMemory();
+    await wipeStore();
+  });
   afterEach(() => vi.restoreAllMocks());
 
   it("reads past a same-second wall wider than a page", async () => {
@@ -84,6 +110,29 @@ describe("readAccessPlanes", () => {
     const nostr = { relay: () => relayOver(events, []) };
     const got = await readAccessPlanes(nostr as never, community, [channel, other], signal);
     expect(got.filter((g) => g.channelIdHex === other)).toHaveLength(1);
+  });
+
+  it("holds each delivery with only the reader's own ciphertext, and serves it to no other account", async () => {
+    const me = "aa".repeat(32);
+    const other = "cc".repeat(32);
+    const blobOf = (d: NonNullable<ReturnType<typeof parseDelivery>>, who: string) => d.blobs.find((b) => b.locator === myLocator(d.deliverer, who, channel, 1n))?.wrapped;
+    const plane = await deliveries(3, Math.floor(Date.now() / 1000) - 600, me, other);
+    const nostr = { relay: () => relayOver(plane, []) };
+    const mine = await readAccessPlanes(nostr as never, community, [channel], signal, { me });
+    expect(mine).toHaveLength(3);
+    for (const { opened } of mine) {
+      const d = parseDelivery(opened)!;
+      expect(blobOf(d, me)).toMatch(/^A/);
+      // The other member is still seen as served: their locator stays, without its ciphertext.
+      expect(blobOf(d, other)).toBe("");
+    }
+    opens.count = 0;
+    expect(await readAccessPlanes(nostr as never, community, [channel], signal, { me })).toHaveLength(3);
+    expect(opens.count).toBe(0);
+    // Held for `me`, so another account's read opens them again, for it.
+    const theirs = await readAccessPlanes(nostr as never, community, [channel], signal, { me: other });
+    expect(opens.count).toBe(3);
+    for (const { opened } of theirs) expect(blobOf(parseDelivery(opened)!, other)).toMatch(/^B/);
   });
 
   it("reopens only the wraps a re-read adds", async () => {
@@ -251,6 +300,182 @@ describe("readAccessPlanes", () => {
     expect(planeReadsHeld()).toMatchObject({ planes: 3, wraps: 6 });
   });
 
+  it("lets a member's pages queued on silent relays give their slots up, so a relay that answers is still asked", async () => {
+    _configurePartialSlotHoldForTests(100);
+    try {
+      const me = "aa".repeat(32);
+      const channels = [channel, bytesToHex(randomBytes(32)), bytesToHex(randomBytes(32))];
+      const planes = channels.map((id) => accessPlane(community, Buffer.from(id, "hex")));
+      const author = getPublicKey(sk);
+      const at = Math.floor(Date.now() / 1000) - 600;
+      const events = await Promise.all(channels.map(async (id, i) => {
+        const blobs = [{ locator: myLocator(author, me, id, 1n), wrapped: "A" }];
+        const rumor = buildRumor({ kind: 3303, content: JSON.stringify(blobs), tags: [["scope", id], ["newepoch", "1"], ["delivery", "access"]], pubkey: author, createdAtSecs: at });
+        return wrapSeal(await sealRumor(rumor, KIND_SEAL_ENCRYPTED, planes[i], signer), planes[i], { createdAt: at });
+      }));
+      // The first two relays (first in rank) never answer; their six first pages fill every slot,
+      // and each is let go of as a lead only once it has stalled.
+      const silent = { query: () => new Promise<never>(() => undefined) };
+      const nostr = { relay: (url: string) => (url === "wss://c.test" ? relayOver(events, []) : silent) };
+      const got = new Set<string>();
+      void readAccessPlanes(nostr as never, community, channels, signal, {
+        partial: true,
+        me,
+        onOpened: (batch) => void batch.forEach((b) => got.add(b.channelIdHex)),
+        wanted: (id) => !got.has(id),
+      }).catch(() => undefined);
+      await vi.waitFor(() => expect([...got].sort()).toEqual([...channels].sort()), { timeout: 25_000, interval: 50 });
+    } finally {
+      _configurePartialSlotHoldForTests();
+    }
+  }, 30_000);
+
+  it("probes every relay, then reads a member's pages off the one relay leading, and nothing more once the key is there", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    // The key is on the second page of every relay, as a later admission's deliveries bury it.
+    const junk = await realWraps(80, (i) => now - 86_400 + i);
+    const [delivery] = await realWraps(1, now - 86_400 + 50);
+    const asked = new Map<string, NostrFilter[]>(community.relays.map((url) => [url, []]));
+    const nostr = { relay: (url: string) => relayOver([...junk, delivery], asked.get(url)!) };
+    let owed = true;
+    await readAccessPlanes(nostr as never, community, [channel], signal, {
+      partial: true,
+      onOpened: (batch) => {
+        if (batch.some((b) => b.opened.wrapId === delivery.id)) owed = false;
+      },
+      wanted: () => owed,
+    });
+    expect(owed).toBe(false);
+    const counts = [...asked.values()].map((f) => f.length).sort();
+    expect(counts).toEqual([1, 1, 3]);
+  });
+
+  it("leads with the relay whose probe holds the newest, not the first to answer", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    // The first relay missed the latest deliveries: its newest are a day older.
+    const old = await realWraps(80, (i) => now - 2 * 86_400 + i);
+    const fresh = await realWraps(30, (i) => now - 3_600 + i);
+    const [delivery] = await realWraps(1, now - 3_600 + 10);
+    const asked = new Map<string, NostrFilter[]>(community.relays.map((url) => [url, []]));
+    const served = (url: string) => (url === community.relays[0] ? old : [...old, ...fresh, delivery]);
+    const nostr = { relay: (url: string) => relayOver(served(url), asked.get(url)!) };
+    let owed = true;
+    await readAccessPlanes(nostr as never, community, [channel], signal, {
+      partial: true,
+      onOpened: (batch) => {
+        if (batch.some((b) => b.opened.wrapId === delivery.id)) owed = false;
+      },
+      wanted: () => owed,
+    });
+    expect(owed).toBe(false);
+    expect(asked.get(community.relays[0])).toHaveLength(1);
+  });
+
+  it("starts the next relay on a plane once the one reading it has stalled, and only that one", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const [delivery] = await realWraps(1, now - 600);
+    const newer = await realWraps(10, (i) => now - 60 + i);
+    const asked = new Map<string, NostrFilter[]>(community.relays.map((url) => [url, []]));
+    // Every relay answers its probe; the first to ask past it never answers.
+    let lead: string | undefined;
+    const nostr = {
+      relay: (url: string) => ({
+        query: (filters: NostrFilter[]) => {
+          if (filters[0].until !== undefined) lead ??= url;
+          return url === lead ? (asked.get(url)!.push(filters[0]), new Promise<never>(() => undefined)) : relayOver([delivery, ...newer], asked.get(url)!).query(filters);
+        },
+      }),
+    };
+    let owed = true;
+    const started = Date.now();
+    void readAccessPlanes(nostr as never, community, [channel], signal, {
+      partial: true,
+      onOpened: (batch) => {
+        if (batch.some((b) => b.opened.wrapId === delivery.id)) owed = false;
+      },
+      wanted: () => owed,
+    }).catch(() => undefined);
+    await vi.waitFor(() => expect(owed).toBe(false), { timeout: 15_000, interval: 50 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5_500);
+    expect([...asked.values()].filter((f) => f.some((x) => x.until !== undefined))).toHaveLength(2);
+  }, 20_000);
+
+  it("starts no other relay on a plane while the one reading it streams its page, however slowly", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const [delivery] = await realWraps(1, now - 60);
+    const asked = new Map<string, NostrFilter[]>(community.relays.map((url) => [url, []]));
+    // Past the probe, a page starts at once and then comes 12 s a wrap: a busy phone link.
+    const newer = await realWraps(6, (i) => now - 30 + i);
+    const nostr = {
+      relay: (url: string) => ({
+        query: () => Promise.reject(new Error("strict reads only")),
+        queryStrict: async (filters: NostrFilter[], opts: { onEvent?: () => void }) => {
+          const got = await relayOver([delivery, ...newer], asked.get(url)!).query(filters);
+          if (filters[0].until === undefined) return got;
+          for (const ms of [500, 12_000]) {
+            await new Promise((r) => setTimeout(r, ms));
+            opts.onEvent?.();
+          }
+          return got;
+        },
+      }),
+    };
+    let owed = true;
+    await readAccessPlanes(nostr as never, community, [channel], signal, {
+      partial: true,
+      onOpened: (batch) => {
+        if (batch.some((b) => b.opened.wrapId === delivery.id)) owed = false;
+      },
+      wanted: () => owed,
+    });
+    expect(owed).toBe(false);
+    expect([...asked.values()].filter((f) => f.some((x) => x.until !== undefined))).toHaveLength(1);
+  }, 30_000);
+
+  it("goes on with a member's walk a cancelled read stopped short, rather than from the top", async () => {
+    const me = "aa".repeat(32);
+    const base = Math.floor(Date.now() / 1000) - 86_400;
+    const plane = await realWraps(300, (i) => base + i);
+    const firstAsked: NostrFilter[] = [];
+    let wanted = true;
+    // The read is cancelled after two pages, as a key landing re-keys it.
+    const nostr = {
+      relay: () => ({
+        query: async (filters: NostrFilter[]) => {
+          const got = await relayOver(plane, firstAsked).query(filters);
+          if (firstAsked.length >= 2 * community.relays.length) wanted = false;
+          return got;
+        },
+      }),
+    };
+    await readAccessPlanes(nostr as never, community, [channel], signal, { partial: true, me, wanted: () => wanted, onOpened: () => undefined }).catch(() => undefined);
+    expect(wanted).toBe(false);
+
+    const asked: NostrFilter[] = [];
+    const got = await readAccessPlanes({ relay: () => relayOver(plane, asked) } as never, community, [channel], signal, { partial: true, me, wanted: () => true, onOpened: () => undefined });
+    expect(new Set(got.map((g) => g.opened.wrapId)).size).toBe(300);
+    // What arrived since, then on from the last page each relay read: never the plane's top again.
+    expect(asked.filter((f) => f.since === undefined && f.until === undefined)).toEqual([]);
+  }, 60_000);
+
+  it("goes on from a cancelled member walk still under way, rather than walking the same pages beside it", async () => {
+    const me = "aa".repeat(32);
+    const base = Math.floor(Date.now() / 1000) - 86_400;
+    const plane = await realWraps(120, (i) => base + i);
+    const asked: NostrFilter[] = [];
+    const slow = { relay: () => ({ query: async (f: NostrFilter[]) => (await new Promise((r) => setTimeout(r, 100)), relayOver(plane, asked).query(f)) }) };
+    let cancelled = false;
+    const first = readAccessPlanes(slow as never, community, [channel], signal, { partial: true, me, wanted: () => !cancelled, onOpened: () => undefined }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    // A key landed: the first read is cancelled while its first pages are out, and a new one starts.
+    cancelled = true;
+    const got = await readAccessPlanes(slow as never, community, [channel], signal, { partial: true, me, wanted: () => true, onOpened: () => undefined });
+    await first;
+    expect(new Set(got.map((g) => g.opened.wrapId)).size).toBe(120);
+    // Each relay's top page was asked once, by the first read.
+    expect(asked.filter((f) => f.since === undefined && f.until === undefined)).toHaveLength(community.relays.length);
+  }, 30_000);
+
   it("throws when no relay answered, rather than reading the planes as empty", async () => {
     const nostr = { relay: () => ({ query: async () => Promise.reject(new Error("CLOSED: auth-required")) }) };
     await expect(readAccessPlanes(nostr as never, community, [channel], signal)).rejects.toThrow();
@@ -292,5 +517,160 @@ describe("readAccessPlanes", () => {
     const again = await readAccessPlanes(nostr as never, community, [channel], signal);
     expect(again).toHaveLength(6);
     expect(filters.every((f) => f.since !== undefined && f.since > now - 2 * 3600)).toBe(true);
+  });
+
+  describe("across a reload", () => {
+    const me = "aa".repeat(32);
+    const other = "cc".repeat(32);
+    /** Each relay's asks, by url. */
+    const askedBy = () => {
+      const asked = new Map<string, NostrFilter[]>();
+      return { asked, relay: (events: NostrEvent[]) => (url: string) => relayOver(events, asked.get(url) ?? (asked.set(url, []), asked.get(url)!)) };
+    };
+
+    it("reads only what arrived since, opens nothing again, and still answers with every delivery", async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const plane = await deliveries(3, now - 600, me, other);
+      const first = askedBy();
+      expect(await readAccessPlanes({ relay: first.relay(plane) } as never, community, [channel], signal, { me })).toHaveLength(3);
+      expect((await storedKeys(`c2pr:${me}:`)).length).toBe(3);
+      expect((await storedKeys(`c2pw:${me}:`)).length).toBe(3);
+
+      clearAccessPlaneMemory();
+      opens.count = 0;
+      plane.push(...(await deliveries(1, now, me, other)));
+      const again = askedBy();
+      const got = await readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { me });
+      expect(got).toHaveLength(4);
+      expect(opens.count).toBe(1);
+      for (const asks of again.asked.values()) expect(asks.every((f) => f.since !== undefined && f.since > now - 2 * 3600)).toBe(true);
+      // The stored openings are this account's: its own ciphertext, every other member still seen as served.
+      for (const { opened } of got) {
+        const d = parseDelivery(opened)!;
+        expect(d.blobs.find((b) => b.locator === myLocator(d.deliverer, me, channel, 1n))?.wrapped).toMatch(/^A/);
+        expect(d.blobs.find((b) => b.locator === myLocator(d.deliverer, other, channel, 1n))?.wrapped).toBe("");
+      }
+    });
+
+    it("reads a relay whole again once its stored read is past the whole-read window", async () => {
+      const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
+      await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me });
+      await storedKeys("c2pr:");
+      clearAccessPlaneMemory();
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7 * 3_600_000);
+      opens.count = 0;
+      const again = askedBy();
+      expect(await readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { me })).toHaveLength(2);
+      for (const asks of again.asked.values()) expect(asks[0].since).toBeUndefined();
+      // Read whole, but nothing is opened again.
+      expect(opens.count).toBe(0);
+    });
+
+    /** {@link relayOver} that also counts (NIP-45), `skew` off the truth. */
+    const counting = (events: NostrEvent[], seen: NostrFilter[], skew = 0, approximate = false) => ({
+      ...relayOver(events, seen),
+      count: async ([f]: NostrFilter[]) => ({ count: events.filter((e) => !f.authors || f.authors.includes(e.pubkey)).length + skew, ...(approximate ? { approximate } : {}) }),
+    });
+
+    it("renews a read past the whole-read window by its delta when the relay counts what that leaves held", async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const plane = await deliveries(2, now - 600, me, other);
+      await readAccessPlanes({ relay: () => counting(plane, []) } as never, community, [channel], signal, { me });
+      await storedKeys("c2pr:");
+      clearAccessPlaneMemory();
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7 * 3_600_000);
+      plane.push(...(await deliveries(1, now + 7 * 3600, me, other)));
+      const asked = new Map<string, NostrFilter[]>();
+      const relay = (url: string) => counting(plane, asked.get(url) ?? (asked.set(url, []), asked.get(url)!));
+      expect(await readAccessPlanes({ relay } as never, community, [channel], signal, { me })).toHaveLength(3);
+      for (const asks of asked.values()) expect(asks.every((f) => f.since !== undefined)).toBe(true);
+      // Renewed: the next read is a delta again, with no count.
+      for (const asks of asked.values()) asks.length = 0;
+      await readAccessPlanes({ relay } as never, community, [channel], signal, { me });
+      for (const asks of asked.values()) expect(asks.every((f) => f.since !== undefined)).toBe(true);
+    });
+
+    it("reads whole a relay whose count differs from what a renewal would hold, or is only approximate", async () => {
+      const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
+      for (const [skew, approximate] of [[1, false], [0, true]] as const) {
+        clearAccessPlaneMemory();
+        await wipeStore();
+        vi.restoreAllMocks();
+        await readAccessPlanes({ relay: () => counting(plane, []) } as never, community, [channel], signal, { me });
+        await storedKeys("c2pr:");
+        clearAccessPlaneMemory();
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7 * 3_600_000);
+        const asked = new Map<string, NostrFilter[]>();
+        const relay = (url: string) => counting(plane, asked.get(url) ?? (asked.set(url, []), asked.get(url)!), skew, approximate);
+        expect(await readAccessPlanes({ relay } as never, community, [channel], signal, { me })).toHaveLength(2);
+        for (const asks of asked.values()) expect(asks.some((f) => f.since === undefined)).toBe(true);
+      }
+    });
+
+    it("stores a relay's read as soon as it ends, though its round returned without it", async () => {
+      const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
+      let release!: () => void;
+      const late = new Promise<void>((resolve) => (release = resolve));
+      const relay = (url: string) => {
+        const answers = relayOver(plane, []);
+        return url === "wss://c.test" ? { query: async (f: NostrFilter[]) => (await late, answers.query(f)) } : answers;
+      };
+      expect(await readAccessPlanes({ relay } as never, community, [channel], signal, { me })).toHaveLength(2);
+      expect((await storedKeys(`c2pr:${me}:`)).length).toBe(2);
+      release();
+      await vi.waitFor(async () => expect((await storedKeys(`c2pr:${me}:`)).length).toBe(3));
+    });
+
+    it("goes on with a whole read cut off part-way from where it stopped, not from the top", async () => {
+      const base = Math.floor(Date.now() / 1000) - 86_400;
+      const plane = await realWraps(450, (i) => base + i);
+      // The link drops two pages in: every relay's third page fails.
+      const pages = new Map<string, number>();
+      const cut = (url: string) => {
+        const answers = relayOver(plane, []);
+        return {
+          query: async (f: NostrFilter[]) => {
+            pages.set(url, (pages.get(url) ?? 0) + 1);
+            return pages.get(url)! > 2 ? Promise.reject(new Error(`${url} dropped`)) : answers.query(f);
+          },
+        };
+      };
+      await expect(readAccessPlanes({ relay: cut } as never, community, [channel], signal, { me })).rejects.toThrow();
+      const walks = (await getArmadaDB().kv.list<{ u?: number; p?: number }>({ prefix: `c2pr:${me}:` })).map(({ value }) => value);
+      expect(walks).toHaveLength(3);
+      expect(walks.every((w) => w.u !== undefined && w.p === 2)).toBe(true);
+
+      clearAccessPlaneMemory();
+      opens.count = 0;
+      const asked = new Map<string, NostrFilter[]>();
+      const relay = (url: string) => relayOver(plane, asked.get(url) ?? (asked.set(url, []), asked.get(url)!));
+      expect(await readAccessPlanes({ relay } as never, community, [channel], signal, { me })).toHaveLength(450);
+      // What arrived since the walk began, then on from its last page: never the plane's top again.
+      for (const asks of asked.values()) expect(asks.filter((f) => f.since === undefined && f.until === undefined)).toEqual([]);
+      // Only the wraps the first walk never reached are opened.
+      expect(opens.count).toBeLessThanOrEqual(450 - 399);
+    }, 60_000);
+
+    it("reads whole a relay whose stored read names an opening the store lost", async () => {
+      const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
+      await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me });
+      const [lost] = await storedKeys(`c2pw:${me}:`);
+      await getArmadaDB().kv.delete(lost);
+      clearAccessPlaneMemory();
+      const again = askedBy();
+      expect(await readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { me })).toHaveLength(2);
+      for (const asks of again.asked.values()) expect(asks[0].since).toBeUndefined();
+    });
+
+    it("stores nothing for a read without an account, nor for another account's", async () => {
+      const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
+      await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal);
+      expect(await storedKeys("c2p")).toEqual([]);
+      await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me });
+      clearAccessPlaneMemory();
+      const theirs = askedBy();
+      await readAccessPlanes({ relay: theirs.relay(plane) } as never, community, [channel], signal, { me: other });
+      for (const asks of theirs.asked.values()) expect(asks[0].since).toBeUndefined();
+    });
   });
 });

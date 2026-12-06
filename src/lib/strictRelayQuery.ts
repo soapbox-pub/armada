@@ -13,6 +13,8 @@ export interface ReqRelay {
     filters: NostrFilter[],
     opts?: { signal?: AbortSignal },
   ): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE | NostrRelayCLOSED>;
+  /** Whether the connection to the relay is open now. */
+  connected?(): boolean;
 }
 
 export class RelaySubscriptionClosedError extends Error {
@@ -32,34 +34,56 @@ export async function queryRelayStrict(
   opts?: {
     signal?: AbortSignal;
     /**
-     * Give up after this long with nothing from the relay, rather than after a fixed
-     * total: a large page on a slow link is still arriving, a stalled one is not.
+     * Give up after this long with nothing from the relay while its connection is down,
+     * rather than after a fixed total. While it is open (`relay.connected()`), silence is
+     * not given up on: relays answer a connection's REQs in order and read a CLOSE only
+     * after what is ahead of it, so the answer arrives anyway and is only asked for again,
+     * and a phone's socket can hear nothing for minutes mid-answer. `signal` bounds it.
      */
     idleMs?: number;
+    /** With `idleMs`: the least the first message is waited for. Defaults to `idleMs`. */
+    firstMs?: number;
+    /** Each event as it arrives. */
+    onEvent?: (event: NostrEvent) => void;
   },
 ): Promise<NostrEvent[]> {
   const limit = filters.reduce((sum, filter) => sum + getFilterLimit(filter), 0);
   if (limit === 0) return [];
-  const idle = opts?.idleMs !== undefined ? new AbortController() : undefined;
+  const idleMs = opts?.idleMs;
+  const idle = idleMs !== undefined ? new AbortController() : undefined;
+  const started = Date.now();
+  const first = Math.max(idleMs ?? 0, opts?.firstMs ?? 0);
+  let heard = started;
+  let heardOwn = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const touch = () => {
-    if (!idle) return;
+  const arm = (ms: number) => {
     clearTimeout(timer);
-    timer = setTimeout(() => idle.abort(new DOMException(`no answer in ${opts!.idleMs} ms`, "TimeoutError")), opts!.idleMs);
+    timer = setTimeout(check, ms);
+  };
+  const check = () => {
+    const now = Date.now();
+    const wait = heardOwn ? idleMs! : first;
+    if (now - heard < wait) return arm(wait - (now - heard));
+    if (relay.connected?.()) return arm(idleMs!);
+    idle!.abort(new DOMException(`no answer in ${idleMs} ms`, "TimeoutError"));
   };
   const signal = idle ? (opts?.signal ? AbortSignal.any([opts.signal, idle.signal]) : idle.signal) : opts?.signal;
   const events = new Map<string, NostrEvent>();
   let answered = false;
-  touch();
+  if (idle) arm(first);
   try {
     for await (const msg of relay.req(filters, { signal })) {
-      touch();
+      heardOwn = true;
+      heard = Date.now();
       if (msg[0] === "EOSE") {
         answered = true;
         break;
       }
       if (msg[0] === "CLOSED") break;
-      if (msg[0] === "EVENT") events.set(msg[2].id, msg[2]);
+      if (msg[0] === "EVENT") {
+        events.set(msg[2].id, msg[2]);
+        opts?.onEvent?.(msg[2]);
+      }
       // Reaching the combined limit counts as answered (as in NRelay1.query()).
       if (events.size >= limit) {
         answered = true;

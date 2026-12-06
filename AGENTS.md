@@ -164,10 +164,13 @@ restyle costs below). The profiling APK installs as
 joining a large community whose owner just turned on approval through the real
 UI, so the writer keys are minted and delivered by the production duties. Every
 Channel's access plane carries a standing flood, and the relays disagree (one
-missed the owner's gate, one is 3 s slow, one rate-limits a REQ in three). It
+missed the owner's gate, one is 3 s slow, one rate-limits a REQ in three;
+`--mute` adds one that answers no REQ, a stalled socket; `--link 150` puts every
+connection on one shared 150 KB/s link with 3 s socket opens, a phone on LTE). It
 runs this build and the newest tag alternately and fails when the median of any
 metric is worse: seconds until posting unlocks, MB served in the first five
-minutes, REQs and KB per idle minute after them. The world is built by the
+minutes, the writer keys held at five minutes (fewer at any margin), REQs and KB
+per idle minute after them. The world is built by the
 working tree's seed page and served by in-page relays, so any build back to the
 Concord protocol can be measured against it.
 
@@ -238,6 +241,58 @@ reports.
 - **Work over a whole roster is memoized per input array (a `WeakMap`), not in
   `useMemo`.** The composer remounts on every channel switch, so a `useMemo`
   sort-and-hash of thousands of pubkeys reran on each one (`useBotManifests`).
+- **Every REQ goes through its relay's queue** (`reqScheduler.ts`, in
+  `VerifiedRelay.send`). A relay answers a connection in order, and on a phone
+  an answer waits behind every byte already queued on that socket: a boot burst
+  of ~60 REQs put the open channel's first page 30 s back, past ditto's
+  20-subscription cap. So at most 16 unanswered REQs share a connection, and a
+  read naming only what is on screen (`hotAuthors.ts`: the open Channel's
+  addresses, its sealed-history ids) goes first, on a second connection while
+  the first is busy (`hotLane.ts`; measured 3.7 s → 0.15 s behind a 500-event
+  read). Don't shrink the window to make room: one REQ at a time costs a round
+  trip each, and a 3 s relay left a manager's duties too slow to finish. Don't
+  write REQs to a socket directly, and register a new on-screen read as hot.
+- **A REQ on the wire is not given up on for silence.** A relay reads a CLOSE
+  only after answering what is ahead of it, so an answer abandoned while it
+  queues still arrives, whole, and the retry asks for it again: on LTE 74–85% of
+  a launch's bytes arrived after our CLOSE. So a background strict read
+  (`idleMs`) waits while its relay's connection is open (`queryRelayStrict`),
+  bounded only by its caller's ceiling; the queue keeps a sent REQ's slot until
+  it is answered (2 min at most), since releasing slots on a stalled socket put
+  REQs past the relay's subscription cap; and a REQ NRelay1 sends again after a
+  reconnect asks only for what of its answer hasn't arrived (`remainderOf`). A
+  new background read passes `idleMs` rather than a short total timeout.
+- **Waiting must not starve what is on screen.** Once nothing gives up, a read
+  that waits holds whatever it holds, so: at most 4 of a connection's 16 slots
+  carry a page that may be megabytes (a `limit` of 200+, `REQ_BULK_WINDOW`),
+  and a smaller read goes past them; a member's key page lets its slot go after
+  8 s unanswered and keeps waiting (`PARTIAL_SLOT_HOLD_MS`: held, six pages on a
+  silent relay stalled every key read); and the open Channel's access plane is
+  hot for pages of a key read (`KEY_READ_HOT_LIMIT`), not for its whole read.
+  Without these, waiting while connected left a restricted room's posting key
+  minutes away after a data clear, on Wi-Fi as on LTE.
+- **On a phone's link what a read waits behind is the device's whole traffic.**
+  So: a hot lane slow to open hands its reads to the shared connection but goes
+  on connecting (opens took 10–30 s on LTE, and one given up then left every
+  later read queued there), and one that fails rests, doubling, rather than
+  being off for the session; a hot read waiting on the shared connection with
+  nothing back moves to a lane that opens late (`toLane`). While a hot read is
+  getting its answer anywhere, bulk reads wait to be sent (`HotHold`, 2 min at
+  most each), and other planes' key pages wait for the open Channel's walk. And
+  a member's key walk probes every relay's newest few wraps, then reads on from
+  the relay holding the newest alone, another joining only on a stall (no first
+  wrap in 6 s; a page arriving slowly is not one) or past the first pages
+  (`PlaneRace`): read off every relay at once, each page's megabytes came down
+  once per relay. Led by the relay that answers first, a stale one walked junk.
+  `release-gate --link 150`: posting unlocked 38 → 20 s, 5.6 → 2.9 MB.
+- **Access-plane reads and found rotations outlive the page** (`c2pr:`/`c2pw:`
+  keys in `useChannelAccess.ts`, `c2mint:` in `useAccessDuty.ts`). Read whole
+  at every launch, the planes were most of a launch's download (122 MB on one
+  account, each delivery once per relay). A relay's read is stored the moment it
+  ends, a launch reads only what arrived since, and past the whole-read window
+  a relay's NIP-45 count decides between renewing the read and reading it
+  whole. A new memo of plane data that a launch would rebuild from the relays
+  belongs in the store the same way.
 - **A store standing in for React Query keeps its contracts.** A caller
   re-renders only for the fields it reads (`isLoading`/`isFetching` tracked per
   field), `refetch` is stable, and logout drops the store's decrypted state and
@@ -271,7 +326,9 @@ nothing. Every rule below was a crash before it was a rule.
   6 MB for no hit, and nearly all of `verify:hashed`'s hits came within a minute.
 - **Don't keep a wrap once it is opened.** Hold the opening, or just the id
   (`useChannelAccess`'s slimmed plane reads), not the ciphertext from every
-  relay that served it.
+  relay that served it. Of a key delivery, hold only what this account opens
+  (`compactDeliveryFor`): every blob's locator, which is how the duties judge
+  who was served, but only this account's ciphertext.
 - **A closure cached past its render is built outside the component.** V8 gives
   all closures of one render a shared context, so a per-message function kept
   in a ref or a query's options pins that render's whole timeline, once per

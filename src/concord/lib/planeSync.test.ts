@@ -254,6 +254,31 @@ describe("sweepRelayScopes — stream-auth gate", () => {
     expect(settled).toBe(true);
   });
 
+  it("whenAuthSettled: lets go once its page is aborted, or once the relay refuses a key, well inside the cap", async () => {
+    _configureAuthWaitForTests({ maxWaitMs: 5_000 });
+    const owner = signer();
+    const community = communityOf(31, owner.pubkey);
+    const groups = controlGroups(community);
+    noteRelayChallenged(RELAY_A);
+    registerStreamKeys(groups, community.relays);
+    groups.forEach((g, i) => noteStreamAuthSent(RELAY_A, `gate-ev-${i}`, g.pk));
+
+    // Another relay answered the page: this one's gate has nothing left to wait for.
+    const page = new AbortController();
+    let started = Date.now();
+    const aborted = whenAuthSettled(RELAY_A, () => groups, page.signal);
+    setTimeout(() => page.abort(), 100);
+    await aborted;
+    expect(Date.now() - started).toBeLessThan(1_000);
+
+    // A refusal is the relay's answer for the socket; no ack will follow it.
+    started = Date.now();
+    const refused = whenAuthSettled(RELAY_A, () => groups);
+    setTimeout(() => groups.forEach((_, i) => noteAuthResult(RELAY_A, `gate-ev-${i}`, false, "restricted: not a member")), 100);
+    await refused;
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it("proceeds after the wait cap even if keys never register (cursor discipline still heals)", async () => {
     _configureAuthWaitForTests({ maxWaitMs: 300 });
     const owner = signer();

@@ -45,6 +45,7 @@ import { useCommunityPreview } from "@/concord/lib/communityPreview";
 import { hydratePendingJoins, pendingJoinEntriesFor, subscribePendingJoins } from "@/concord/lib/pendingJoins";
 import { KIND_COMMUNITY_LIST_FRAG, KIND_COMMUNITY_LIST_RETIRED } from "@/concord/lib/kinds";
 import type { Community } from "@/concord/lib/types";
+import { isNip07Refusal } from "@/lib/nip07Pin";
 import { RESCUE_RELAYS } from "@/lib/platform";
 import { logSync } from "@/lib/syncLog";
 import { publishSignedEventToRelays, uniqueRelayUrls } from "@/lib/nip65";
@@ -86,6 +87,10 @@ export type ListData = {
   decryptFailed?: boolean;
   /** An explicit self-state relay missed the last safe read; poll until it can be repaired. */
   repairPending?: boolean;
+  /** The signer said no to a fragment: the repair isn't polled for, as each poll would ask it again. */
+  refused?: boolean;
+  /** Fragment heads the signer gave no plaintext for, to put to it again from a click. */
+  unopened?: NostrRumor[];
 };
 export type PersistedList = PersistedCommunityList;
 
@@ -169,13 +174,23 @@ function withLocalTombstones(list: CommunityList, local: CommunityList | undefin
 }
 
 /**
+ * A fragment decrypt's outcome. `failed`: the signer gave no plaintext (one
+ * that doesn't parse is `frag: null` without it); `refused`: it said no.
+ */
+interface FragOpening {
+  frag: FragList | null;
+  failed?: boolean;
+  refused?: boolean;
+}
+
+/**
  * Decode-once memo for fragment decrypts, keyed by event id. Capped (every
  * publish mints new ids): evicts the oldest half at the cap.
  */
-const fragDecryptMemo = new Map<string, Promise<FragList | null>>();
+const fragDecryptMemo = new Map<string, Promise<FragOpening>>();
 const FRAG_MEMO_CAP = 1024;
 
-function memoFragDecrypt(id: string, work: Promise<FragList | null>): void {
+function memoFragDecrypt(id: string, work: Promise<FragOpening>): void {
   if (fragDecryptMemo.size >= FRAG_MEMO_CAP) {
     let drop = fragDecryptMemo.size / 2;
     for (const key of fragDecryptMemo.keys()) {
@@ -204,27 +219,77 @@ export function fragIndexOf(event: NostrRumor): number | undefined {
   return Number.isSafeInteger(index) && index >= 0 ? index : undefined;
 }
 
+/**
+ * One read's asks of the signer. A read decodes the same fragments several
+ * times over (combined, wire-only, per relay), and a prompting signer (Din)
+ * would otherwise show a question for each pass at one ciphertext.
+ */
+export interface DecryptPass {
+  /** Fragments the signer gave no plaintext for, or wasn't asked about after a no. */
+  failed: Set<string>;
+  /** It said no (`NotAllowedError`): nothing more is asked in this read. */
+  refused: boolean;
+}
+
+function newDecryptPass(): DecryptPass {
+  return { failed: new Set(), refused: false };
+}
+
 async function decryptFragment(
   event: NostrRumor,
   signer: NUser["signer"],
   selfPubkey: string,
+  pass: DecryptPass = newDecryptPass(),
 ): Promise<FragList | null> {
   const nip44 = signer.nip44;
   if (!nip44) return null;
-  const cached = fragDecryptMemo.get(event.id);
-  if (cached) return cached;
-  const work = (async () => {
-    try {
-      const plaintext = await nip44.decrypt(selfPubkey, event.content);
-      return parseFragList(plaintext);
-    } catch (err) {
-      console.warn("Failed to decrypt Concord community list fragment:", err);
-      fragDecryptMemo.delete(event.id); // let a later call retry a transient failure
+  let work = fragDecryptMemo.get(event.id);
+  if (!work) {
+    if (pass.refused || pass.failed.has(event.id)) {
+      pass.failed.add(event.id);
       return null;
     }
-  })();
-  memoFragDecrypt(event.id, work);
-  return work;
+    work = (async (): Promise<FragOpening> => {
+      let plaintext: string;
+      try {
+        plaintext = await nip44.decrypt(selfPubkey, event.content);
+      } catch (err) {
+        console.warn("Failed to decrypt Concord community list fragment:", err);
+        fragDecryptMemo.delete(event.id); // let a later read retry a transient failure
+        return { frag: null, failed: true, refused: isNip07Refusal(err) };
+      }
+      try {
+        return { frag: parseFragList(plaintext) };
+      } catch (err) {
+        // Kept: the signer would give the same plaintext again.
+        console.warn("Unparseable Concord community list fragment:", err);
+        return { frag: null };
+      }
+    })();
+    memoFragDecrypt(event.id, work);
+  }
+  const opening = await work;
+  if (opening.failed) {
+    pass.failed.add(event.id);
+    if (opening.refused) pass.refused = true;
+  }
+  return opening.frag;
+}
+
+/**
+ * Put the fragments a read couldn't open to the signer again, now, from the
+ * click that asks for it: Din puts a question on screen only right after a
+ * press in the page, so a retry that read every relay first was asked with a
+ * notification, or refused unasked. True when none failed; a refetch then
+ * reads them from the memo without asking again.
+ */
+export async function openCommunityListFragments(
+  user: NUser,
+  events: readonly NostrRumor[],
+): Promise<boolean> {
+  const pass = newDecryptPass();
+  for (const event of events) await decryptFragment(event, user.signer, user.pubkey, pass);
+  return pass.failed.size === 0;
 }
 
 /** A fragment fetch: the unioned list plus each index's `created_at` so writes can exceed it. */
@@ -259,10 +324,11 @@ function newestEventFirst(a: NostrRumor, b: NostrRumor): number {
 export async function decodeCommunityListFragments(
   sourceEvents: Iterable<NostrRumor>,
   user: NUser,
-): Promise<{ set: FragSet | null; unreadable: boolean }> {
+  pass: DecryptPass = newDecryptPass(),
+): Promise<{ set: FragSet | null; unreadable: boolean; unopened: NostrRumor[] }> {
   const events = new Map<string, NostrRumor>();
   for (const event of sourceEvents) events.set(event.id, event);
-  if (events.size === 0) return { set: null, unreadable: false };
+  if (events.size === 0) return { set: null, unreadable: false, unopened: [] };
 
   // Resolve each coordinate BEFORE decrypting: falling back to an older readable
   // copy when the head is unreadable would base writes on stale plaintext.
@@ -275,6 +341,7 @@ export async function decodeCommunityListFragments(
     editions.set(index, held);
   }
   const newest = new Map<number, { at: number; id: string; frag: FragList; event: NostrRumor }>();
+  const unopened: NostrRumor[] = [];
   let unreadable = false;
   let list = EMPTY_COMMUNITY_LIST;
   let readableEditions = 0;
@@ -283,9 +350,10 @@ export async function decodeCommunityListFragments(
       .sort(newestEventFirst)
       .slice(0, MAX_DIVERGENT_EDITIONS);
     const head = candidates[0]!;
-    const headFrag = await decryptFragment(head, user.signer, user.pubkey);
+    const headFrag = await decryptFragment(head, user.signer, user.pubkey, pass);
     if (!headFrag) {
       unreadable = true;
+      if (pass.failed.has(head.id)) unopened.push(head);
     } else {
       newest.set(index, {
         at: head.created_at,
@@ -301,7 +369,7 @@ export async function decodeCommunityListFragments(
     for (const event of [...candidates].reverse()) {
       const frag = event.id === head.id
         ? headFrag
-        : await decryptFragment(event, user.signer, user.pubkey);
+        : await decryptFragment(event, user.signer, user.pubkey, pass);
       if (!frag) continue;
       readableEditions += 1;
       list = mergeCommunityLists(list, defragment([frag]));
@@ -309,7 +377,7 @@ export async function decodeCommunityListFragments(
   }
   if (readableEditions === 0) {
     logSync("list2", `${events.size} fragment event(s) fetched, none readable — treating as no news`);
-    return { set: null, unreadable: editions.size > 0 };
+    return { set: null, unreadable: editions.size > 0, unopened };
   }
 
   let wireDeclared = 1;
@@ -345,6 +413,7 @@ export async function decodeCommunityListFragments(
       declaredOverflow,
     },
     unreadable,
+    unopened,
   };
 }
 
@@ -400,6 +469,10 @@ async function queryCommunityRelays(
 export interface CommunityListFetchResult {
   set: FragSet | null;
   unreadable: boolean;
+  /** The signer said no to a fragment (`NotAllowedError`), rather than failing. */
+  refused: boolean;
+  /** Fragment heads the signer gave no plaintext for. */
+  unopened: NostrRumor[];
   /** Relay-local authoritative fragment heads, only for fully answered relays. */
   readFragsByRelay: Map<string, Map<number, FragList>>;
   /** Explicit destinations that completed every query needed for this read. */
@@ -461,8 +534,10 @@ export async function fetchCommunityListFragments(
   const failed = new Set(initial.failed);
   rememberRelayEvents(initial.eventsByRelay);
   for (const event of initial.events) wireById.set(event.id, event);
-  let decoded = await decodeCommunityListFragments(combinedEvents(), user);
-  let wireDecoded = await decodeCommunityListFragments(wireById.values(), user);
+  // Shared by every decode below, so the signer is asked about each fragment once.
+  const pass = newDecryptPass();
+  let decoded = await decodeCommunityListFragments(combinedEvents(), user, pass);
+  let wireDecoded = await decodeCommunityListFragments(wireById.values(), user, pass);
 
   // Some relays cap responses at 64 regardless of limit; once the lattice width
   // is known, query missing coordinates explicitly in chunks. Also query ones a
@@ -502,8 +577,8 @@ export async function fetchCommunityListFragments(
       rememberRelayEvents(recovery.eventsByRelay);
       for (const event of recovery.events) wireById.set(event.id, event);
     }
-    decoded = await decodeCommunityListFragments(combinedEvents(), user);
-    wireDecoded = await decodeCommunityListFragments(wireById.values(), user);
+    decoded = await decodeCommunityListFragments(combinedEvents(), user, pass);
+    wireDecoded = await decodeCommunityListFragments(wireById.values(), user, pass);
   }
 
   // These fields include authenticated local editions; the skip/mirror fields
@@ -520,14 +595,18 @@ export async function fetchCommunityListFragments(
     const relayDecoded = await decodeCommunityListFragments(
       wireByRelay.get(url)?.values() ?? [],
       user,
+      pass,
     );
     // An absent relay map is unproven, and never written to.
     if (relayDecoded.unreadable) continue;
     readFragsByRelay.set(url, relayDecoded.set?.readFrags ?? new Map());
   }
+  const unopened = new Map([...decoded.unopened, ...wireDecoded.unopened].map((event) => [event.id, event]));
   return {
     set,
     unreadable: decoded.unreadable || wireDecoded.unreadable,
+    refused: pass.refused,
+    unopened: [...unopened.values()],
     readFragsByRelay,
     answered: [...answered],
     failed: [...failed],
@@ -847,6 +926,25 @@ async function fetchRetiredList(
 }
 
 /**
+ * The list as held now, for a read that came back with nothing to merge: the
+ * cached list, else the one the read started with, else the folded copy. Not
+ * `prev` first: the boot seed may land while the read is out, or not at all
+ * before it returns.
+ */
+async function heldList(
+  queryClient: QueryClient,
+  pubkey: string,
+  prev: ListData | undefined,
+): Promise<ListData | undefined> {
+  const queryKey = listQueryKey(pubkey);
+  const held = queryClient.getQueryData<ListData>(queryKey) ?? prev;
+  if (held) return held;
+  const persisted = await readFolded<PersistedList>(foldKeyOf(pubkey));
+  return queryClient.getQueryData<ListData>(queryKey)
+    ?? (persisted ? { event: persisted.event ?? null, list: persisted.list } : undefined);
+}
+
+/**
  * Fetch, union, and merge the 33302 fragments into the cached list (shared by
  * the queryFn and the post-login gate). Merge-never-replace; persists to the
  * folded cache. `selfRelays` enables confirmed-empty seeding.
@@ -880,20 +978,18 @@ export async function syncCommunityList(
   if (!set) {
     if (unreadable) {
       // Never let an undecryptable read clobber a populated list.
+      const held = await heldList(queryClient, user.pubkey, prev);
       return {
-        ...(prev ?? { event: null, list: EMPTY_COMMUNITY_LIST, decryptFailed: true }),
+        ...(held ?? { event: null, list: EMPTY_COMMUNITY_LIST, decryptFailed: true }),
         repairPending,
+        refused: read.refused || undefined,
+        unopened: read.unopened,
       };
     }
     logSync("list2", "relay fetch: no fragments");
     if (selfRelays) await seedCommunityList(nostr, user, queryClient, selfRelays);
-    // The cache may not be primed on the first sync of a boot.
-    const held = queryClient.getQueryData<ListData>(queryKey) ?? prev;
-    const persisted = held ? undefined : await readFolded<PersistedList>(foldKeyOf(user.pubkey));
-    const next = held
-      ?? queryClient.getQueryData<ListData>(queryKey)
-      ?? (persisted ? { event: persisted.event ?? null, list: persisted.list } : { event: null, list: EMPTY_COMMUNITY_LIST });
-    return { ...next, repairPending };
+    const next = await heldList(queryClient, user.pubkey, prev) ?? { event: null, list: EMPTY_COMMUNITY_LIST };
+    return { ...next, repairPending, refused: undefined, unopened: undefined };
   }
 
   logSync(
@@ -935,6 +1031,8 @@ export async function syncCommunityList(
     list: merged,
     decryptFailed: false,
     repairPending,
+    refused: read.refused || undefined,
+    unopened: read.unopened.length > 0 ? read.unopened : undefined,
   };
   void writeFolded(foldKeyOf(user.pubkey), { event: set.newestEvent, list: merged } satisfies PersistedList);
 
@@ -1018,7 +1116,8 @@ export function useCommunityList() {
       // Shared: every mounted instance runs this at boot, and on Android each
       // unshared read carried the whole list across the bridge again.
       const persisted = await readFoldedShared<PersistedList>(foldKey);
-      if (cancelled) return;
+      // A read that landed meanwhile is at least as new as the folded copy.
+      if (cancelled || queryClient.getQueryData(queryKey)) return;
       if (persisted) {
         logSync("list2", `boot from folded cache: ${persisted.list.entries.length} entry(ies)`);
         queryClient.setQueryData<ListData>(queryKey, { event: persisted.event ?? null, list: persisted.list });
@@ -1030,10 +1129,11 @@ export function useCommunityList() {
       if (cancelled || cached.length === 0) return;
       // Newest per index, then union — the wire's read discipline.
       const newest = new Map<number, { at: number; id: string; frag: FragList; event: NostrRumor }>();
+      const pass = newDecryptPass();
       for (const event of cached) {
         const index = fragIndexOf(event);
         if (index === undefined) continue;
-        const frag = await decryptFragment(event, user.signer, user.pubkey);
+        const frag = await decryptFragment(event, user.signer, user.pubkey, pass);
         if (!frag) continue;
         const prev = newest.get(index);
         const wins = !prev || event.created_at > prev.at || (event.created_at === prev.at && event.id < prev.id);
@@ -1066,8 +1166,9 @@ export function useCommunityList() {
     // every relay finds nothing that stream missed. Writes read first anyway.
     staleTime: 10 * 60_000,
     // Keep retrying while a relay that missed the source read is outstanding (the
-    // subscription can't detect an EMPTY returning relay).
-    refetchInterval: (query) => query.state.data?.repairPending
+    // subscription can't detect an EMPTY returning relay). Not once the signer said
+    // no: the user asks again (CommunityListLocked).
+    refetchInterval: (query) => query.state.data?.repairPending && !query.state.data.refused
       ? reconcileSpacingMs(user?.pubkey)
       : false,
     queryFn: async ({ signal }) => {

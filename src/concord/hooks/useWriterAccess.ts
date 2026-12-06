@@ -38,8 +38,8 @@ export function useWriterAccess(community: Community | undefined): void {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { data: folded } = useControlFold(community);
-  // Re-read what is owed once the held keys warm, and whenever one lands.
-  const heldSig = useSyncExternalStore(bumpOnWarm, () => warmedSig);
+  // What is owed again once the held keys warm, and whenever one lands.
+  useSyncExternalStore(bumpOnWarm, () => warmedSig);
   const me = user?.pubkey;
 
   const needs = community && folded?.rankedRoster && me
@@ -87,8 +87,11 @@ export function useWriterAccess(community: Community | undefined): void {
   const wantedRef = useRef<(channelIdHex: string) => boolean>(() => true);
   wantedRef.current = (channelIdHex) => Boolean(community && folded && me && writerNeeds(folded, community.id, channelIdHex, me));
 
+  // Not keyed on what is owed: a key landing would cancel the read under way for the rest, and
+  // each restart cost the open room's key a round of setup. `wanted` drops what is no longer
+  // owed mid-read; what newly is, `useOwedReread` and the interval read for.
   const query = useQuery({
-    queryKey: ["concord", "writer-access", community?.idHex ?? null, community?.rootEpoch.toString() ?? null, owedKey, heldSig],
+    queryKey: ["concord", "writer-access", community?.idHex ?? null, community?.rootEpoch.toString() ?? null],
     enabled: Boolean(community && owed.length > 0),
     staleTime: 15_000,
     refetchInterval: 60_000,
@@ -97,6 +100,7 @@ export function useWriterAccess(community: Community | undefined): void {
       // Each page's deliveries are taken as they arrive: the key is usually on the first.
       readAccessPlanes(nostr, community!, owed, signal, {
         partial: true,
+        me,
         onOpened: (batch) => adoptRef.current(batch, false),
         wanted: (channelIdHex) => wantedRef.current(channelIdHex),
       }).catch((err: unknown) => {

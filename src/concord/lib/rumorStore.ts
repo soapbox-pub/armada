@@ -23,7 +23,7 @@
 
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
-import { readFoldedShared, writeFolded } from "@/lib/foldedCache";
+import { prioritizeFold, readFoldedShared, writeFolded } from "@/lib/foldedCache";
 import {
   KIND_COMMENT,
   KIND_DELETE,
@@ -1566,6 +1566,11 @@ const cursorKey = (scope: string) => `concord2-cursor:${scope}`;
  */
 export function readStreamCursor(scope: string): Promise<StreamCursor | undefined> {
   return readFoldedShared<StreamCursor>(cursorKey(scope));
+}
+
+/** An open Channel's cursor: its queued read crosses next (`prioritizeFold`). */
+export function prioritizeStreamCursor(scope: string): void {
+  prioritizeFold(cursorKey(scope));
 }
 
 /**

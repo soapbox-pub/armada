@@ -128,6 +128,45 @@ const cutBySelf = new Set<string>();
 
 /** Complete rotations by `community:channel:epoch`: a complete rotation never changes (Vector `MintedRotations`). */
 const minted = new Map<string, MintingRotation[]>();
+/** Bumped on logout, so a stored rotation read before it isn't held after it. */
+let mintedGeneration = 0;
+
+/**
+ * Found rotations outlive the page as `c2mint:<community>:<channel>:<epoch>`: each one's
+ * rotator, publish time and blob locators, all the duty reads of it. Read again at every
+ * launch, the rotations' parts (~42 KB a wrap, 13 to a rotation to 600 members) were most
+ * of what a launch downloaded, from every relay.
+ */
+const MINTED_KV = "c2mint:";
+interface StoredRotation {
+  r: string;
+  a?: number;
+  /** Its blobs' locators, 64 hex digits each. */
+  l: string;
+}
+
+async function storedRotations(cacheKey: string): Promise<MintingRotation[] | undefined> {
+  const generation = mintedGeneration;
+  const rows = await getArmadaDB().kv.get<StoredRotation[]>(`${MINTED_KV}${cacheKey}`).catch(() => undefined);
+  if (generation !== mintedGeneration || !Array.isArray(rows) || rows.length === 0) return undefined;
+  const found = rows.map((row): MintingRotation => ({
+    rotator: row.r,
+    blobs: (row.l.match(/[0-9a-f]{64}/g) ?? []).map((locator) => ({ locator, wrapped: "" })),
+    ...(row.a !== undefined ? { at: row.a } : {}),
+  }));
+  minted.set(cacheKey, found);
+  return found;
+}
+
+function storeRotations(cacheKey: string, found: readonly MintingRotation[]): void {
+  const rows: StoredRotation[] = found.map((m) => ({
+    r: m.rotator,
+    ...(m.at !== undefined ? { a: m.at } : {}),
+    // A locator that isn't 64 hex digits matches no member's, so it is left out.
+    l: m.blobs.map((b) => b.locator.toLowerCase()).filter((l) => /^[0-9a-f]{64}$/.test(l)).join(""),
+  }));
+  void getArmadaDB().kv.set(`${MINTED_KV}${cacheKey}`, rows).catch(() => undefined);
+}
 /** Past epochs handed out this session, by `community:channel:epoch:member`: a re-add needs only what's new. */
 const historyDelivered = new Set<string>();
 /** History deliveries still publishing, so a test or a logout can wait them out. */
@@ -149,6 +188,7 @@ export function clearAccessDutyMemory(): void {
   historyDelivered.clear();
   historyGeneration++;
   minted.clear();
+  mintedGeneration++;
   cutBySelf.clear();
 }
 
@@ -186,7 +226,7 @@ async function pageRekeyWraps(nostr: NPool, url: string, authors: string[], sign
 export async function readMintingRotations(nostr: NPool, community: Community, channelId: Uint8Array, epoch: bigint, signal: AbortSignal): Promise<MintingRotation[]> {
   if (epoch <= 0n) return [];
   const cacheKey = `${community.idHex}:${bytesToHex(channelId)}:${epoch}`;
-  const held = minted.get(cacheKey);
+  const held = minted.get(cacheKey) ?? (await storedRotations(cacheKey));
   if (held) return held;
   const roots = community.heldRoots.length > 0 ? community.heldRoots : [{ epoch: community.rootEpoch, key: community.root }];
   const addresses = new Map(roots.map((r) => {
@@ -221,7 +261,10 @@ export async function readMintingRotations(nostr: NPool, community: Community, c
     }
   });
   const found = mintingRotations(groupRotations(parsed), bytesToHex(channelId), epoch);
-  if (found.length > 0) minted.set(cacheKey, found);
+  if (found.length > 0) {
+    minted.set(cacheKey, found);
+    storeRotations(cacheKey, found);
+  }
   return found;
 }
 
@@ -309,7 +352,7 @@ export function useAccessDuty(community: Community | undefined): void {
       try {
         // A member who can rotate reads the access planes and rotations alongside the fresh
         // read, not after it: a cut or a re-grant waits on it. Others read only owed work.
-        const reads = first.community.privateChannels.length > 0 && manages() ? prefetchDutyReads(nostr, first.community, controller.signal) : undefined;
+        const reads = first.community.privateChannels.length > 0 && manages() ? prefetchDutyReads(nostr, first.community, controller.signal, user.pubkey) : undefined;
         // Judged on a whole read, never only the stored Roster (Vector `fetch_authority`); one
         // just made (the re-read whose change started this pass) is that read.
         const whole = Date.now() - lastWhole < WHOLE_FRESH_MS || (await freshen(true));
@@ -470,10 +513,10 @@ interface DutyReads {
   rotations: Map<string, Promise<MintingRotation[] | undefined>>;
 }
 
-function prefetchDutyReads(nostr: NPool, community: Community, signal: AbortSignal): DutyReads {
+function prefetchDutyReads(nostr: NPool, community: Community, signal: AbortSignal, me: string): DutyReads {
   const ids = community.privateChannels.map((c) => bytesToHex(c.id));
   return {
-    planes: readAccessPlanes(nostr, community, ids, signal).catch(() => undefined),
+    planes: readAccessPlanes(nostr, community, ids, signal, { me }).catch(() => undefined),
     rotations: new Map(
       community.privateChannels.flatMap((ch) =>
         [ch.epoch, ch.epoch - 1n].map((epoch) => [`${bytesToHex(ch.id)}:${epoch}`, readMintingRotations(nostr, community, ch.id, epoch, signal).catch(() => undefined)] as const),
@@ -514,7 +557,7 @@ async function runAccessDuty(
   });
   if (held.length === 0) return true;
   // One paged read covers every Channel's access plane.
-  const planes = (await reads?.planes) ?? (await readAccessPlanes(nostr, community, held.map((c) => bytesToHex(c.id)), signal));
+  const planes = (await reads?.planes) ?? (await readAccessPlanes(nostr, community, held.map((c) => bytesToHex(c.id)), signal, { me: user.pubkey }));
   const rotationsAt = async (ch: PrivateChannelKey, epoch: bigint) =>
     (await reads?.rotations.get(`${bytesToHex(ch.id)}:${epoch}`)) ?? readMintingRotations(nostr, community, ch.id, epoch, signal);
   const rotations = await Promise.all(held.map((ch) => Promise.all([rotationsAt(ch, ch.epoch), rotationsAt(ch, ch.epoch - 1n)])));

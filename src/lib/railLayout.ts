@@ -326,6 +326,59 @@ export interface RailDropPlan {
   indicatorY?: number;
   /** Anchor of the node to highlight (combine / drop-into-folder). */
   highlightAnchor?: string;
+  /** The insertion bar in a folder's open grid, in viewport coordinates: its center x. */
+  gridMarker?: { x: number; top: number; height: number };
+}
+
+/** A tile of a folder's open grid, in viewport coordinates. */
+export interface RailGridTile {
+  key: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Half the gap between grid tiles: where the insertion bar stands beside one. */
+const GRID_MARKER_INSET = 6;
+
+/**
+ * Where a drop at (`x`, `y`) over a folder's open grid lands: before the first
+ * tile after the pointer in reading order, or at the end. The dragged tile is
+ * left out (it leaves its slot), so a drop on or beside it changes nothing.
+ */
+export function planGridDrop(
+  x: number,
+  y: number,
+  tiles: RailGridTile[],
+  folderId: string,
+  sourceKey: string,
+): RailDropPlan {
+  const rows: RailGridTile[][] = [];
+  for (const tile of [...tiles].sort((a, b) => a.top - b.top || a.left - b.left)) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(row[0].top - tile.top) < tile.height / 2) row.push(tile);
+    else rows.push([tile]);
+  }
+  // The row the pointer is in: above the first, the first; below the last, the last.
+  const at = rows.findIndex((row) => y < row[0].top + row[0].height);
+  const rowIndex = at === -1 ? rows.length - 1 : at;
+  const row = rows[rowIndex] ?? [];
+  const others = (r: RailGridTile[]) => r.filter((t) => t.key !== sourceKey);
+  const before = others(row).find((t) => x < t.left + t.width / 2);
+  if (before) {
+    return {
+      target: { type: "into-folder", folderId, beforeKey: before.key },
+      gridMarker: { x: before.left - GRID_MARKER_INSET, top: before.top, height: before.height },
+    };
+  }
+  // Past the row's last tile: before the next row's first, or at the end.
+  const next = rows.slice(rowIndex + 1).flatMap(others)[0];
+  const last = row[row.length - 1];
+  return {
+    target: { type: "into-folder", folderId, ...(next ? { beforeKey: next.key } : {}) },
+    ...(last ? { gridMarker: { x: last.left + last.width + GRID_MARKER_INSET, top: last.top, height: last.height } } : {}),
+  };
 }
 
 /**

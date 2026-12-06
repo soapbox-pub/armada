@@ -165,25 +165,44 @@ const SLOT_TOP = 100;
 const PITCH = 68;
 const SIZE = 48;
 
+// A folder's open grid: three tiles to a row, beside the rail.
+const GRID_LEFT = 120;
+const GRID_TOP = 140;
+const GRID_GAP = 12;
+
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    top,
+    height,
+    bottom: top + height,
+    left,
+    right: left + width,
+    width,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
 function installGeometry() {
   const original = Element.prototype.getBoundingClientRect;
   Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
     const el = this as HTMLElement;
-    const anchored = Array.from(document.querySelectorAll("[data-rail-anchor]"));
+    const grid = el.closest("[data-rail-grid]");
+    if (grid && el.hasAttribute("data-rail-anchor")) {
+      const idx = Array.from(grid.querySelectorAll("[data-rail-anchor]")).indexOf(el);
+      return rect(gridCellLeft(idx % 3), GRID_TOP + Math.floor(idx / 3) * (SIZE + GRID_GAP), SIZE, SIZE);
+    }
+    // The popover around the grid.
+    if (el.getAttribute("role") === "dialog" && el.querySelector("[data-rail-grid]")) {
+      return rect(GRID_LEFT - 16, GRID_TOP - 40, 3 * SIZE + 2 * GRID_GAP + 32, 400);
+    }
+    const anchored = Array.from(document.querySelectorAll("[data-rail-anchor]")).filter(
+      (a) => !a.closest("[data-rail-grid]"),
+    );
     const idx = anchored.indexOf(el);
     const top = idx === -1 ? 0 : SLOT_TOP + idx * PITCH;
-    const height = idx === -1 ? 800 : SIZE;
-    return {
-      top,
-      height,
-      bottom: top + height,
-      left: 0,
-      right: 72,
-      width: 72,
-      x: 0,
-      y: top,
-      toJSON: () => ({}),
-    } as DOMRect;
+    return rect(0, top, 72, idx === -1 ? 800 : SIZE);
   };
   return () => {
     Element.prototype.getBoundingClientRect = original;
@@ -192,6 +211,9 @@ function installGeometry() {
 
 /** Viewport Y of the center of the nth anchored slot (DOM order). */
 const slotCenter = (idx: number) => SLOT_TOP + idx * PITCH + SIZE / 2;
+
+/** Viewport X of the left edge of the grid's nth column. */
+const gridCellLeft = (col: number) => GRID_LEFT + col * (SIZE + GRID_GAP);
 
 // ─── Pointer-event helpers (jsdom has no PointerEvent) ──────────────────
 
@@ -258,7 +280,7 @@ describe("ServerRail drag wiring", () => {
 
   beforeEach(() => {
     extraServers = [];
-    config = { ...defaultConfig, railLayout: [], railOpenFolders: [] };
+    config = { ...defaultConfig, railLayout: [] };
     restoreGeometry = installGeometry();
     // Fake timers so the ~300ms long-press pickup is crossed on the virtual
     // clock rather than by really sleeping 350ms in each of these tests.
@@ -311,20 +333,85 @@ describe("ServerRail drag wiring", () => {
     expect(flattenLayout(config.railLayout)).toEqual([RELAY_B, RELAY_A, RELAY_C]);
   });
 
-  it("drags an item out of an expanded folder to dissolve a 2-item folder", async () => {
+  it("drags an item out of the open folder's grid to dissolve a 2-item folder", async () => {
     config.railLayout = [
       { type: "folder", id: "f", name: "", keys: [RELAY_A, RELAY_B] },
       { type: "item", key: RELAY_C },
     ];
-    config.railOpenFolders = ["f"];
     renderRail();
-    // Slots (DOM order): 0=folder header, 1=A (child), 2=B (child), 3=C.
-    await mouseDrag(`item:${RELAY_A}`, SLOT_TOP + 4 * PITCH); // below everything → end
+    fireEvent.click(screen.getByRole("button", { name: "Folder" }));
+    const grid = screen.getByRole("dialog", { name: "Folder" });
+    // The grid's tiles aren't rail slots: the rail is 0=folder f, 1=C.
+    const el = grid.querySelector(`[data-rail-anchor="item:${RELAY_A}"]`)!;
+    firePointer(el, "pointerdown", { x: gridCellLeft(0) + SIZE / 2, y: GRID_TOP + SIZE / 2 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    firePointer(window, "pointermove", { x: 36, y: SLOT_TOP + 4 * PITCH }); // over the rail, below everything → end
+    firePointer(window, "pointerup", { x: 36, y: SLOT_TOP + 4 * PITCH });
     expect(config.railLayout).toEqual([
       { type: "item", key: RELAY_B },
       { type: "item", key: RELAY_C },
       { type: "item", key: RELAY_A },
     ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  describe("within the open grid", () => {
+    beforeEach(() => {
+      config.railLayout = [
+        { type: "folder", id: "f", name: "", keys: [RELAY_A, RELAY_B, RELAY_C] },
+      ];
+    });
+
+    /** Drag a member of the open grid by mouse, from its cell to (x, y). */
+    function dragInGrid(relay: string, x: number, y: number, between?: () => void) {
+      const grid = screen.getByRole("dialog", { name: "Folder" });
+      const el = grid.querySelector(`[data-rail-anchor="item:${relay}"]`)!;
+      const r = el.getBoundingClientRect();
+      firePointer(el, "pointerdown", { x: r.left + SIZE / 2, y: r.top + SIZE / 2 });
+      firePointer(window, "pointermove", { x, y });
+      between?.();
+      firePointer(window, "pointerup", { x, y });
+    }
+
+    const row0 = GRID_TOP + SIZE / 2;
+
+    it("drops before the member it's released ahead of, and stays open on the new order", () => {
+      renderRail();
+      fireEvent.click(screen.getByRole("button", { name: "Folder" }));
+      // Left of C's center: before C.
+      dragInGrid(RELAY_A, gridCellLeft(2) + 4, row0, () => {
+        const marker = document.querySelector<HTMLElement>("[data-rail-grid-marker]");
+        expect(marker).toBeTruthy();
+        expect(marker!.style.left).toBe(`${gridCellLeft(2) - GRID_GAP / 2}px`);
+      });
+      expect(config.railLayout).toEqual([
+        { type: "folder", id: "f", name: "", keys: [RELAY_B, RELAY_A, RELAY_C] },
+      ]);
+      expect(document.querySelector("[data-rail-grid-marker]")).toBeNull();
+      expect(screen.getByRole("dialog", { name: "Folder" })).toBeTruthy();
+    });
+
+    it("drops past the last member to the end", () => {
+      renderRail();
+      fireEvent.click(screen.getByRole("button", { name: "Folder" }));
+      dragInGrid(RELAY_A, gridCellLeft(2) + SIZE - 2, row0);
+      expect(config.railLayout).toEqual([
+        { type: "folder", id: "f", name: "", keys: [RELAY_B, RELAY_C, RELAY_A] },
+      ]);
+    });
+
+    it("a drop on the member's own place changes nothing", () => {
+      renderRail();
+      fireEvent.click(screen.getByRole("button", { name: "Folder" }));
+      // Still ahead of C: where B already is.
+      dragInGrid(RELAY_B, gridCellLeft(1) + SIZE - 2, row0);
+      expect(config.railLayout).toEqual([
+        { type: "folder", id: "f", name: "", keys: [RELAY_A, RELAY_B, RELAY_C] },
+      ]);
+      expect(screen.getByRole("dialog", { name: "Folder" })).toBeTruthy();
+    });
   });
 
   it("mouse press-and-hold picks up: cursor flips to grabbing, drop applies", async () => {
@@ -432,7 +519,7 @@ describe("ServerRail active-route blade", () => {
 
   beforeEach(() => {
     extraServers = [];
-    config = { ...defaultConfig, railLayout: [], railOpenFolders: [] };
+    config = { ...defaultConfig, railLayout: [] };
     restoreGeometry = installGeometry();
     return () => restoreGeometry();
   });
@@ -449,16 +536,75 @@ describe("ServerRail active-route blade", () => {
     expect(bladeIsLit(`item:${RELAY_C}`)).toBe(false);
   });
 
-  it("lights the child's blade (not the header's) when the folder is open", () => {
+  it("lights the child's blade in the open grid, not the folder's", () => {
     config.railLayout = [
       { type: "folder", id: "f", name: "", keys: [RELAY_A, RELAY_B] },
       { type: "item", key: RELAY_C },
     ];
-    config.railOpenFolders = ["f"];
     renderRail([ROOM_ROUTE]);
+    fireEvent.click(screen.getByRole("button", { name: "Folder" }));
     expect(bladeIsLit(`item:${RELAY_A}`)).toBe(true);
     expect(bladeIsLit(`item:${RELAY_B}`)).toBe(false);
     expect(bladeIsLit("folder:f")).toBe(false);
+  });
+});
+
+describe("ServerRail folder grid", () => {
+  let restoreGeometry: () => void;
+
+  beforeEach(() => {
+    extraServers = [];
+    config = {
+      ...defaultConfig,
+      railLayout: [
+        { type: "folder", id: "f", name: "Games", keys: [RELAY_A, RELAY_B] },
+        { type: "item", key: RELAY_C },
+      ],
+    };
+    restoreGeometry = installGeometry();
+    return () => restoreGeometry();
+  });
+
+  const rail = () => document.querySelector("[data-rail-scroller]")!;
+  const tile = (root: ParentNode, relay: string) => root.querySelector(`[data-rail-anchor="item:${relay}"]`);
+
+  it("opens the folder's members beside the rail, which stays as it was", () => {
+    renderRail();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Games" }));
+    const grid = screen.getByRole("dialog", { name: "Games" });
+    for (const relay of [RELAY_A, RELAY_B]) {
+      expect(tile(grid, relay)).toBeTruthy();
+      expect(tile(rail(), relay)).toBeNull();
+    }
+  });
+
+  /** Radix hands focus back a task after the content unmounts. */
+  const focusSettled = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  it("closes once a member is chosen, without handing focus back to the folder", async () => {
+    renderRail();
+    const folder = screen.getByRole("button", { name: "Games" });
+    fireEvent.click(folder);
+    fireEvent.click(tile(screen.getByRole("dialog", { name: "Games" }), RELAY_B)!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await focusSettled();
+    // Focus there would open the folder's tooltip beside the room just opened.
+    expect(document.activeElement).not.toBe(folder);
+  });
+
+  it("closes on Escape, back to the folder, and the folder toggles it", async () => {
+    renderRail();
+    const folder = screen.getByRole("button", { name: "Games" });
+    fireEvent.click(folder);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await focusSettled();
+    expect(document.activeElement).toBe(folder);
+    fireEvent.click(folder);
+    expect(screen.getByRole("dialog", { name: "Games" })).toBeTruthy();
+    fireEvent.click(folder);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -467,7 +613,7 @@ describe("ServerRail community context controls", () => {
 
   beforeEach(() => {
     extraServers = [];
-    config = { ...defaultConfig, railLayout: [], railOpenFolders: [] };
+    config = { ...defaultConfig, railLayout: [] };
     for (const key of Object.keys(relayGroups)) delete relayGroups[key];
     for (const key of Object.keys(relayUnread)) delete relayUnread[key];
     markRead.mockClear();
@@ -513,7 +659,6 @@ describe("ServerRail folder notification rollup", () => {
       railLayout: [
         { type: "folder", id: "f", name: "", keys: [RELAY_A, RELAY_B, RELAY_C, RELAY_D, RELAY_E] },
       ],
-      railOpenFolders: [],
     };
     for (const key of Object.keys(relayUnread)) delete relayUnread[key];
     restoreGeometry = installGeometry();
@@ -564,7 +709,6 @@ describe("ServerRail DMs", () => {
     config = {
       ...defaultConfig,
       railLayout: [{ type: "item", key: DM_KEY }],
-      railOpenFolders: [],
     };
     for (const key of Object.keys(dmUnread)) delete dmUnread[key];
     for (const key of Object.keys(authorNames)) delete authorNames[key];
@@ -638,7 +782,7 @@ describe("ServerRail recent DMs", () => {
 
   beforeEach(() => {
     extraServers = [];
-    config = { ...defaultConfig, railLayout: [], railOpenFolders: [] };
+    config = { ...defaultConfig, railLayout: [] };
     restoreGeometry = installGeometry();
     return () => restoreGeometry();
   });

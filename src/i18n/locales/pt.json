@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Remover impulso",
   "communityListLocked.decryptFailed": "Sua lista de comunidades criptografadas foi encontrada, mas seu assinador não a descriptografou. Verifique se ele está conectado e permite descriptografia, e tente novamente.",
   "communityListLocked.noNip44": "Seu assinador não consegue descriptografar (NIP-44), então comunidades criptografadas não podem ser exibidas nem acessadas. Entre com um assinador que tenha suporte para usá-las.",
+  "communityListLocked.staleBody": "Seu assinador não descriptografou sua lista de comunidades, então você está vendo a cópia salva neste dispositivo. Permita a descriptografia e tente novamente.",
+  "communityListLocked.staleTitle": "Suas comunidades podem estar desatualizadas",
   "communityListLocked.title": "Não foi possível descriptografar suas comunidades",
   "communityListLocked.trying": "Tentando…",
   "communityListingCard.activeAgo": "Ativa {time}",

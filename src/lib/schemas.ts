@@ -147,7 +147,6 @@ export const AppConfigSchema = z.object({
   theme: z.enum(["light", "dark", "system", "custom"]).catch("dark"),
   customTheme: ThemeConfigSchema.optional().catch(undefined),
   railLayout: z.array(RailLayoutNodeSchema).catch([]),
-  railOpenFolders: z.array(z.string()).catch([]),
   collapsedChannelCategories: z.record(z.string(), z.array(z.string())).catch({}),
   memberListVisible: z.boolean().optional().catch(undefined),
   channelListWidth: z.number().optional().catch(undefined),

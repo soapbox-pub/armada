@@ -17,9 +17,15 @@
  *   stale.invalid  never received the owner's gate (its control edits, the deliveries)
  *   slow.invalid   has everything, answers 3 s late
  *   flaky.invalid  has everything, answers every third REQ with CLOSED rate-limited
+ *   mute.invalid   (--mute) has everything, and in a run answers no REQ: a relay
+ *                  whose socket has stalled, as a phone's do for minutes on a busy link
  *
  * Each connection delivers at --bandwidth KB/s (1000), so a large read takes the
- * time it would on a phone and a page can run past the app's own timeouts.
+ * time it would on a phone and a page can run past the app's own timeouts. With
+ * --link KB/s every connection shares one link of that rate, split evenly between the
+ * connections with something to send (as TCP shares a phone's), and a socket takes
+ * --connect-ms to open: a mobile link, where what a read waits behind is the whole
+ * device's traffic.
  *
  * Each run is a fresh install: log in as a member, accept the invite, open #general.
  * Measured: when the composer first says the posting key is on its way and when it
@@ -64,10 +70,14 @@ const FLOOD = Number(opt("flood", "1000"));
 const FLOOD_KB = Number(opt("flood-kb", "20"));
 /** What each relay connection delivers, KB/s: traffic costs time, as it does on a phone. */
 const BANDWIDTH_KBPS = Number(opt("bandwidth", "1000"));
+/** One link every connection shares, KB/s (0: none), and how long a socket takes to open over it. */
+const LINK_KBPS = Number(opt("link", "0"));
+const CONNECT_MS = Number(opt("connect-ms", LINK_KBPS > 0 ? "3000" : "0"));
 const OUT = resolve(root, "perf-reports");
 const WORK = resolve(tmpdir(), "armada-release-gate");
-const RELAYS = ["wss://stale.invalid", "wss://slow.invalid", "wss://flaky.invalid"];
+const RELAYS = ["wss://stale.invalid", "wss://slow.invalid", "wss://flaky.invalid", ...(flag("mute") ? ["wss://mute.invalid"] : [])];
 const PENDING_TEXT = "Your key to post here is on its way.";
+const RESTRICTED_TEXT = "Only some members can post";
 mkdirSync(OUT, { recursive: true });
 mkdirSync(WORK, { recursive: true });
 
@@ -117,8 +127,40 @@ function serve(dir, port) {
 // ── The in-page relays ───────────────────────────────────────────────────────
 
 /** Installed before the app: every wss:// socket is answered here from `/__gate-world.json`. */
-function installGateRelays({ bandwidthKBps }) {
+function installGateRelays({ bandwidthKBps, linkKBps, connectMs, mute }) {
   const Native = window.WebSocket;
+  /**
+   * The shared link: each tick its bytes are split evenly between the connections with
+   * something to send, each capped at its own bandwidth; a message goes once its bytes have.
+   */
+  const link = { queues: new Set(), timer: undefined };
+  const TICK_MS = 20;
+  const pumpLink = () => {
+    link.timer = undefined;
+    let budget = (linkKBps * 1024 * TICK_MS) / 1000;
+    for (let round = 0; budget > 1 && link.queues.size > 0 && round < 8; round++) {
+      const share = budget / link.queues.size;
+      for (const conn of [...link.queues]) {
+        const cap = (bandwidthKBps * 1024 * TICK_MS) / 1000 - conn.tickSent;
+        let credit = Math.min(share, cap);
+        if (credit <= 0) continue;
+        while (credit > 0 && conn.pending.length > 0) {
+          const head = conn.pending[0];
+          const take = Math.min(credit, head.left);
+          head.left -= take;
+          credit -= take;
+          budget -= take;
+          conn.tickSent += take;
+          if (head.left > 0) break;
+          conn.pending.shift();
+          if (conn.readyState === 1) conn.emit(new MessageEvent("message", { data: head.data }));
+        }
+        if (conn.pending.length === 0) link.queues.delete(conn);
+      }
+    }
+    for (const conn of sockets) conn.tickSent = 0;
+    if (link.queues.size > 0) link.timer = setTimeout(pumpLink, TICK_MS);
+  };
   let db;
   const load = () =>
     (db ??= fetch("/__gate-world.json").then((r) => r.json()).then((w) => ({ events: w.events, notOnStale: new Set(w.notOnStale), pool: w.pool ?? [] })));
@@ -143,7 +185,9 @@ function installGateRelays({ bandwidthKBps }) {
       this.n = 0;
       sockets.add(this);
       Object.assign(this, { url, readyState: 0, protocol: "", extensions: "", binaryType: "blob", bufferedAmount: 0, onopen: null, onmessage: null, onclose: null, onerror: null });
-      void load().then(() => {
+      this.pending = [];
+      this.tickSent = 0;
+      void load().then(() => new Promise((r) => setTimeout(r, connectMs))).then(() => {
         if (this.readyState !== 0) return;
         this.readyState = 1;
         this.emit(new Event("open"));
@@ -161,6 +205,20 @@ function installGateRelays({ bandwidthKBps }) {
         t.bytes += data.length;
         const a = msg[2]?.pubkey;
         if (a) stats.byAuthor[a] = (stats.byAuthor[a] ?? 0) + data.length;
+      }
+      if (linkKBps > 0) {
+        // In order on the connection, after the slow relay's delay, then through the shared link.
+        const enqueue = () => {
+          this.pending.push({ data, left: data.length });
+          link.queues.add(this);
+          link.timer ??= setTimeout(pumpLink, TICK_MS);
+        };
+        if (this.h === "slow") {
+          const at = Math.max(performance.now() + 3000, this.slowUntil ?? 0);
+          this.slowUntil = at;
+          setTimeout(enqueue, at - performance.now());
+        } else enqueue();
+        return;
       }
       // One link per connection: each message waits for the ones before it, then its own bytes.
       const now = performance.now();
@@ -187,6 +245,7 @@ function installGateRelays({ bandwidthKBps }) {
           return;
         }
         this.subs.set(sub, filters);
+        if (mute && this.h === "mute") return;
         void load().then((d) => {
           const out = new Map();
           for (const f of filters) {
@@ -205,7 +264,7 @@ function installGateRelays({ bandwidthKBps }) {
           if (d.events.some((x) => x.id === e.id)) return;
           d.events.push(e);
           stats.published.push(e);
-          for (const s of sockets) for (const [sub, fs] of s.subs) if (fs.some((f) => matches(e, f))) s.reply(["EVENT", sub, e]);
+          for (const s of sockets) for (const [sub, fs] of s.subs) if (!(mute && s.h === "mute") && fs.some((f) => matches(e, f))) s.reply(["EVENT", sub, e]);
         });
       } else if (msg[0] === "CLOSE") {
         this.subs.delete(msg[1]);
@@ -217,6 +276,8 @@ function installGateRelays({ bandwidthKBps }) {
       if (this.readyState >= 2) return;
       this.readyState = 3;
       sockets.delete(this);
+      link.queues.delete(this);
+      this.pending = [];
       setTimeout(() => this.emit(new CloseEvent("close", { code, reason, wasClean: true })), 0);
     }
   }
@@ -230,12 +291,12 @@ function installGateRelays({ bandwidthKBps }) {
 }
 
 /** A fresh context (fresh storage) on `origin`; its relays serve `holder.world`, read at each page load. */
-async function newPage(browser, origin, holder) {
+async function newPage(browser, origin, holder, { mute = false, linkKBps = 0, connectMs = 0 } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: origin, serviceWorkers: "block" });
   // Nothing leaves the machine: only the build's own origin is reachable.
   await context.route(/^https?:\/\//, (route) => (route.request().url().startsWith(origin) ? route.fallback() : route.abort()));
   await context.route("**/__gate-world.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(holder.world) }));
-  await context.addInitScript(installGateRelays, { bandwidthKBps: BANDWIDTH_KBPS });
+  await context.addInitScript(installGateRelays, { bandwidthKBps: BANDWIDTH_KBPS, linkKBps, connectMs, mute });
   const page = await context.newPage();
   return { context, page };
 }
@@ -356,7 +417,8 @@ async function buildWorld(browser, origin) {
 // ── One run ──────────────────────────────────────────────────────────────────
 
 async function run(browser, origin, w, label) {
-  const { context, page } = await newPage(browser, origin, { world: w.world });
+  // The world is built at full speed; the shared link is the run's.
+  const { context, page } = await newPage(browser, origin, { world: w.world }, { mute: flag("mute"), linkKBps: LINK_KBPS, connectMs: CONNECT_MS });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
   // `--trace`: the app's sync trace, to name what each idle REQ came from.
@@ -385,16 +447,47 @@ async function run(browser, origin, w, label) {
   let pendingAt;
   let openAt;
   const textbox = page.locator("main [contenteditable='true'], main textarea").first();
+  // The restricted Channel's placeholder: the fold knows it takes only writers. An open composer
+  // counts only after the key was seen pending, or with this, since one that's open before the
+  // fold loads proves nothing; a build whose key lands before the composer shows it never pends.
+  const restricted = page.getByText(RESTRICTED_TEXT, { exact: false }).first();
   await until(async () => {
     const pending = await page.getByText(PENDING_TEXT, { exact: false }).first().isVisible().catch(() => false);
     const open = !pending && (await textbox.isVisible().catch(() => false));
     if (pending && pendingAt === undefined) pendingAt = Date.now() - t0;
-    if (open && pendingAt !== undefined) openAt = Date.now() - t0;
+    if (open && (pendingAt !== undefined || (await restricted.isVisible().catch(() => false)))) openAt = Date.now() - t0;
     return openAt !== undefined;
   }, WINDOW_SEC * 1000);
+  // What the page showed instead, for a run that never unlocked.
+  if (openAt === undefined) {
+    const shot = `release-gate-never-${label.replace(/[^\w.-]+/g, "_")}`;
+    await page.screenshot({ path: resolve(OUT, `${shot}.png`) }).catch(() => undefined);
+    writeFileSync(resolve(OUT, `${shot}.txt`), `${page.url()}\n\n${await page.locator("main").first().innerText().catch(() => "(no main)")}`);
+  }
   // The same span on every build, however soon it could post: what the first minutes cost.
   await page.waitForTimeout(Math.max(0, t0 + SETTLE_SEC * 1000 - Date.now()));
   const joined = await page.evaluate(() => window.__gateStats.byHost);
+  const joinedByAuthor = await page.evaluate(() => window.__gateStats.byAuthor);
+  // What it collected, not only how soon: the writer keys it holds for the community by now.
+  const writerKeys = await page
+    .evaluate(
+      (prefix) =>
+        new Promise((resolve) => {
+          const open = indexedDB.open("armada:kv");
+          open.onerror = () => resolve(null);
+          open.onsuccess = () => {
+            try {
+              const keys = open.result.transaction("kv").objectStore("kv").getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+              keys.onsuccess = () => resolve(keys.result.length);
+              keys.onerror = () => resolve(null);
+            } catch {
+              resolve(null);
+            }
+          };
+        }),
+      `c2writer:${w.communityId}:`,
+    )
+    .catch(() => null);
 
   await page.evaluate(() => {
     window.__gateStats.byHost = {};
@@ -414,6 +507,10 @@ async function run(browser, origin, w, label) {
     .map(([pk, bytes]) => [planeOf.get(pk) ?? pk.slice(0, 8), Math.round((bytes * 60) / IDLE_SEC / 1000)])
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6);
+  const settleKBByAuthor = Object.entries(joinedByAuthor)
+    .map(([pk, bytes]) => [planeOf.get(pk) ?? pk.slice(0, 8), Math.round(bytes / 1000)])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12);
   await context.close();
 
   const sum = (by, k) => Object.values(by).reduce((s, h) => s + h[k], 0);
@@ -428,10 +525,14 @@ async function run(browser, origin, w, label) {
     idleKBPerMin: perMin(Math.round(sum(idle, "bytes") / 1e3)),
     idleByHost: idle,
     idleKBPerMinByAuthor: idleByAuthor,
+    settleByHost: joined,
+    settleKBByAuthor,
+    writerKeys,
     errors: errors.slice(0, 5),
   };
+  console.log(`    first ${SETTLE_SEC}s KB by author: ${settleKBByAuthor.map(([k, v]) => `${k} ${v}`).join(", ")}`);
   console.log(`    idle KB/min by author: ${idleByAuthor.map(([k, v]) => `${k} ${v}`).join(", ")}`);
-  console.log(`  ${label}: key pending ${r.keyPendingSec ?? "never"}s, posting unlocked ${r.postUnlockedSec ?? `NEVER (${WINDOW_SEC}s)`}s; first ${SETTLE_SEC}s ${r.settleReqs} REQs ${r.settleMB} MB; idle ${r.idleReqsPerMin} REQs/min ${r.idleKBPerMin} KB/min`);
+  console.log(`  ${label}: key pending ${r.keyPendingSec ?? "never"}s, posting unlocked ${r.postUnlockedSec ?? `NEVER (${WINDOW_SEC}s)`}s; first ${SETTLE_SEC}s ${r.settleReqs} REQs ${r.settleMB} MB, ${writerKeys ?? "?"} writer key(s) held; idle ${r.idleReqsPerMin} REQs/min ${r.idleKBPerMin} KB/min`);
   return r;
 }
 
@@ -481,6 +582,16 @@ try {
     const b = median(results.base.map(score));
     const h = median(results.head.map(score));
     const worse = h > b * ratio && h - b > floor;
+    if (worse) failed = true;
+    verdicts.push({ name, base: b, head: h, worse });
+    console.log(`${name.padEnd(24)}${String(b).padStart(14)}${String(h).padStart(16)}  ${worse ? "WORSE" : "ok"}`);
+  }
+  // Fewer keys collected in the same span is worse at any margin.
+  {
+    const name = `writer keys at ${SETTLE_SEC}s`;
+    const b = median(results.base.map((r) => r.writerKeys ?? 0));
+    const h = median(results.head.map((r) => r.writerKeys ?? 0));
+    const worse = h < b;
     if (worse) failed = true;
     verdicts.push({ name, base: b, head: h, worse });
     console.log(`${name.padEnd(24)}${String(b).padStart(14)}${String(h).padStart(16)}  ${worse ? "WORSE" : "ok"}`);

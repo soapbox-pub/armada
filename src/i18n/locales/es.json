@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Quitar impulso",
   "communityListLocked.decryptFailed": "Se encontró tu lista de comunidades cifradas, pero tu firmante no la descifró. Comprueba que esté conectado y permita descifrar, y vuelve a intentarlo.",
   "communityListLocked.noNip44": "Tu firmante no puede descifrar (NIP-44), así que no se pueden mostrar ni unirse a comunidades cifradas. Inicia sesión con un firmante compatible para usarlas.",
+  "communityListLocked.staleBody": "Tu firmante no descifró tu lista de comunidades, así que estás viendo la copia guardada en este dispositivo. Permite descifrar y vuelve a intentarlo.",
+  "communityListLocked.staleTitle": "Puede que tus comunidades estén desactualizadas",
   "communityListLocked.title": "No se pudieron descifrar tus comunidades",
   "communityListLocked.trying": "Intentando…",
   "communityListingCard.activeAgo": "Activa {time}",

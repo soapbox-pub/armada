@@ -337,8 +337,7 @@ reads prefs and opens sockets long before the app is opened), so it carries
 
 ## What is deliberately NOT here
 
-- **Per-device state**, which never syncs: `railOpenFolders`,
-  `automaticSettingsSync`,
+- **Per-device state**, which never syncs: `automaticSettingsSync`,
   `collapsedChannelCategories`, `memberListVisible`, `lastChannelByServer`
   (syncing it makes two open clients yank each other's channel selection
   around), and `meshEnabled` / `meshIncognito` (they gate a Bluetooth foreground

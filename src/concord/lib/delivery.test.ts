@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { sealChannelMetadata } from "@/concord/lib/channelSeal";
 import { readChannelContent } from "@/concord/lib/control";
-import { accessDeliveryAdmits, accessKeyRefuted, type AccessFold } from "@/concord/lib/delivery";
-import { hex32 } from "@/concord/lib/derive";
+import { accessDeliveryAdmits, accessKeyRefuted, compactDeliveryFor, parseDelivery, type AccessFold } from "@/concord/lib/delivery";
+import { bytesToHex, hex32, historyScope } from "@/concord/lib/derive";
+import { historyLocator, parseHistoryDelivery } from "@/concord/lib/history";
+import { KIND_REKEY, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
+import { myLocator } from "@/concord/lib/rekey";
+import type { OpenedEvent } from "@/concord/lib/stream";
 import { EVERYONE_DEFAULT, Permissions, type Role } from "@/concord/lib/roles";
 
 const OWNER = "aa".repeat(32);
@@ -72,3 +76,50 @@ describe("accessKeyRefuted", () => {
     expect(accessKeyRefuted(undefined, CH, 0n, hex32("6".repeat(64)))).toBe(false);
   });
 });
+
+describe("compactDeliveryFor", () => {
+  const me = "aa".repeat(32);
+  const deliverer = "bb".repeat(32);
+  const other = "cc".repeat(32);
+  const channelIdHex = "dd".repeat(32);
+  const opened = (tags: string[][], blobs: Array<{ locator: string; wrapped: string }>, kind = KIND_REKEY): OpenedEvent =>
+    ({ rumorId: "ee".repeat(32), author: deliverer, kind, content: JSON.stringify(blobs), tags, ms: 1_000, createdAt: 1, sealKind: KIND_SEAL_ENCRYPTED }) as OpenedEvent;
+
+  it("keeps every locator but only my ciphertext, and still parses as the same delivery", () => {
+    const mine = myLocator(deliverer, me, channelIdHex, 3n);
+    const theirs = myLocator(deliverer, other, channelIdHex, 3n);
+    const tags = [["scope", channelIdHex], ["newepoch", "3"], ["delivery", "access"], ["cert", other, "f".repeat(128)]];
+    const full = opened(tags, [{ locator: theirs, wrapped: "THEIRS" }, { locator: mine, wrapped: "MINE" }]);
+    const compact = compactDeliveryFor(full, me);
+    expect(compact.content.length).toBeLessThan(full.content.length);
+    const d = parseDelivery(compact)!;
+    expect(d.blobs.map((b) => b.locator)).toEqual([theirs, mine]);
+    expect(d.blobs.find((b) => b.locator === mine)?.wrapped).toBe("MINE");
+    expect(d.blobs.find((b) => b.locator === theirs)?.wrapped).toBe("");
+    // What the duties judge on: the other member is still seen as served, and their certificate kept.
+    expect(d.blobs.some((b) => b.locator === myLocator(deliverer, other, channelIdHex, 3n))).toBe(true);
+    expect(d.certs).toEqual([[other, "f".repeat(128)]]);
+    expect(compact.tags).toBe(full.tags);
+  });
+
+  it("keeps my blob of a history delivery, whose locator is under the history scope", () => {
+    const scope = bytesToHex(historyScope(hex32(channelIdHex)));
+    const mine = historyLocator(deliverer, me, channelIdHex, 2n);
+    const tags = [["scope", scope], ["newepoch", "2"], ["delivery", "history"]];
+    const compact = compactDeliveryFor(opened(tags, [{ locator: mine, wrapped: "MINE" }, { locator: "11".repeat(32), wrapped: "X" }]), me);
+    expect(parseHistoryDelivery(compact, channelIdHex)?.blobs.find((b) => b.locator === mine)?.wrapped).toBe("MINE");
+  });
+
+  it("returns what isn't a well-formed delivery, or has nothing to drop, as it is", () => {
+    const mine = myLocator(deliverer, me, channelIdHex, 3n);
+    const onlyMine = opened([["scope", channelIdHex], ["newepoch", "3"]], [{ locator: mine, wrapped: "MINE" }]);
+    expect(compactDeliveryFor(onlyMine, me)).toBe(onlyMine);
+    const badScope = opened([["scope", "zz"], ["newepoch", "3"]], [{ locator: "11".repeat(32), wrapped: "X" }]);
+    expect(compactDeliveryFor(badScope, me)).toBe(badScope);
+    const notJson = { ...onlyMine, content: "not json" };
+    expect(compactDeliveryFor(notJson, me)).toBe(notJson);
+    const chat = opened([["scope", channelIdHex], ["newepoch", "3"]], [{ locator: "11".repeat(32), wrapped: "X" }], 9);
+    expect(compactDeliveryFor(chat, me)).toBe(chat);
+  });
+});
+

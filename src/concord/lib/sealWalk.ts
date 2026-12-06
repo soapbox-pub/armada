@@ -10,6 +10,7 @@ import { BoundedMap } from "@/lib/boundedMap";
 import { registerStreamKeys } from "@/concord/lib/streamAuth";
 import type { Channel } from "@/concord/lib/types";
 import type { SealRef } from "@/concord/lib/writers";
+import { holdHotIds, isHotAuthor } from "@/lib/hotAuthors";
 
 interface RelayClient {
   relay(url: string): {
@@ -60,13 +61,26 @@ export function clearSealWalkMemory(): void {
   parked.clear();
 }
 
-/** One query across `relays`, the union by id; undefined when no relay answered. */
-async function queryAll(nostr: RelayClient, relays: readonly string[], filter: NostrFilter, signal: AbortSignal): Promise<NostrEvent[] | undefined> {
-  const reads = await Promise.all(relays.map((url) => nostr.relay(url).query([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }).catch(() => undefined)));
-  if (reads.every((r) => r === undefined)) return undefined;
+/**
+ * One query by `ids` across `relays`, the union by id; undefined when no relay answered.
+ * Done once the answers hold every id asked for: the rest could only repeat them.
+ */
+export async function queryByIds(nostr: RelayClient, relays: readonly string[], filter: NostrFilter & { ids: string[] }, signal: AbortSignal): Promise<NostrEvent[] | undefined> {
+  const complete = new AbortController();
   const byId = new Map<string, NostrEvent>();
-  for (const e of reads.flat()) if (e) byId.set(e.id, e);
-  return [...byId.values()];
+  let answered = false;
+  await Promise.all(relays.map((url) =>
+    nostr.relay(url).query([filter], { signal: AbortSignal.any([signal, complete.signal, AbortSignal.timeout(8000)]) }).then((events) => {
+      answered = true;
+      for (const e of events) byId.set(e.id, e);
+      if (filter.ids.every((id) => byId.has(id))) complete.abort();
+    }, () => undefined)));
+  return answered ? [...byId.values()] : undefined;
+}
+
+/** An open Channel's fetches by id go ahead of each relay's queue, as its reads do (`hotAuthors.ts`). */
+function holdIfOpen(channel: Channel, ids: readonly string[]): () => void {
+  return channel.streams.some((s) => isHotAuthor(s.group.pk)) ? holdHotIds(ids) : () => undefined;
 }
 
 /**
@@ -80,7 +94,8 @@ async function loadPage(nostr: RelayClient, relays: readonly string[], channel: 
   const planes = channel.streams.filter((s) => !s.writer && s.epoch === BigInt(link.read));
   // A gating relay serves a plane only to a connection authenticated as its key.
   registerStreamKeys(planes.map((s) => s.group), [...relays]);
-  const fetched = await queryAll(nostr, relays, { ids: [link.id] }, signal);
+  const release = holdIfOpen(channel, [link.id]);
+  const fetched = await queryByIds(nostr, relays, { ids: [link.id] }, signal).finally(release);
   if (!fetched) throw new Error("no relay answered a seal page read");
   for (const plane of planes) {
     for (const wrap of fetched) {
@@ -161,7 +176,9 @@ export class SealWalk {
     const fetch = known ? ids.filter((id) => !known(id)) : ids;
     const wraps: NostrEvent[] = [];
     for (let i = 0; i < fetch.length; i += IDS_PER_FETCH) {
-      const got = await queryAll(nostr, relays, { ids: fetch.slice(i, i + IDS_PER_FETCH) }, signal);
+      const ids = fetch.slice(i, i + IDS_PER_FETCH);
+      const release = holdIfOpen(channel, ids);
+      const got = await queryByIds(nostr, relays, { ids }, signal).finally(release);
       if (!got) throw new Error("no relay answered a sealed history read");
       wraps.push(...got);
     }

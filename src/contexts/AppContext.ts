@@ -62,8 +62,6 @@ export interface AppConfig {
    * `${APP_ID}/rail` document. The legacy `railOrder` is read once to seed it.
    */
   railLayout: RailLayoutNode[];
-  /** Expanded rail folder ids. Per-device, not synced. */
-  railOpenFolders: string[];
   /**
    * Collapsed channel categories, `communityIdHex` → casefolded category keys
    * (`channelCategory.ts`). Per-device. Keyed by name (categories have no ids), so
@@ -454,7 +452,6 @@ export const CANONICAL_LIST_CONFIG_KEYS = [
 /** Deliberately device-specific config, never applied from another client. */
 export const PER_DEVICE_CONFIG_KEYS = [
   "automaticSettingsSync",
-  "railOpenFolders",
   "collapsedChannelCategories",
   "memberListVisible",
   "channelListWidth",
@@ -470,7 +467,6 @@ export const PER_DEVICE_CONFIG_KEYS = [
 export const defaultConfig: AppConfig = {
   theme: "dark",
   railLayout: [],
-  railOpenFolders: [],
   collapsedChannelCategories: {},
   appRelays: [...APP_RELAYS],
   broadcastRelays: [...BROADCAST_RELAYS],

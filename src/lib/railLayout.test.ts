@@ -13,11 +13,13 @@ import {
   mergeLayout,
   normalizeLayout,
   planDrop,
+  planGridDrop,
   railDmPubkeys,
   railKeyDmPubkey,
   railKeyToRoute,
   removeKey,
   renameFolder,
+  type RailGridTile,
   type RailLayoutNode,
   type RailSlot,
 } from "./railLayout";
@@ -378,5 +380,48 @@ describe("removeKey", () => {
     const left = removeKey([folder("f", ["a", "b", "c"])], "b");
     expect(flattenLayout(left)).toEqual(["a", "c"]);
     expect(flattenLayout(mergeLayout(left, ["a", "c", "b"]))).toEqual(["a", "c", "b"]);
+  });
+});
+
+describe("planGridDrop", () => {
+  // Three to a row: a b c / d e, 48px tiles 12px apart.
+  const tiles: RailGridTile[] = ["a", "b", "c", "d", "e"].map((key, i) => ({
+    key,
+    left: 100 + (i % 3) * 60,
+    top: 200 + Math.floor(i / 3) * 60,
+    width: 48,
+    height: 48,
+  }));
+  const keysAfter = (source: string, x: number, y: number) => {
+    const { target } = planGridDrop(x, y, tiles, "f", source);
+    return flattenLayout(applyDrop([folder("f", ["a", "b", "c", "d", "e"])], { kind: "item", key: source }, target));
+  };
+
+  it("lands before the first member right of the pointer in its row", () => {
+    const plan = planGridDrop(170, 220, tiles, "f", "e");
+    expect(plan.target).toEqual({ type: "into-folder", folderId: "f", beforeKey: "b" });
+    expect(plan.gridMarker).toEqual({ x: 154, top: 200, height: 48 });
+    expect(keysAfter("e", 170, 220)).toEqual(["a", "e", "b", "c", "d"]);
+  });
+
+  it("past a row's last member: before the next row's first, marked after the row", () => {
+    const plan = planGridDrop(250, 220, tiles, "f", "a");
+    expect(plan.target).toEqual({ type: "into-folder", folderId: "f", beforeKey: "d" });
+    expect(plan.gridMarker).toEqual({ x: 274, top: 200, height: 48 });
+    expect(keysAfter("a", 250, 220)).toEqual(["b", "c", "a", "d", "e"]);
+  });
+
+  it("past the last member, or below the grid: the end", () => {
+    expect(planGridDrop(200, 280, tiles, "f", "a").target).toEqual({ type: "into-folder", folderId: "f" });
+    expect(keysAfter("a", 200, 900)).toEqual(["b", "c", "d", "e", "a"]);
+  });
+
+  it("above the grid reads as its first row", () => {
+    expect(keysAfter("e", 90, 0)).toEqual(["e", "a", "b", "c", "d"]);
+  });
+
+  it("on or beside the dragged member's own place, changes nothing", () => {
+    for (const x of [165, 180, 195]) expect(keysAfter("b", x, 220)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(keysAfter("c", 250, 220)).toEqual(["a", "b", "c", "d", "e"]);
   });
 });

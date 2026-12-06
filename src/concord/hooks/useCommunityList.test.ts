@@ -1075,6 +1075,40 @@ describe("syncCommunityList — reconcile", () => {
   });
 });
 
+describe("syncCommunityList — a signer that says no to one fragment", () => {
+  it("keeps the ones it opened, and the refused one for a retry from a click", async () => {
+    const { syncCommunityList } = await import("./useCommunityList");
+    const [opened] = fragment({ entries: [entry("aa", "Opened")], tombstones: [] });
+    const [refused] = fragment({ entries: [entry("bb", "Refused")], tombstones: [] });
+    const first = fragEvent({ ...opened!, frags: 2 }, 0);
+    const second = fragEvent({ ...refused!, frags: 2 }, 1);
+    // Din's and Tenna's "no".
+    const saysNoToSecond = {
+      ...user,
+      signer: {
+        ...user.signer,
+        nip44: {
+          ...nip44,
+          decrypt: async (pk: string, ciphertext: string) => {
+            if (ciphertext === second.content) throw new DOMException("User rejected the request", "NotAllowedError");
+            return nip44.decrypt(pk, ciphertext);
+          },
+        },
+      },
+    } as unknown as NUser;
+    const { nostr } = fakeNostr([first, second]);
+
+    const data = await syncCommunityList(nostr, saysNoToSecond, new QueryClient(), undefined, ["wss://self.example.com"]);
+
+    expect(data.decryptFailed).toBe(false);
+    expect(isLive(data.list, "aa".repeat(32))).toBe(true);
+    expect(data.refused).toBe(true);
+    expect(data.unopened?.map((event) => event.id)).toEqual([second.id]);
+    // Not authoritative: subscriptions mustn't be pruned against it.
+    expect(data.repairPending).toBe(true);
+  });
+});
+
 describe("holdLocally (a key is held the moment it is decided, as Vector's local store holds it)", () => {
   const CH = "cc".repeat(32);
   const primed = (list: CommunityList, extra: Record<string, unknown> = {}) => {

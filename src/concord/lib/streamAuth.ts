@@ -450,7 +450,8 @@ export function noteAuthResult(url: string, eventId: string, ok: boolean, messag
 /**
  * Whether a REQ by `pubkeys` would pass `url`'s NIP-42 gate now: the socket was
  * never challenged (NRelay1's auth-retry covers a lazy challenge), or every AUTH
- * is acked.
+ * is answered: acked, or refused (final on this challenge, so waiting on it only
+ * stalls the read).
  *
  * SELF-HEAL: past {@link AUTH_STALE_MS} with keys unacked, report settled (so
  * sync doesn't wedge) and fire one re-auth wave, re-arming the window. Waves
@@ -467,7 +468,7 @@ export function streamAuthsSettled(url: string, pubkeys: Iterable<string>): bool
     // Address-only keys can never be authenticated here, so don't wait on them.
     const entry = registry.get(pk);
     if (entry !== undefined && entry.sk === undefined) continue;
-    if (!state.acked.has(pk)) {
+    if (!state.acked.has(pk) && !state.rejected.has(pk)) {
       allAcked = false;
       break;
     }

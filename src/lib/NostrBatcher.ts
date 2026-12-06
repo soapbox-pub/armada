@@ -35,7 +35,7 @@ const SHARED_QUERY_DEADLINE_MS = 30_000;
  * The ceiling instead, for a strict query that times out on silence (`idleMs`): it
  * only has to catch a relay trickling forever, not a slow link.
  */
-const SHARED_QUERY_CEILING_MS = 10 * 60_000;
+const SHARED_QUERY_CEILING_MS = 20 * 60_000;
 
 /** A caller waiting on a batched query, with its own resolve/reject and optional signal. */
 interface PendingRequest<V> {
@@ -675,6 +675,8 @@ export class NostrBatcher {
 
   /** In-flight `relay()`/`group()` queries by scope+filters, shared by identical concurrent reads. */
   private inflightQueries = new Map<string, Promise<NostrEvent[]>>();
+  /** Who hears each event of a strict in-flight query as it arrives, by the query's key. */
+  private inflightListeners = new Map<string, Set<(event: NostrEvent) => void>>();
 
   /** Live shared `.req()` subscriptions by scope+filters (see {@link SharedSubscription}). */
   private sharedSubs = new Map<string, SharedSubscription>();
@@ -893,7 +895,7 @@ export class NostrBatcher {
             coalescedQuery(target, via, scopeRelays, sourceUrl, filters, opts);
         }
         if (prop === 'queryStrict') {
-          return (filters: NostrFilter[], opts?: { signal?: AbortSignal; idleMs?: number }) =>
+          return (filters: NostrFilter[], opts?: { signal?: AbortSignal; idleMs?: number; firstMs?: number; onEvent?: (event: NostrEvent) => void }) =>
             coalescedQuery(target, via, scopeRelays, sourceUrl, filters, opts, true);
         }
         if (prop === 'req') {
@@ -917,19 +919,34 @@ export class NostrBatcher {
     scopeRelays: string[],
     sourceUrl: string | undefined,
     filters: NostrFilter[],
-    opts?: { signal?: AbortSignal; idleMs?: number },
+    opts?: { signal?: AbortSignal; idleMs?: number; firstMs?: number; onEvent?: (event: NostrEvent) => void },
     strict = false,
   ): Promise<NostrEvent[]> {
     const idleMs = strict ? opts?.idleMs : undefined;
-    const key = `${via}::${strict ? `strict${idleMs ?? ''}::` : ''}${coalesceKey(scopeRelays, filters)}`;
+    const firstMs = idleMs !== undefined ? opts?.firstMs : undefined;
+    const key = `${via}::${strict ? `strict${idleMs ?? ''}${firstMs !== undefined ? `/${firstMs}` : ''}::` : ''}${coalesceKey(scopeRelays, filters)}`;
     let shared = this.inflightQueries.get(key);
     if (!shared) {
       logNostrReq(scopeRelays, filters, via);
       // No caller signal, so one abort can't cancel it for others; the deadline is
       // its only signal (see SHARED_QUERY_DEADLINE_MS).
       const deadline = AbortSignal.timeout(idleMs !== undefined ? SHARED_QUERY_CEILING_MS : SHARED_QUERY_DEADLINE_MS);
+      const connected = (target as { connected?: () => boolean }).connected;
+      const listeners = new Set<(event: NostrEvent) => void>();
+      if (strict) this.inflightListeners.set(key, listeners);
       shared = (strict
-        ? queryRelayStrict({ req: target.req.bind(target) }, filters, { signal: deadline, idleMs })
+        ? queryRelayStrict(
+          { req: target.req.bind(target), ...(typeof connected === 'function' ? { connected: connected.bind(target) } : {}) },
+          filters,
+          {
+            signal: deadline,
+            idleMs,
+            firstMs,
+            onEvent: (event) => {
+              for (const listener of listeners) listener(event);
+            },
+          },
+        )
         : target.query(filters, { signal: deadline }))
         .then((events) => {
           this.cacheEvents(events, sourceUrl);
@@ -937,8 +954,16 @@ export class NostrBatcher {
         })
         .finally(() => {
           this.inflightQueries.delete(key);
+          this.inflightListeners.delete(key);
         });
       this.inflightQueries.set(key, shared);
+    }
+    const onEvent = opts?.onEvent;
+    const listeners = onEvent && this.inflightListeners.get(key);
+    if (onEvent && listeners) {
+      listeners.add(onEvent);
+      const drop = () => void listeners.delete(onEvent);
+      shared.then(drop, drop);
     }
 
     const signal = opts?.signal;

@@ -37,7 +37,7 @@ function railDms() {
 
 describe("useRailDms", () => {
   beforeEach(() => {
-    config = { ...defaultConfig, railLayout: [], railOpenFolders: [] };
+    config = { ...defaultConfig, railLayout: [] };
   });
 
   // The top, not the end: the stored arrangement holds only what the user has

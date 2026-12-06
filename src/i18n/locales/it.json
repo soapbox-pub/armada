@@ -1034,6 +1034,8 @@
   "communityDiscoverDialog.unboost": "Rimuovi boost",
   "communityListLocked.decryptFailed": "Il tuo elenco di community crittografate è stato trovato, ma il tuo firmatario non l’ha decrittografato. Controlla che sia connesso e consenta la decrittografia, poi riprova.",
   "communityListLocked.noNip44": "Il tuo firmatario non può decrittografare (NIP-44), quindi le community crittografate non possono essere mostrate né raggiunte. Accedi con un firmatario che lo supporti per usarle.",
+  "communityListLocked.staleBody": "Il tuo firmatario non ha decrittografato il tuo elenco di community, quindi stai vedendo la copia salvata su questo dispositivo. Consenti la decrittografia, poi riprova.",
+  "communityListLocked.staleTitle": "Le tue community potrebbero non essere aggiornate",
   "communityListLocked.title": "Impossibile decrittografare le tue community",
   "communityListLocked.trying": "Tentativo in corso…",
   "communityListingCard.activeAgo": "Attiva {time}",

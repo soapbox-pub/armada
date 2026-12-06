@@ -40,6 +40,14 @@ function isNotFound(error: unknown): boolean {
 }
 
 /**
+ * Din's and Tenna's providers reject with `NotAllowedError` when the user (or
+ * what they remembered) said no, or when the provider won't ask right now.
+ */
+export function isNip07Refusal(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "NotAllowedError";
+}
+
+/**
  * Resolve `nostr` to a provider acting as `pubkey`. `getSigner` is preferred;
  * where the site doesn't hold the account (or there is no `getSigner`), the
  * provider itself is used only if its own account is `pubkey`, never as

@@ -95,6 +95,57 @@ describe("queryRelayStrict", () => {
     expect(await queryRelayStrict(relay, [{ kinds: [1] }], { idleMs: 50 })).toHaveLength(5);
   });
 
+  /** {@link relayPaced}, its first message only after `firstDelayMs` (its turn in a queue). */
+  function relayQueued(msgs: Msg[], firstDelayMs: number, gapMs: number, stallAt = Infinity): ReqRelay {
+    return {
+      async *req(_filters: NostrFilter[], opts?: { signal?: AbortSignal }) {
+        for (const [i, msg] of msgs.entries()) {
+          await new Promise<void>((resolve, reject) => {
+            const t = setTimeout(resolve, i >= stallAt ? 1e9 : i === 0 ? firstDelayMs : gapMs);
+            opts?.signal?.addEventListener("abort", () => (clearTimeout(t), reject(opts.signal!.reason)), { once: true });
+          });
+          yield msg;
+        }
+      },
+    };
+  }
+
+  it("with firstMs, waits longer for the first message than for the gaps after it", async () => {
+    const msgs: Msg[] = [["EVENT", "s", event(1)], ["EVENT", "s", event(2)], ["EOSE", "s"]];
+    expect(await queryRelayStrict(relayQueued(msgs, 120, 10), [{ kinds: [1] }], { idleMs: 50, firstMs: 300 })).toHaveLength(2);
+    await expect(queryRelayStrict(relayQueued(msgs, 120, 10), [{ kinds: [1] }], { idleMs: 50 })).rejects.toMatchObject({ name: "TimeoutError" });
+    // Once it has answered, a silence past idleMs is still a stall.
+    await expect(queryRelayStrict(relayQueued(msgs, 20, 10, 1), [{ kinds: [1] }], { idleMs: 50, firstMs: 300 })).rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
+  it("waits out silence while the connection is open, before its first message and after it", async () => {
+    const msgs: Msg[] = [["EVENT", "s", event(1)], ["EVENT", "s", event(2)], ["EOSE", "s"]];
+    const open = () => true;
+    expect(await queryRelayStrict({ ...relayQueued(msgs, 200, 10), connected: open }, [{ kinds: [1] }], { idleMs: 50 })).toHaveLength(2);
+    // A gap of 150 ms mid-answer, three idle periods.
+    const gap: ReqRelay = {
+      async *req(_filters: NostrFilter[], opts?: { signal?: AbortSignal }) {
+        for (const [i, msg] of msgs.entries()) {
+          await new Promise<void>((resolve, reject) => {
+            const t = setTimeout(resolve, i === 1 ? 150 : 5);
+            opts?.signal?.addEventListener("abort", () => (clearTimeout(t), reject(opts.signal!.reason)), { once: true });
+          });
+          yield msg;
+        }
+      },
+      connected: open,
+    };
+    expect(await queryRelayStrict(gap, [{ kinds: [1] }], { idleMs: 50 })).toHaveLength(2);
+  });
+
+  it("gives up on silence once the connection is down, and is still bounded by its signal while it is open", async () => {
+    const msgs: Msg[] = [["EVENT", "s", event(1)], ["EOSE", "s"]];
+    await expect(queryRelayStrict({ ...relayQueued(msgs, 1e6, 10), connected: () => false }, [{ kinds: [1] }], { idleMs: 50 }))
+      .rejects.toMatchObject({ name: "TimeoutError" });
+    await expect(queryRelayStrict({ ...relayQueued(msgs, 1e6, 10), connected: () => true }, [{ kinds: [1] }], { idleMs: 50, signal: AbortSignal.timeout(200) }))
+      .rejects.toMatchObject({ name: "TimeoutError" });
+  });
+
   it("with idleMs, gives up on a relay gone silent", async () => {
     const relay = relayPaced([["EVENT", "s", event(1)], ["EVENT", "s", event(2)], ["EOSE", "s"]], 5, 1);
     await expect(queryRelayStrict(relay, [{ kinds: [1] }], { idleMs: 50 })).rejects.toMatchObject({ name: "TimeoutError" });
