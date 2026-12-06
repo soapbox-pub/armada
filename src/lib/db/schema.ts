@@ -39,7 +39,8 @@ export interface SchemaMigration {
   perAccount?: boolean;
   /**
    * Whether there is anything to convert (default yes); tells a fresh install
-   * (unstamped) from a pre-version-key one, keeping fresh installs quiet.
+   * (unstamped) from a pre-version-key one, keeping fresh installs quiet. May
+   * match keys this build writes too, so it is asked only at boot (`checkUpgradesAtBoot`).
    */
   needed?(): Promise<boolean>;
   run(self: string | undefined): Promise<void>;

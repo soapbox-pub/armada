@@ -5,14 +5,15 @@ import { ArmadaCrest, ArmadaCrestKeyframes } from "@/components/brand/ArmadaCres
 import { BrandMark } from "@/components/brand/BrandMark";
 import { TerminalProgress } from "@/components/brand/TerminalProgress";
 import { t } from "@/i18n";
-import { markUpToDate, pendingUpgrades, runMigrations } from "@/lib/db/migrations";
+import { checkUpgradesAtBoot, runMigrations } from "@/lib/db/migrations";
 
 import type { SyncLogLine } from "@/hooks/useInitialSync";
 
 /**
  * Full-screen storage-upgrade overlay while schema migrations (`db/schema.ts`)
  * run for every logged-in account. Renders nothing when on-disk data already
- * matches this build.
+ * matches this build. What is owed was judged at boot ({@link checkUpgradesAtBoot}),
+ * before this login's services wrote anything.
  */
 export function DBMigrationGate() {
   const { logins } = useNostrLogin();
@@ -31,17 +32,9 @@ export function DBMigrationGate() {
 
     let cancelled = false;
     void (async () => {
-      const pending = await pendingUpgrades().catch(() => null);
-      if (cancelled || !pending) return;
-
-      // Data written by a newer build: can't convert it, and stamping would move the
-      // version marker backwards.
-      if (pending.future) return;
-
-      if (pending.schema.length === 0) {
-        await markUpToDate().catch(() => undefined);
-        return;
-      }
+      const pending = await checkUpgradesAtBoot();
+      // A newer build's data can't be converted, and a store owing nothing is already stamped.
+      if (cancelled || !pending || pending.future || pending.schema.length === 0) return;
 
       setActive(true);
       setLog([{ id: "open", text: t({ id: "dbMigrationGate.upgrading", defaultMessage: "upgrading local storage" }), tone: "info" }]);
@@ -52,7 +45,7 @@ export function DBMigrationGate() {
           ...prev.map((l) => (l.status === undefined ? { ...l, status: "OK", tone: "ok" as const } : l)),
           { id: `${label}:${done}`, text: label.toLowerCase(), status: `${done}/${total}` },
         ]);
-      });
+      }, pending.schema);
 
       if (cancelled) return;
       setLog((prev) => [

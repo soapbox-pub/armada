@@ -1,4 +1,4 @@
-/** Runs ArmadaDB schema migrations (see `schema.ts`); triggered by {@link DBMigrationGate}. */
+/** Runs ArmadaDB schema migrations (see `schema.ts`): judged at boot, run by {@link DBMigrationGate}. */
 import {
   ARMADA_DB_VERSION,
   isFutureVersion,
@@ -36,6 +36,23 @@ export async function markUpToDate(): Promise<void> {
   await stampCurrentVersion();
 }
 
+let atBoot: Promise<PendingUpgrades | null> | undefined;
+
+/**
+ * {@link pendingUpgrades} once per page, stamping a store that owes nothing. Started
+ * by `main.tsx` before anything can write: the probes (`needed()`) also match keys
+ * this build writes, so an emptied store would otherwise owe its own first sweep.
+ * `null` when the store can't be read.
+ */
+export function checkUpgradesAtBoot(): Promise<PendingUpgrades | null> {
+  atBoot ??= (async () => {
+    const pending = await pendingUpgrades().catch(() => null);
+    if (pending && !pending.future && pending.schema.length === 0) await markUpToDate().catch(() => undefined);
+    return pending;
+  })();
+  return atBoot;
+}
+
 export interface MigrationProgress {
   label: string;
   done: number;
@@ -44,17 +61,21 @@ export interface MigrationProgress {
 
 /**
  * Bring the origin up to {@link ARMADA_DB_VERSION}: apply schema conversions
- * for every account, then stamp the version.
+ * for every account, then stamp the version. `owed` is what
+ * {@link checkUpgradesAtBoot} found, since probing again would also match what
+ * this page has written since; absent, the store is probed now.
  */
 export async function runMigrations(
   accounts: string[],
   onProgress?: (progress: MigrationProgress) => void,
+  owed?: SchemaMigration[],
 ): Promise<void> {
   const version = await readSchemaVersion();
   // Written by a newer build: leave the data exactly as found.
   if (isFutureVersion(version)) return;
 
-  const schemaJobs = (await pendingSchemaMigrations(version)).map((m) => ({
+  const steps = owed?.filter((m) => m.to > (version ?? 0)) ?? (await pendingSchemaMigrations(version));
+  const schemaJobs = steps.map((m) => ({
     migration: m,
     selves: m.perAccount ? accounts : [undefined as string | undefined],
   }));

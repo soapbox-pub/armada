@@ -22,6 +22,7 @@ import { PUBLIC_WEB_ORIGIN } from "@/lib/shareOrigin";
 import { signalWebReady } from "@/lib/webReady";
 import { perfMark, startLoopLagSampler } from "@/lib/perf";
 import { getArmadaDB } from "@/lib/db/armadaDB";
+import { checkUpgradesAtBoot } from "@/lib/db/migrations";
 import { getPreferredLocale } from "@/i18n/language";
 import { loadCatalog } from "@/i18n/locales";
 import { persistVerifiedIds } from "@/lib/verifyCache";
@@ -67,6 +68,9 @@ if (Capacitor.getPlatform() !== "android" && navigator.storage?.persist) {
 }
 
 persistVerifiedIds(() => getArmadaDB().kv);
+
+// Before any signed-in service writes, so the probes see only what an older build left.
+void checkUpgradesAtBoot();
 
 // Overlap the language chunk with module evaluation; I18nProvider waits for it.
 void loadCatalog(getPreferredLocale()).catch(() => {});
