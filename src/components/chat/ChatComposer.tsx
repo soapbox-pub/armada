@@ -259,14 +259,21 @@ function createDraftText(initial: string): DraftText {
   };
 }
 
-/** A snapshot of `text.get()` through `derive`, recomputed only when the text changes. */
+/**
+ * A snapshot of `text.get()` through `derive`, recomputed when the text or `derive`
+ * changes: an inline `derive` that reads props stays current. Pass a stable one when
+ * it is costly.
+ */
 function useDraftDerived<T>(text: DraftText, derive: (value: string) => T): T {
-  const memo = useRef<{ value: string; result: T } | null>(null);
+  const memo = useRef<{ value: string; derive: (value: string) => T; result: T } | null>(null);
   const deriveRef = useRef(derive);
   deriveRef.current = derive;
   const snapshot = () => {
     const value = text.get();
-    if (memo.current?.value !== value) memo.current = { value, result: deriveRef.current(value) };
+    const current = deriveRef.current;
+    if (memo.current?.value !== value || memo.current.derive !== current) {
+      memo.current = { value, derive: current, result: current(value) };
+    }
     return memo.current.result;
   };
   return useSyncExternalStore(text.subscribe, snapshot, snapshot);
