@@ -922,7 +922,12 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   }, [customEmojis]);
   /** The field's edit handle, set while it is mounted. */
   const richHandleRef = useRef<RichTextHandle | null>(null);
-  const insertEmoji = useStableCallback((text: string) => richHandleRef.current?.insertAtSelection(text));
+  // A voice recording or a bot command form unmounts the field; the mention bus
+  // and the emoji picker still insert, at the draft's end as the field would.
+  const insertEmoji = useStableCallback((text: string) => {
+    if (richHandleRef.current) richHandleRef.current.insertAtSelection(text);
+    else setContent((prev) => prev + text);
+  });
   const insertAtCursor = useStableCallback(
     ({ start, end, replacement }: { start: number; end: number; replacement: string }) =>
       richHandleRef.current?.replaceRange(start, end, replacement),
