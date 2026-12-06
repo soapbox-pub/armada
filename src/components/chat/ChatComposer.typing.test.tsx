@@ -92,5 +92,7 @@ describe("typing in the composer", () => {
     const box = composer();
     type(box, "no mention here");
     expect(searches.count).toBe(0);
+    type(box, "no mention here @a");
+    expect(searches.count).toBeGreaterThan(0);
   });
 });
