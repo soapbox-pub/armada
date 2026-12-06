@@ -30,8 +30,9 @@
  * Each run is a fresh install: log in as a member, accept the invite, open #general.
  * Measured: when the composer first says the posting key is on its way and when it
  * unlocks (accuracy); what the relays served in the first --settle seconds (300) after
- * the invite opened, the same span on every build; then REQs and bytes per idle minute
- * after it (cost).
+ * the invite opened, the same span on every build, and the writer keys held by then;
+ * then REQs and bytes per idle minute after it, and the page's JS heap after a forced
+ * GC at its end (cost).
  * Builds alternate run by run; a metric worse at the median than the base by more than
  * its tolerance fails the gate (exit 1). Reports go to perf-reports/release-gate*.json.
  *
@@ -419,6 +420,16 @@ async function buildWorld(browser, origin) {
 async function run(browser, origin, w, label) {
   // The world is built at full speed; the shared link is the run's.
   const { context, page } = await newPage(browser, origin, { world: w.world }, { mute: flag("mute"), linkKBps: LINK_KBPS, connectMs: CONNECT_MS });
+  // The page's memory floor: its JS heap after a forced GC, with its DOM nodes and listeners.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const floor = async () => {
+    await cdp.send("HeapProfiler.enable");
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("HeapProfiler.collectGarbage");
+    const m = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
+    return { heapMB: Math.round((m.JSHeapUsedSize / 1048576) * 10) / 10, domNodes: m.Nodes, listeners: m.JSEventListeners };
+  };
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
   // `--trace`: the app's sync trace, to name what each idle REQ came from.
@@ -468,6 +479,7 @@ async function run(browser, origin, w, label) {
   await page.waitForTimeout(Math.max(0, t0 + SETTLE_SEC * 1000 - Date.now()));
   const joined = await page.evaluate(() => window.__gateStats.byHost);
   const joinedByAuthor = await page.evaluate(() => window.__gateStats.byAuthor);
+  const settleFloor = await floor().catch(() => null);
   // What it collected, not only how soon: the writer keys it holds for the community by now.
   const writerKeys = await page
     .evaluate(
@@ -496,6 +508,7 @@ async function run(browser, origin, w, label) {
   });
   await page.waitForTimeout(IDLE_SEC * 1000);
   const idle = await page.evaluate(() => window.__gateStats.byHost);
+  const idleFloor = await floor().catch(() => null);
   const byAuthor = await page.evaluate(() => window.__gateStats.byAuthor);
   // Every REQ sent while idle, to name what keeps reading.
   const idleReqs = await page.evaluate(() => window.__gateStats.reqs);
@@ -528,9 +541,13 @@ async function run(browser, origin, w, label) {
     settleByHost: joined,
     settleKBByAuthor,
     writerKeys,
+    settleFloor,
+    idleFloor,
     errors: errors.slice(0, 5),
   };
   console.log(`    first ${SETTLE_SEC}s KB by author: ${settleKBByAuthor.map(([k, v]) => `${k} ${v}`).join(", ")}`);
+  const fl = (f) => (f ? `${f.heapMB} MB heap, ${f.domNodes} DOM nodes, ${f.listeners} listeners` : "?");
+  console.log(`    floor after GC: at ${SETTLE_SEC}s ${fl(settleFloor)}; after idle ${fl(idleFloor)}`);
   console.log(`    idle KB/min by author: ${idleByAuthor.map(([k, v]) => `${k} ${v}`).join(", ")}`);
   console.log(`  ${label}: key pending ${r.keyPendingSec ?? "never"}s, posting unlocked ${r.postUnlockedSec ?? `NEVER (${WINDOW_SEC}s)`}s; first ${SETTLE_SEC}s ${r.settleReqs} REQs ${r.settleMB} MB, ${writerKeys ?? "?"} writer key(s) held; idle ${r.idleReqsPerMin} REQs/min ${r.idleKBPerMin} KB/min`);
   return r;
@@ -550,6 +567,7 @@ const CHECKS = [
   ["idle REQs/min", (r) => r.idleReqsPerMin, 1.25, 10],
   ["idle KB/min", (r) => r.idleKBPerMin, 1.25, 200],
   [`MB in the first ${SETTLE_SEC}s`, (r) => r.settleMB, 1.25, 2],
+  ["heap MB after GC, idle", (r) => r.idleFloor?.heapMB ?? 0, 1.25, 10],
 ];
 
 // The world is always built by the working tree's seed page; the builds measured are any two refs.
