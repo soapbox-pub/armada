@@ -119,15 +119,16 @@ const lastForegroundSyncAt = new Map<string, number>();
 const INBOX_PAGE = 500;
 /**
  * An inbox read gives up on a relay this long after it last sent anything while its
- * connection is down (`queryRelayStrict`), and the scan as a whole after
+ * connection is down (`queryRelayStrict`), and as a whole after
  * {@link INBOX_SCAN_CAP_MS}. A fixed total failed every full read on a slow link (two
  * days of wraps is ~400 KB a relay, 20-30 s on LTE), so the watermark never moved and
- * each launch downloaded the same window again.
+ * each launch downloaded the same window again; and a page of 200+ may wait in its
+ * connection's queue behind other bulk reads before it is sent (`reqScheduler.ts`).
  */
-const INBOX_IDLE_MS = 8_000;
+export const INBOX_IDLE_MS = 8_000;
 /** The least a relay's first message is waited for, connected or not (a large `#p` scan is slow to start). */
 const INBOX_FIRST_MS = 30_000;
-const INBOX_SCAN_CAP_MS = 180_000;
+export const INBOX_SCAN_CAP_MS = 180_000;
 const DECRYPT_WAVE = 4;
 const THREAD_WINDOW = 300;
 const SWEEP_MIN_INTERVAL_MS = 60_000;
@@ -494,7 +495,7 @@ export async function queryWrapsPerRelay(
   const settled = await Promise.allSettled(
     relays.map(async (url): Promise<Dm17RelayPage> => ({
       url,
-      events: await queryRelay(nostr, url, [typeof filter === "function" ? filter(url) : filter], signal, idleMs),
+      events: await queryDmRelay(nostr, url, [typeof filter === "function" ? filter(url) : filter], signal, idleMs),
     })),
   );
   const pages: Dm17RelayPage[] = [];
@@ -524,7 +525,7 @@ const CAPPED_PAGE_FLOOR = 100;
 const FORWARD_MAX_PAGES = 10;
 
 /** One relay's answer: by idleness through `queryStrict` where the handle has it, else whole by `signal`. */
-function queryRelay(nostr: Pick<NostrPool, "relay">, url: string, filters: NostrFilter[], signal: AbortSignal, idleMs?: number): Promise<NostrEvent[]> {
+export function queryDmRelay(nostr: Pick<NostrPool, "relay">, url: string, filters: NostrFilter[], signal: AbortSignal, idleMs?: number): Promise<NostrEvent[]> {
   const handle = nostr.relay(url) as ReturnType<NostrPool["relay"]> & {
     queryStrict?: (filters: NostrFilter[], opts: { signal: AbortSignal; idleMs?: number; firstMs?: number }) => Promise<NostrEvent[]>;
   };
@@ -557,7 +558,7 @@ export async function pageForwardRest(
     if (filter.since !== undefined && until < filter.since) break;
     try {
       page = idleMs !== undefined
-        ? await queryRelay(nostr, relay, [{ ...filter, until }], AbortSignal.timeout(INBOX_SCAN_CAP_MS), idleMs)
+        ? await queryDmRelay(nostr, relay, [{ ...filter, until }], AbortSignal.timeout(INBOX_SCAN_CAP_MS), idleMs)
         : await nostr.relay(relay).query([{ ...filter, until }], { signal: AbortSignal.timeout(8000) });
     } catch {
       return { events, complete: false };
@@ -734,17 +735,23 @@ async function runInboxSync(
  * so there's no per-peer filter). `exhausted` is inferred from a short page and may be a
  * relay capping `limit`, so callers must be able to un-latch it.
  */
-async function pageOlderDmWraps(
+export async function pageOlderDmWraps(
   ctx: SyncCtx,
   until: number,
   interactive: boolean,
 ): Promise<{ oldest?: number; exhausted: boolean; scanned: number }> {
+  // Waited out by idleness, as a page of INBOX_PAGE may queue behind bulk reads. A relay
+  // that won't connect would then hold it INBOX_FIRST_MS: one in its cooldown counts as
+  // failed instead, its range still retryable.
+  const down = ctx.relays.filter((relay) => isRelayUnreachable(relay));
   const result = await queryWrapsPerRelay(
     ctx.nostr,
-    ctx.relays,
+    ctx.relays.filter((relay) => !down.includes(relay)),
     { kinds: [KIND_DM_WRAP], "#p": [ctx.self], until, limit: INBOX_PAGE },
-    AbortSignal.timeout(8000),
+    AbortSignal.timeout(INBOX_SCAN_CAP_MS),
+    INBOX_IDLE_MS,
   );
+  result.failed.push(...down);
   // No successful relay: throw so callers keep `hasMore` open and retry the range.
   if (result.pages.length === 0) throw new Error("DM backfill failed on every relay");
   const wraps = mergeRelayPages(result.pages);
@@ -823,7 +830,8 @@ export async function walkDm17History(ctx: SyncCtx, signal: AbortSignal): Promis
       if (until !== undefined) filter.until = until;
       let page: NostrEvent[];
       try {
-        page = await ctx.nostr.relay(relay).query([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+        // By idleness: a page of INBOX_PAGE may wait in its connection's queue behind bulk reads.
+        page = await queryDmRelay(ctx.nostr, relay, [filter], AbortSignal.any([signal, AbortSignal.timeout(INBOX_SCAN_CAP_MS)]), INBOX_IDLE_MS);
       } catch {
         failed = true;
         return;

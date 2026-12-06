@@ -261,7 +261,10 @@ reports.
   it is answered (2 min at most), since releasing slots on a stalled socket put
   REQs past the relay's subscription cap; and a REQ NRelay1 sends again after a
   reconnect asks only for what of its answer hasn't arrived (`remainderOf`). A
-  new background read passes `idleMs` rather than a short total timeout.
+  new background read passes `idleMs` rather than a short total timeout, and so
+  does a page of 200+ that someone is waiting on: it can wait unsent in the queue
+  for a bulk slot past any fixed total (the DM history pages failed at 8 s that
+  way).
 - **Waiting must not starve what is on screen.** Once nothing gives up, a read
   that waits holds whatever it holds, so: at most 4 of a connection's 16 slots
   carry a page that may be megabytes (a `limit` of 200+, `REQ_BULK_WINDOW`),

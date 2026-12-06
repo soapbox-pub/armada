@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useDm17Conversations } from "@/hooks/useDm17";
+import { INBOX_IDLE_MS, INBOX_SCAN_CAP_MS, queryDmRelay, useDm17Conversations } from "@/hooks/useDm17";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
@@ -368,7 +368,7 @@ type NostrPool = ReturnType<typeof useNostr>["nostr"];
 
 /**
  * Query ONE relay for the viewer's DMs at its cursor. Errors throw so the caller
- * leaves the cursor retryable.
+ * leaves the cursor retryable. With `idleMs`, waited out by idleness (`queryDmRelay`).
  */
 async function queryRelayDmPage(
   nostr: NostrPool,
@@ -377,12 +377,13 @@ async function queryRelayDmPage(
   cursor: RelayCursor | undefined,
   knownPeers: string[],
   signal: AbortSignal,
+  idleMs?: number,
 ): Promise<{ url: string; events: NostrRumor[]; cursor: RelayCursor }> {
   const filters = buildDmFilters(self, cursor, knownPeers);
   if (filters.length === 0) {
     return { url, events: [], cursor: { sent: null, received: null } };
   }
-  const events = await nostr.relay(url).query(filters, { signal });
+  const events = await queryDmRelay(nostr, url, filters, signal, idleMs);
   const sentEvents = events.filter((e) => e.pubkey === self);
   const receivedEvents = events.filter((e) => e.pubkey !== self);
   return {
@@ -408,13 +409,15 @@ export async function queryRelaysDmPage(
   signal: AbortSignal,
   /** Each relay's events as that relay answers, ahead of the merged page. */
   onRelayEvents?: (events: NostrRumor[]) => void,
+  /** Give up on a relay after this long with nothing from it, rather than at `signal`'s fixed total. */
+  idleMs?: number,
 ): Promise<{ events: NostrRumor[]; cursors: RelayCursors }> {
   const byId = new Map<string, NostrRumor>();
   const nextCursors: RelayCursors = {};
 
   const results = await Promise.allSettled(
     relays.map(async (url) => {
-      const page = await queryRelayDmPage(nostr, url, self, cursors[url], knownPeers, signal);
+      const page = await queryRelayDmPage(nostr, url, self, cursors[url], knownPeers, signal, idleMs);
       onRelayEvents?.(page.events);
       return page;
     }),
@@ -453,10 +456,12 @@ async function queryRelaysMerged(
   relays: string[],
   filters: NostrFilter[],
   signal: AbortSignal,
+  /** Give up on a relay after this long with nothing from it, rather than at `signal`'s fixed total. */
+  idleMs?: number,
 ): Promise<NostrRumor[]> {
   const byId = new Map<string, NostrRumor>();
   const results = await Promise.allSettled(
-    relays.map((url) => nostr.relay(url).query(filters, { signal })),
+    relays.map((url) => queryDmRelay(nostr, url, filters, signal, idleMs)),
   );
   for (const r of results) {
     if (r.status === "fulfilled") for (const e of r.value) byId.set(e.id, e);
@@ -644,13 +649,16 @@ export function useDMConversations(options?: { decryptPreviews?: boolean }) {
     loadingMoreRef.current = true;
     setIsLoadingMore(true);
     try {
+      // By idleness: a page of DM_PAGE_SIZE may wait in its connection's queue behind bulk reads.
       const { events, cursors } = await queryRelaysDmPage(
         nostr,
         relays,
         user.pubkey,
         cursorsRef.current,
         knownPeers,
-        AbortSignal.timeout(8000),
+        AbortSignal.timeout(INBOX_SCAN_CAP_MS),
+        undefined,
+        INBOX_IDLE_MS,
       );
       cursorsRef.current = cursors;
       const more = hasMoreCursor(cursors);
@@ -1031,7 +1039,8 @@ export function useDirectMessages(peer: string | undefined) {
         setHasMore(false);
         return 0;
       }
-      const events = await queryRelaysMerged(nostr, relays, filters, AbortSignal.timeout(8000));
+      // By idleness: a page of DM_PAGE_SIZE may wait in its connection's queue behind bulk reads.
+      const events = await queryRelaysMerged(nostr, relays, filters, AbortSignal.timeout(INBOX_SCAN_CAP_MS), INBOX_IDLE_MS);
 
       const next = nextThreadCursors(cursor, events, self);
       cursorRef.current = next;

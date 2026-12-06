@@ -1,5 +1,5 @@
 import { getPublicKey, generateSecretKey } from "nostr-tools/pure";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const coverage = vi.hoisted(() => ({ map: new Map<string, number>() }));
 vi.mock("@/lib/nativeNotifications", () => ({ nativeDmCoverage: async () => coverage.map }));
@@ -7,6 +7,7 @@ vi.mock("@/lib/nativeNotifications", () => ({ nativeDmCoverage: async () => cove
 import {
   dm17InboxFilter,
   pageForwardRest,
+  pageOlderDmWraps,
   queryWrapsPerRelay,
   relayScanWatermarks,
   serviceCovered,
@@ -16,6 +17,7 @@ import {
 } from "@/hooks/useDm17";
 import { onFreshDm17, readDm17Cursor, updateDm17Cursor } from "@/lib/nip17/dm17Store";
 import { buildDmRumor, dmChatTags, KIND_DM_CHAT, MAX_WRAP_BACKDATE_SECS, sealDmRumor, wrapDmSeal } from "@/lib/nip17/protocol";
+import { _resetRelayHealthForTests, noteRelayClosed } from "@/lib/relayHealth";
 import { NSecSigner } from "@nostrify/nostrify";
 
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
@@ -486,5 +488,55 @@ describe("walkDm17History", () => {
     const ctx = syncCtx({ relay: () => relay }, self, ["wss://inbox.example"], "bunker");
     await expect(walkDm17History(ctx, new AbortController().signal)).resolves.toMatchObject({ progressed: false });
     expect(relay.asked).toHaveLength(0);
+  });
+
+  it("waits a page out by idleness, so one its connection's queue holds back still lands", async () => {
+    const self = getPublicKey(generateSecretKey());
+    const relay = pagingRelay(series("q", 30, 1_000));
+    let freeSlot!: () => void;
+    const slot = new Promise<void>((resolve) => (freeSlot = resolve));
+    // A page of 500 waits for one of its connection's bulk slots before it is sent: a fixed
+    // total runs out in the queue, waiting by idleness doesn't while the connection is open.
+    const query = vi.fn(() => Promise.reject(new DOMException("signal timed out", "TimeoutError")));
+    const queryStrict = vi.fn(async (filters: NostrFilter[]) => {
+      await slot;
+      return relay.query(filters);
+    });
+    const ctx = syncCtx({ relay: () => ({ query, queryStrict }) }, self, ["wss://busy.example"]);
+
+    const walk = walkDm17History(ctx, new AbortController().signal);
+    await vi.waitFor(() => expect(queryStrict).toHaveBeenCalledTimes(1));
+    expect(queryStrict).toHaveBeenCalledWith(
+      [{ kinds: [1059], "#p": [self], limit: 500 }],
+      expect.objectContaining({ idleMs: 8_000, firstMs: 30_000 }),
+    );
+    freeSlot();
+    await expect(walk).resolves.toMatchObject({ progressed: true, failed: false, more: false });
+    expect(query).not.toHaveBeenCalled();
+    expect((await readDm17Cursor(self))?.relayExhaustedAt?.["wss://busy.example"]).toBeGreaterThan(0);
+  });
+});
+
+describe("pageOlderDmWraps", () => {
+  afterEach(() => _resetRelayHealthForTests());
+
+  it("waits each relay's page out by idleness, leaving a relay in its connection cooldown out as failed", async () => {
+    const self = getPublicKey(generateSecretKey());
+    const live = pagingRelay(series("o", 30, 1_000));
+    const query = vi.fn(() => Promise.reject(new DOMException("signal timed out", "TimeoutError")));
+    const queryStrict = vi.fn((filters: NostrFilter[]) => live.query(filters));
+    for (let i = 0; i < 3; i++) noteRelayClosed("wss://dead.example");
+    const ctx = syncCtx({ relay: () => ({ query, queryStrict }) }, self, ["wss://live.example", "wss://dead.example"]);
+
+    const page = await pageOlderDmWraps(ctx, 2_000, false);
+    // Only the live relay is asked, and by idleness.
+    expect(queryStrict).toHaveBeenCalledTimes(1);
+    expect(queryStrict).toHaveBeenCalledWith(
+      [{ kinds: [1059], "#p": [self], until: 2_000, limit: 500 }],
+      expect.objectContaining({ idleMs: 8_000, firstMs: 30_000 }),
+    );
+    expect(query).not.toHaveBeenCalled();
+    // A short page, but the relay left out may still hold more.
+    expect(page).toEqual({ oldest: 999, exhausted: false, scanned: 30 });
   });
 });

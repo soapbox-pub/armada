@@ -582,6 +582,19 @@ describe("queryRelaysDmPage", () => {
     expect(result.events).toEqual([reply]);
     expect(result.cursors["wss://one.example"]).toEqual({ sent: undefined, received: undefined });
   });
+
+  it("waits on a relay by idleness when asked, so an older page its connection's queue holds back still lands", async () => {
+    const late = dmEvent({ id: "late", from: PEER1, to: SELF });
+    const query = vi.fn().mockRejectedValue(new DOMException("signal timed out", "TimeoutError"));
+    const queryStrict = vi.fn().mockResolvedValue([late]);
+    const nostr = { relay: () => ({ query, queryStrict }) };
+    const signal = AbortSignal.timeout(60_000);
+
+    const result = await queryRelaysDmPage(nostr as never, ["wss://busy.example"], SELF, {}, [PEER1], signal, undefined, 8_000);
+    expect(result.events).toEqual([late]);
+    expect(queryStrict).toHaveBeenCalledWith(expect.any(Array), { signal, idleMs: 8_000, firstMs: 30_000 });
+    expect(query).not.toHaveBeenCalled();
+  });
 });
 
 describe("buildDmFilters", () => {
