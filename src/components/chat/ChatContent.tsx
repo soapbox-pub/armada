@@ -1,4 +1,4 @@
-import { ChevronsDown, ChevronsRight, Copy, Download, Expand, Share2 } from "lucide-react";
+import { ChevronsDown, Copy, Download, Expand, Share2 } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -63,7 +63,6 @@ import { parseSelfLink } from "@/lib/selfLink";
 import { stripTrackingParams } from "@/lib/trackingParams";
 import { WEBXDC_MIME, isWebxdcMime } from "@/lib/webxdcMime";
 import { cn } from "@/lib/utils";
-import { INLINE_MAX_TALL, INLINE_MAX_WIDE, longShape, type LongShape } from "@/lib/longImage";
 import { downloadUrl, savedDescription } from "@/lib/downloadFile";
 import { canShareFiles, shareFile } from "@/lib/share";
 import { bolt11AmountSats, formatSats } from "@/lib/zaps";
@@ -2118,8 +2117,7 @@ function InlineImage({
               "block rounded hover:opacity-90 transition-opacity [-webkit-user-drag:none]",
               // Fitted, not cropped: an unsized image's real shape is unknown.
               fitted ? "w-full h-full object-contain object-left" : "w-full h-full object-cover",
-              box.crop === "tall" && "object-top",
-              box.crop === "wide" && "object-left",
+              box.cropped && "object-top",
             )}
             loading="lazy"
             decoding="async"
@@ -2133,26 +2131,21 @@ function InlineImage({
             onError={onError}
           />
         )}
-        {box.crop && loaded && !covered && <CroppedEdge shape={box.crop} />}
+        {box.cropped && loaded && !covered && <CroppedEdge />}
       </div>
     </button>
   );
 }
 
-/** Marks the cut edge of a cropped long image: a fade and a chevron toward the rest. */
-function CroppedEdge({ shape }: { shape: LongShape }) {
-  const tall = shape === "tall";
-  const Icon = tall ? ChevronsDown : ChevronsRight;
+/** Marks the cut bottom of a cropped tall image: a fade and a chevron toward the rest. */
+function CroppedEdge() {
   return (
     <div
       aria-hidden
-      className={cn(
-        "pointer-events-none absolute flex items-end justify-end p-1.5 from-black/60 to-transparent",
-        tall ? "inset-x-0 bottom-0 h-16 bg-gradient-to-t" : "inset-y-0 right-0 w-16 bg-gradient-to-l",
-      )}
+      className="pointer-events-none absolute inset-x-0 bottom-0 flex h-16 items-end justify-end p-1.5 bg-gradient-to-t from-black/60 to-transparent"
     >
       <span className="flex size-6 items-center justify-center rounded-full bg-black/60 text-white">
-        <Icon className="size-4" />
+        <ChevronsDown className="size-4" />
       </span>
     </div>
   );
@@ -2235,28 +2228,34 @@ function GridImage({
   );
 }
 
+interface ImageBox {
+  aspectRatio: string;
+  maxWidth: number;
+  /** The image runs past the box's bottom; the box shows its top. */
+  cropped?: boolean;
+}
+
 /** The fixed box for an image with no `dim` (and none remembered): 4:3 at max-w-xs. */
-const UNSIZED_IMAGE_BOX: { aspectRatio: string; maxWidth: number; crop?: LongShape } = { aspectRatio: "4 / 3", maxWidth: 320 };
+const UNSIZED_IMAGE_BOX: ImageBox = { aspectRatio: "4 / 3", maxWidth: 320 };
 
 /**
  * Fit a NIP-94 `dim` into the inline caps (max-w-sm × max-h-80) without
  * upscaling: an `aspect-ratio` plus capped `maxWidth`, so portrait images
  * don't resize on load. Undefined for missing/malformed `dim`.
  */
-function fitImageBox(
-  dim: string | undefined,
-): { aspectRatio: string; maxWidth: number; crop?: LongShape } | undefined {
+function fitImageBox(dim: string | undefined): ImageBox | undefined {
   if (!dim) return undefined;
-  let [w, h] = dim.split("x").map(Number);
+  const [w, h] = dim.split("x").map(Number);
   if (!w || !h || Number.isNaN(w) || Number.isNaN(h)) return undefined;
-  // A very long image fitted whole is a sliver; show its start in a capped box instead.
-  const crop = longShape(w, h, INLINE_MAX_TALL, INLINE_MAX_WIDE) ?? undefined;
-  if (crop === "tall") h = w * INLINE_MAX_TALL;
-  else if (crop === "wide") w = h * INLINE_MAX_WIDE;
   const MAX_W = 384; // max-w-sm
   const MAX_H = 320; // max-h-80
+  // A tall image isn't narrowed below 160 px (or its own width) to fit MAX_H:
+  // past that it shows its top, cut at MAX_H. The caps alone decide, so an
+  // image that fits them is shown whole whatever its shape.
+  const minW = Math.min(w, 160);
+  if (w * MAX_H < minW * h) return { aspectRatio: `${minW} / ${MAX_H}`, maxWidth: minW, cropped: true };
   const scale = Math.min(1, MAX_W / w, MAX_H / h);
-  return { aspectRatio: `${w} / ${h}`, maxWidth: Math.round(w * scale), crop };
+  return { aspectRatio: `${w} / ${h}`, maxWidth: Math.round(w * scale) };
 }
 
 const NO_MENTION_TAGS: string[][] = [];

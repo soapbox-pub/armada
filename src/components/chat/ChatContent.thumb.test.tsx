@@ -107,8 +107,20 @@ describe("ChatContent unsized images", () => {
       </QueryClientProvider>,
     );
     const img = container.querySelector("img")!;
-    expect(img.parentElement!.style.aspectRatio).toBe("500 / 1000");
+    expect(img.parentElement!.style.aspectRatio).toBe("160 / 320");
     expect((img.closest("button") as HTMLElement).style.width).toBe("160px");
     expect(img.className).toContain("object-top");
+  });
+
+  it.each([
+    ["a small wide image", "212x40", "212 / 40", "212px"],
+    ["a panorama", "6000x1000", "6000 / 1000", "384px"],
+    ["a small tall image", "100x300", "100 / 300", "100px"],
+  ])("shows %s whole", (_name, dim, aspectRatio, width) => {
+    const { container } = renderImage([["imeta", `url ${IMAGE}`, "m image/jpeg", `dim ${dim}`]]);
+    const img = container.querySelector("img")!;
+    expect(img.parentElement!.style.aspectRatio).toBe(aspectRatio);
+    expect((img.closest("button") as HTMLElement).style.width).toBe(width);
+    expect(img.className).not.toContain("object-top");
   });
 });

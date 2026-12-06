@@ -1,10 +1,6 @@
-/** Past these an image fitted whole is a sliver: inline previews crop it. */
-export const INLINE_MAX_TALL = 2; // height / width
-export const INLINE_MAX_WIDE = 3; // width / height
-
 /** The lightbox switches to fit-the-short-side-and-pan past these. */
-export const LIGHTBOX_MAX_TALL = 3;
-export const LIGHTBOX_MAX_WIDE = 3;
+export const LIGHTBOX_MAX_TALL = 3; // height / width
+export const LIGHTBOX_MAX_WIDE = 3; // width / height
 
 export type LongShape = "tall" | "wide";
 
