@@ -960,17 +960,27 @@ export class NostrBatcher {
     }
     const onEvent = opts?.onEvent;
     const listeners = onEvent && this.inflightListeners.get(key);
+    let drop: (() => void) | undefined;
     if (onEvent && listeners) {
-      listeners.add(onEvent);
-      const drop = () => void listeners.delete(onEvent);
+      // Its own entry, so two callers handing the same function don't share one.
+      const listener = (event: NostrEvent) => onEvent(event);
+      listeners.add(listener);
+      drop = () => void listeners.delete(listener);
       shared.then(drop, drop);
     }
 
     const signal = opts?.signal;
     if (!signal) return shared;
-    if (signal.aborted) return Promise.reject(signal.reason);
+    // A caller that stopped waiting hears no more of the read it leaves running.
+    if (signal.aborted) {
+      drop?.();
+      return Promise.reject(signal.reason);
+    }
     return new Promise<NostrEvent[]>((resolve, reject) => {
-      const onAbort = () => reject(signal.reason);
+      const onAbort = () => {
+        drop?.();
+        reject(signal.reason);
+      };
       signal.addEventListener('abort', onAbort, { once: true });
       shared.then(
         (events) => {

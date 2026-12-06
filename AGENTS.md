@@ -264,7 +264,12 @@ reports.
   new background read passes `idleMs` rather than a short total timeout, and so
   does a page of 200+ that someone is waiting on: it can wait unsent in the queue
   for a bulk slot past any fixed total (the DM history pages failed at 8 s that
-  way).
+  way). Not waiting is not giving up: where other work is held behind a read (a
+  round of the DM history walk, an older DM page someone scrolled to), it goes on
+  without a relay that has sent nothing for a while and leaves the REQ on the
+  wire, and the answer is taken when it lands (`heldHistoryPages`; the batcher
+  joins the same page asked again). Waited out, one relay that answered late or
+  never held every relay's walk, and the background lane, for minutes.
 - **Waiting must not starve what is on screen.** Once nothing gives up, a read
   that waits holds whatever it holds, so: at most 4 of a connection's 16 slots
   carry a page that may be megabytes (a `limit` of 200+, `REQ_BULK_WINDOW`),

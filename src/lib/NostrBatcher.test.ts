@@ -206,6 +206,33 @@ describe("NostrBatcher — relay()/group() query coalescing", () => {
     await expect(live).resolves.toEqual([wrapEvent("wss://r1-ev")]);
   });
 
+  it("a strict caller that stops waiting hears no more of the read, which goes on for the others", async () => {
+    const { pool, reqCalls, feeders } = makeCoalescePool();
+    const batcher = new NostrBatcher(pool);
+    const filter = [{ kinds: [1059], "#p": ["me"], limit: 2 }];
+    const strict = (opts: { signal?: AbortSignal; idleMs: number; onEvent: (event: NostrEvent) => void }) =>
+      (batcher.relay("wss://r1") as unknown as {
+        queryStrict: (f: NostrFilter[], o: typeof opts) => Promise<NostrEvent[]>;
+      }).queryStrict(filter, opts);
+    const leaver = new AbortController();
+    const leaverHeard: string[] = [];
+    const stayerHeard: string[] = [];
+    const left = strict({ signal: leaver.signal, idleMs: 60_000, onEvent: (e) => leaverHeard.push(e.id) });
+    const stayed = strict({ idleMs: 60_000, onEvent: (e) => stayerHeard.push(e.id) });
+    await vi.waitFor(() => expect(feeders.has("wss://r1")).toBe(true));
+    expect(reqCalls).toHaveLength(1);
+
+    feeders.get("wss://r1")!(wrapEvent("a"));
+    await vi.waitFor(() => expect(stayerHeard).toEqual(["a"]));
+    leaver.abort(new Error("gave up"));
+    await expect(left).rejects.toThrow("gave up");
+    feeders.get("wss://r1")!(wrapEvent("b"));
+
+    await expect(stayed).resolves.toHaveLength(2);
+    expect(leaverHeard).toEqual(["a"]);
+    expect(stayerHeard).toEqual(["a", "b"]);
+  });
+
   it("a fresh query after the shared one settled opens a new upstream", async () => {
     const { pool, queryCalls } = makeCoalescePool();
     const batcher = new NostrBatcher(pool);
