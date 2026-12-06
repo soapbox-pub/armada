@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Your communities may be out of date",
   "communityListLocked.title": "Your communities couldn't be decrypted",
   "communityListLocked.trying": "Trying…",
+  "communityListLocked.unreadableBody": "Your signer couldn't decrypt your community list, so you're seeing the copy saved on this device, and changes to your communities, including new keys, can't be saved. Check that your signer is on this account and allows decryption, then try again.",
   "communityListingCard.activeAgo": "Active {time}",
   "communityListingCard.activityHint": "Newest activity on the streams this invite can see: channel messages, join requests and admin changes.",
   "communityListingCard.channelCount": "{count, plural, one {# channel} other {# channels}}",

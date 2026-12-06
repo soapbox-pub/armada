@@ -2,8 +2,9 @@
  * The community list saved by an earlier session (the folded copy) against a
  * boot's first relay read, in each order they can land. Neither may undo the
  * other: an unreadable read keeps the saved list on the rail, and a read that
- * lands first isn't replaced by the saved copy loading after it. And when the
- * signer said no, the rail says the saved list may be out of date.
+ * lands first isn't replaced by the saved copy loading after it. And whenever
+ * the signer didn't open it, the rail says the saved list may be out of date,
+ * since no change to it can be saved until it does.
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -243,7 +244,7 @@ afterEach(() => {
 });
 
 describe("the saved community list against a boot's first read", { timeout: 30_000 }, () => {
-  it("loaded before a read that can't decrypt, it stays on the rail", async () => {
+  it("loaded before a read that can't decrypt, it stays on the rail, marked out of date", async () => {
     const [a] = await communities(1);
     await onRelay([a!]);
     onDisk([a!]);
@@ -255,10 +256,10 @@ describe("the saved community list against a boot's first read", { timeout: 30_0
     store.open();
     await settled();
 
-    expect(rail()).toEqual({ ids: [a!.community_id], notice: false, stale: false });
+    expect(rail()).toEqual({ ids: [a!.community_id], notice: false, stale: true });
   });
 
-  it("loaded while a read that can't decrypt is out, it stays on the rail", async () => {
+  it("loaded while a read that can't decrypt is out, it stays on the rail, marked out of date", async () => {
     const [a] = await communities(1);
     await onRelay([a!]);
     onDisk([a!]);
@@ -273,7 +274,7 @@ describe("the saved community list against a boot's first read", { timeout: 30_0
     await settled();
 
     expect(shownDuringRead).toBe(true);
-    expect(rail()).toEqual({ ids: [a!.community_id], notice: false, stale: false });
+    expect(rail()).toEqual({ ids: [a!.community_id], notice: false, stale: true });
   });
 
   it("not loaded yet when a read that can't decrypt returns, the read shows it, and its late load undoes nothing", async () => {
@@ -285,7 +286,7 @@ describe("the saved community list against a boot's first read", { timeout: 30_0
     const { listData, settled } = await renderRail();
     await settled();
 
-    expect(rail()).toEqual({ ids: [a!.community_id], notice: false, stale: false });
+    expect(rail()).toEqual({ ids: [a!.community_id], notice: false, stale: true });
     expect(listData()?.repairPending).toBe(true);
 
     boot.open();

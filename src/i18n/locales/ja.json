@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "コミュニティが最新ではない可能性があります",
   "communityListLocked.title": "コミュニティを復号できませんでした",
   "communityListLocked.trying": "試行中…",
+  "communityListLocked.unreadableBody": "署名アプリがコミュニティのリストを復号できなかったため、このデバイスに保存されたコピーを表示しています。新しい鍵を含め、コミュニティへの変更は保存できません。署名アプリがこのアカウントになっていて復号を許可しているか確認してから、もう一度お試しください。",
   "communityListingCard.activeAgo": "アクティブ: {time}",
   "communityListingCard.activityHint": "この招待で見えるストリームの最新アクティビティ: チャンネルのメッセージ、参加リクエスト、管理者の変更。",
   "communityListingCard.channelCount": "{count, plural, one {# チャンネル} other {# チャンネル}}",

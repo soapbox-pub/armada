@@ -29,7 +29,9 @@ export function CommunityListLocked() {
   const locked = user !== undefined && (canDecrypt
     ? list.data?.decryptFailed === true
     : list.data === undefined);
-  const stale = user !== undefined && !locked && canDecrypt && list.data?.refused === true;
+  const refused = list.data?.refused === true;
+  // The held copy is on the rail, but every write refuses until the wire opens.
+  const stale = user !== undefined && !locked && canDecrypt && (refused || list.data?.unreadable === true);
   if (!locked && !stale) return null;
 
   // The signer is asked before any relay read, while the click is still fresh:
@@ -62,10 +64,15 @@ export function CommunityListLocked() {
           <FormattedMessage {...title} />
         </p>
         <p className="text-muted-foreground">
-          {stale
+          {stale && refused
             ? <FormattedMessage
               id="communityListLocked.staleBody"
               defaultMessage="Your signer didn't decrypt your community list, so you're seeing the copy saved on this device. Allow decryption, then try again."
+            />
+            : stale
+            ? <FormattedMessage
+              id="communityListLocked.unreadableBody"
+              defaultMessage="Your signer couldn't decrypt your community list, so you're seeing the copy saved on this device, and changes to your communities, including new keys, can't be saved. Check that your signer is on this account and allows decryption, then try again."
             />
             : canDecrypt
               ? <FormattedMessage

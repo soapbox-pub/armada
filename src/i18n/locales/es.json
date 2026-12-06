@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Puede que tus comunidades estén desactualizadas",
   "communityListLocked.title": "No se pudieron descifrar tus comunidades",
   "communityListLocked.trying": "Intentando…",
+  "communityListLocked.unreadableBody": "Tu firmante no pudo descifrar tu lista de comunidades, así que estás viendo la copia guardada en este dispositivo, y los cambios en tus comunidades, incluidas las claves nuevas, no se pueden guardar. Comprueba que tu firmante esté en esta cuenta y permita descifrar, y vuelve a intentarlo.",
   "communityListingCard.activeAgo": "Activa {time}",
   "communityListingCard.activityHint": "Actividad más reciente en los flujos que puede ver esta invitación: mensajes de canal, solicitudes de unión y cambios de administración.",
   "communityListingCard.channelCount": "{count, plural, one {# canal} other {# canales}}",

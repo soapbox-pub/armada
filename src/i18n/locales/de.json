@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Deine Communitys sind möglicherweise veraltet",
   "communityListLocked.title": "Deine Communitys konnten nicht entschlüsselt werden",
   "communityListLocked.trying": "Wird versucht…",
+  "communityListLocked.unreadableBody": "Dein Signer konnte deine Community-Liste nicht entschlüsseln, daher siehst du die auf diesem Gerät gespeicherte Kopie, und Änderungen an deinen Communitys, auch neue Schlüssel, können nicht gespeichert werden. Prüfe, ob dein Signer auf diesem Konto ist und Entschlüsselung erlaubt, und versuche es dann erneut.",
   "communityListingCard.activeAgo": "Aktiv {time}",
   "communityListingCard.activityHint": "Neueste Aktivität in den Streams, die diese Einladung sehen kann: Kanalnachrichten, Beitrittsanfragen und Admin-Änderungen.",
   "communityListingCard.channelCount": "{count, plural, one {# Kanal} other {# Kanäle}}",

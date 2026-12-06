@@ -64,6 +64,7 @@ vi.mock("@/concord/hooks/useCommunityList", async (orig) => ({
     mutateAsync: async (a: unknown) => {
       env.listWrites.push(a);
     },
+    checkWritable: async () => {},
   }),
   useCommunityEntry: () => env.entry,
 }));

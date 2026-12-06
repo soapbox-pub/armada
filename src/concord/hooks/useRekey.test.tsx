@@ -83,6 +83,8 @@ const h = vi.hoisted(() => ({
   folded: undefined as unknown,
   entry: undefined as unknown,
   updateList: undefined as unknown,
+  /** The list's pre-publish write check; resolves unless a case says otherwise. */
+  checkWritable: undefined as undefined | (() => Promise<void>),
   /** useDissolved's answer: `null` known alive, a ms dissolved, `undefined` still asking. */
   dissolved: null as number | null | undefined,
   editions: [] as Array<{ content: string; tags: string[][] }>,
@@ -109,7 +111,7 @@ vi.mock("@/concord/hooks/useControlPlane", () => ({
 }));
 vi.mock("@/concord/hooks/useCommunityList", () => ({
   useCommunityEntry: () => h.entry,
-  useUpdateCommunityList: () => ({ mutateAsync: h.updateList }),
+  useUpdateCommunityList: () => ({ mutateAsync: h.updateList, checkWritable: h.checkWritable ?? (async () => {}) }),
   cachedCommunity: () => undefined,
 }));
 
@@ -1921,6 +1923,34 @@ describe("useChannelRekey (standalone channel rotation, channel-access revoke)",
 });
 
 // ── useRefound: the Refounding rotates held Private Channels (CORD-06 §3) ──
+
+describe("useRefound with a community list that can't be saved", () => {
+  it("publishes nothing, so the rotation never commits an epoch this account can't record", async () => {
+    const owner = member();
+    const { community } = mintCommunity("Fleet", owner.pubkey, [RELAY]);
+    const relay = new FakeRelay();
+    h.pool = { relay: () => relay, query: async () => [] };
+    h.user = asNUser(owner);
+    h.folded = foldedFor(owner.pubkey);
+    h.updateList = vi.fn(async () => {});
+    const jm = jmOf(community, owner.pubkey);
+    h.entry = { community_id: community.idHex, seed: jm, current: jm, added_at: 1 } satisfies CommunityListEntry;
+    h.checkWritable = async () => {
+      throw new Error("Couldn't read your existing communities (decryption failed); not saving to avoid losing room keys.");
+    };
+    try {
+      const { wrapper } = makeWrapper();
+      const { result } = renderHook(() => useRefound(community), { wrapper });
+      await act(async () => {
+        await expect(result.current.refound({ keep: [], exclude: [] })).rejects.toThrow(/decryption failed/);
+      });
+      expect(relay.published).toEqual([]);
+      expect(h.updateList).not.toHaveBeenCalled();
+    } finally {
+      h.checkWritable = undefined;
+    }
+  });
+});
 
 describe("useRefound (CORD-06 §3 channel rotations)", () => {
   it(

@@ -208,6 +208,40 @@ describe("the laptop, signed in to the phone's account", { timeout: 30_000 }, ()
     expect(await screen.findByRole("button", NOTICE)).toBeTruthy();
   });
 
+  it("when a newer edition won't open, the held community stays and the rail says saves are blocked", async () => {
+    const { communityId } = await phonePublishedList();
+    h.user = deviceUser(true);
+    const { CommunityListLocked } = await import("@/concord/components/CommunityListLocked");
+    const { useCommunityList, useLiveCommunities, checkCommunityListWritable } = await import("@/concord/hooks/useCommunityList");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(() => ({ list: useCommunityList(), live: useLiveCommunities() }), {
+      wrapper: wrapperFor(client),
+    });
+    await waitFor(() => expect(result.current.live.map((e) => e.community_id)).toEqual([communityId]));
+
+    // Another client writes the fragment again, and this device's signer stops decrypting.
+    const [current] = relayAt(SELF_RELAY).stored;
+    relayAt(SELF_RELAY).stored.push(finalizeEvent({
+      kind: 33302,
+      content: nip44Encrypt(nip44Decrypt(current.content, getConversationKey(SK, PUBKEY)), getConversationKey(SK, PUBKEY)),
+      tags: [["d", "0"]],
+      created_at: current.created_at + 30,
+    }, SK));
+    h.user = deviceUser(false);
+    rerender();
+    await result.current.list.refetch();
+
+    await waitFor(() => expect(result.current.list.data?.unreadable).toBe(true));
+    expect(result.current.list.data?.decryptFailed).toBeFalsy();
+    expect(result.current.live.map((e) => e.community_id)).toEqual([communityId]);
+    await expect(checkCommunityListWritable(pool as never, h.user as NUser, [SELF_RELAY]))
+      .rejects.toThrow(/decryption failed/);
+
+    render(<CommunityListLocked />, { wrapper: wrapperFor(client) });
+    fireEvent.click(await screen.findByRole("button", { name: "Your communities may be out of date" }));
+    expect(await screen.findByText(/including new keys, can't be saved/)).toBeTruthy();
+  });
+
   it("with a signer that has no NIP-44 at all, the rail says why", async () => {
     await phonePublishedList();
     const user = deviceUser(true);

@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Je community’s zijn mogelijk verouderd",
   "communityListLocked.title": "Je community’s konden niet worden ontsleuteld",
   "communityListLocked.trying": "Proberen…",
+  "communityListLocked.unreadableBody": "Je signer kon je communitylijst niet ontsleutelen, dus je ziet de kopie die op dit apparaat is opgeslagen, en wijzigingen aan je community’s, ook nieuwe sleutels, kunnen niet worden opgeslagen. Controleer of je signer op dit account staat en ontsleutelen toestaat, en probeer het dan opnieuw.",
   "communityListingCard.activeAgo": "Actief {time}",
   "communityListingCard.activityHint": "Nieuwste activiteit op de streams die deze uitnodiging kan zien: kanaalberichten, deelnameverzoeken en beheerwijzigingen.",
   "communityListingCard.channelCount": "{count, plural, one {# kanaal} other {# kanalen}}",

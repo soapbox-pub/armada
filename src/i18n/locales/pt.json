@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Suas comunidades podem estar desatualizadas",
   "communityListLocked.title": "Não foi possível descriptografar suas comunidades",
   "communityListLocked.trying": "Tentando…",
+  "communityListLocked.unreadableBody": "Seu assinador não conseguiu descriptografar sua lista de comunidades, então você está vendo a cópia salva neste dispositivo, e as alterações nas suas comunidades, incluindo novas chaves, não podem ser salvas. Verifique se o seu assinador está nesta conta e permite a descriptografia, e tente novamente.",
   "communityListingCard.activeAgo": "Ativa {time}",
   "communityListingCard.activityHint": "Atividade mais recente nos fluxos que este convite pode ver: mensagens de canais, pedidos de entrada e mudanças de administração.",
   "communityListingCard.channelCount": "{count, plural, one {# canal} other {# canais}}",

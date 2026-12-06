@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Le tue community potrebbero non essere aggiornate",
   "communityListLocked.title": "Impossibile decrittografare le tue community",
   "communityListLocked.trying": "Tentativo in corso…",
+  "communityListLocked.unreadableBody": "Il tuo firmatario non è riuscito a decrittografare il tuo elenco di community, quindi stai vedendo la copia salvata su questo dispositivo e le modifiche alle tue community, comprese le nuove chiavi, non possono essere salvate. Controlla che il firmatario sia su questo account e consenta la decrittografia, poi riprova.",
   "communityListingCard.activeAgo": "Attiva {time}",
   "communityListingCard.activityHint": "Attività più recente sui flussi che questo invito può vedere: messaggi dei canali, richieste di adesione e modifiche degli amministratori.",
   "communityListingCard.channelCount": "{count, plural, one {# canale} other {# canali}}",

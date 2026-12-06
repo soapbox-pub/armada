@@ -608,10 +608,14 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
           heldRoots,
           refounder: adopted.rotator,
         };
+        // Retried on the next read; the rail's CommunityListLocked says why a refused write stays refused.
         await updateList({
           type: "refresh-current",
           current: toJoinMaterial(rotated, { prior: entry?.current, relays: entry?.current.relays }),
-        }).catch(() => handled.current.delete(key));
+        }).catch((e: unknown) => {
+          handled.current.delete(key);
+          console.warn(`Concord ${community.idHex.slice(0, 8)}: epoch ${nextEpoch} adopted but not saved to the community list:`, e);
+        });
         queryClient.invalidateQueries({ queryKey: ["concord", "list"] });
         // Only I hold my links' signer_sk, so refresh them to the new epoch (CORD-05 §2);
         // a Severing Refounding's condemned links, minted before it, never are (CORD-06 §3).
@@ -1313,7 +1317,7 @@ export function useRefound(community: Community | undefined) {
   const { user } = useCurrentUser();
   const control = useControlFold(community);
   const { data: dissolved } = useDissolved(community);
-  const { mutateAsync: updateList } = useUpdateCommunityList();
+  const { mutateAsync: updateList, checkWritable: checkListWritable } = useUpdateCommunityList();
   const entry = useCommunityEntry(community?.idHex);
   const queryClient = useQueryClient();
 
@@ -1700,6 +1704,9 @@ export function useRefound(community: Community | undefined) {
       if (entry && BigInt(entry.current.root_epoch) !== community.rootEpoch) {
         throw new Error(t({ id: "useRekey.rotatedMeanwhile", defaultMessage: "The community rotated since this action began; reopen it and try again." }));
       }
+      // The roll commits the epoch for everyone else and only the list records it for
+      // us: refuse before publishing anything if that write would be refused.
+      await checkListWritable();
 
       // The Guestbook as the relays hold it now: a pass that ran out of budget goes on
       // where it stopped (Vector `read_whole`), and a deeper plane rides on what was read.

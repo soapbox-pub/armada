@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useRemoveRailKey } from "@/hooks/useRemoveRailKey";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useEventStore } from "@/hooks/useEventStore";
 import { selfStateRelays } from "@/contexts/AppContext";
 import { useIsBlocked } from "@/lib/blocklistStore";
@@ -91,6 +92,11 @@ export type ListData = {
   refused?: boolean;
   /** Fragment heads the signer gave no plaintext for, to put to it again from a click. */
   unopened?: NostrRumor[];
+  /**
+   * A fragment head on the wire couldn't be opened, so every write refuses
+   * (`updateCommunityList`) even while a held copy keeps the rail populated.
+   */
+  unreadable?: boolean;
 };
 export type PersistedList = PersistedCommunityList;
 
@@ -990,12 +996,13 @@ export async function syncCommunityList(
         repairPending,
         refused: read.refused || undefined,
         unopened: read.unopened,
+        unreadable: true,
       };
     }
     logSync("list2", "relay fetch: no fragments");
     if (selfRelays) await seedCommunityList(nostr, user, queryClient, selfRelays);
     const next = await heldList(queryClient, user.pubkey, prev) ?? { event: null, list: EMPTY_COMMUNITY_LIST };
-    return { ...next, repairPending, refused: undefined, unopened: undefined };
+    return { ...next, repairPending, refused: undefined, unopened: undefined, unreadable: undefined };
   }
 
   logSync(
@@ -1039,6 +1046,7 @@ export async function syncCommunityList(
     repairPending,
     refused: read.refused || undefined,
     unopened: read.unopened.length > 0 ? read.unopened : undefined,
+    unreadable: unreadable || undefined,
   };
   void writeFolded(foldKeyOf(user.pubkey), { event: set.newestEvent, list: merged } satisfies PersistedList);
 
@@ -1271,24 +1279,10 @@ function applyAction(list: CommunityList, action: CommunityListAction): Communit
   }
 }
 
-/** The serialized read/modify/write core (exported for testing the all-sources-failed guard). */
-export async function updateCommunityList(
-  nostr: NostrLike,
-  user: NUser,
-  queryClient: QueryClient,
-  relays: string[],
-  action: CommunityListAction,
-  seedEvents: Iterable<NostrRumor> = [],
-): Promise<CommunityList> {
-  const read = await fetchCommunityListFragments(
-    nostr,
-    user,
-    relays,
-    undefined,
-    seedEvents,
-  );
-  const { set, unreadable } = read;
-  if (unreadable) {
+/** Throws why a write built on `read` would be refused; resolves when one may proceed. */
+async function assertWritable(read: CommunityListFetchResult, user: NUser, relays: string[]): Promise<void> {
+  const { set } = read;
+  if (read.unreadable) {
     throw new Error(
       t({ id: "useCommunityList.undecryptable", defaultMessage: "Couldn't read your existing communities (decryption failed); not saving to avoid losing room keys." }),
     );
@@ -1324,6 +1318,42 @@ export async function updateCommunityList(
       );
     }
   }
+}
+
+/**
+ * Read the list as a write would and throw what would refuse it, writing nothing.
+ * For actions that publish something only this list can record afterwards (a key roll).
+ */
+export async function checkCommunityListWritable(
+  nostr: NostrLike,
+  user: NUser,
+  relays: string[],
+  seedEvents: Iterable<NostrRumor> = [],
+): Promise<void> {
+  const read = await fetchCommunityListFragments(nostr, user, relays, undefined, seedEvents);
+  await assertWritable(read, user, relays);
+}
+
+/** The serialized read/modify/write core (exported for testing the all-sources-failed guard). */
+export async function updateCommunityList(
+  nostr: NostrLike,
+  user: NUser,
+  queryClient: QueryClient,
+  relays: string[],
+  action: CommunityListAction,
+  seedEvents: Iterable<NostrRumor> = [],
+): Promise<CommunityList> {
+  const read = await fetchCommunityListFragments(
+    nostr,
+    user,
+    relays,
+    undefined,
+    seedEvents,
+  );
+  await assertWritable(read, user, relays);
+  const { set } = read;
+  const canonical = uniqueRelayUrls(relays);
+  const requiredFloor = canonical.length > 0 ? canonical : uniqueRelayUrls(RESCUE_RELAYS);
   const relayList = set?.list ?? EMPTY_COMMUNITY_LIST;
 
   // Fold in the local optimistic cache (addressable propagation lags).
@@ -1410,27 +1440,35 @@ export function useUpdateCommunityList() {
   const queryClient = useQueryClient();
   const removeRailKey = useRemoveRailKey();
 
+  const writeInputs = useStableCallback(async () => {
+    if (!user) throw new Error(t({ id: "useCommunityList.notLoggedIn", defaultMessage: "User is not logged in" }));
+    if (!user.signer.nip44) throw new Error(t({ id: "useCommunityList.nip44Unsupported", defaultMessage: "NIP-44 encryption not supported by this signer" }));
+    // Includes the stock rescue relays, where a partial fan-out may have put the newest copy.
+    const relays = selfStateRelays(config, user.pubkey);
+    let cached: NostrRumor[] = [];
+    try {
+      cached = await (await eventStore).query([{
+        kinds: [KIND_COMMUNITY_LIST_FRAG],
+        authors: [user.pubkey],
+      }]);
+    } catch {
+      // A wire-confirmed RMW can still proceed when local storage is down.
+    }
+    return { user, relays, cached };
+  });
+  const checkWritable = useStableCallback(async () => {
+    const { user: me, relays, cached } = await writeInputs();
+    await checkCommunityListWritable(nostr, me, relays, cached);
+  });
+
   const mutation = useMutation({
     // One queue so back-to-back joins can't interleave RMWs; the key lets the sync
     // reconcile detect a mutation in flight.
     mutationKey: [...LIST_MUTATION_KEY],
     scope: { id: "concord-list" },
     mutationFn: async (action: CommunityListAction) => {
-      if (!user) throw new Error(t({ id: "useCommunityList.notLoggedIn", defaultMessage: "User is not logged in" }));
-      if (!user.signer.nip44) throw new Error(t({ id: "useCommunityList.nip44Unsupported", defaultMessage: "NIP-44 encryption not supported by this signer" }));
-
-      // Includes the stock rescue relays, where a partial fan-out may have put the newest copy.
-      const relays = selfStateRelays(config, user.pubkey);
-      let cached: NostrRumor[] = [];
-      try {
-        cached = await (await eventStore).query([{
-          kinds: [KIND_COMMUNITY_LIST_FRAG],
-          authors: [user.pubkey],
-        }]);
-      } catch {
-        // A wire-confirmed RMW can still proceed when local storage is down.
-      }
-      return updateCommunityList(nostr, user, queryClient, relays, action, cached);
+      const { user: me, relays, cached } = await writeInputs();
+      return updateCommunityList(nostr, me, queryClient, relays, action, cached);
     },
     onSuccess: (_next, action) => {
       // So a later rejoin doesn't reappear inside its old folder.
@@ -1459,7 +1497,7 @@ export function useUpdateCommunityList() {
     },
     [user, queryClient, writeThrough],
   );
-  return useMemo(() => ({ ...mutation, mutateAsync }), [mutation, mutateAsync]);
+  return useMemo(() => ({ ...mutation, mutateAsync, checkWritable }), [mutation, mutateAsync, checkWritable]);
 }
 
 /** Key adoptions held locally whose own list write hasn't landed yet, per account. */

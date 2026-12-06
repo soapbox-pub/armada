@@ -1038,6 +1038,7 @@
   "communityListLocked.staleTitle": "Vos communautés ne sont peut-être pas à jour",
   "communityListLocked.title": "Vos communautés n’ont pas pu être déchiffrées",
   "communityListLocked.trying": "Tentative…",
+  "communityListLocked.unreadableBody": "Votre signataire n’a pas pu déchiffrer votre liste de communautés : vous voyez donc la copie enregistrée sur cet appareil, et les modifications de vos communautés, y compris les nouvelles clés, ne peuvent pas être enregistrées. Vérifiez que votre signataire est sur ce compte et autorise le déchiffrement, puis réessayez.",
   "communityListingCard.activeAgo": "Active {time}",
   "communityListingCard.activityHint": "Activité la plus récente sur les flux visibles par cette invitation : messages des salons, demandes d’adhésion et changements d’administration.",
   "communityListingCard.channelCount": "{count, plural, one {# salon} other {# salons}}",
