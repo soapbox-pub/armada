@@ -71,7 +71,7 @@ test.use({ viewport: { width: 1200, height: 800 } });
 test("typing after a picked mention keeps it", async ({ page }) => {
   test.setTimeout(120_000);
   await bootChannel(page);
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
   await page.keyboard.type("hi @an");
   await expect(page.locator("[data-mention-item]")).toHaveCount(1);
@@ -91,7 +91,7 @@ test("a custom emoji shows as its image and is sent as its shortcode", async ({ 
   test.setTimeout(120_000);
   await bootChannel(page);
 
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
   await page.keyboard.type("hi :blob: there");
   await expect(field).toHaveValue("hi \u2B1C there");
@@ -113,7 +113,7 @@ test("a custom emoji shows as its image and is sent as its shortcode", async ({ 
 test("an emoticon offers its emoji, and Enter still sends it as typed", async ({ page }) => {
   test.setTimeout(120_000);
   await bootChannel(page);
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
 
   await page.keyboard.type("ok :-)");
@@ -135,7 +135,7 @@ test("an emoticon offers its emoji, and Enter still sends it as typed", async ({
 test("the colon list offers custom emoji from the first letter, beside standard ones", async ({ page }) => {
   test.setTimeout(120_000);
   await bootChannel(page);
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
 
   await page.keyboard.type(":b");
@@ -168,7 +168,7 @@ test("the overlay keeps the textarea's font under Reduce motion", async ({ page 
   await bootChannel(page);
   await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "");
 
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
   await page.keyboard.type("adwjdi wdwdwdw wdwd   wdwdwd wdwd");
 
@@ -187,7 +187,7 @@ test("the overlay keeps the textarea's font under Reduce motion", async ({ page 
 test("the overlay follows a theme font that needs no loading", async ({ page }) => {
   test.setTimeout(120_000);
   await bootChannel(page);
-  const field = page.getByRole("textbox").last();
+  const field = page.locator("main textarea");
   await field.click();
   await page.keyboard.type("adwjdi wdwdwdw wdwd");
   await page.evaluate(() => document.documentElement.style.setProperty("--theme-font", "monospace"));
