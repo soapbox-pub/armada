@@ -7,7 +7,14 @@ import { fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MotionImg } from "@/components/ui/MotionImg";
-import { mayAnimate, setReduceEffects } from "@/lib/reducedMotion";
+import { mayAnimate, setReduceEffects, setStillMedia } from "@/lib/reducedMotion";
+
+/** jsdom's pointer events drop `pointerType`; React derives enter/leave from over/out. */
+function point(el: Element, type: "pointerover" | "pointerout", pointerType: string): void {
+  const event = new MouseEvent(type, { bubbles: true });
+  Object.defineProperty(event, "pointerType", { value: pointerType });
+  fireEvent(el, event);
+}
 
 describe("MotionImg", () => {
   // jsdom has no 2D canvas; the draw is the browser's business.
@@ -16,6 +23,7 @@ describe("MotionImg", () => {
   });
   afterEach(() => {
     setReduceEffects(false);
+    setStillMedia(false);
     vi.restoreAllMocks();
   });
 
@@ -65,5 +73,36 @@ describe("MotionImg", () => {
     expect(shown.className).toBe("size-4 object-cover");
     expect(shown.getAttribute("aria-label")).toBe("party");
     expect([shown.width, shown.height]).toEqual([32, 16]);
+  });
+
+  it("plays the animated source while a mouse points at it, and not for a touch", () => {
+    setStillMedia(true);
+    const { container } = render(
+      <MotionImg src="blob:https://armada.test/still" animatedSrc="https://x.test/a.gif" alt="party" className="size-4" />,
+    );
+    const img = container.querySelector("img")!;
+    Object.defineProperty(img, "naturalWidth", { value: 16 });
+    Object.defineProperty(img, "naturalHeight", { value: 16 });
+    fireEvent.load(img);
+    const canvas = container.querySelector("canvas")!;
+
+    point(canvas, "pointerover", "touch");
+    expect(container.querySelector("img")).toBeNull();
+
+    point(canvas, "pointerover", "mouse");
+    const playing = container.querySelector("img")!;
+    expect(playing.getAttribute("src")).toBe("https://x.test/a.gif");
+    expect(playing.className).toBe("size-4");
+    expect(container.querySelector("canvas")).toBeNull();
+
+    point(playing, "pointerout", "mouse");
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:https://armada.test/still");
+  });
+
+  it("is a plain img when the animated source is a still format", () => {
+    setStillMedia(true);
+    const { container } = render(<MotionImg src="blob:https://armada.test/thumb" animatedSrc="https://x.test/a.jpg" alt="a" />);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:https://armada.test/thumb");
+    expect(container.querySelector("canvas")).toBeNull();
   });
 });

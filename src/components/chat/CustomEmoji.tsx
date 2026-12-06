@@ -14,6 +14,8 @@ interface CustomEmojiImgProps {
   className?: string;
   /** Rendered when the image fails (default: nothing, not a broken icon). */
   fallback?: React.ReactNode;
+  /** Plays even while media is held still: the user opened it to see it. */
+  animate?: boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ export function CustomEmojiImg({
   url,
   className = "inline h-[1.2em] w-[1.2em] object-contain align-text-bottom",
   fallback = null,
+  animate = false,
 }: CustomEmojiImgProps) {
   const [pixelated, setPixelated] = useState(false);
   // Usually Blossom blobs: try the viewer's other servers first.
@@ -41,13 +44,18 @@ export function CustomEmojiImg({
   // Access prompt for every viewer. Policy-held emoji also show the fallback.
   if (failed || !src || isLocalNetworkUrl(url)) return <>{fallback}</>;
 
+  const style = pixelated ? { imageRendering: "pixelated" as const } : undefined;
+  if (animate) {
+    return <img src={src} alt={`:${name}:`} title={`:${name}:`} className={className} style={style} decoding="async" onLoad={handleLoad} onError={onError} />;
+  }
+
   return (
     <ThumbImg
       src={src}
       alt={`:${name}:`}
       title={`:${name}:`}
       className={className}
-      style={pixelated ? { imageRendering: "pixelated" } : undefined}
+      style={style}
       loading="lazy"
       decoding="async"
       onLoad={handleLoad}

@@ -1,19 +1,15 @@
 import { SettingsRow } from "@/components/settings/SettingsSection";
 import { Switch } from "@/components/ui/switch";
 import { defineMessage, useIntl, type MessageDescriptor } from "@/i18n";
-import { setEffectPart, setReduceEffects, useEffectSettings, type EffectPart } from "@/lib/reducedMotion";
+import { setEffectPart, setReduceEffects, setStillMedia, useEffectSettings, type EffectPart } from "@/lib/reducedMotion";
 import { useUltraShown } from "@/lib/ultra";
 
-const PARTS: Array<{ part: EffectPart; label: MessageDescriptor; hint: MessageDescriptor }> = [
+/** Media is its own row: it applies with or without the master. */
+const PARTS: Array<{ part: Exclude<EffectPart, "media">; label: MessageDescriptor; hint: MessageDescriptor }> = [
   {
     part: "motion",
     label: defineMessage({ id: "motionSettings.motion", defaultMessage: "Stop animations" }),
     hint: defineMessage({ id: "motionSettings.motionHint", defaultMessage: "Transitions, spinners and smooth scrolling." }),
-  },
-  {
-    part: "media",
-    label: defineMessage({ id: "motionSettings.media", defaultMessage: "Pause GIFs and animated images" }),
-    hint: defineMessage({ id: "motionSettings.mediaHint", defaultMessage: "They play when you hover over or tap them." }),
   },
   {
     part: "blur",
@@ -56,6 +52,15 @@ export function MotionSettings() {
             />
           </SettingsRow>
         ))}
+      <SettingsRow
+        label={intl.formatMessage({ id: "motionSettings.media", defaultMessage: "Pause GIFs and animated emoji" })}
+        description={intl.formatMessage({
+          id: "motionSettings.mediaHint",
+          defaultMessage: "GIFs, animated images and custom emoji stay still until you hover over or tap them.",
+        })}
+      >
+        <Switch checked={settings.media} onCheckedChange={setStillMedia} />
+      </SettingsRow>
     </>
   );
 }

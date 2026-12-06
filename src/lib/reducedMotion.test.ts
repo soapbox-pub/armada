@@ -94,4 +94,38 @@ describe("reducedMotion", () => {
     expect(marked("data-reduce-motion")).toBe(false);
     expect(m.scrollBehavior()).toBe("smooth");
   });
+
+  it("still media switches on alone, persists, and survives the master going off", async () => {
+    mockSystem(false);
+    const m = await fresh();
+    m.setStillMedia(true);
+    expect(all(m)).toEqual([false, true, false, false]);
+
+    const again = await fresh();
+    expect(all(again)).toEqual([false, true, false, false]);
+    again.setReduceEffects(true);
+    again.setReduceEffects(false);
+    expect(again.stillMedia()).toBe(true);
+
+    again.setStillMedia(false);
+    expect(again.stillMedia()).toBe(false);
+    // Off without the master forgets the choice: the master includes media again.
+    again.setReduceEffects(true);
+    expect(again.stillMedia()).toBe(true);
+    // Off under the master leaves it out, across a reload.
+    again.setStillMedia(false);
+    expect(all(again)).toEqual([true, false, true, true]);
+    expect(all(await fresh())).toEqual([true, false, true, true]);
+  });
+
+  it("leaving media out under the master also clears it switched on alone", async () => {
+    mockSystem(false);
+    const m = await fresh();
+    m.setStillMedia(true);
+    m.setReduceEffects(true);
+    m.setEffectPart("media", false);
+    expect(m.stillMedia()).toBe(false);
+    m.setReduceEffects(false);
+    expect(m.stillMedia()).toBe(false);
+  });
 });

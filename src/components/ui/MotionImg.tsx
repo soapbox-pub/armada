@@ -1,4 +1,4 @@
-import { forwardRef, useRef, useState, type ImgHTMLAttributes, type SyntheticEvent } from "react";
+import { forwardRef, useRef, useState, type ImgHTMLAttributes, type PointerEvent, type SyntheticEvent } from "react";
 
 import { mayAnimate, useStillMedia } from "@/lib/reducedMotion";
 
@@ -7,18 +7,48 @@ import { mayAnimate, useStillMedia } from "@/lib/reducedMotion";
  * held still. That frame is drawn into a canvas with the same classes and style:
  * a canvas is a replaced element, so sizing and `object-fit` carry over, and a
  * cross-origin image may be DRAWN without CORS (only reading it back is refused).
- * The ref reaches the `<img>` only while it is the one rendered.
+ * It plays while a mouse points at it (`animatedSrc`, when `src` is a still
+ * stand-in for it). The ref reaches the `<img>` only while it is the one rendered.
  */
-export const MotionImg = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement>>(function MotionImg(props, ref) {
+export const MotionImg = forwardRef<HTMLImageElement, ImgHTMLAttributes<HTMLImageElement> & { animatedSrc?: string }>(function MotionImg(
+  { animatedSrc, onPointerEnter, onPointerLeave, ...props },
+  ref,
+) {
   const still = useStillMedia();
-  if (!still || !mayAnimate(props.src)) return <img ref={ref} {...props} />;
-  return <StillImg {...props} />;
+  const [pointed, setPointed] = useState(false);
+  const moving = animatedSrc ?? props.src;
+  if (!still || !mayAnimate(moving)) return <img ref={ref} {...props} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} />;
+  // Mouse only: a tap already opens or plays the media, and has no leave to stop it.
+  const hover = {
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") setPointed(true);
+      onPointerEnter?.(e as PointerEvent<HTMLImageElement>);
+    },
+    onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+      setPointed(false);
+      onPointerLeave?.(e as PointerEvent<HTMLImageElement>);
+    },
+  };
+  if (pointed) return <img ref={ref} {...props} src={moving} {...hover} />;
+  return <StillImg {...props} {...hover} />;
 });
 
 /** Longest edge a frozen frame is kept at, whatever its box. */
 const MAX_STILL_EDGE = 2048;
 
-function StillImg({ src, onLoad, className, style, alt, title, ...rest }: ImgHTMLAttributes<HTMLImageElement>) {
+type HoverHandler = (e: PointerEvent<HTMLElement>) => void;
+
+function StillImg({
+  src,
+  onLoad,
+  className,
+  style,
+  alt,
+  title,
+  onPointerEnter,
+  onPointerLeave,
+  ...rest
+}: Omit<ImgHTMLAttributes<HTMLImageElement>, "onPointerEnter" | "onPointerLeave"> & { onPointerEnter: HoverHandler; onPointerLeave: HoverHandler }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [drawnFor, setDrawnFor] = useState<string>();
   const drawn = drawnFor !== undefined && drawnFor === src;
@@ -52,9 +82,11 @@ function StillImg({ src, onLoad, className, style, alt, title, ...rest }: ImgHTM
         title={title}
         className={className}
         style={drawn ? style : { ...style, display: "none" }}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
       />
       {!drawn && (
-        <img {...rest} src={src} alt={alt} title={title} className={className} style={{ ...style, opacity: 0 }} onLoad={handleLoad} />
+        <img {...rest} src={src} alt={alt} title={title} className={className} style={{ ...style, opacity: 0 }} onLoad={handleLoad} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} />
       )}
     </>
   );

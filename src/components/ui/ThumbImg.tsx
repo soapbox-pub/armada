@@ -14,6 +14,8 @@ const LAZY_MARGIN = "400px";
  * measured once from a placeholder with the same classes, which is what starts
  * the fetch: with `loading="lazy"`, only once that placeholder nears the screen.
  *
+ * Held still, the thumbnail is a still frame and the original plays on hover.
+ *
  * `loops` caps an animation's loops each time it comes into view (see `ThumbAnimation`).
  *
  * `originalWhilePending` fills that placeholder with the original image, for an
@@ -62,5 +64,5 @@ export function ThumbImg({
     );
   }
   if (thumb.anim) return <ThumbAnimation anim={thumb.anim} className={className} style={style} alt={props.alt} title={props.title} loops={loops} />;
-  return <MotionImg {...props} src={thumb.src} className={className} style={style} />;
+  return <MotionImg {...props} src={thumb.src} animatedSrc={src} className={className} style={style} />;
 }
