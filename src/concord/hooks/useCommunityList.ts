@@ -342,6 +342,8 @@ export async function decodeCommunityListFragments(
   }
   const newest = new Map<number, { at: number; id: string; frag: FragList; event: NostrRumor }>();
   const unopened: NostrRumor[] = [];
+  /** Older editions the signer gave nothing for: asked about after the heads, which writes need. */
+  const unopenedOlder: NostrRumor[] = [];
   let unreadable = false;
   let list = EMPTY_COMMUNITY_LIST;
   let readableEditions = 0;
@@ -370,11 +372,15 @@ export async function decodeCommunityListFragments(
       const frag = event.id === head.id
         ? headFrag
         : await decryptFragment(event, user.signer, user.pubkey, pass);
-      if (!frag) continue;
+      if (!frag) {
+        if (event.id !== head.id && pass.failed.has(event.id)) unopenedOlder.push(event);
+        continue;
+      }
       readableEditions += 1;
       list = mergeCommunityLists(list, defragment([frag]));
     }
   }
+  unopened.push(...unopenedOlder);
   if (readableEditions === 0) {
     logSync("list2", `${events.size} fragment event(s) fetched, none readable — treating as no news`);
     return { set: null, unreadable: editions.size > 0, unopened };

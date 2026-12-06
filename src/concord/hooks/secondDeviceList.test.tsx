@@ -260,4 +260,62 @@ describe("the laptop in Din, whose signer asks the user before decrypting", { ti
     expect(h.log).toContain("query");
     expect(screen.queryByRole("button", NOTICE)).toBeNull();
   });
+
+  it("Try again asks about an older copy on a lagging relay that the user said no to, and clears the notice", async () => {
+    const { communityId } = await phonePublishedList();
+    // A relay that missed the phone's last write still holds the fragment's previous edition.
+    const { communityListRelays } = await import("@/concord/hooks/useCommunityList");
+    const lagging = communityListRelays([SELF_RELAY]).find((url) => url !== SELF_RELAY)!;
+    const [current] = relayAt(SELF_RELAY).stored;
+    const older = finalizeEvent({
+      kind: 33302,
+      content: nip44Encrypt(nip44Decrypt(current.content, getConversationKey(SK, PUBKEY)), getConversationKey(SK, PUBKEY)),
+      tags: [["d", "0"]],
+      created_at: current.created_at - 3600,
+    }, SK);
+    relayAt(lagging).stored.push(older);
+
+    // Din: a question put right after a press in the page gets a dialog; one put after
+    // the app has gone back to the relays is refused unasked, as is one the user refuses.
+    const answers = { allowOlder: false };
+    const user = deviceUser(true);
+    const nip44 = user.signer.nip44!;
+    (user as { method: string }).method = "extension";
+    (user.signer as { nip44: unknown }).nip44 = {
+      encrypt: nip44.encrypt,
+      decrypt: async (pk: string, ciphertext: string) => {
+        const isOlder = ciphertext === older.content;
+        h.log.push(isOlder ? "decrypt older" : "decrypt");
+        if (isOlder && (!answers.allowOlder || h.log.includes("query"))) {
+          throw new DOMException("User rejected the request", "NotAllowedError");
+        }
+        return nip44.decrypt(pk, ciphertext);
+      },
+    };
+    h.user = user;
+    const { CommunityListLocked } = await import("@/concord/components/CommunityListLocked");
+    const { useLiveCommunities } = await import("@/concord/hooks/useCommunityList");
+    function Rail() {
+      const live = useLiveCommunities();
+      return <ul>{live.map((entry) => <li key={entry.community_id}>{entry.community_id}</li>)}</ul>;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<><CommunityListLocked /><Rail /></>, { wrapper: wrapperFor(client) });
+    const STALE = { name: "Your communities may be out of date" };
+
+    // The current edition opens; the user said no to the older one.
+    expect(await screen.findByText(communityId)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", STALE));
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    answers.allowOlder = true;
+    h.log.length = 0;
+    fireEvent.click(tryAgain);
+
+    try {
+      await waitFor(() => expect(screen.queryByRole("button", STALE)).toBeNull(), { timeout: 5_000 });
+    } catch {
+      expect.fail(`Try again didn't clear the notice; after the click: ${h.log.join(", ")}`);
+    }
+    expect(h.log[0]).toBe("decrypt older");
+  });
 });
