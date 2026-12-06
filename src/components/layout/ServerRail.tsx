@@ -100,7 +100,8 @@ const RAIL_MESSAGES = defineMessages({
 });
 
 function RailTooltipContent({ className, ...props }: React.ComponentProps<typeof TooltipContent>) {
-  return <TooltipContent className={cn("rail-tooltip-content", className)} {...props} />;
+  // Above popovers (z-[260]): an open folder's grid is one, beside the rail where these open.
+  return <TooltipContent className={cn("rail-tooltip-content z-[265]", className)} {...props} />;
 }
 
 function relayHost(url: string): string {
@@ -397,11 +398,16 @@ function sameDropPlan(a: RailDropPlan | null, b: RailDropPlan | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** A folder's open grid, measured at pickup: it holds still while open. */
+/**
+ * A folder's open grid, measured at pickup. Its tiles hold still within it, but the grid
+ * follows its folder as the rail scrolls under a drag, so its position is read at each aim.
+ */
 interface OpenGrid {
   folderId: string;
+  grid: HTMLElement;
   /** The popover around the grid: a drop anywhere on it lands in the grid. */
-  area: DOMRect;
+  area: HTMLElement;
+  /** Relative to the grid's top-left corner. */
   tiles: RailGridTile[];
 }
 
@@ -411,17 +417,25 @@ function measureOpenGrid(key: string): OpenGrid | null {
     const folderId = grid.dataset.railGrid;
     const anchors = Array.from(grid.querySelectorAll<HTMLElement>("[data-rail-anchor]"));
     if (!folderId || !anchors.some((el) => el.dataset.railAnchor === itemAnchor(key))) continue;
+    const origin = grid.getBoundingClientRect();
     const tiles: RailGridTile[] = [];
     for (const el of anchors) {
       const anchor = el.dataset.railAnchor ?? "";
       if (!anchor.startsWith("item:")) continue;
       const r = el.getBoundingClientRect();
-      tiles.push({ key: anchor.slice("item:".length), left: r.left, top: r.top, width: r.width, height: r.height });
+      tiles.push({ key: anchor.slice("item:".length), left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height });
     }
-    const area = (grid.closest<HTMLElement>("[role=dialog]") ?? grid).getBoundingClientRect();
-    return { folderId, area, tiles };
+    return { folderId, grid, area: grid.closest<HTMLElement>("[role=dialog]") ?? grid, tiles };
   }
   return null;
+}
+
+/** Where a drop at (`x`, `y`) lands in `open`'s grid, as it is drawn now; null when off it. */
+function planOpenGridDrop(open: OpenGrid, x: number, y: number, key: string): RailDropPlan | null {
+  if (!within(open.area.getBoundingClientRect(), x, y)) return null;
+  const origin = open.grid.getBoundingClientRect();
+  const tiles = open.tiles.map((t) => ({ ...t, left: origin.left + t.left, top: origin.top + t.top }));
+  return planGridDrop(x, y, tiles, open.folderId, key);
 }
 
 function within(rect: DOMRect, x: number, y: number): boolean {
@@ -1619,24 +1633,26 @@ function ServerRailInner({
   /** The open grid a member was picked up from: over it, the drop reorders the folder. */
   const gridRef = useRef<OpenGrid | null>(null);
 
+  /** Where a drop at (`x`, `y`) lands: in the open grid a member was picked up from, or on the rail. */
+  const planAt = useCallback((source: RailDragSource, x: number, y: number): RailDropPlan | null => {
+    const grid = gridRef.current;
+    const inGrid = grid && source.kind === "item" ? planOpenGridDrop(grid, x, y, source.key) : null;
+    if (inGrid) return inGrid;
+    const nav = navRef.current;
+    const contentY = y - navTopRef.current + (nav?.scrollTop ?? 0);
+    return planDrop(contentY, slotsRef.current, source);
+  }, []);
+
   const aim = useCallback(
     (source: RailDragSource, x: number, y: number) => {
       pointerRef.current = { x, y };
       placeGhost();
-      const grid = gridRef.current;
-      let plan: RailDropPlan | null;
-      if (grid && source.kind === "item" && within(grid.area, x, y)) {
-        plan = planGridDrop(x, y, grid.tiles, grid.folderId, source.key);
-      } else {
-        const nav = navRef.current;
-        const contentY = y - navTopRef.current + (nav?.scrollTop ?? 0);
-        plan = planDrop(contentY, slotsRef.current, source);
-      }
+      const plan = planAt(source, x, y);
       if (sameDropPlan(plan, dropPlanRef.current)) return;
       dropPlanRef.current = plan;
       setDropPlan(plan);
     },
-    [placeGhost],
+    [placeGhost, planAt],
   );
 
   const endDrag = () => {
@@ -1670,7 +1686,9 @@ function ServerRailInner({
     },
     onAim: aim,
     onDrop: (source) => {
-      const plan = dropPlanRef.current;
+      // Over a grid, planned again where it is drawn now: the last aim may have read it
+      // before it followed a scroll of the rail.
+      const plan = gridRef.current ? planAt(source, pointerRef.current.x, pointerRef.current.y) : dropPlanRef.current;
       const ghostRect = ghostRef.current?.getBoundingClientRect();
       endDrag();
       if (!plan) return;
