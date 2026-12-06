@@ -552,6 +552,26 @@ describe("readAccessPlanes", () => {
       }
     });
 
+    it("reads only what arrived since when two readers of the plane start at once", async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const plane = await deliveries(3, now - 600, me, other);
+      await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me });
+      await storedKeys(`c2pr:${me}:`);
+
+      clearAccessPlaneMemory();
+      // A launch mounts every reader of the planes together: a member's history and
+      // writer-key reads, and a manager's duty.
+      const again = askedBy();
+      const got = await Promise.all([
+        readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { partial: true, me }),
+        readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { me }),
+      ]);
+      expect(got.map((g) => g.length)).toEqual([3, 3]);
+      for (const [url, asks] of again.asked) {
+        expect(asks.filter((f) => f.since === undefined), `${url} was read whole`).toEqual([]);
+      }
+    });
+
     it("reads a relay whole again once its stored read is past the whole-read window", async () => {
       const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
       await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me });

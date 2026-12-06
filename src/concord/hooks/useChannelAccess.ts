@@ -103,8 +103,8 @@ const ID_PREFIX = 16;
 const PLANE_READ_PERSIST_SECS = 30 * 60;
 /** A plane no read has recorded in this long leaves the store (a retired root epoch, a Community left). */
 const PLANE_STORE_IDLE_SECS = 30 * 24 * 60 * 60;
-/** Planes (`me|pk`) whose stored reads this session has loaded; one per plane read. */
-const hydratedPlanes = new Set<string>();
+/** Planes (`me|pk`) whose stored reads this session has loaded, or is loading; one per plane read. */
+const hydratedPlanes = new Map<string, Promise<void>>();
 /** Whole reads cut off part-way, by `url|pk`, as loaded or left by this session: what a read goes on from. */
 interface PlaneWalk {
   readAt: number;
@@ -341,12 +341,26 @@ export function clearAccessPlaneMemory(): void {
 /**
  * Load `pks`' stored reads and openings for `me`, once a session each, before a read
  * decides between whole and delta. A read in memory wins; a record naming a wrap whose
- * opening isn't stored is left out, so that relay is read whole.
+ * opening isn't stored is left out, so that relay is read whole. A read begun while a
+ * plane loads waits for it: the readers of the planes all start at launch.
  */
-async function hydratePlanes(me: string, pks: readonly string[]): Promise<void> {
-  const todo = pks.filter((pk) => !hydratedPlanes.has(`${me}|${pk}`));
-  if (todo.length === 0) return;
-  for (const pk of todo) hydratedPlanes.add(`${me}|${pk}`);
+function hydratePlanes(me: string, pks: readonly string[]): Promise<void> {
+  const loads = new Set<Promise<void>>();
+  const todo: string[] = [];
+  for (const pk of pks) {
+    const load = hydratedPlanes.get(`${me}|${pk}`);
+    if (load) loads.add(load);
+    else todo.push(pk);
+  }
+  if (todo.length > 0) {
+    const load = loadPlanes(me, todo).catch(() => undefined);
+    for (const pk of todo) hydratedPlanes.set(`${me}|${pk}`, load);
+    loads.add(load);
+  }
+  return loads.size === 0 ? Promise.resolve() : Promise.all(loads).then(() => undefined);
+}
+
+async function loadPlanes(me: string, todo: readonly string[]): Promise<void> {
   const generation = planeGeneration;
   const kv = getArmadaDB().kv;
   await Promise.all(todo.map(async (pk) => {
