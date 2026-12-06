@@ -18,8 +18,9 @@ export interface ReqRelay {
 }
 
 export class RelaySubscriptionClosedError extends Error {
-  constructor() {
-    super("Relay closed the subscription before EOSE");
+  /** @param reason The relay's CLOSED message, where it sent one. */
+  constructor(reason?: string) {
+    super(`Relay closed the subscription before EOSE${reason ? `: ${reason}` : ""}`);
     this.name = "RelaySubscriptionClosedError";
   }
 }
@@ -70,6 +71,7 @@ export async function queryRelayStrict(
   const signal = idle ? (opts?.signal ? AbortSignal.any([opts.signal, idle.signal]) : idle.signal) : opts?.signal;
   const events = new Map<string, NostrEvent>();
   let answered = false;
+  let closedFor: string | undefined;
   if (idle) arm(first);
   try {
     for await (const msg of relay.req(filters, { signal })) {
@@ -79,7 +81,10 @@ export async function queryRelayStrict(
         answered = true;
         break;
       }
-      if (msg[0] === "CLOSED") break;
+      if (msg[0] === "CLOSED") {
+        closedFor = msg[2];
+        break;
+      }
       if (msg[0] === "EVENT") {
         events.set(msg[2].id, msg[2]);
         opts?.onEvent?.(msg[2]);
@@ -94,6 +99,6 @@ export async function queryRelayStrict(
     clearTimeout(timer);
   }
   signal?.throwIfAborted();
-  if (!answered) throw new RelaySubscriptionClosedError();
+  if (!answered) throw new RelaySubscriptionClosedError(closedFor);
   return [...events.values()];
 }

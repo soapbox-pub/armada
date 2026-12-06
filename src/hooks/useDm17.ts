@@ -745,7 +745,12 @@ async function runInboxSync(
       }
     };
     read(ctx.relays);
-    read(relays.open(read));
+    const readLate = (urls: readonly string[]) => {
+      logSync("dm", `inbox scan: reading ${urls.join(", ")} in the pass under way`);
+      read(urls);
+    };
+    const queued = relays.open(readLate);
+    if (queued.length > 0) readLate(queued);
     // Until every read has ended, including those of relays added meanwhile.
     for (let done = 0; done < reads.length;) {
       const upTo = reads.length;
@@ -759,7 +764,7 @@ async function runInboxSync(
       return false;
     }
     if (result.failed.length > 0) {
-      logSync("dm", `inbox scan reached ${result.pages.length}/${scan.length} relay(s); ${result.failed.length} remain retryable`);
+      logSync("dm", `inbox scan reached ${result.pages.length}/${scan.length} relay(s); ${result.failed.length} remain retryable (${result.failed.join(", ")})`);
     }
 
     const wraps = mergeRelayPages(result.pages);
@@ -775,10 +780,17 @@ async function runInboxSync(
     const finished = result.pages.filter((page) => !unfinished.has(page.url));
     const relayNewest = relayScanWatermarks(finished, nowSecs);
     const relayFullScanAt: Record<string, number> = {};
+    // A relay's first read is the newest page of its history, now opened: the history walk
+    // starts below it rather than page through it again.
+    const relayOldest: Record<string, number> = {};
     for (const page of finished) {
       if (fullRelays.has(page.url)) {
         lastFullScanAt.set(`${ctx.self}\u0000${page.url}`, now);
         relayFullScanAt[page.url] = now;
+      }
+      const pageWraps = page.events.filter((event) => event.kind === KIND_DM_WRAP);
+      if (filterFor(page.url).since === undefined && pageWraps.length > 0) {
+        relayOldest[page.url] = Math.min(...pageWraps.map((event) => event.created_at)) - 1;
       }
     }
     if (wraps.length > 0) {
@@ -788,6 +800,7 @@ async function runInboxSync(
         newest,
         relayNewest,
         relayFullScanAt,
+        relayOldest,
         // First full scan seeds the backfill floor; a short page means nothing deeper.
         ...(cursor ? {} : {
           oldest,
@@ -1033,6 +1046,8 @@ export interface Dm17HistoryOutcome {
   failed: boolean;
   /** More fetched wraps failed to open than opened: not worth an immediate requeue. */
   mostlyUnopened: boolean;
+  /** The signer was asked to open something: a remote signer rests before the next round. */
+  signerUsed: boolean;
   /** Settles when a page the round went on without lands: the next round takes it. */
   waiting?: Promise<void>;
 }
@@ -1049,7 +1064,7 @@ export async function walkDm17History(
   signal: AbortSignal,
   pageWaitMs = HISTORY_PAGE_WAIT_MS,
 ): Promise<Dm17HistoryOutcome> {
-  const idle: Dm17HistoryOutcome = { more: false, progressed: false, failed: false, mostlyUnopened: false };
+  const idle: Dm17HistoryOutcome = { more: false, progressed: false, failed: false, mostlyUnopened: false, signerUsed: false };
   if (!ctx.signer.nip44 || ctx.relays.length === 0) return idle;
   // Background work never prompts.
   if (signerNeedsApproval(ctx.method) && getDecryptConsent() !== "allowed") return idle;
@@ -1064,6 +1079,12 @@ export async function walkDm17History(
   let opened = 0;
   let unopened = 0;
   const waiting: Promise<unknown>[] = [];
+  // For the sync trace: relays the round went on without, and why.
+  const stalled: string[] = [];
+  const fail = (relay: string, why: unknown) => {
+    failed = true;
+    stalled.push(`${relay} failed (${why instanceof Error ? why.message : String(why)})`);
+  };
   // A remote signer answers each decrypt over a relay round trip: small pages.
   const limit = signerNeedsApproval(ctx.method) ? REMOTE_HISTORY_PAGE : INBOX_PAGE;
   // Wraps a page is opening now, so another relay's copy isn't opened beside it.
@@ -1084,12 +1105,13 @@ export async function walkDm17History(
       let page: NostrEvent[] | { held: Promise<unknown> };
       try {
         page = await takeHistoryPage(ctx, relay, filter, signal, pageWaitMs);
-      } catch {
-        failed = true;
+      } catch (error) {
+        fail(relay, error);
         return;
       }
       if ("held" in page) {
         waiting.push(page.held);
+        stalled.push(`${relay} still out`);
         return;
       }
       if (signal.aborted) return;
@@ -1098,6 +1120,13 @@ export async function walkDm17History(
         await keep({ relayExhaustedAt: { [relay]: Date.now() } });
         return;
       }
+      // A relay that ignores `until` would hand the same page back every round.
+      const asked = until;
+      if (asked !== undefined && page.some((wrap) => wrap.created_at > asked)) {
+        fail(relay, `answered past until ${asked}`);
+        return;
+      }
+      const next = Math.min(...page.map((wrap) => wrap.created_at)) - 1;
       const seen = seenSetFor(ctx.self);
       const fresh = page.filter((wrap) => !seen.has(wrap.id) && !walkedWrapIds.has(wrap.id) && !claimed.has(wrap.id));
       for (const wrap of fresh) claimed.add(wrap.id);
@@ -1126,7 +1155,7 @@ export async function walkDm17History(
       // Wrap signatures are never checked, so a relay can mint pages of junk forever.
       unopened += fresh.length - stats.opened;
       opened += stats.opened;
-      until = Math.min(...page.map((wrap) => wrap.created_at)) - 1;
+      until = next;
       if (until <= 0) {
         await keep({ relayExhaustedAt: { [relay]: Date.now() } });
         return;
@@ -1134,16 +1163,16 @@ export async function walkDm17History(
       await keep({ relayOldest: { [relay]: until } });
     }
   };
-  await Promise.all(pending.map((relay) => walkRelay(relay).catch(() => {
-    failed = true;
-  })));
+  await Promise.all(pending.map((relay) => walkRelay(relay).catch((error: unknown) => fail(relay, error))));
   if (progressed && !syncHalted()) await updateDm17Cursor(ctx.self, {}, { pruneRelaysTo: ctx.relays });
+  if (stalled.length > 0) logSync("dm", `history walk went on without ${stalled.join("; ")}`);
   const after = await readDm17Cursor(ctx.self);
   return {
     more: ctx.relays.some((relay) => !after?.relayExhaustedAt?.[relay] && !isRelayUnreachable(relay)),
     progressed,
     failed: failed || declined,
     mostlyUnopened: unopened > opened,
+    signerUsed: opened + unopened > 0,
     ...(waiting.length > 0 ? { waiting: Promise.race(waiting).then(() => undefined, () => undefined) } : {}),
   };
 }
@@ -1167,7 +1196,8 @@ registerSyncTopic("dm17hist:", {
     if (outcome.failed && !outcome.progressed && !outcome.waiting) throw new Error("DM history walk made no progress");
     // A round that mostly fetched what wouldn't open waits for the stale pass.
     if (!outcome.more || !outcome.progressed || outcome.mostlyUnopened) return;
-    if (!signerNeedsApproval(ctx.method)) {
+    // The pause spares a remote signer: a round of pages already open asked it nothing.
+    if (!signerNeedsApproval(ctx.method) || !outcome.signerUsed) {
       invalidateSyncTopic(topic);
       return;
     }

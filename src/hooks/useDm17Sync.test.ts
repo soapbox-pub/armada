@@ -523,6 +523,47 @@ describe("walkDm17History", () => {
     expect(deep.asked.length + shallow.asked.length).toBe(asks);
   });
 
+  it("starts below a relay's first inbox read rather than reading it again", async () => {
+    const self = getPublicKey(generateSecretKey());
+    const relay = pagingRelay(series("w", 600, 10_000));
+    const ctx = syncCtx({ relay: () => relay }, self, ["wss://deep.example"]);
+
+    // The first read of a relay is its newest page, and it was opened.
+    await expect(syncDm17Inbox(ctx, { force: true })).resolves.toBe(true);
+    expect(relay.asked[0]).not.toHaveProperty("since");
+    expect((await readDm17Cursor(self))?.relayOldest?.["wss://deep.example"]).toBe(10_099);
+
+    await walkDm17History(ctx, new AbortController().signal);
+    expect(relay.asked.slice(1).map((f) => f.until)).toEqual([10_099, 9_999]);
+  });
+
+  it("fails a relay that answers past the until it was asked, rather than walking the same page again", async () => {
+    const self = getPublicKey(generateSecretKey());
+    const all = series("i", 20, 1_000);
+    const ignoring = { query: async () => all };
+    await updateDm17Cursor(self, { relayOldest: { "wss://ignores.example": 1_005 } });
+    const ctx = syncCtx({ relay: () => ignoring }, self, ["wss://ignores.example"]);
+
+    const outcome = await walkDm17History(ctx, new AbortController().signal);
+    expect(outcome).toMatchObject({ failed: true, progressed: false, signerUsed: false });
+    expect((await readDm17Cursor(self))?.relayOldest?.["wss://ignores.example"]).toBe(1_005);
+  });
+
+  it("reports a round of pages already opened as one that asked the signer nothing", async () => {
+    const self = getPublicKey(generateSecretKey());
+    const wraps = series("u", 30, 1_000);
+    const first = pagingRelay(wraps);
+    const second = pagingRelay(wraps);
+    const pool = { relay: (url: string) => (url.includes("first") ? first : second) };
+    const signal = new AbortController().signal;
+
+    await expect(walkDm17History(syncCtx(pool, self, ["wss://first.example"]), signal))
+      .resolves.toMatchObject({ progressed: true, signerUsed: true });
+    // The second relay holds only what the first one's walk opened: no pause is owed after it.
+    await expect(walkDm17History(syncCtx(pool, self, ["wss://first.example", "wss://second.example"]), signal))
+      .resolves.toMatchObject({ progressed: true, signerUsed: false, more: false });
+  });
+
   it("does nothing in the background for an approval-gated signer the user has not allowed", async () => {
     const self = getPublicKey(generateSecretKey());
     const relay = pagingRelay(series("x", 10, 1_000));
