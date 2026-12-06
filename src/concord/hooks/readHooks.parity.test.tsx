@@ -28,6 +28,9 @@ const env = vi.hoisted(() => ({
   folded: undefined as FoldedControl | undefined,
   user: undefined as unknown,
   relayEvents: [] as NostrEvent[],
+  /** Pages this matches wait for `gate`: a relay still answering what is ahead of them. */
+  gated: undefined as ((f: { until?: number }) => boolean) | undefined,
+  gate: Promise.resolve(),
   queries: [] as unknown[],
   listWrites: [] as Array<{ channels?: Array<{ id: string; key: string; epoch: number }> }>,
   stored: [] as OpenedEvent[],
@@ -40,6 +43,7 @@ vi.mock("@nostrify/react", () => ({
       relay: () => ({
         query: async ([f]: Array<{ authors?: string[]; until?: number; limit?: number }>) => {
           env.queries.push(f);
+          if (env.gated?.(f)) await env.gate;
           return env.relayEvents
             .filter((e) => !f.authors || f.authors.includes(e.pubkey))
             .filter((e) => f.until === undefined || e.created_at <= f.until)
@@ -96,6 +100,8 @@ function signerOf(sk: Uint8Array) {
 
 beforeEach(() => {
   env.relayEvents = [];
+  env.gated = undefined;
+  env.gate = Promise.resolve();
   env.queries = [];
   env.listWrites = [];
   env.stored = [];
@@ -144,6 +150,26 @@ describe("collecting a delivered Private Channel key (CORD-03 §5)", () => {
     expect(adopted.epoch).toBe(1);
     expect(adopted.key).toBe(bytesToHex(key));
   });
+
+  it("takes the key off the page it lands on, while the read's later pages are still out", async () => {
+    const { community, id, idHex, key, deliver } = setup();
+    const real = await deliver(1n, key);
+    const plane = accessPlane(community, id);
+    // Older junk below it, past a whole page: the read asks on, and those pages wait.
+    const junkSeal = finalizeEvent({ kind: KIND_SEAL_ENCRYPTED, content: "junk", tags: [], created_at: real.created_at }, generateSecretKey());
+    const junk = await Promise.all(Array.from({ length: 250 }, () => wrapSeal(junkSeal, plane)));
+    env.relayEvents = [real, ...junk.map((e, i) => ({ ...e, created_at: real.created_at - 1 - i }))];
+    let release!: () => void;
+    env.gate = new Promise<void>((resolve) => (release = resolve));
+    env.gated = (f) => f.until !== undefined;
+    try {
+      renderHook(() => useChannelAccess(community), { wrapper });
+      await waitFor(() => expect(env.listWrites.length).toBeGreaterThan(0), { timeout: 5000 });
+      expect(env.listWrites[0].channels?.find((ch) => ch.id === idHex)?.key).toBe(bytesToHex(key));
+    } finally {
+      release();
+    }
+  }, 15_000);
 
   it("pages past a flood of junk on the access plane (Vector `fetch_plane_deliveries`, 6×200)", async () => {
     const { community, id, key, deliver } = setup();

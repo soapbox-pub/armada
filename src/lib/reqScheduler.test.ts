@@ -2,7 +2,7 @@ import type { NostrClientREQ, NostrFilter } from "@nostrify/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BULK_YIELD_MS, HOT_FIRST_MS, HOT_GRACE_MS, HOT_IDLE_MS, HotHold, LANE_MOVE_MS, REQ_STALL_MS, ReqScheduler } from "@/lib/reqScheduler";
-import { holdHotAuthors, isHotRead } from "@/lib/hotAuthors";
+import { holdHotAuthors, holdsBulkRead, isHotRead } from "@/lib/hotAuthors";
 
 const req = (id: string, ...authors: string[]): NostrClientREQ => ["REQ", id, { kinds: [1059], ...(authors.length ? { authors } : {}), limit: 50 }];
 const flush = () => new Promise<void>((r) => queueMicrotask(r));
@@ -312,13 +312,13 @@ describe("ReqScheduler", () => {
     expect(s.forget("waiting")).toBe("lane");
   });
 
-  it("holds bulk reads on every connection while a hot read is out, until it is answered or the hold runs out", async () => {
+  it("holds bulk reads on every connection while a holding read is out, until it is answered or the hold runs out", async () => {
     const hold = new HotHold();
     const bulk = (id: string): NostrClientREQ => ["REQ", id, { kinds: [1059], authors: ["p"], limit: 200 }];
     const one: string[] = [];
     const two: string[] = [];
-    const a = new ReqScheduler((msg) => one.push(msg[1]), { hot, now: () => now, hold });
-    const b = new ReqScheduler((msg) => two.push(msg[1]), { hot, now: () => now, hold });
+    const a = new ReqScheduler((msg) => one.push(msg[1]), { hot, holds: hot, now: () => now, hold });
+    const b = new ReqScheduler((msg) => two.push(msg[1]), { hot, holds: hot, now: () => now, hold });
     hotAuthors.add("h");
     a.request(req("open", "h"));
     await flush();
@@ -373,6 +373,42 @@ describe("ReqScheduler", () => {
     vi.advanceTimersByTime(left);
     await flush();
     expect(two).toEqual(["small", "sweep", "late", "patient"]);
+  });
+
+  it("sends bulk reads at once past a hot read that doesn't hold: the open Channel's timeline", async () => {
+    const hold = new HotHold();
+    const bulk = (id: string): NostrClientREQ => ["REQ", id, { kinds: [1059], authors: ["p"], limit: 500 }];
+    const one: string[] = [];
+    const two: string[] = [];
+    const a = new ReqScheduler((msg) => one.push(msg[1]), { hot, holds: () => false, now: () => now, hold });
+    const b = new ReqScheduler((msg) => two.push(msg[1]), { hot, holds: () => false, now: () => now, hold });
+    hotAuthors.add("h");
+    a.request(req("page", "h"));
+    await flush();
+    expect(one).toEqual(["page"]);
+    // The open community's sweep on another relay, and one queued behind the page on its own.
+    b.request(bulk("sweep"));
+    a.request(bulk("sweep"));
+    await flush();
+    expect(two).toEqual(["sweep"]);
+    expect(one).toEqual(["page", "sweep"]);
+  });
+
+  it("holds bulk reads only behind the open Channel's key pages, not behind its timeline", () => {
+    const timeline = holdHotAuthors(["stream"]);
+    const key = holdHotAuthors(["plane"], 50, true);
+    try {
+      expect(isHotRead([{ kinds: [1059], authors: ["stream"], limit: 50 }])).toBe(true);
+      expect(holdsBulkRead([{ kinds: [1059], authors: ["stream"], limit: 50 }])).toBe(false);
+      expect(holdsBulkRead([{ kinds: [1059], authors: ["plane"], limit: 16 }])).toBe(true);
+      // Past the pages it is held for, and mixed with a read it isn't held for, it holds nothing.
+      expect(holdsBulkRead([{ kinds: [1059], authors: ["plane"], limit: 200 }])).toBe(false);
+      expect(holdsBulkRead([{ kinds: [1059], authors: ["plane", "stream"], limit: 16 }])).toBe(false);
+    } finally {
+      timeline();
+      key();
+    }
+    expect(holdsBulkRead([{ kinds: [1059], authors: ["plane"], limit: 16 }])).toBe(false);
   });
 
   it("holds an address hot only for the pages it was held for", () => {

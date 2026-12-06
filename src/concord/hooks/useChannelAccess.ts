@@ -1027,6 +1027,28 @@ async function walkPlaneWanted(
   }
 }
 
+/**
+ * The openings `me` already holds of `pks`' planes: each one a read of them off `relays`
+ * names, this session's or a stored one's (a whole read, a walk cut short, a member's walk).
+ */
+function heldOpenings(relays: readonly string[], pks: Iterable<string>, me: string): Array<{ pk: string; opened: OpenedEvent }> {
+  const out: Array<{ pk: string; opened: OpenedEvent }> = [];
+  for (const pk of pks) {
+    const ids = new Set<string>();
+    for (const url of relays) {
+      const key = `${url}|${pk}`;
+      for (const id of planeReads.get(key)?.wraps.keys() ?? []) ids.add(id);
+      for (const id of planeWalks.get(key)?.ids ?? []) ids.add(id);
+      for (const id of memberWalks.get(key)?.ids ?? []) ids.add(id);
+    }
+    for (const id of ids) {
+      const opened = slimOpening({ id, pubkey: pk, slim: true }, me);
+      if (opened) out.push({ pk, opened });
+    }
+  }
+  return out;
+}
+
 /** `pks` off one relay, a few at a time; throws if any plane went unread. */
 async function readPlanesFrom(
   nostr: NPool,
@@ -1115,6 +1137,13 @@ export async function readAccessPlanes(
         }).catch(() => undefined);
       }
     : undefined;
+  // What this account already holds of the planes goes to `onOpened` before any relay is
+  // asked: a key delivered in an earlier session, or passed by a walk that stopped short,
+  // is on disk, while a relay's read of what is new can wait minutes on a busy connection.
+  if (onOpened && me) {
+    const held = heldOpenings(community.relays, planes.keys(), me).map(({ pk, opened }) => ({ channelIdHex: planes.get(pk)!.id, opened: { ...opened } }));
+    if (held.length > 0) await (async () => onOpened(held))().catch(() => undefined);
+  }
   const wanted = opts?.partial ? opts.wanted : undefined;
   const results = await quorum(
     community.relays.map(async (url, rank) => {
@@ -1192,6 +1221,73 @@ export function useChannelAccess(community: Community | undefined): void {
   const owed = folded && me ? owedChannelKeys(folded, held, me) : [];
   const owedKey = owed.join(",");
 
+  // Channels whose key this mount has taken, or is writing to the list: no longer wanted.
+  const taken = useRef(new Set<string>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // Adopts what a batch of opened plane deliveries hands this member, read through a ref so a
+  // read's per-page callback (built once per read) sees the latest fold.
+  const adoptRef = useRef<(batch: ReadonlyArray<{ channelIdHex: string; opened: OpenedEvent }>) => Promise<void>>(async () => {});
+  adoptRef.current = async (batch) => {
+    const nip44 = user?.signer.nip44;
+    if (!community || !folded || !me || !entry || !nip44 || batch.length === 0) return;
+    const adopted = new Map<string, { key: Uint8Array; epoch: bigint }>();
+    const seen: string[] = [];
+    for (const { channelIdHex, opened } of batch) {
+      const d = parseDelivery(opened);
+      if (!d || d.form !== "access" || d.scopeIdHex !== channelIdHex) continue;
+      // For a Channel this member holds nothing of, the walk starts at the sealed head.
+      const sealed = folded.channels.get(channelIdHex)?.sealed;
+      const locator = myLocator(d.deliverer, me, channelIdHex, d.newEpoch);
+      const blob = d.blobs.find((b) => b.locator.toLowerCase() === locator);
+      if (!blob) continue;
+      const admits = accessDeliveryAdmits(folded, sealed, channelIdHex, me, d.deliverer, d.newEpoch);
+      seen.push(`#${channelIdHex.slice(0, 8)} e${d.newEpoch} (sealed e${sealed?.epoch ?? "-"})${admits ? "" : " not admitted"}`);
+      if (!admits) continue;
+      const purpose = `access:${channelIdHex}:${d.newEpoch}`;
+      if (refusedBefore(purpose, d.deliverer, blob.wrapped)) continue;
+      try {
+        const plain = await nip44.decrypt(d.deliverer, blob.wrapped);
+        const key = decodeWrappedKey(base64ToBytes(plain), hex32(channelIdHex), d.newEpoch);
+        if (accessKeyRefuted(sealed, channelIdHex, d.newEpoch, key)) {
+          noteRefused(purpose, d.deliverer, blob.wrapped);
+          continue;
+        }
+        const prev = adopted.get(channelIdHex);
+        if (!prev || d.newEpoch > prev.epoch) adopted.set(channelIdHex, { key, epoch: d.newEpoch });
+      } catch {
+        // a blob that won't open is never a verdict
+        noteRefused(purpose, d.deliverer, blob.wrapped);
+      }
+    }
+    if (seen.length > 0) logSync("access", `${community.idHex.slice(0, 8)}: owed ${owed.length}; my blobs: ${seen.join(", ")}`);
+    if (!mounted.current || adopted.size === 0) return;
+    const fresh = [...adopted].filter(([id, k]) => !handled.current.has(`${id}:${k.epoch}`));
+    if (fresh.length === 0) return;
+    logSync("access", `${community.idHex.slice(0, 8)}: adopting ${fresh.map(([id, k]) => `#${id.slice(0, 8)} e${k.epoch}`).join(", ")}`);
+    for (const [id, k] of fresh) {
+      handled.current.add(`${id}:${k.epoch}`);
+      taken.current.add(id);
+    }
+    const channels = [...adopted].map(([id, k]) => ({ id, key: bytesToHex(k.key), epoch: Number(k.epoch), name: "" }));
+    // Merged at write time, so a key the list gained since `entry` was read survives, and
+    // the key a newer epoch replaces stays as a prior.
+    await updateList({ type: "refresh-channels", communityId: community.idHex, channels, upsert: true }).catch(() => {
+      for (const [id, k] of fresh) {
+        handled.current.delete(`${id}:${k.epoch}`);
+        taken.current.delete(id);
+      }
+    });
+  };
+  // Whether a Channel's key is still owed, read at each page: one lands mid-read.
+  const wantedRef = useRef<(channelIdHex: string) => boolean>(() => true);
+  wantedRef.current = (channelIdHex) => owed.includes(channelIdHex) && !taken.current.has(channelIdHex);
+
   const query = useQuery({
     queryKey: ["concord", "channel-access", community?.idHex ?? null, community?.rootEpoch.toString() ?? null, owedKey],
     enabled: Boolean(community && owed.length > 0),
@@ -1199,7 +1295,15 @@ export function useChannelAccess(community: Community | undefined): void {
     // Not paused in the background: Vector's member reads every 60 s whatever has focus.
     refetchInterval: 60_000,
     refetchIntervalInBackground: true,
-    queryFn: ({ signal }) => readAccessPlanes(nostr, community!, owed, signal, { partial: true, me }),
+    // A member's walk: the key held on disk first, then each page's deliveries as they arrive
+    // (it is usually the plane's newest), stopped once it is taken.
+    queryFn: ({ signal }) =>
+      readAccessPlanes(nostr, community!, owed, signal, {
+        partial: true,
+        me,
+        onOpened: (batch) => adoptRef.current(batch),
+        wanted: (channelIdHex) => wantedRef.current(channelIdHex),
+      }),
   });
   const refetch = useCoalescedRefetch(query.refetch);
 
@@ -1272,58 +1376,10 @@ export function useChannelAccess(community: Community | undefined): void {
   // Live wraps on these planes are already watched above.
   useOwedReread({ owner: undefined, relays: [], pks: [], pending: Boolean(authority) && owed.length > 0, sig: owedSig, refetch, onMount: false });
 
+  // The whole answer again once the read ends, for a delivery its pages handed over before
+  // the fold or the list entry could judge it.
   useEffect(() => {
-    if (!community || !folded || !me || !entry || !query.data?.length) return;
-    const nip44 = user?.signer.nip44;
-    if (!nip44) return;
-    let cancelled = false;
-    void (async () => {
-      const adopted = new Map<string, { key: Uint8Array; epoch: bigint }>();
-      const seen: string[] = [];
-      for (const { channelIdHex, opened } of query.data!) {
-        const d = parseDelivery(opened);
-        if (!d || d.form !== "access" || d.scopeIdHex !== channelIdHex) continue;
-        // For a Channel this member holds nothing of, the walk starts at the sealed head.
-        const sealed = folded.channels.get(channelIdHex)?.sealed;
-        const locator = myLocator(d.deliverer, me, channelIdHex, d.newEpoch);
-        const blob = d.blobs.find((b) => b.locator.toLowerCase() === locator);
-        if (!blob) continue;
-        const admits = accessDeliveryAdmits(folded, sealed, channelIdHex, me, d.deliverer, d.newEpoch);
-        seen.push(`#${channelIdHex.slice(0, 8)} e${d.newEpoch} (sealed e${sealed?.epoch ?? "-"})${admits ? "" : " not admitted"}`);
-        if (!admits) continue;
-        const purpose = `access:${channelIdHex}:${d.newEpoch}`;
-        if (refusedBefore(purpose, d.deliverer, blob.wrapped)) continue;
-        try {
-          const plain = await nip44.decrypt(d.deliverer, blob.wrapped);
-          const key = decodeWrappedKey(base64ToBytes(plain), hex32(channelIdHex), d.newEpoch);
-          if (accessKeyRefuted(sealed, channelIdHex, d.newEpoch, key)) {
-            noteRefused(purpose, d.deliverer, blob.wrapped);
-            continue;
-          }
-          const prev = adopted.get(channelIdHex);
-          if (!prev || d.newEpoch > prev.epoch) adopted.set(channelIdHex, { key, epoch: d.newEpoch });
-        } catch {
-          // a blob that won't open is never a verdict
-          noteRefused(purpose, d.deliverer, blob.wrapped);
-        }
-      }
-      if (seen.length > 0) logSync("access", `${community.idHex.slice(0, 8)}: owed ${owed.length}; my blobs: ${seen.join(", ")}`);
-      if (cancelled || adopted.size === 0) return;
-      const fresh = [...adopted].filter(([id, k]) => !handled.current.has(`${id}:${k.epoch}`));
-      if (fresh.length === 0) return;
-      logSync("access", `${community.idHex.slice(0, 8)}: adopting ${fresh.map(([id, k]) => `#${id.slice(0, 8)} e${k.epoch}`).join(", ")}`);
-      for (const [id, k] of fresh) handled.current.add(`${id}:${k.epoch}`);
-      const channels = [...adopted].map(([id, k]) => ({ id, key: bytesToHex(k.key), epoch: Number(k.epoch), name: "" }));
-      // Merged at write time, so a key the list gained since `entry` was read survives, and
-      // the key a newer epoch replaces stays as a prior.
-      await updateList({ type: "refresh-channels", communityId: community.idHex, channels, upsert: true }).catch(() => {
-        for (const [id, k] of fresh) handled.current.delete(`${id}:${k.epoch}`);
-      });
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (query.data?.length) void adoptRef.current(query.data);
   }, [community?.idHex, folded, me, query.data, entry?.added_at]);
 }
 

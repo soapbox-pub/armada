@@ -432,6 +432,7 @@ export function useChannelTimeline(
   useHotAuthors(hotPks, useMemo(() => hotPks?.join(",") ?? "", [hotPks]));
   // So does a key owed to this member on its access plane ("Your key to post here is on
   // its way"), read a small page at a time; the plane's whole read is a duty's, and isn't.
+  // Its pages alone also hold bulk reads back while out (`HotHold`).
   const keyPks = useMemo(() => {
     if (!community || !channelIdHex) return undefined;
     try {
@@ -440,7 +441,7 @@ export function useChannelTimeline(
       return undefined; // no root to derive it from: nothing to hold
     }
   }, [community, channelIdHex]);
-  useHotAuthors(keyPks, keyPks?.[0] ?? "", KEY_READ_HOT_LIMIT);
+  useHotAuthors(keyPks, keyPks?.[0] ?? "", KEY_READ_HOT_LIMIT, true);
 
   // The sync scheduler owns catch-up; register the `c2:` context BEFORE the
   // want so a round never starts without it. Freshness is a durable stamp.

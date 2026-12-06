@@ -276,9 +276,12 @@ reports.
   on connecting (opens took 10–30 s on LTE, and one given up then left every
   later read queued there), and one that fails rests, doubling, rather than
   being off for the session; a hot read waiting on the shared connection with
-  nothing back moves to a lane that opens late (`toLane`). While a hot read is
-  getting its answer anywhere, bulk reads wait to be sent (`HotHold`, 2 min at
-  most each), and other planes' key pages wait for the open Channel's walk. And
+  nothing back moves to a lane that opens late (`toLane`). While the open
+  Channel's key read is getting its answer anywhere, bulk reads wait to be sent
+  (`HotHold`, 30 s at most each), and other planes' key pages wait for its walk.
+  Only that read holds (`holdsBulkRead`): held behind every hot read, the open
+  Channel's timeline and history walk kept every sweep, inbox page and key read
+  app-wide waiting minutes, each page of a walk again. And
   a member's key walk probes every relay's newest few wraps, then reads on from
   the relay holding the newest alone, another joining only on a stall (no first
   wrap in 6 s; a page arriving slowly is not one) or past the first pages
@@ -292,7 +295,10 @@ reports.
   ends, a launch reads only what arrived since, and past the whole-read window
   a relay's NIP-45 count decides between renewing the read and reading it
   whole. A new memo of plane data that a launch would rebuild from the relays
-  belongs in the store the same way.
+  belongs in the store the same way. A reader taking keys (`onOpened`) is handed
+  what the store holds before any relay is asked, and Channel keys are taken per
+  page by a member's walk like writer keys: handed over only once every relay's
+  read had ended, a key already on disk waited minutes for the network.
 - **A store standing in for React Query keeps its contracts.** A caller
   re-renders only for the fields it reads (`isLoading`/`isFetching` tracked per
   field), `refetch` is stable, and logout drops the store's decrypted state and

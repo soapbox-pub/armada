@@ -552,6 +552,32 @@ describe("readAccessPlanes", () => {
       }
     });
 
+    it("hands a member the deliveries the store holds before any relay answers", async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const plane = await deliveries(2, now - 600, me, other);
+      await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me });
+      await storedKeys(`c2pr:${me}:`);
+
+      clearAccessPlaneMemory();
+      // A relaunch onto relays that haven't answered yet: queued behind a busy connection.
+      let answer!: () => void;
+      const later = new Promise<void>((resolve) => (answer = resolve));
+      const queued = (url: string) => {
+        const answers = askedBy().relay(plane)(url);
+        return { query: async (f: NostrFilter[]) => (await later, answers.query(f)) };
+      };
+      const handed = new Set<string>();
+      const read = readAccessPlanes({ relay: queued } as never, community, [channel], signal, {
+        partial: true,
+        me,
+        wanted: () => true,
+        onOpened: (batch) => void batch.forEach((b) => handed.add(b.opened.wrapId ?? "")),
+      });
+      await vi.waitFor(() => expect(handed).toEqual(new Set(plane.map((e) => e.id))));
+      answer();
+      expect(await read).toHaveLength(2);
+    });
+
     it("reads only what arrived since when two readers of the plane start at once", async () => {
       const now = Math.floor(Date.now() / 1000);
       const plane = await deliveries(3, now - 600, me, other);

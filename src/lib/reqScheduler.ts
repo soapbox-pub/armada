@@ -14,7 +14,7 @@
 import type { NostrClientREQ, NostrEvent, NostrFilter, NostrRelayMsg } from "@nostrify/types";
 import { matchFilter } from "nostr-tools";
 
-import { isHotRead } from "@/lib/hotAuthors";
+import { holdsBulkRead, isHotRead } from "@/lib/hotAuthors";
 import { nowSecs } from "@/lib/relayClock";
 
 /**
@@ -45,24 +45,30 @@ const isBulk = (filters: readonly NostrFilter[]) => filters.some((f) => (f.limit
 export const LANE_MOVE_MS = 3_000;
 
 /**
- * How long a hot read holds bulk reads back: until its first event arrives, at most
- * {@link HOT_FIRST_MS} (one the relay is silent on holds nothing); then while events keep
- * coming, {@link HOT_IDLE_MS} past the last, {@link HOT_HOLD_MS} in all; and
- * {@link HOT_GRACE_MS} once answered, as the open room's walk asks its next page then.
- * On a phone's link a page of keys streams for a minute or more.
+ * How long a hot read that holds (`holdsBulkRead`) keeps bulk reads back: until its first
+ * event arrives, at most {@link HOT_FIRST_MS} (one the relay is silent on holds nothing);
+ * then while events keep coming, {@link HOT_IDLE_MS} past the last, {@link HOT_HOLD_MS} in
+ * all; and {@link HOT_GRACE_MS} once answered, as the open room's walk asks its next page
+ * then. On a phone's link a page of keys streams for a minute or more.
  */
 export const HOT_FIRST_MS = 10_000;
 export const HOT_IDLE_MS = 15_000;
 export const HOT_HOLD_MS = 180_000;
 export const HOT_GRACE_MS = 1_500;
-/** How long a bulk read waits behind hot reads, at most. */
-export const BULK_YIELD_MS = 120_000;
+/**
+ * How long a bulk read waits behind hot reads, at most: a sweep, an inbox page or another
+ * plane's page may be what someone else on screen waits on, and each page of a walk waits
+ * again.
+ */
+export const BULK_YIELD_MS = 30_000;
 
 /**
- * The hold hot reads put on bulk reads, across every connection: a phone's link is shared
- * by every relay, and pages of megabytes sent while the open room's read was out took most
- * of it (11 MB against its 3.5 MB on LTE). While a hot read is out anywhere, a bulk read
- * waits to be sent; what is already on the wire is not called back.
+ * The hold the open Channel's key read puts on bulk reads, across every connection: a
+ * phone's link is shared by every relay, and pages of megabytes sent while that read was
+ * out took most of it (11 MB against its 3.5 MB on LTE). While one is out anywhere, a bulk
+ * read waits to be sent; what is already on the wire is not called back. Only that read
+ * holds: the open Channel's timeline reads near constantly, and held every sweep, inbox
+ * page and key read app-wide for minutes.
  */
 export class HotHold {
   private readonly reads = new Map<object, { sentAt: number; heardAt?: number; answeredAt?: number }>();
@@ -171,12 +177,14 @@ interface QueuedReq {
   sentAt: number;
   /** When it was first asked for. */
   queuedAt: number;
-  /** Sent as a hot read: it holds bulk reads back until answered ({@link HotHold}). */
+  /** Sent as a hot read; one that {@link ReqSchedulerOpts.holds} holds bulk reads back until answered ({@link HotHold}). */
   hot?: boolean;
 }
 
 export interface ReqSchedulerOpts {
   hot?: (filters: readonly NostrFilter[]) => boolean;
+  /** Whether a hot read holds bulk reads back while it is out ({@link HotHold}). */
+  holds?: (filters: readonly NostrFilter[]) => boolean;
   /** Sends a hot read on its own connection; `false` when there is none to send it on. */
   lane?: (msg: NostrClientREQ) => boolean;
   now?: () => number;
@@ -200,6 +208,7 @@ export class ReqScheduler {
   private pumpQueued = false;
   private stallTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly hot: (filters: readonly NostrFilter[]) => boolean;
+  private readonly holds: (filters: readonly NostrFilter[]) => boolean;
   private readonly lane: (msg: NostrClientREQ) => boolean;
   private readonly now: () => number;
   private readonly clock: () => number;
@@ -214,6 +223,7 @@ export class ReqScheduler {
     opts: ReqSchedulerOpts = {},
   ) {
     this.hot = opts.hot ?? isHotRead;
+    this.holds = opts.holds ?? holdsBulkRead;
     this.lane = opts.lane ?? (() => false);
     this.now = opts.now ?? Date.now;
     this.clock = opts.clock ?? nowSecs;
@@ -368,13 +378,16 @@ export class ReqScheduler {
     let heldBack = false;
     let holdEnds: number | undefined;
     let nextWake = nextStall;
+    const sentHot = (held: QueuedReq) => {
+      held.hot = true;
+      if (this.holds(held.msg.slice(2) as NostrFilter[])) this.hold.sent(held, now);
+    };
     for (const { held, hot } of queued) {
       if (hot && busy > 0 && this.lane(held.wire ?? held.msg)) {
         held.sent = true;
         held.owed = "lane";
         held.sentAt = now;
-        held.hot = true;
-        this.hold.sent(held, now);
+        sentHot(held);
         continue;
       }
       // A hot read the connection is free for, or that has no lane, goes now regardless.
@@ -383,8 +396,8 @@ export class ReqScheduler {
         return;
       }
       if (!hot && held.bulk) {
-        // A bulk read waits for one of its few slots, and while a hot read is out anywhere;
-        // what is queued behind it goes on.
+        // A bulk read waits for one of its few slots, and while a holding read is out
+        // anywhere; what is queued behind it goes on.
         holdEnds ??= this.hold.ends(now);
         const yielding = holdEnds > now && now - held.queuedAt < BULK_YIELD_MS;
         if (bulkBusy >= this.bulkWindow || yielding) {
@@ -399,10 +412,7 @@ export class ReqScheduler {
       held.sent = true;
       held.owed = "main";
       held.sentAt = now;
-      if (hot) {
-        held.hot = true;
-        this.hold.sent(held, now);
-      }
+      if (hot) sentHot(held);
       busy++;
       if (held.bulk) bulkBusy++;
       nextStall = Math.min(nextStall, now + this.stallMs);
