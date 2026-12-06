@@ -198,8 +198,10 @@ function MentionList({
   const listRef = useRef<HTMLDivElement>(null);
 
   const restricted = Array.isArray(restrictToPubkeys);
-  const { data: searchProfiles } = useSearchProfiles(restricted ? "" : mentionQuery);
-  const memberProfiles = useMemberProfiles(restrictToPubkeys ?? NO_MEMBERS, mentionQuery);
+  const { data: searchProfiles, followProfiles } = useSearchProfiles(restricted ? "" : mentionQuery);
+  // A followed member's name matches once the follows' kind-0s land, with no
+  // further keystroke and whether or not their author-cache entry survived.
+  const memberProfiles = useMemberProfiles(restrictToPubkeys ?? NO_MEMBERS, mentionQuery, { loaded: followProfiles });
   const profiles = restricted ? memberProfiles : searchProfiles;
   const showEveryone = allowEveryone
     && "everyone".startsWith(mentionQuery.trim().toLowerCase());
