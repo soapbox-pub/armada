@@ -6,6 +6,7 @@ vi.mock("@/lib/nativeNotifications", () => ({ nativeDmCoverage: async () => cove
 
 import {
   dm17InboxFilter,
+  historyPausesFor,
   InboxPassRelays,
   pageForwardRest,
   pageOlderDmWraps,
@@ -596,6 +597,16 @@ describe("walkDm17History", () => {
     await expect(walk).resolves.toMatchObject({ progressed: true, failed: false, more: false });
     expect(query).not.toHaveBeenCalled();
     expect((await readDm17Cursor(self))?.relayExhaustedAt?.["wss://busy.example"]).toBeGreaterThan(0);
+  });
+});
+
+describe("historyPausesFor", () => {
+  it("rests between rounds only for a signer each decrypt reaches over a relay or an app switch", () => {
+    expect(historyPausesFor("bunker")).toBe(true);
+    expect(historyPausesFor("x-android-signer")).toBe(true);
+    expect(historyPausesFor(undefined)).toBe(true);
+    expect(historyPausesFor("extension")).toBe(false);
+    expect(historyPausesFor("nsec")).toBe(false);
   });
 });
 

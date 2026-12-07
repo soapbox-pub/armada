@@ -428,29 +428,37 @@ export async function openDmWrap(
   wrap: NostrEvent,
   signer: Pick<Dm17Signer, "nip44">,
   self: string,
-  opts?: { wrapKind?: number; cache?: boolean },
+  opts?: { wrapKind?: number; cache?: boolean; rejected?: (why: string) => void },
 ): Promise<OpenedDm | undefined> {
-  if (wrap.kind !== (opts?.wrapKind ?? KIND_DM_WRAP) || !signer.nip44) return undefined;
+  // Why a wrap didn't open, for the sync trace.
+  const no = (why: string): undefined => {
+    opts?.rejected?.(why);
+    return undefined;
+  };
+  if (wrap.kind !== (opts?.wrapKind ?? KIND_DM_WRAP) || !signer.nip44) return no("not a wrap");
   const now = nowSecs();
-  if (isExpired(wrap.tags, now)) return undefined;
+  if (isExpired(wrap.tags, now)) return no("expired");
+  let step = "wrap";
   try {
     // `cache: false` (ephemeral plane) also skips the signer's persistent decrypt cache.
     const wrapCache = opts?.cache !== false && expirationOf(wrap.tags) === undefined;
     const seal = JSON.parse(
       await signer.nip44.decrypt(wrap.pubkey, wrap.content, { cache: wrapCache }),
     ) as NostrEvent;
-    if (seal.kind !== KIND_DM_SEAL || typeof seal.pubkey !== "string") return undefined;
-    if (!Array.isArray(seal.tags) || isExpired(seal.tags, now)) return undefined;
+    if (seal.kind !== KIND_DM_SEAL || typeof seal.pubkey !== "string") return no("not a seal");
+    if (!Array.isArray(seal.tags) || isExpired(seal.tags, now)) return no("expired");
 
+    step = "seal";
     const sealCache = wrapCache && expirationOf(seal.tags) === undefined;
     const rumor = JSON.parse(
       await signer.nip44.decrypt(seal.pubkey, seal.content, { cache: sealCache }),
     ) as NostrRumor;
-    if (rumor.pubkey !== seal.pubkey) return undefined;
-    if (typeof rumor.kind !== "number" || typeof rumor.content !== "string") return undefined;
-    if (!Array.isArray(rumor.tags) || typeof rumor.created_at !== "number") return undefined;
-    if (rumor.created_at > now + MAX_FUTURE_SKEW_SECS) return undefined;
-    if (isExpired(rumor.tags, now)) return undefined;
+    step = "rumor";
+    if (rumor.pubkey !== seal.pubkey) return no("rumor not by the seal's signer");
+    if (typeof rumor.kind !== "number" || typeof rumor.content !== "string") return no("malformed rumor");
+    if (!Array.isArray(rumor.tags) || typeof rumor.created_at !== "number") return no("malformed rumor");
+    if (rumor.created_at > now + MAX_FUTURE_SKEW_SECS) return no("dated in the future");
+    if (isExpired(rumor.tags, now)) return no("expired");
 
     const computedId = getEventHash({
       kind: rumor.kind,
@@ -459,18 +467,18 @@ export async function openDmWrap(
       created_at: rumor.created_at,
       pubkey: rumor.pubkey,
     });
-    if (rumor.id !== undefined && rumor.id !== computedId) return undefined;
+    if (rumor.id !== undefined && rumor.id !== computedId) return no("rumor id mismatch");
     // Removed from this device: what opening it just cached goes too.
     if (isRemovedMessageId(computedId)) {
       await Promise.all([
         forgetDecrypt(self, "nip44", wrap.pubkey, wrap.content),
         forgetDecrypt(self, "nip44", seal.pubkey, seal.content),
       ]);
-      return undefined;
+      return no("removed from this device");
     }
 
     const peers = dmPeersOf(rumor, self);
-    if (!peers) return undefined;
+    if (!peers) return no("no conversation");
 
     return {
       rumorId: computedId,
@@ -482,7 +490,9 @@ export async function openDmWrap(
       peers,
       wrapId: wrap.id,
     };
-  } catch {
-    return undefined;
+  } catch (error) {
+    // The signer's own words (a timeout, a bunker's refusal), cut short.
+    const why = error instanceof Error ? error.message : String(error);
+    return no(`${step} failed: ${why.slice(0, 80)}`);
   }
 }

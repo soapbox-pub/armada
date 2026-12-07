@@ -354,8 +354,8 @@ async function openAndStore(
     remember?: boolean;
     /** Once aborted nothing is written, and the call reports false. */
     signal?: AbortSignal;
-    /** Receives how many wraps opened, peer signals and foreign kinds included. */
-    stats?: { opened: number };
+    /** Receives how many wraps opened, peer signals and foreign kinds included, and why the rest didn't. */
+    stats?: { opened: number; rejected?: Map<string, number> };
   },
 ): Promise<boolean> {
   const remember = opts?.remember ?? true;
@@ -376,6 +376,11 @@ async function openAndStore(
   const opened: OpenedDm[] = [];
   const peerSignals: OpenedDm[] = [];
   const openedWrapIds: string[] = [];
+  const tally = opts?.stats?.rejected;
+  const openOpts = {
+    ...(remember ? {} : { cache: false }),
+    ...(tally ? { rejected: (why: string) => tally.set(why, (tally.get(why) ?? 0) + 1) } : {}),
+  };
 
   // Bounded waves: each wrap costs two synchronous NIP-44 opens, so one big batch blocks
   // the main thread; setTimeout(0) between waves yields.
@@ -383,7 +388,7 @@ async function openAndStore(
     await Promise.all(
       wraps.slice(i, i + DECRYPT_WAVE).map(async (wrap) => {
         const arrivedAt = takeLiveWrapArrival(wrap.id);
-        const unwrapped = await openDmWrap(wrap, ctx.signer as Dm17Signer, ctx.self, remember ? undefined : { cache: false });
+        const unwrapped = await openDmWrap(wrap, ctx.signer as Dm17Signer, ctx.self, openOpts);
         if (remember) seen.add(wrap.id);
         if (!unwrapped) return;
         const dm = withArrival(unwrapped, arrivedAt, ctx.self);
@@ -957,6 +962,15 @@ const WALKED_WRAP_CAP = 20_000;
 const REMOTE_HISTORY_PAGE = 50;
 /** Pause between a remote signer's rounds, so the walk never monopolizes the signer. */
 const REMOTE_HISTORY_PAUSE_MS = 30_000;
+
+/**
+ * Whether the walk pauses between rounds for this login's signer: one each decrypt reaches
+ * over a relay (a bunker) or an app switch (a NIP-55 signer). An extension answers in the
+ * browser, and the topic's minimum interval leaves it room between rounds.
+ */
+export function historyPausesFor(method: string | undefined): boolean {
+  return signerNeedsApproval(method) && method !== "extension";
+}
 const historyPauses = new Map<string, ReturnType<typeof setTimeout>>();
 
 interface HeldHistoryPage {
@@ -1079,8 +1093,14 @@ export async function walkDm17History(
   let opened = 0;
   let unopened = 0;
   const waiting: Promise<unknown>[] = [];
-  // For the sync trace: relays the round went on without, and why.
+  // For the sync trace: relays the round went on without, why wraps didn't open, what was
+  // read, and how far each relay's walk got (0: to its end).
   const stalled: string[] = [];
+  const rejected = new Map<string, number>();
+  let pagesRead = 0;
+  let wrapsRead = 0;
+  let wrapsNew = 0;
+  const reached: Record<string, number> = {};
   const fail = (relay: string, why: unknown) => {
     failed = true;
     stalled.push(`${relay} failed (${why instanceof Error ? why.message : String(why)})`);
@@ -1117,6 +1137,7 @@ export async function walkDm17History(
       if (signal.aborted) return;
       if (page.length === 0) {
         progressed = true;
+        reached[relay] = 0;
         await keep({ relayExhaustedAt: { [relay]: Date.now() } });
         return;
       }
@@ -1130,9 +1151,12 @@ export async function walkDm17History(
       const seen = seenSetFor(ctx.self);
       const fresh = page.filter((wrap) => !seen.has(wrap.id) && !walkedWrapIds.has(wrap.id) && !claimed.has(wrap.id));
       for (const wrap of fresh) claimed.add(wrap.id);
+      pagesRead++;
+      wrapsRead += page.length;
+      wrapsNew += fresh.length;
       // Kept out of the persisted memo, whose eviction would otherwise push out the
       // recent wraps the forward scans rely on it for.
-      const stats = { opened: 0 };
+      const stats = { opened: 0, rejected };
       const turn = opening.then(() =>
         declined || signal.aborted ? false : openAndStore(ctx, fresh, false, { remember: false, signal, stats }));
       opening = turn.catch(() => undefined);
@@ -1157,15 +1181,29 @@ export async function walkDm17History(
       opened += stats.opened;
       until = next;
       if (until <= 0) {
+        reached[relay] = 0;
         await keep({ relayExhaustedAt: { [relay]: Date.now() } });
         return;
       }
+      reached[relay] = until;
       await keep({ relayOldest: { [relay]: until } });
     }
   };
   await Promise.all(pending.map((relay) => walkRelay(relay).catch((error: unknown) => fail(relay, error))));
   if (progressed && !syncHalted()) await updateDm17Cursor(ctx.self, {}, { pruneRelaysTo: ctx.relays });
   if (stalled.length > 0) logSync("dm", `history walk went on without ${stalled.join("; ")}`);
+  if (pagesRead > 0) {
+    const why = [...rejected].sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n}× ${reason}`).join("; ");
+    const at = Object.entries(reached)
+      .map(([relay, s]) => `${relay.replace(/^wss:\/\//, "")} ${s > 0 ? new Date(s * 1000).toISOString().slice(0, 16).replace("T", " ") : "done"}`)
+      .join(", ");
+    logSync(
+      "dm",
+      `history round: ${wrapsRead} wraps in ${pagesRead} page(s), ${wrapsRead - wrapsNew} already opened; opened ${opened} of ${
+        opened + unopened} new${why ? ` (not opened: ${why})` : ""}${
+        unopened > opened ? "; mostly unopened, so the next round waits for the hourly pass" : ""}; walk at ${at}`,
+    );
+  }
   const after = await readDm17Cursor(ctx.self);
   return {
     more: ctx.relays.some((relay) => !after?.relayExhaustedAt?.[relay] && !isRelayUnreachable(relay)),
@@ -1196,8 +1234,8 @@ registerSyncTopic("dm17hist:", {
     if (outcome.failed && !outcome.progressed && !outcome.waiting) throw new Error("DM history walk made no progress");
     // A round that mostly fetched what wouldn't open waits for the stale pass.
     if (!outcome.more || !outcome.progressed || outcome.mostlyUnopened) return;
-    // The pause spares a remote signer: a round of pages already open asked it nothing.
-    if (!signerNeedsApproval(ctx.method) || !outcome.signerUsed) {
+    // The pause spares a slow signer: a round of pages already open asked it nothing.
+    if (!historyPausesFor(ctx.method) || !outcome.signerUsed) {
       invalidateSyncTopic(topic);
       return;
     }

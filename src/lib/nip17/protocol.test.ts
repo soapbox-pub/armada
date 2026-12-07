@@ -306,6 +306,20 @@ describe("disappearing messages (NIP-40)", () => {
     expect(await openDmWrap(wrap, rawSigner(recipientSk), recipientPk)).toBeUndefined();
   });
 
+  it("says why a wrap didn't open: expired, or the signer's own error and at which layer", async () => {
+    const reasons: string[] = [];
+    const rejected = (why: string) => reasons.push(why);
+    const expired = await wrapDmSeal(await sealDmRumor(expiringRumor(-1), recipientPk, rawSigner(senderSk)), recipientPk);
+    const live = await wrapDmSeal(await sealDmRumor(expiringRumor(600), recipientPk, rawSigner(senderSk)), recipientPk);
+    const refusing: Pick<Dm17Signer, "nip44"> = {
+      nip44: { encrypt: async () => "", decrypt: async () => { throw new Error("bunker said no"); } },
+    };
+
+    expect(await openDmWrap(expired, rawSigner(recipientSk), recipientPk, { rejected })).toBeUndefined();
+    expect(await openDmWrap(live, refusing, recipientPk, { rejected })).toBeUndefined();
+    expect(reasons).toEqual(["expired", "wrap failed: bunker said no"]);
+  });
+
   it("rejects an expired rumor even when the wrap and seal were left unstamped", async () => {
     // A sender (or a relay-friendly repacker) that strips the outer tags must
     // not be able to smuggle an expired message past us.
