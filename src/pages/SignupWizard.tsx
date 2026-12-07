@@ -25,6 +25,7 @@ import { clearKeyBackupPending, markKeyBackupPending } from "@/lib/keyBackup";
 import { defaultSignupSetup } from "@/lib/signupLists";
 import { markNotificationSettingsReady } from "@/lib/notificationSettingsAuthority";
 import { markRelayRecoveryPromptShown } from "@/lib/relayRecoveryPrompt";
+import { markSettingsReadComplete } from "@/lib/settingsReadAuthority";
 import { useLoginActions } from "@/hooks/useLoginActions";
 
 /**
@@ -93,8 +94,10 @@ export function SignupWizard({ onExit }: SignupWizardProps) {
       suppressNextSyncGate(identity.pubkey);
       markRelayRecoveryPromptShown(identity.pubkey);
       // The skipped gate is what would prove it, but a key minted moments ago has
-      // no notifications document anywhere: the defaults are its policy.
+      // no notifications document anywhere: the defaults are its policy. Nor any
+      // other settings document, so its settings may be published from here.
       markNotificationSettingsReady(identity.pubkey);
+      markSettingsReadComplete(identity.pubkey);
       // Before login: the login may reload the app (adding an account is a switch).
       markKeyBackupPending(identity.pubkey);
     }

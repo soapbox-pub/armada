@@ -37,7 +37,7 @@ import {
   hasMigratedKeys,
 } from "@/lib/settingsDocs";
 import { SELF_SYNC_DTAGS } from "@/lib/selfSyncKinds";
-import { resolveSettingsKeys, type SettingsKeys } from "@/lib/settingsRootStore";
+import { holdsNewestSettingsRoot, resolveSettingsKeys, type SettingsKeys } from "@/lib/settingsRootStore";
 import { settingsKeysQueryKey } from "@/hooks/useSettingsKeys";
 import { parseBlossomServerList } from "@/lib/blossom";
 import {
@@ -521,7 +521,9 @@ export function useInitialSync(pubkey: string | undefined): SyncState {
             const expectedSettingsRelays = uniqueRelayUrls(accountRelays);
             const settingsAbsenceAuthoritative = expectedSettingsRelays.length > 0
               && reads.every((read) => read.failed.length === 0
-                && read.answered.length === expectedSettingsRelays.length);
+                && read.answered.length === expectedSettingsRelays.length)
+              // A root the signer hasn't opened yet leaves its documents unread.
+              && await holdsNewestSettingsRoot(store, pubkey);
 
             // Seed each document's cache to spare hooks the store round-trip on first render.
             const ctx = { store, signer: user.signer, pubkey, keys };

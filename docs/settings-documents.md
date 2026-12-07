@@ -57,8 +57,10 @@ once per device, not per write. The in-memory copies are cleared in
 - the account already keeps Armada settings (a legacy document is on disk), or
   the user pressed **Sync now** (`explicit`) — the AGENTS.md rule against
   unsolicited publishes;
-- an account relay answered a read for the root (EOSE) and returned none. A root
-  found there is adopted instead.
+- every account relay answered a read for the root (EOSE) and none returned one —
+  for Sync now, one answer is enough. A relay that didn't answer may hold the
+  root, and a second root would orphan every document under the first. A root
+  found is adopted instead.
 
 It is held in KV *before* it is published, so a partial fan-out cannot make this
 device mint a second one. Right after minting, `copyLegacySettingsDocs` writes
@@ -229,14 +231,25 @@ A fork that changes `APP_ID` must also change
 
 ## Rules a writer must keep
 
-1. **Never publish before the document has been read.** `useSettingsDoc.update`
-   merges its patch over `{}` when the store holds nothing, and these are
-   replaceable events, so publishing then replaces the user's real document with
-   whatever subset the caller passed — on every device. A caller that publishes
-   on its own schedule gates on `isFetched` (read-state, reactions) or on the
-   metadata document's existence (`useConfigDocSync`, for which
-   `metadata === null` means "this user has no Armada settings at all"). The
-   first derived write of a document merges over its resolved legacy copy.
+1. **Never publish before this device knows the account's copy.**
+   `useSettingsDoc.update` merges its patch over the newest copy in the store
+   (over `{}` when it holds none), and these are replaceable events, so a publish
+   replaces the account's document on every device. A store holding nothing has
+   not proven the account has nothing: a fresh device reads its documents from
+   relays that may answer minutes late, and until then its slices are defaults.
+   So `useConfigDocSync` publishes a slice only once it has applied that
+   document's own copy — signed by its derived key; an account-signed legacy copy
+   can predate one not read yet — or once a read every account relay answered
+   proved there is none (`settingsReadAuthority.ts`). That read is
+   `useSettingsReadProof`'s, which asks for each document with its own
+   `limit: 1` filter: relays that keep old editions answer a broad filter with
+   its newest few events, which a busy document fills. A key generated at signup
+   is proven outright.
+   Until then an edit stays local, and the account's copy replaces it when it
+   arrives. The metadata gate stays (`metadata === null` means "this user has no
+   Armada settings at all"). Callers publishing on their own schedule (read-state,
+   reactions) gate on `isFetched`; their merges are commutative. The first derived
+   write of a document merges over its resolved legacy copy.
 2. **The metadata writer strips the migrated fields.** See the migration
    section — this is what makes the timestamp comparison there mean anything.
 3. **`lastSync` goes on `metadata` only.** Nothing here reads it; it exists
@@ -266,6 +279,12 @@ A fork that changes `APP_ID` must also change
    `setQueryData`; the sync hook's apply guard stays up while a publish is in
    flight (not just while its debounce pends); and the apply effect refuses
    any event older than one it has already applied.
+7. **Another tab's config is not an edit.** AppConfig is one localStorage blob
+   shared by every tab of the origin, and a tab takes another's writes through
+   the `storage` event. It takes them for every key but the synced slices
+   (`withOwnSyncedSlices`), which reach each tab as documents it applies itself:
+   taken whole, a tab that had just logged in handed its defaults to an
+   established tab, where they read as the user's edit and were published.
 
 ## The metadata-split migration window
 

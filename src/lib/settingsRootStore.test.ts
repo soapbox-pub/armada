@@ -108,6 +108,37 @@ describe("settings root lifecycle", () => {
     expect(published).toEqual([]);
   });
 
+  it("does not create a root while a relay that may hold one hasn't answered", async () => {
+    await store.event(legacyMetadata());
+    const DOWN = "wss://busy.example";
+    // The account's root is on the busy relay; the one that answers never had it.
+    const partial = {
+      relay: (url: string) => ({
+        query: async (filters: NostrFilter[]) => {
+          if (url === DOWN) throw new Error("signal timed out");
+          return wire.filter((event) => filters.some((filter) => matches(filter, event)));
+        },
+        event: async (event: NostrEvent) => {
+          published.push(event);
+          wire.push(event);
+        },
+      }),
+    };
+    const run = (explicit = false) => ensureSettingsKeys({
+      nostr: partial as never,
+      store: store as never,
+      signer,
+      pubkey: PUBKEY,
+      relays: [RELAY, DOWN],
+      explicit,
+    });
+
+    await expect(run()).rejects.toThrow(/Not every account relay answered/);
+    expect(published).toEqual([]);
+    // Sync now, the user's own choice, still can.
+    expect((await run(true)).keyring).not.toBeNull();
+  });
+
   it("adopts the root a relay already holds instead of minting a second", async () => {
     await store.event(legacyMetadata());
     wire.push(await rootEvent("aa".repeat(32), 100));

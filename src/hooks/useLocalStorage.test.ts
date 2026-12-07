@@ -31,6 +31,18 @@ describe("useLocalStorage", () => {
     expect(localStorage.getItem("k")).toBeNull();
   });
 
+  it("takes another tab's value through fromOtherTab, with this tab's own", () => {
+    const take = vi.fn((incoming: { a: number; b: number }, own: { a: number; b: number }) => ({ a: incoming.a, b: own.b }));
+    const { result } = renderHook(() =>
+      useLocalStorage("k", { a: 1, b: 1 }, { serialize: JSON.stringify, deserialize: JSON.parse, fromOtherTab: take }));
+    act(() => result.current[1]({ a: 2, b: 2 }));
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "k", newValue: JSON.stringify({ a: 9, b: 9 }) }));
+    });
+    expect(take).toHaveBeenCalledWith({ a: 9, b: 9 }, { a: 2, b: 2 });
+    expect(result.current[0]).toEqual({ a: 9, b: 2 });
+  });
+
   it("builds on a value synced from another tab", () => {
     const { result } = renderHook(() => useLocalStorage("k", 0));
     act(() => {

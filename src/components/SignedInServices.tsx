@@ -21,6 +21,7 @@ import { useBlocklistSync } from "@/hooks/useBlocklistSync";
 import { useWarmDiscover } from "@/hooks/useDiscover";
 import { useForegroundNotifications } from "@/hooks/useForegroundNotifications";
 import { useNotificationSettingsAbsenceProof } from "@/hooks/useNotificationSettingsAbsenceProof";
+import { useSettingsReadProof } from "@/hooks/useSettingsReadProof";
 import { WireSync } from "@/wire/WireSync";
 
 /**
@@ -44,6 +45,8 @@ export function SignedInServices() {
       <NativeReadDismiss />
       {/* Its own leaf: it reads app config, which changes often. */}
       <NotificationSettingsAbsenceProof />
+      {/* Likewise. */}
+      <SettingsReadProof />
       <BlockedMediaEviction />
     </>
   );
@@ -62,6 +65,11 @@ function ChannelHistoryWalk() {
 
 function NotificationSettingsAbsenceProof() {
   useNotificationSettingsAbsenceProof();
+  return null;
+}
+
+function SettingsReadProof() {
+  useSettingsReadProof();
   return null;
 }
 

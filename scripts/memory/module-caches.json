@@ -396,6 +396,8 @@
   "src/lib/richEmbed.ts#GITHUB_RESERVED": "unreviewed",
   "src/lib/selfReadMarks.ts#marks": "unreviewed",
   "src/lib/settingsKeys.ts#keyringMemo": "unreviewed",
+  "src/lib/settingsReadAuthority.ts#completeAccounts": "one entry per account proven this page load; logout reloads the page",
+  "src/lib/settingsReadAuthority.ts#listeners": "one per mounted useSettingsReadComplete, removed on unmount",
   "src/lib/settingsRootStore.ts#heldMemo": "unreviewed",
   "src/lib/settingsRootStore.ts#inflight": "unreviewed",
   "src/lib/settingsRootStore.ts#previousMemo": "unreviewed",

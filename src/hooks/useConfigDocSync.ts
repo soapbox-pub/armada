@@ -8,6 +8,7 @@ import {
   markNotificationSettingsReady,
   useNotificationSettingsReady,
 } from "@/lib/notificationSettingsAuthority";
+import { useSettingsReadComplete } from "@/lib/settingsReadAuthority";
 import {
   configSnapshot,
   docToConfigPatch,
@@ -46,7 +47,10 @@ export function markConfigSynced(config: AppConfig): void {
  * newest (the legacy metadata document is handled by `resolveLegacy`).
  *
  * OUT: push only DIRECT user edits — the only automatic settings broadcast.
- * Boot/sync-driven changes keep `lastPublished` in lockstep.
+ * Boot/sync-driven changes keep `lastPublished` in lockstep. A publish replaces
+ * the account's copy everywhere, so none goes out until this device knows that
+ * copy: it applied it, or a complete read proved there is none. Until then an
+ * edit stays local, and the account's copy replaces it when it arrives.
  */
 export function useConfigDocSync(name: ConfigDocName): void {
   const { user } = useCurrentUser();
@@ -54,6 +58,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
   const automaticSettingsSync = config.automaticSettingsSync !== false;
   const { doc, event, isFetched, update, hasNip44Support } = useSettingsDoc(name);
   const notificationPolicyReady = useNotificationSettingsReady(user?.pubkey);
+  const settingsReadComplete = useSettingsReadComplete(user?.pubkey);
   const metadata = useSettingsDoc("metadata");
   const configRef = useRef(config);
   configRef.current = config;
@@ -61,6 +66,9 @@ export function useConfigDocSync(name: ConfigDocName): void {
 
   // The version we've most recently folded into local config.
   const appliedId = useRef<string | undefined>(undefined);
+  // Whether that version is the document's own copy under a settings root: an
+  // account-signed legacy copy may predate one this device hasn't read yet.
+  const appliedOwnCopy = useRef(false);
   // Its created_at, to refuse OLDER versions: the query cache can regress (a stale
   // refetch), and applying one would revert the newest edit for good.
   const appliedCreatedAt = useRef<number | undefined>(undefined);
@@ -90,6 +98,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
     accountGeneration.current += 1;
     retryCount.current = 0;
     appliedId.current = undefined;
+    appliedOwnCopy.current = false;
     appliedCreatedAt.current = undefined;
     lastPublished.current = undefined;
     appliedSnapshot.current = undefined;
@@ -126,6 +135,8 @@ export function useConfigDocSync(name: ConfigDocName): void {
     ?? (metadata.doc && metadata.event ? { doc: metadata.doc, event: metadata.event } : null);
   const resolved = name === "metadata" ? split : resolveLegacy(name, split, legacy);
   const resolvedId = resolved?.event.id;
+  // Signed by the document's derived key, not the account: not a legacy fallback.
+  const resolvedIsOwnCopy = !!resolved && resolved === split && resolved.event.pubkey !== user?.pubkey;
 
   useEffect(() => {
     if (!automaticSettingsSync || !user?.pubkey || !resolved) return;
@@ -140,6 +151,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
       && resolved.event.created_at < appliedCreatedAt.current) return;
 
     appliedId.current = resolved.event.id;
+    appliedOwnCopy.current = resolvedIsOwnCopy;
     appliedCreatedAt.current = resolved.event.created_at;
     if (name === "notifications") {
       notificationApplyPending.current = resolved.event.id;
@@ -162,7 +174,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
         : appliedSnapshot.current;
       return next;
     });
-  }, [automaticSettingsSync, user?.pubkey, name, resolved, updateConfig]);
+  }, [automaticSettingsSync, user?.pubkey, name, resolved, resolvedIsOwnCopy, updateConfig]);
 
   useEffect(() => {
     if (name !== "notifications" || !user?.pubkey || !resolved) return;
@@ -194,6 +206,9 @@ export function useConfigDocSync(name: ConfigDocName): void {
       return;
     }
     if (snapshot === lastPublished.current) return;
+    // Not before this device knows the account's copy: a fresh device's slice is
+    // defaults until its reads land. The edit waits; the copy, when applied, replaces it.
+    if (!appliedOwnCopy.current && !settingsReadComplete) return;
     if (publishesInFlight.current > 0) return;
 
     cancelPublish();
@@ -239,6 +254,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
     isFetched,
     resolvedId,
     notificationPolicyReady,
+    settingsReadComplete,
     config,
     name,
     metadata.doc,

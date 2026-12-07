@@ -6,7 +6,7 @@
  * shared by every account on the device, holding the DM peer maps and the rail
  * arrangement.
  */
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { AppProvider } from "@/components/AppProvider";
@@ -27,6 +27,8 @@ function ShowConfig() {
     <>
       <span data-testid="theme">{config.theme}</span>
       <span data-testid="started">{(config.startedDms ?? []).join(",")}</span>
+      <span data-testid="rail">{JSON.stringify(config.railLayout)}</span>
+      <span data-testid="width">{String(config.channelListWidth)}</span>
     </>
   );
 }
@@ -91,6 +93,28 @@ describe("AppProvider config scoping", () => {
     renderProvider();
 
     expect(screen.getByTestId("started")).toHaveTextContent("");
+  });
+
+  it("keeps this tab's synced settings when another tab writes its config", () => {
+    const folders = [{ type: "folder", id: "f1", name: "Work", keys: ["c2:a"] }];
+    const key = accountScopedKey(APP_CONFIG_STORAGE_KEY, A);
+    localStorage.setItem(key, JSON.stringify({ theme: "light", railLayout: folders, channelListWidth: 240 }));
+    setActivePubkey(A);
+    renderProvider();
+
+    // Another tab, logged in afresh, writes its defaults: a synced slice taken from it
+    // would read here as this tab's edit, and be published over the account's copy.
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", {
+        key,
+        newValue: JSON.stringify({ theme: "dark", railLayout: [], channelListWidth: 300 }),
+      }));
+    });
+
+    expect(screen.getByTestId("rail")).toHaveTextContent(JSON.stringify(folders));
+    expect(screen.getByTestId("theme")).toHaveTextContent("light");
+    // A per-device setting still follows the other tab.
+    expect(screen.getByTestId("width")).toHaveTextContent("300");
   });
 
   it("adopts the legacy blob for the account that claims it", () => {

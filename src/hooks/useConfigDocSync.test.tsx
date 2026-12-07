@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { defaultConfig, type AppConfig } from "@/contexts/AppContext";
 import { useConfigDocSync } from "@/hooks/useConfigDocSync";
+import { _resetSettingsReadAuthorityForTests, markSettingsReadComplete } from "@/lib/settingsReadAuthority";
+
+const SELF = "a".repeat(64);
 
 const h = vi.hoisted(() => ({
   config: {} as AppConfig,
@@ -49,6 +52,8 @@ describe("useConfigDocSync automatic delivery", () => {
     h.updateConfig.mockReset();
     h.docs = {};
     h.notificationsReady = true;
+    localStorage.clear();
+    _resetSettingsReadAuthorityForTests();
   });
 
   afterEach(() => {
@@ -249,6 +254,92 @@ describe("useConfigDocSync automatic delivery", () => {
     rerender();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(h.publish).not.toHaveBeenCalled();
+  });
+
+  describe("before this device knows the account's copy", () => {
+    /** The rail document as a fresh device sees it: read from a store its reads haven't reached. */
+    const railNotRead = () => ({
+      doc: null,
+      event: null,
+      sources: [],
+      isFetched: true,
+      update: h.publish,
+      hasNip44Support: true,
+    });
+    const folders = [{ type: "folder" as const, id: "f1", name: "Work", keys: ["c2:a", "c2:b"] }];
+
+    it("does not publish an edit while the account's copy has neither been applied nor proven absent", async () => {
+      h.docs.rail = railNotRead();
+      const { rerender } = renderHook(() => useConfigDocSync("rail"));
+
+      // A fresh device's layout is the default; any change to it would replace the real one.
+      h.config = { ...h.config, railLayout: [{ type: "item", key: "c2:a" }] };
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(h.publish).not.toHaveBeenCalled();
+    });
+
+    it("publishes that edit once a complete read proves the account has no copy", async () => {
+      h.docs.rail = railNotRead();
+      h.publish.mockResolvedValue({});
+      const { rerender } = renderHook(() => useConfigDocSync("rail"));
+      h.config = { ...h.config, railLayout: [{ type: "item", key: "c2:a" }] };
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(h.publish).not.toHaveBeenCalled();
+
+      act(() => markSettingsReadComplete(SELF));
+      await act(() => vi.advanceTimersByTimeAsync(800));
+      expect(h.publish).toHaveBeenCalledTimes(1);
+      expect(h.publish.mock.calls[0]![0]).toEqual({ railLayout: [{ type: "item", key: "c2:a" }] });
+    });
+
+    it("takes the account's copy over an edit made before it arrived, and publishes nothing", async () => {
+      h.docs.rail = railNotRead();
+      const { rerender } = renderHook(() => useConfigDocSync("rail"));
+      h.config = { ...h.config, railLayout: [{ type: "item", key: "c2:a" }] };
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+      // The account's copy, under its settings root, lands.
+      h.docs.rail = { ...railNotRead(), doc: { railLayout: folders }, event: { id: "rail-v9", created_at: 9, pubkey: "d".repeat(64) } };
+      rerender();
+      const updater = h.updateConfig.mock.calls.at(-1)![0] as (c: AppConfig) => AppConfig;
+      h.config = updater(h.config);
+      expect(h.config.railLayout).toEqual(folders);
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(h.publish).not.toHaveBeenCalled();
+    });
+
+    it("does not count an account-signed legacy copy as the account's copy", async () => {
+      // A device whose root hasn't opened yet reads only the legacy copy, which may
+      // be months older than the document under the root.
+      h.docs.rail = { ...railNotRead(), doc: { railLayout: [] }, event: { id: "legacy-rail", created_at: 1, pubkey: SELF } };
+      const { rerender } = renderHook(() => useConfigDocSync("rail"));
+      h.config = (h.updateConfig.mock.calls[0]![0] as (c: AppConfig) => AppConfig)(h.config);
+      rerender();
+
+      h.config = { ...h.config, railLayout: [{ type: "item", key: "c2:a" }] };
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(h.publish).not.toHaveBeenCalled();
+    });
+
+    it("publishes an edit once the account's own copy has been applied", async () => {
+      h.docs.rail = { ...railNotRead(), doc: { railLayout: folders }, event: { id: "rail-v9", created_at: 9, pubkey: "d".repeat(64) } };
+      h.publish.mockResolvedValue({});
+      const { rerender } = renderHook(() => useConfigDocSync("rail"));
+      h.config = (h.updateConfig.mock.calls[0]![0] as (c: AppConfig) => AppConfig)(h.config);
+      rerender();
+
+      const moved = [{ type: "item" as const, key: "c2:z" }, ...folders];
+      h.config = { ...h.config, railLayout: moved };
+      rerender();
+      await act(() => vi.advanceTimersByTimeAsync(800));
+      expect(h.publish).toHaveBeenCalledTimes(1);
+      expect(h.publish.mock.calls[0]![0]).toEqual({ railLayout: moved });
+    });
   });
 
   it("does not publish notification settings an empty store has not proven absent", async () => {

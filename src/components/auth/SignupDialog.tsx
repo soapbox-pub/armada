@@ -20,6 +20,7 @@ import { suppressNextSyncGate } from '@/hooks/useFreshLogin';
 import { setOnboardingActive } from '@/hooks/useOnboarding';
 import { clearKeyBackupPending, markKeyBackupPending } from '@/lib/keyBackup';
 import { markNotificationSettingsReady } from '@/lib/notificationSettingsAuthority';
+import { markSettingsReadComplete } from '@/lib/settingsReadAuthority';
 import { markRelayRecoveryPromptShown } from '@/lib/relayRecoveryPrompt';
 
 interface SignupDialogProps {
@@ -63,6 +64,7 @@ const SignupDialog: React.FC<SignupDialogProps> = ({ isOpen, onClose, onComplete
       suppressNextSyncGate(identity.pubkey);
       markRelayRecoveryPromptShown(identity.pubkey);
       markNotificationSettingsReady(identity.pubkey);
+      markSettingsReadComplete(identity.pubkey);
       markKeyBackupPending(identity.pubkey);
       // Home relays only, so the profile step publishes there; the lists follow at the end.
       signupLists.seed(identity.pubkey, home);

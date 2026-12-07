@@ -445,6 +445,22 @@ describe("useInitialSync", () => {
     expect(notificationSettingsReady(PUBKEY)).toBe(false);
   });
 
+  it("does not authorize default notification settings while the account's settings root is unopened", async () => {
+    // Every relay answered, but the signer hadn't opened the root yet: nothing under
+    // it was read, so the defaults on this device are not the account's settings.
+    h.user.signer = { nip44: { decrypt: vi.fn().mockRejectedValue(new Error("signer busy")) } };
+    const root = { id: "e".repeat(64), pubkey: PUBKEY, kind: 30078, tags: [["d", "armada"]], content: "sealed", created_at: 100, sig: "f".repeat(128) };
+    h.queryExplicitRelays.mockReset().mockImplementation(async (...args: unknown[]) => {
+      const filters = (args[2] ?? []) as TestFilter[];
+      return filters.some((filter) => matches(filter, root)) ? [root] : [];
+    });
+
+    const view = renderHook(() => useInitialSync(PUBKEY));
+    await waitFor(() => expect(view.result.current.done).toBe(true));
+
+    expect(notificationSettingsReady(PUBKEY)).toBe(false);
+  });
+
   it("hydrates the encrypted DM index from the login read", async () => {
     const peer = "b".repeat(64);
     const entry = {

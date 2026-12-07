@@ -9,6 +9,7 @@ import {
   subscribeActivePubkey,
 } from "@/lib/activeAccount";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { withOwnSyncedSlices } from "@/lib/syncedConfig";
 import { appThemeFont } from "@/lib/fontLoader";
 import { parseProxyList } from "@/lib/mediaPolicy";
 import { useMediaSrc } from "@/hooks/useMediaPolicy";
@@ -132,6 +133,8 @@ export function AppProvider({ storageKey, children }: AppProviderProps) {
   const [config, setConfig] = useLocalStorage<AppConfig>(scopedKey, defaultConfig, {
     serialize: JSON.stringify,
     deserialize: deserializeConfig,
+    // Not another tab's synced slices, which would read here as an edit and be published.
+    fromOtherTab: withOwnSyncedSlices,
   });
 
   // A theme preview paints over the user's own theme without touching the stored config.

@@ -10,10 +10,14 @@ export function useLocalStorage<T>(
   serializer?: {
     serialize: (value: T) => string;
     deserialize: (value: string) => T;
+    /** The value another tab wrote, as this tab takes it (default: whole). */
+    fromOtherTab?: (incoming: T, own: T) => T;
   }
 ) {
   const serialize = serializer?.serialize || JSON.stringify;
   const deserialize = serializer?.deserialize || JSON.parse;
+  const fromOtherTabRef = useRef(serializer?.fromOtherTab);
+  fromOtherTabRef.current = serializer?.fromOtherTab;
 
   const [state, setState] = useState<T>(() => {
     try {
@@ -69,7 +73,9 @@ export function useLocalStorage<T>(
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === key && e.newValue !== null) {
         try {
-          assign(deserialize(e.newValue));
+          const incoming = deserialize(e.newValue);
+          const take = fromOtherTabRef.current;
+          assign(take ? take(incoming, latestRef.current) : incoming);
         } catch (error) {
           console.warn(`Failed to sync ${key} from localStorage:`, error);
         }

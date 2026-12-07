@@ -1226,6 +1226,18 @@ exists for the check and for translators.
   provably never published a list, so there is no existing/failed-read list to
   clobber. It is scoped structurally to the generate path (existing-key logins
   never reach it) and is the only place an unsolicited list publish is allowed.
+- **A settings document is published only by a device that knows the
+  account's copy.** A NIP-78 settings document is replaced whole by its newest
+  edition, on every device, so a fresh device publishing before its reads land
+  replaces the account's settings with defaults (a cold login took one account's
+  rail folders this way). `useConfigDocSync` publishes a slice only once it has
+  applied that document's own copy, or once a read that every account relay
+  answered proved there is none (`settingsReadAuthority.ts`); until then an edit
+  stays local. A config written by another tab never counts as this tab's edit
+  (`withOwnSyncedSlices`), and a settings root is never minted automatically
+  while any account relay hasn't answered. Keep all three when adding a synced
+  setting or a writer; see `docs/settings-documents.md`, "Rules a writer must
+  keep".
 - **The account key signs exactly one NIP-78 document: the settings root**
   (`d = ${APP_ID}`, fixed-length plaintext, no other tags). Every other piece of
   private state — settings, GIF favorites, the DM index — is signed by a key

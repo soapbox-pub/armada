@@ -37,6 +37,23 @@ export function configSnapshot(config: AppConfig, name: ConfigDocName): Record<s
 }
 
 /**
+ * Another tab's config, but with this tab's synced slices: those reach every tab
+ * as documents each applies itself. Taken from a tab that hadn't read them yet
+ * (a fresh login's defaults), a slice reads here as this tab's own edit, and the
+ * publish replaces the account's copy everywhere.
+ */
+export function withOwnSyncedSlices(incoming: AppConfig, own: AppConfig): AppConfig {
+  const out: Record<string, unknown> = { ...incoming };
+  for (const keys of Object.values(CONFIG_KEYS_BY_DOC)) {
+    for (const key of keys) {
+      if (own[key] === undefined) delete out[key];
+      else out[key] = own[key];
+    }
+  }
+  return out as unknown as AppConfig;
+}
+
+/**
  * AppConfig fields to apply from an incoming document; `current` is used only for
  * `dms` and `notifications`, `event` (the document's) only for `notifications`.
  */
