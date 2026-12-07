@@ -247,9 +247,13 @@ A fork that changes `APP_ID` must also change
    is proven outright.
    Until then an edit stays local, and the account's copy replaces it when it
    arrives. The metadata gate stays (`metadata === null` means "this user has no
-   Armada settings at all"). Callers publishing on their own schedule (read-state,
-   reactions) gate on `isFetched`; their merges are commutative. The first derived
-   write of a document merges over its resolved legacy copy.
+   Armada settings at all"). The read state waits the same way
+   (`ReadStateProvider`: its own copy of either document absorbed, or that read;
+   both are asked for together, and the base may never have been written),
+   and its write merges in every stored copy, max per key (`readStateToPublish`),
+   so a flush planned against a render that hadn't absorbed one drops nothing.
+   The reactions table still gates only on `isFetched`. The first derived write
+   of a document merges over its resolved legacy copy.
 2. **The metadata writer strips the migrated fields.** See the migration
    section — this is what makes the timestamp comparison there mean anything.
 3. **`lastSync` goes on `metadata` only.** Nothing here reads it; it exists

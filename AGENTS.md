@@ -1236,7 +1236,10 @@ exists for the check and for translators.
   stays local. Nor is the config a render showed before an apply ever an edit:
   the apply moves the baseline in the same commit, and a debounce armed against
   that stale render published a fresh device's empty rail over the layout it had
-  just applied (`baselineMovedPast`). A config written by another tab never
+  just applied (`baselineMovedPast`). The read state waits the same way
+  (`ReadStateProvider`), and its write merges in every stored copy, max per key
+  (`readStateToPublish`), so a flush that hadn't absorbed another device's reads
+  can't drop them. A config written by another tab never
   counts as this tab's edit (`withOwnSyncedSlices`), and a settings root is never
   minted automatically while any account relay hasn't answered. Keep all of these
   when adding a synced setting or a writer; see `docs/settings-documents.md`,

@@ -22,7 +22,8 @@ const ATTEMPT_TIMEOUT_MS = 30_000;
  * Prove what this account's settings documents are on every account relay
  * (`proveSettingsRead`), so one it never had can be published from this device.
  * Until then a document is published only once its own copy has been applied
- * (`useConfigDocSync`). Once per account: logout's purge clears the proof.
+ * (`useConfigDocSync`, `ReadStateProvider`). Once per account: logout's purge
+ * clears the proof.
  */
 export function useSettingsReadProof(): void {
   const { nostr } = useNostr();

@@ -134,6 +134,20 @@ async function seedStore(
   });
 }
 
+/** Put a document signed under the current root on disk. */
+async function seedDerived(name: SettingsDocName, doc: Record<string, unknown>, createdAt: number) {
+  const derived = KEYRING.settings[name];
+  await store.event({
+    id: `derived-${name}-${createdAt}`,
+    pubkey: derived.pubkey,
+    kind: 30078,
+    created_at: createdAt,
+    content: await derived.signer.nip44!.encrypt(derived.pubkey, JSON.stringify(doc)),
+    tags: [["d", derived.d]],
+    sig: "sig",
+  });
+}
+
 function render<N extends SettingsDocName>(name: N) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -220,19 +234,6 @@ describe("readSettingsDoc", () => {
 });
 
 describe("readSettingsDoc sources", () => {
-  async function seedDerived(name: SettingsDocName, doc: Record<string, unknown>, createdAt: number) {
-    const derived = KEYRING.settings[name];
-    await store.event({
-      id: `derived-${name}-${createdAt}`,
-      pubkey: derived.pubkey,
-      kind: 30078,
-      created_at: createdAt,
-      content: await derived.signer.nip44!.encrypt(derived.pubkey, JSON.stringify(doc)),
-      tags: [["d", derived.d]],
-      sig: "sig",
-    });
-  }
-
   it("prefers the derived document over an older legacy one", async () => {
     await seedStore("metadata", { theme: "light" }, 100);
     await seedDerived("metadata", { theme: "dark" }, 200);
@@ -378,6 +379,23 @@ describe("useSettingsDoc", () => {
 
     const { lastSync: _lastSync, ...rest } = await publishedDoc();
     expect(rest).toEqual({ theme: "dark" });
+  });
+
+  it("publishes the read state merged over every stored copy, so a writer that hadn't absorbed one drops nothing", async () => {
+    // Other devices' reads: the account's delta, a legacy delta, and a base an earlier rollover wrote.
+    await seedDerived("read-state-recent", { readState: { "c2:other": 70, "c2:room": 50 } }, 100);
+    await seedStore("read-state-recent", { readState: { "c2:legacy": 30 } }, 90);
+    await seedDerived("read-state", { readState: { "c2:folded": 20 } }, 80);
+    const { result } = render("read-state-recent");
+    await waitFor(() => expect(result.current.isFetched).toBe(true));
+
+    // A fresh device's first read: its map holds nothing else.
+    await act(async () => {
+      await result.current.update({ readState: { "c2:room": 100, "c2:folded": 10 } });
+    });
+
+    // Merged at each key's later stamp, less what the base already covers.
+    expect(await publishedDoc()).toEqual({ readState: { "c2:room": 100, "c2:other": 70, "c2:legacy": 30 } });
   });
 
   it("writes each document under its own `d` tag", async () => {

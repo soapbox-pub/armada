@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
  * from every account relay (a read each one answered), so a document absent from
  * the store is absent from the account, not merely not read yet. Without it, a
  * settings document is published only once this device has applied the
- * account's own copy (`useConfigDocSync`): a fresh device's defaults, published
- * before its reads land, replace the account's copy everywhere.
+ * account's own copy (`useConfigDocSync`, `ReadStateProvider`): a fresh device's
+ * defaults, published before its reads land, replace the account's copy everywhere.
  *
  * Persisted per account; logout's purge removes it with the rest of localStorage.
  */

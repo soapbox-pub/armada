@@ -111,13 +111,15 @@ describe("proveSettingsRead", () => {
     const root = "dd".repeat(32);
     const keyring = settingsKeyring(root);
     const rail = await derivedDoc(keyring.settings.rail as never, { railLayout: [] }, 200);
-    wire.push(await rootEvent(root), rail);
+    const reads = await derivedDoc(keyring.settings["read-state-recent"] as never, { readState: { "c2:x": 5 } }, 200);
+    wire.push(await rootEvent(root), rail, reads);
     await store.event(wire[0]!);
     expect((await resolveSettingsKeys(store as never, signer, PUBKEY)).keyring?.id).toBe(keyring.id);
 
     await expect(prove(keyring)).resolves.toBe("complete");
-    // The document under the root was asked for, and stored for the app to apply.
+    // The documents under the root were asked for, and stored for the app to apply.
     expect(store.events.some((event) => event.id === rail.id)).toBe(true);
+    expect(store.events.some((event) => event.id === reads.id)).toBe(true);
   });
 
   it("is unknown when the root was opened while a read made without its keys was out", async () => {

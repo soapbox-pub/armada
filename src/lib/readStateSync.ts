@@ -34,6 +34,35 @@ export type ReadStatePublish =
   /** Publish the whole local map as `read-state`, then an empty `read-state-recent`. */
   | { kind: "rollover" };
 
+/** `a` and `b` merged, each key at its later stamp; `b`'s capped (see {@link capReadStamps}). */
+export function mergeReadStates(a: ReadStateMap, b: ReadStateMap, nowSecs: number): ReadStateMap {
+  const out: ReadStateMap = { ...a };
+  for (const [key, ts] of Object.entries(capReadStamps(b, nowSecs))) {
+    if (!out[key] || ts > out[key]) out[key] = ts;
+  }
+  return out;
+}
+
+/**
+ * The map a read-state write publishes: the writer's, merged with every stored
+ * copy of that document, each key at its later stamp. Both documents are
+ * replaced whole, so a write from a device that hadn't absorbed another's reads
+ * (a fresh login, a flush that beat its render) would otherwise drop them for
+ * every device. A `read-state-recent` write passes the newest stored `base` and
+ * keeps only what it doesn't cover, which is what lets the clear after a
+ * rollover clear.
+ */
+export function readStateToPublish(
+  own: ReadStateMap,
+  stored: ReadStateMap[],
+  nowSecs: number,
+  base?: ReadStateMap,
+): ReadStateMap {
+  let merged = capReadStamps(own, nowSecs);
+  for (const copy of stored) merged = mergeReadStates(merged, copy, nowSecs);
+  return base ? readStateDelta(merged, base) : merged;
+}
+
 /** The entries of `local` newer than `base`'s. */
 export function readStateDelta(local: ReadStateMap, base: ReadStateMap): ReadStateMap {
   const out: ReadStateMap = {};
@@ -47,7 +76,8 @@ export function readStateDelta(local: ReadStateMap, base: ReadStateMap): ReadSta
  * What a flush of `local` must publish, given the newest `base` and `recent`
  * documents this device holds. Both documents merge max-per-key, so the delta
  * against `base` is self-contained: it replaces `recent` without losing an
- * entry another device put there, because `local` has already absorbed it.
+ * entry another device put there, because `local` has already absorbed it (and
+ * the write merges in whatever arrived since, `readStateToPublish`).
  */
 export function planReadStatePublish(
   local: ReadStateMap,

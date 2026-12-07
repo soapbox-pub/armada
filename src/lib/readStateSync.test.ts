@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { capReadStamp, capReadStamps, planReadStatePublish, READ_AHEAD_SECS, READ_STATE_ROLLOVER_BYTES, readStateDelta } from "@/lib/readStateSync";
+import type { ReadStateMap } from "@/contexts/ReadStateContext";
+import {
+  capReadStamp,
+  capReadStamps,
+  planReadStatePublish,
+  READ_AHEAD_SECS,
+  READ_STATE_ROLLOVER_BYTES,
+  readStateDelta,
+  readStateToPublish,
+} from "@/lib/readStateSync";
 
 describe("read-state publish plan", () => {
   it("the delta is only what the base doesn't already cover", () => {
@@ -28,6 +37,28 @@ describe("read-state publish plan", () => {
       Array.from({ length: READ_STATE_ROLLOVER_BYTES / 20 }, (_, i) => [`c2t:${"f".repeat(12)}${i}`, 1_790_000_000]),
     );
     expect(planReadStatePublish(local, {}, {})).toEqual({ kind: "rollover" });
+  });
+});
+
+describe("the map a read-state write publishes", () => {
+  const now = 1_800_000_000;
+
+  it("keeps another device's reads that the writer had not absorbed, each key at its later stamp", () => {
+    // A fresh device's first read, written over a copy holding the account's reads.
+    const stored: ReadStateMap[] = [{ "c2:room": 50, "c2:other": 70 }, { "c2:old": 10, "c2:room": 60 }];
+    expect(readStateToPublish({ "c2:room": 100 }, stored, now))
+      .toEqual({ "c2:room": 100, "c2:other": 70, "c2:old": 10 });
+  });
+
+  it("holds a stored stamp from a fast clock to a minute past now", () => {
+    expect(readStateToPublish({}, [{ a: now + 1800 }], now)).toEqual({ a: now + READ_AHEAD_SECS });
+  });
+
+  it("a recent write keeps only what the base doesn't cover, so the clear after a rollover clears", () => {
+    // The rollover folded the old delta into the base; its clear publishes {}.
+    expect(readStateToPublish({}, [{ a: 7, b: 8 }], now, { a: 7, b: 8, c: 1 })).toEqual({});
+    // An entry the base doesn't cover yet survives the clear.
+    expect(readStateToPublish({}, [{ a: 7, b: 9 }], now, { a: 7, b: 8 })).toEqual({ b: 9 });
   });
 });
 

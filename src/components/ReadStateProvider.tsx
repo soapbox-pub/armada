@@ -10,8 +10,9 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEncryptedSettings } from "@/hooks/useEncryptedSettings";
 import { useSettingsDoc } from "@/hooks/useSettingsDoc";
-import { capReadStamp, capReadStamps, planReadStatePublish } from "@/lib/readStateSync";
+import { capReadStamp, capReadStamps, mergeReadStates, planReadStatePublish } from "@/lib/readStateSync";
 import { nowSecs } from "@/lib/relayClock";
+import { useSettingsReadComplete } from "@/lib/settingsReadAuthority";
 
 const EMPTY: ReadStateMap = {};
 
@@ -37,11 +38,7 @@ function saveLocal(pubkey: string, map: ReadStateMap): void {
 }
 
 function mergeReadState(a: ReadStateMap, b: ReadStateMap): ReadStateMap {
-  const out: ReadStateMap = { ...a };
-  for (const [key, ts] of Object.entries(capReadStamps(b, nowSecs()))) {
-    if (!out[key] || ts > out[key]) out[key] = ts;
-  }
-  return out;
+  return mergeReadStates(a, b, nowSecs());
 }
 
 const SYNC_DEBOUNCE_MS = 4000;
@@ -54,6 +51,12 @@ const SYNC_DEBOUNCE_MS = 4000;
  * open channel stamping every incoming message doesn't make every other
  * device download the whole map per message; the base is rewritten only when
  * the delta passes `READ_STATE_ROLLOVER_BYTES` (lib/readStateSync.ts).
+ *
+ * Each document is replaced whole, so a flush waits until this device knows the
+ * account's copies: it absorbed its own copy of either, or a complete read proved
+ * what there is (`settingsReadAuthority.ts`). A fresh login's first reads would
+ * otherwise replace every other device's. The write itself merges over every
+ * stored copy (`readStateToPublish`).
  */
 export function ReadStateProvider({ children }: { children: React.ReactNode }) {
   const { user } = useCurrentUser();
@@ -61,6 +64,7 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
   const automaticSettingsSync = config.automaticSettingsSync !== false;
   const {
     doc,
+    event: baseEvent,
     sources: baseSources,
     isFetched: baseFetched,
     update,
@@ -68,6 +72,7 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
   } = useSettingsDoc("read-state");
   const {
     doc: recentDoc,
+    event: recentEvent,
     sources: recentSources,
     isFetched: recentFetched,
     update: updateRecent,
@@ -81,6 +86,20 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     isFetchedRef.current = isFetched;
   }, [isFetched]);
+
+  // The account whose own copy (signed under a settings root, not a legacy
+  // account-signed one) of either document this device has absorbed. Both are
+  // written to the same relays and asked for together, so the other's copy, if the
+  // account has one, is normally here too. Waiting for both would wait forever on
+  // an account with no base (first written at a rollover) whenever a dead relay
+  // keeps the complete read from proving it absent.
+  const [ownCopyAbsorbedFor, setOwnCopyAbsorbedFor] = useState<string | undefined>(undefined);
+  const readComplete = useSettingsReadComplete(pubkey);
+  const known = !!pubkey && (readComplete || ownCopyAbsorbedFor === pubkey);
+  const knownRef = useRef(false);
+  useEffect(() => {
+    knownRef.current = known;
+  }, [known]);
 
   // The documents as last read, for the flush's delta (see planReadStatePublish).
   const baseRef = useRef<ReadStateMap>({});
@@ -112,9 +131,9 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
       flushTimer.current = setTimeout(() => {
         const next = pendingSync.current;
         if (!next) return;
-        // Never publish before both stored docs are read: each is replaced wholesale,
-        // which is only safe once hydration has folded them in.
-        if (!isFetchedRef.current) return;
+        // Never publish before this device knows the account's copies: each is
+        // replaced wholesale, which is only safe once hydration has folded them in.
+        if (!isFetchedRef.current || !knownRef.current) return;
         pendingSync.current = null;
         const plan = planReadStatePublish(next, baseRef.current, recentRef.current);
         const publish = plan.kind === "recent"
@@ -137,9 +156,9 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
   }, [automaticSettingsSync]);
 
   useEffect(() => {
-    if (!automaticSettingsSync || !isFetched || !pendingSync.current) return;
+    if (!automaticSettingsSync || !isFetched || !known || !pendingSync.current) return;
     scheduleSync(pendingSync.current);
-  }, [automaticSettingsSync, isFetched, scheduleSync]);
+  }, [automaticSettingsSync, isFetched, known, scheduleSync]);
 
   useEffect(() => {
     return () => {
@@ -197,11 +216,16 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
       if (source.doc.readState) absorb(source.doc.readState);
     }
     if (metadata?.readState) absorb(metadata.readState);
+    if ((baseEvent && baseEvent.pubkey !== pubkey) || (recentEvent && recentEvent.pubkey !== pubkey)) {
+      setOwnCopyAbsorbedFor(pubkey);
+    }
   }, [
     automaticSettingsSync,
     pubkey,
     doc?.readState,
     recentDoc?.readState,
+    baseEvent,
+    recentEvent,
     baseSources,
     recentSources,
     metadata?.readState,

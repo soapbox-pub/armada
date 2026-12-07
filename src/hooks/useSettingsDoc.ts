@@ -30,6 +30,8 @@ import type { SelfStateClient, SettingsKeys } from "@/lib/settingsRootStore";
 import { mergeNotificationsDoc, notifFields, type NotifFields } from "@/lib/notifRecords";
 import type { MetadataDoc } from "@/lib/schemas";
 import { nowSecs } from "@/lib/relayClock";
+import { readStateToPublish } from "@/lib/readStateSync";
+import type { ReadStateMap } from "@/contexts/ReadStateContext";
 
 /**
  * Read/write one encrypted NIP-78 settings document; see `lib/settingsDocs.ts` and
@@ -264,6 +266,19 @@ export function nextSettingsDoc<N extends SettingsDocName>(
   } as SettingsDocOf<N>;
 }
 
+/** What a read-state write of `own` publishes over the `stored` copies (`readStateToPublish`). */
+async function readStateWrite(
+  ctx: SettingsReadContext,
+  name: "read-state" | "read-state-recent",
+  own: ReadStateMap | undefined,
+  stored: ReadStateMap[],
+): Promise<ReadStateMap> {
+  const base = name === "read-state-recent"
+    ? (await readSettingsDoc(ctx, "read-state"))?.doc.readState ?? {}
+    : undefined;
+  return readStateToPublish(own ?? {}, stored, nowSecs(), base);
+}
+
 /** Sign `doc` under its derived key, strictly newer than `previousCreatedAt`. */
 export async function signDerivedSettingsDoc(
   derived: DerivedDoc,
@@ -386,11 +401,15 @@ export function useSettingsDoc<N extends SettingsDocName>(name: N): UseSettingsD
 
       // Merge over the STORE, not the query cache: the store may hold a newer version (wire, Android
       // service), and merging over a stale cache reverts other devices' changes.
-      const previous = await readSettingsDoc(
-        { store, signer: user.signer, pubkey: user.pubkey, keys: writeKeys },
-        name,
-      );
-      const next = nextSettingsDoc(name, previous?.doc, patch, previous?.event);
+      const readCtx = { store, signer: user.signer, pubkey: user.pubkey, keys: writeKeys };
+      const stored = await readSettingsDocSources(readCtx, name);
+      const previous = stored[0];
+      let next = nextSettingsDoc(name, previous?.doc, patch, previous?.event);
+      if (name === "read-state" || name === "read-state-recent") {
+        const own = (patch as { readState?: ReadStateMap }).readState;
+        const copies = stored.map((copy) => (copy.doc as { readState?: ReadStateMap }).readState ?? {});
+        next = { ...next, readState: await readStateWrite(readCtx, name, own, copies) } as SettingsDocOf<N>;
+      }
       const event = await signDerivedSettingsDoc(keyring.settings[name], next, previous?.event.created_at);
 
       await publishSelfStateEvent(nostr, store, event, relays, {
