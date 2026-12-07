@@ -326,6 +326,22 @@ describe("useConfigDocSync automatic delivery", () => {
       expect(h.publish).not.toHaveBeenCalled();
     });
 
+    it("does not publish the config it rendered before applying the account's copy", async () => {
+      // A cold login: config is the default, and the re-render after the apply lags
+      // the publish debounce (a busy main thread). The updater runs eagerly, as
+      // AppProvider's does, but nothing re-renders the hook.
+      h.updateConfig.mockImplementation((updater: (c: AppConfig) => AppConfig) => {
+        h.config = updater(h.config);
+      });
+      h.publish.mockResolvedValue({});
+      h.docs.rail = { ...railNotRead(), doc: { railLayout: folders }, event: { id: "rail-v9", created_at: 9, pubkey: "d".repeat(64) } };
+      renderHook(() => useConfigDocSync("rail"));
+
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(h.config.railLayout).toEqual(folders);
+      expect(h.publish).not.toHaveBeenCalled();
+    });
+
     it("publishes an edit once the account's own copy has been applied", async () => {
       h.docs.rail = { ...railNotRead(), doc: { railLayout: folders }, event: { id: "rail-v9", created_at: 9, pubkey: "d".repeat(64) } };
       h.publish.mockResolvedValue({});

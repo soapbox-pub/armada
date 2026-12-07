@@ -279,7 +279,15 @@ A fork that changes `APP_ID` must also change
    `setQueryData`; the sync hook's apply guard stays up while a publish is in
    flight (not just while its debounce pends); and the apply effect refuses
    any event older than one it has already applied.
-7. **Another tab's config is not an edit.** AppConfig is one localStorage blob
+7. **A baseline moved outside a render is not an edit.** The apply folds a
+   version into config and moves `lastPublished` in the same effect, and the
+   publish effect then runs once more, in that commit, with the config rendered
+   before the apply. Read as an edit, its debounce can fire before the re-render
+   (a busy cold login) and publish that config — on a fresh device, its
+   defaults — over the version just applied. So the publish effect skips the
+   config object rendered when the baseline last moved (`baselineMovedPast`), for
+   an apply as for `markConfigSynced`.
+8. **Another tab's config is not an edit.** AppConfig is one localStorage blob
    shared by every tab of the origin, and a tab takes another's writes through
    the `storage` event. It takes them for every key but the synced slices
    (`withOwnSyncedSlices`), which reach each tab as documents it applies itself:

@@ -74,6 +74,11 @@ export function useConfigDocSync(name: ConfigDocName): void {
   const appliedCreatedAt = useRef<number | undefined>(undefined);
   // Slice last known to match the remote document (skips no-op publishes).
   const lastPublished = useRef<string | undefined>(undefined);
+  // The config rendered when `lastPublished` last moved outside a render (an apply,
+  // a list hydration). The publish effect runs once more with it, and must not read
+  // it as an edit: the debounce could fire before the re-render and publish it,
+  // the defaults a fresh device rendered, over the document just applied.
+  const baselineMovedPast = useRef<AppConfig | undefined>(undefined);
   // Slice as the newest apply left it, for the notification readiness check.
   const appliedSnapshot = useRef<string | undefined>(undefined);
   // Pending debounced publish: non-null means a local edit is newer than disk.
@@ -101,6 +106,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
     appliedOwnCopy.current = false;
     appliedCreatedAt.current = undefined;
     lastPublished.current = undefined;
+    baselineMovedPast.current = undefined;
     appliedSnapshot.current = undefined;
     notificationApplyPending.current = undefined;
     // A debounced publish belongs to its account; cancel on switch (in-flight
@@ -121,6 +127,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
     publishBaselines.set(name, (synced) => {
       if (lastPublished.current === undefined) return;
       lastPublished.current = JSON.stringify(configSnapshot(synced, name));
+      baselineMovedPast.current = configRef.current;
     });
     return () => {
       publishBaselines.delete(name);
@@ -153,6 +160,7 @@ export function useConfigDocSync(name: ConfigDocName): void {
     appliedId.current = resolved.event.id;
     appliedOwnCopy.current = resolvedIsOwnCopy;
     appliedCreatedAt.current = resolved.event.created_at;
+    baselineMovedPast.current = configRef.current;
     if (name === "notifications") {
       notificationApplyPending.current = resolved.event.id;
     }
@@ -205,6 +213,8 @@ export function useConfigDocSync(name: ConfigDocName): void {
       lastPublished.current = snapshot;
       return;
     }
+    // This render's config predates the baseline (see `baselineMovedPast`): not an edit.
+    if (config === baselineMovedPast.current) return;
     if (snapshot === lastPublished.current) return;
     // Not before this device knows the account's copy: a fresh device's slice is
     // defaults until its reads land. The edit waits; the copy, when applied, replaces it.

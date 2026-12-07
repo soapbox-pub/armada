@@ -1233,11 +1233,14 @@ exists for the check and for translators.
   rail folders this way). `useConfigDocSync` publishes a slice only once it has
   applied that document's own copy, or once a read that every account relay
   answered proved there is none (`settingsReadAuthority.ts`); until then an edit
-  stays local. A config written by another tab never counts as this tab's edit
-  (`withOwnSyncedSlices`), and a settings root is never minted automatically
-  while any account relay hasn't answered. Keep all three when adding a synced
-  setting or a writer; see `docs/settings-documents.md`, "Rules a writer must
-  keep".
+  stays local. Nor is the config a render showed before an apply ever an edit:
+  the apply moves the baseline in the same commit, and a debounce armed against
+  that stale render published a fresh device's empty rail over the layout it had
+  just applied (`baselineMovedPast`). A config written by another tab never
+  counts as this tab's edit (`withOwnSyncedSlices`), and a settings root is never
+  minted automatically while any account relay hasn't answered. Keep all of these
+  when adding a synced setting or a writer; see `docs/settings-documents.md`,
+  "Rules a writer must keep".
 - **The account key signs exactly one NIP-78 document: the settings root**
   (`d = ${APP_ID}`, fixed-length plaintext, no other tags). Every other piece of
   private state — settings, GIF favorites, the DM index — is signed by a key

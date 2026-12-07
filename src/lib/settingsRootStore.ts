@@ -131,15 +131,27 @@ export async function resolveSettingsKeys(
  * opened (the signer hadn't answered) leaves them unread.
  */
 export async function holdsNewestSettingsRoot(store: ArmadaEventStore, pubkey: string): Promise<boolean> {
+  return (await newestSettingsRootKeyringId(store, pubkey)) !== undefined;
+}
+
+/**
+ * The keyring id of the newest settings root on disk when this device holds it,
+ * `null` when there is no root on disk, `undefined` when there is one it doesn't hold.
+ */
+export async function newestSettingsRootKeyringId(
+  store: ArmadaEventStore,
+  pubkey: string,
+): Promise<string | null | undefined> {
   let events: NostrRumor[];
   try {
     events = await store.query([settingsRootFilter(pubkey)]);
   } catch {
-    return false;
+    return undefined;
   }
   const newest = newestSettingsRoot(events, pubkey);
-  if (!newest) return true;
-  return (await loadHeld(pubkey))?.eventId === newest.id;
+  if (!newest) return null;
+  const held = await loadHeld(pubkey);
+  return held?.eventId === newest.id ? settingsKeyring(held.root).id : undefined;
 }
 
 /** Whether this account already keeps Armada settings anywhere this device can see. */

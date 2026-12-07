@@ -120,6 +120,18 @@ describe("proveSettingsRead", () => {
     expect(store.events.some((event) => event.id === rail.id)).toBe(true);
   });
 
+  it("is unknown when the root was opened while a read made without its keys was out", async () => {
+    // The read began before the signer opened the root, so it asked for nothing under it.
+    const root = "aa".repeat(32);
+    const keyring = settingsKeyring(root);
+    wire.push(await rootEvent(root), await derivedDoc(keyring.settings.rail as never, { railLayout: [] }, 200));
+    await store.event(wire[0]!);
+    await resolveSettingsKeys(store as never, signer, PUBKEY);
+
+    await expect(prove(null)).resolves.toBe("unknown");
+    await expect(prove(keyring)).resolves.toBe("complete");
+  });
+
   it("finds a document beside a busier one on a relay that answers each filter with its newest few", async () => {
     const root = "ee".repeat(32);
     const keyring = settingsKeyring(root);
