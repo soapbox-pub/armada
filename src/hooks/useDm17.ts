@@ -960,7 +960,7 @@ const walkedWrapIds = new Set<string>();
 const WALKED_WRAP_CAP = 20_000;
 /** A remote signer's page: each wrap is two decrypt requests to the bunker or extension. */
 const REMOTE_HISTORY_PAGE = 50;
-/** Pause between a remote signer's rounds, so the walk never monopolizes the signer. */
+/** Pause between rounds for a signer {@link historyPausesFor} names, so the walk never monopolizes it. */
 const REMOTE_HISTORY_PAUSE_MS = 30_000;
 
 /**
@@ -1051,6 +1051,16 @@ async function takeHistoryPage(
   }
 }
 
+/**
+ * How far a relay's walk got, for the trace: a UTC minute, or the seconds themselves past
+ * what a Date holds, since a wrap is dated by whoever signed it.
+ */
+function traceUntil(until: number): string {
+  if (until <= 0) return "done";
+  const at = new Date(until * 1000);
+  return Number.isNaN(at.getTime()) ? String(until) : at.toISOString().slice(0, 16).replace("T", " ");
+}
+
 export interface Dm17HistoryOutcome {
   /** Some relay still has history below its `relayOldest`. */
   more: boolean;
@@ -1093,8 +1103,8 @@ export async function walkDm17History(
   let opened = 0;
   let unopened = 0;
   const waiting: Promise<unknown>[] = [];
-  // For the sync trace: relays the round went on without, why wraps didn't open, what was
-  // read, and how far each relay's walk got (0: to its end).
+  // For the sync trace: relays the round went on without, what was read, why counted wraps
+  // didn't open, and how far each relay's walk got (0: to its end).
   const stalled: string[] = [];
   const rejected = new Map<string, number>();
   let pagesRead = 0;
@@ -1136,6 +1146,7 @@ export async function walkDm17History(
       }
       if (signal.aborted) return;
       if (page.length === 0) {
+        pagesRead++;
         progressed = true;
         reached[relay] = 0;
         await keep({ relayExhaustedAt: { [relay]: Date.now() } });
@@ -1156,7 +1167,7 @@ export async function walkDm17History(
       wrapsNew += fresh.length;
       // Kept out of the persisted memo, whose eviction would otherwise push out the
       // recent wraps the forward scans rely on it for.
-      const stats = { opened: 0, rejected };
+      const stats = { opened: 0, rejected: new Map<string, number>() };
       const turn = opening.then(() =>
         declined || signal.aborted ? false : openAndStore(ctx, fresh, false, { remember: false, signal, stats }));
       opening = turn.catch(() => undefined);
@@ -1179,6 +1190,7 @@ export async function walkDm17History(
       // Wrap signatures are never checked, so a relay can mint pages of junk forever.
       unopened += fresh.length - stats.opened;
       opened += stats.opened;
+      for (const [why, n] of stats.rejected) rejected.set(why, (rejected.get(why) ?? 0) + n);
       until = next;
       if (until <= 0) {
         reached[relay] = 0;
@@ -1193,15 +1205,17 @@ export async function walkDm17History(
   if (progressed && !syncHalted()) await updateDm17Cursor(ctx.self, {}, { pruneRelaysTo: ctx.relays });
   if (stalled.length > 0) logSync("dm", `history walk went on without ${stalled.join("; ")}`);
   if (pagesRead > 0) {
+    // New wraps of a page the round stopped opening (a decline, a teardown): read again later.
+    const left = wrapsNew - opened - unopened;
     const why = [...rejected].sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${n}× ${reason}`).join("; ");
     const at = Object.entries(reached)
-      .map(([relay, s]) => `${relay.replace(/^wss:\/\//, "")} ${s > 0 ? new Date(s * 1000).toISOString().slice(0, 16).replace("T", " ") : "done"}`)
+      .map(([relay, until]) => `${relay.replace(/^wss:\/\//, "")} ${traceUntil(until)}`)
       .join(", ");
     logSync(
       "dm",
-      `history round: ${wrapsRead} wraps in ${pagesRead} page(s), ${wrapsRead - wrapsNew} already opened; opened ${opened} of ${
-        opened + unopened} new${why ? ` (not opened: ${why})` : ""}${
-        unopened > opened ? "; mostly unopened, so the next round waits for the hourly pass" : ""}; walk at ${at}`,
+      `history round: ${wrapsRead} wraps in ${pagesRead} page(s), ${wrapsRead - wrapsNew} already seen; opened ${opened} of ${
+        wrapsNew} new${why ? ` (not opened: ${why})` : ""}${left > 0 ? `, ${left} left for a later round` : ""}${
+        at ? `; walk at ${at}` : ""}`,
     );
   }
   const after = await readDm17Cursor(ctx.self);
@@ -1232,8 +1246,14 @@ registerSyncTopic("dm17hist:", {
     if (signal.aborted) return;
     // A failure that got nowhere backs off through the scheduler rather than spinning.
     if (outcome.failed && !outcome.progressed && !outcome.waiting) throw new Error("DM history walk made no progress");
-    // A round that mostly fetched what wouldn't open waits for the stale pass.
-    if (!outcome.more || !outcome.progressed || outcome.mostlyUnopened) return;
+    // A round that mostly fetched what wouldn't open waits for the stale pass, unless a page
+    // still out runs the walk again as it lands.
+    if (!outcome.more || !outcome.progressed || outcome.mostlyUnopened) {
+      if (outcome.mostlyUnopened && outcome.more && !outcome.waiting) {
+        logSync("dm", "history walk: mostly unopened, so the next round waits for the hourly pass");
+      }
+      return;
+    }
     // The pause spares a slow signer: a round of pages already open asked it nothing.
     if (!historyPausesFor(ctx.method) || !outcome.signerUsed) {
       invalidateSyncTopic(topic);

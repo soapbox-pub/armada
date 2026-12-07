@@ -3,6 +3,8 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure
 import type { EventTemplate } from "nostr-tools/pure";
 import { describe, expect, it } from "vitest";
 
+import type { NostrEvent } from "@nostrify/nostrify";
+
 import {
   buildDmEditRumors,
   buildDmRumor,
@@ -387,6 +389,65 @@ describe("disappearing messages (NIP-40)", () => {
     expect(isExpired([["expiration", "nonsense"]])).toBe(false);
     expect(isExpired([["expiration", String(now() - 1)]])).toBe(true);
     expect(isExpired([["expiration", String(now() + 60)]])).toBe(false);
+  });
+});
+
+describe("why a wrap didn't open", () => {
+  const senderSk = generateSecretKey();
+  const senderPk = getPublicKey(senderSk);
+  const recipientSk = generateSecretKey();
+  const recipientPk = getPublicKey(recipientSk);
+
+  const nowSecs = () => Math.floor(Date.now() / 1000);
+
+  /** A wrap whose content decrypts to `plaintext` as given, whatever it is. */
+  function wrapOfText(plaintext: string): NostrEvent {
+    const wrapSk = generateSecretKey();
+    return finalizeEvent(
+      {
+        kind: KIND_DM_WRAP,
+        content: nip44Encrypt(plaintext, getConversationKey(wrapSk, recipientPk)),
+        tags: [["p", recipientPk]],
+        created_at: nowSecs(),
+      },
+      wrapSk,
+    );
+  }
+
+  /** A sealed `plaintext`, rather than a rumor's JSON. */
+  function sealOfText(plaintext: string): NostrEvent {
+    return finalizeEvent(
+      { kind: 13, content: nip44Encrypt(plaintext, getConversationKey(senderSk, recipientPk)), tags: [], created_at: nowSecs() },
+      senderSk,
+    );
+  }
+
+  async function reasonsFor(wrap: NostrEvent, signer: Pick<Dm17Signer, "nip44"> = rawSigner(recipientSk)) {
+    const reasons: string[] = [];
+    expect(await openDmWrap(wrap, signer, recipientPk, { rejected: (why) => reasons.push(why) })).toBeUndefined();
+    return reasons;
+  }
+
+  it("names a layer whose plaintext isn't JSON, never quoting what it decrypted to", async () => {
+    // A parser's message quotes the text it stopped in: a reason of its own per wrap, and plaintext in the trace.
+    const reasons = [
+      ...(await reasonsFor(await wrapDmSeal(sealOfText("hey, meet me at the usual place at 9"), recipientPk))),
+      ...(await reasonsFor(await wrapDmSeal(sealOfText("the vault code is 4471"), recipientPk))),
+      ...(await reasonsFor(wrapOfText("hey, meet me at the usual place at 9"))),
+    ];
+    expect(reasons).toEqual(["seal not JSON", "seal not JSON", "wrap not JSON"]);
+  });
+
+  it("names a seal with no tags array malformed, not expired", async () => {
+    const rumor = buildDmRumor({ kind: KIND_DM_CHAT, content: "no expiry anywhere", tags: dmChatTags([recipientPk]), pubkey: senderPk });
+    const { tags: _tags, ...untagged } = await sealDmRumor(rumor, recipientPk, rawSigner(senderSk));
+    expect(await reasonsFor(wrapOfText(JSON.stringify(untagged)))).toEqual(["malformed seal"]);
+  });
+
+  it("names a signer without NIP-44 as that, not the wrap", async () => {
+    const rumor = buildDmRumor({ kind: KIND_DM_CHAT, content: "hi", tags: dmChatTags([recipientPk]), pubkey: senderPk });
+    const wrap = await wrapDmSeal(await sealDmRumor(rumor, recipientPk, rawSigner(senderSk)), recipientPk);
+    expect(await reasonsFor(wrap, {})).toEqual(["signer lacks NIP-44"]);
   });
 });
 

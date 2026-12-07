@@ -435,7 +435,8 @@ export async function openDmWrap(
     opts?.rejected?.(why);
     return undefined;
   };
-  if (wrap.kind !== (opts?.wrapKind ?? KIND_DM_WRAP) || !signer.nip44) return no("not a wrap");
+  if (wrap.kind !== (opts?.wrapKind ?? KIND_DM_WRAP)) return no("not a wrap");
+  if (!signer.nip44) return no("signer lacks NIP-44");
   const now = nowSecs();
   if (isExpired(wrap.tags, now)) return no("expired");
   let step = "wrap";
@@ -446,7 +447,8 @@ export async function openDmWrap(
       await signer.nip44.decrypt(wrap.pubkey, wrap.content, { cache: wrapCache }),
     ) as NostrEvent;
     if (seal.kind !== KIND_DM_SEAL || typeof seal.pubkey !== "string") return no("not a seal");
-    if (!Array.isArray(seal.tags) || isExpired(seal.tags, now)) return no("expired");
+    if (!Array.isArray(seal.tags)) return no("malformed seal");
+    if (isExpired(seal.tags, now)) return no("expired");
 
     step = "seal";
     const sealCache = wrapCache && expirationOf(seal.tags) === undefined;
@@ -491,6 +493,8 @@ export async function openDmWrap(
       wrapId: wrap.id,
     };
   } catch (error) {
+    // A parse error's message quotes the plaintext it stopped at, so only the layer is named.
+    if (error instanceof SyntaxError) return no(`${step} not JSON`);
     // The signer's own words (a timeout, a bunker's refusal), cut short.
     const why = error instanceof Error ? error.message : String(error);
     return no(`${step} failed: ${why.slice(0, 80)}`);
