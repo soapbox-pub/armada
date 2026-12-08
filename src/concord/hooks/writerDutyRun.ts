@@ -489,6 +489,8 @@ async function mint(env: WriterDutyEnv, ch: string, cut: readonly string[]): Pro
     if (built.own) storeOwnWriter(community.idHex, ch, built.epoch, built.own.secret, built.own.cert, built.own.scoped);
     // On disk before the ledger names it: an edition whose secret a restart lost locks every writer out.
     await persistWriterKeys(community.idHex, ch, built.epoch);
+    // Logout or a cancel may have landed while that write was in flight.
+    if (mustStop(env)) return false;
     // The ledger goes first, so a manager that sees it moved stands down; then every part of the mint.
     await publishEdition(env.nostr, community, env.user.signer, built.edition);
     return true;
