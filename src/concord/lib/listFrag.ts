@@ -410,33 +410,133 @@ export function projectedEventBytes(plaintext: number): number {
   return Math.ceil(raw / 3) * 4 + EVENT_ENVELOPE_BYTES;
 }
 
+/** One live entry in its wire shape. */
+function toFragEntry(e: CommunityListEntry): FragEntry {
+  const current = material(e.current);
+  const seed = material(e.seed);
+  // seed's cosmetic fields are current's (CORD-02 §8), so a rename can't fork snapshots.
+  seed.name = current.name;
+  seed.relays = [...current.relays];
+  for (const ch of seed.channels) {
+    const cur = current.channels.find((c) => c.id === ch.id);
+    if (cur) ch.name = cur.name;
+  }
+  const out: FragEntry = {
+    community_id: b64(e.community_id),
+    current,
+    added_at: e.added_at,
+    extra: splitExtra(e, [...ENTRY_KEYS]),
+  };
+  if (serializeMaterial(seed) !== serializeMaterial(current)) out.seed = seed;
+  return out;
+}
+
+/** What a fragment holding one entry adds around it (`{"frags":N,"entries":[…]}`), with room for a revision bump. */
+const FRAGMENT_SHELL_BYTES = 64;
+
+/** Whether an entry of `entryBytes` fits a fragment of its own under {@link PACK_TARGET_BYTES}. */
+function fitsAlone(entryBytes: number): boolean {
+  return projectedEventBytes(entryBytes + FRAGMENT_SHELL_BYTES) <= PACK_TARGET_BYTES;
+}
+
+/** A prior by where it sits: its snapshot, its Channel's index there, its own index. */
+type PriorRef = { seed: boolean; ch: number; at: number; channel: string; epoch: number; key: string; depth: number };
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const compareNumber = (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The order priors are dropped in: deepest behind their Channel's key first, ties broken
+ * down to the key. A total order without arithmetic, so a malformed prior (which a reader
+ * skips anyway, and which goes first) can't make two engines sort one state differently.
+ */
+const trimOrder = (a: PriorRef, b: PriorRef) =>
+  compareNumber(b.depth, a.depth) ||
+  compareNumber(Number(a.seed), Number(b.seed)) ||
+  compareText(a.channel, b.channel) ||
+  compareNumber(a.epoch, b.epoch) ||
+  compareText(a.key, b.key);
+
+/**
+ * `e` as the List carries it: whole when it fits a fragment of its own, otherwise
+ * without the priors the most rotations behind their channel's key until it does.
+ * An entry can't span fragments (a reader keeps one whole snapshot per membership),
+ * and priors are Armada's own retired keys, which CORD-02 §8 calls a client's local
+ * cache rather than List content: this device keeps all of them, and a device that
+ * never held the oldest doesn't read the epochs they open. Deterministic, so every
+ * device trims an entry to the same bytes.
+ */
+export function wireEntry(e: CommunityListEntry): CommunityListEntry {
+  const whole = toFragEntry(e);
+  if (fitsAlone(byteLen(serializeFragEntry(whole)))) return e;
+  // A seed the wire omits loses what current loses, or it would fork and double the entry.
+  const seedApart = whole.seed !== undefined;
+  const refs: PriorRef[] = [];
+  const collect = (jm: JoinMaterial, seed: boolean) => {
+    heldChannelKeys(jm.channels).forEach((ch, chAt) => {
+      (Array.isArray(ch.priors) ? ch.priors : []).forEach((p, at) => {
+        const sound = Number.isSafeInteger(ch.epoch) && Number.isSafeInteger(p?.epoch) && typeof p?.key === "string";
+        refs.push({
+          seed,
+          ch: chAt,
+          at,
+          channel: typeof ch.id === "string" ? ch.id.toLowerCase() : "",
+          epoch: sound ? p.epoch : -1,
+          key: sound ? p.key : "",
+          depth: sound ? ch.epoch - p.epoch : Number.MAX_SAFE_INTEGER,
+        });
+      });
+    });
+  };
+  collect(e.current, false);
+  if (seedApart) collect(e.seed, true);
+  if (refs.length === 0) return e;
+  refs.sort(trimOrder);
+  const without = (n: number) => stripPriors(e, refs.slice(0, n), seedApart);
+  const fits = (n: number) => fitsAlone(byteLen(serializeFragEntry(toFragEntry(without(n)))));
+  // The fewest dropped that fit; all of them when even that doesn't (its channels alone overflow).
+  let lo = 1;
+  let hi = refs.length;
+  if (!fits(hi)) return without(hi);
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (fits(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return without(lo);
+}
+
+function stripPriors(e: CommunityListEntry, drop: PriorRef[], seedApart: boolean): CommunityListEntry {
+  const idsOf = (seed: boolean) => new Set(drop.filter((r) => r.seed === seed).map((r) => `${r.ch}|${r.at}`));
+  const strip = (jm: JoinMaterial, gone: Set<string>): JoinMaterial => {
+    if (gone.size === 0) return jm;
+    return {
+      ...jm,
+      channels: heldChannelKeys(jm.channels).map((ch, chAt) => {
+        if (!Array.isArray(ch.priors)) return ch;
+        const kept = ch.priors.filter((_, at) => !gone.has(`${chAt}|${at}`));
+        if (kept.length === ch.priors.length) return ch;
+        const { priors: _priors, ...rest } = ch;
+        return kept.length > 0 ? { ...rest, priors: kept } : rest;
+      }),
+    };
+  };
+  const fromCurrent = idsOf(false);
+  const current = strip(e.current, fromCurrent);
+  const seed = seedApart ? strip(e.seed, idsOf(true)) : e.seed === e.current ? current : strip(e.seed, fromCurrent);
+  return { ...e, current, seed };
+}
+
 /**
  * Pack the list greedily (first fragment with room) under {@link PACK_TARGET_BYTES}.
  * A misplaced entry just duplicates, never loses. Entries outranked by their
- * tombstone are dropped (CORD-02 §8).
+ * tombstone are dropped (CORD-02 §8). Each entry goes as {@link wireEntry}, so no
+ * fragment outgrows the relays' event cap.
  */
 export function fragment(list: CommunityList): FragList[] {
   const entries: FragEntry[] = list.entries
     .filter((e) => isLive(list, e.community_id))
-    .map((e) => {
-      const current = material(e.current);
-      const seed = material(e.seed);
-      // seed's cosmetic fields are current's (CORD-02 §8), so a rename can't fork snapshots.
-      seed.name = current.name;
-      seed.relays = [...current.relays];
-      for (const ch of seed.channels) {
-        const cur = current.channels.find((c) => c.id === ch.id);
-        if (cur) ch.name = cur.name;
-      }
-      const out: FragEntry = {
-        community_id: b64(e.community_id),
-        current,
-        added_at: e.added_at,
-        extra: splitExtra(e, [...ENTRY_KEYS]),
-      };
-      if (serializeMaterial(seed) !== serializeMaterial(current)) out.seed = seed;
-      return out;
-    });
+    .map((e) => toFragEntry(wireEntry(e)));
   const tombs: FragTombstone[] = list.tombstones.map((t) => ({
     community_id: b64(t.community_id),
     removed_at: t.removed_at,

@@ -24,6 +24,8 @@ import {
   parseFragList,
   projectedEventBytes,
   serializeFragList,
+  wireEntry,
+  type FragList,
 } from "./listFrag";
 
 const hex32 = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);
@@ -230,6 +232,81 @@ describe("fragmentation", () => {
     const a = parseFragList('{"frags":2,"vendor_note":"low"}');
     const b = parseFragList('{"frags":2,"vendor_note":"high"}');
     expect(defragment([a, b]).vendor_note).toBe("low");
+  });
+});
+
+describe("an entry too big for a fragment of its own", () => {
+  const utf8 = new TextEncoder();
+  const eventBytes = (f: FragList) => projectedEventBytes(utf8.encode(serializeFragList(f)).length);
+  const priorKey = (channel: number, epoch: number) => (channel * 100_000 + epoch).toString(16).padStart(64, "0");
+
+  /** One membership whose channels were rotated `rotations[c]` times, each retired key kept as a prior. */
+  function rotated(rotations: number[]): JoinMaterial {
+    const m = jm("rotated");
+    m.channels = rotations.map((n, c) => ({
+      id: hex32(0x60 + c),
+      key: hex32(0x70 + c),
+      epoch: n + 1,
+      name: `ch${c}`,
+      ...(n > 0
+        ? { priors: Array.from({ length: n }, (_, i) => ({ key: priorKey(c, n - i), epoch: n - i, retired_at: 1_763_000_000 + n - i })) }
+        : {}),
+    }));
+    return m;
+  }
+  const priorsOf = (e: CommunityListEntry) => e.current.channels.flatMap((c) => (c.priors ?? []).map((p) => `${c.name}:${p.epoch}`));
+
+  it("is sent whole while it fits", () => {
+    const m = rotated([300, 3]);
+    const e = entry(m, m);
+    expect(wireEntry(e)).toBe(e);
+  });
+
+  it("sheds the priors furthest behind their channel's key until its fragment fits", () => {
+    const m = rotated([500, 6, 0]);
+    const e = entry(m, m);
+    const sent = wireEntry(e);
+    for (const frag of fragment(listOf([e]))) expect(eventBytes(frag)).toBeLessThanOrEqual(PACK_TARGET_BYTES);
+
+    const busy = sent.current.channels[0].priors!.map((p) => p.epoch);
+    // The newest keys stay, contiguous; the quiet channel keeps every one of its own.
+    expect(busy[0]).toBe(500);
+    expect(busy).toEqual(Array.from({ length: busy.length }, (_, i) => 500 - i));
+    expect(busy.length).toBeLessThan(500);
+    expect(sent.current.channels[1].priors).toHaveLength(6);
+    // As few dropped as fit: an entry holding one more key is trimmed straight back to these.
+    const oneMore = { ...m, channels: [{ ...m.channels[0], priors: m.channels[0].priors!.slice(0, busy.length + 1) }, ...m.channels.slice(1)] };
+    const oneMoreEntry = entry(oneMore, oneMore);
+    expect(wireEntry(oneMoreEntry)).not.toBe(oneMoreEntry);
+    expect(priorsOf(wireEntry(oneMoreEntry))).toEqual(priorsOf(sent));
+    // The device's own list keeps them all.
+    expect(priorsOf(e)).toHaveLength(506);
+  });
+
+  it("trims to the same bytes on a device missing some of the deepest keys", () => {
+    const full = rotated([500, 6]);
+    const partial = { ...full, channels: [{ ...full.channels[0], priors: full.channels[0].priors!.slice(0, 400) }, full.channels[1]] };
+    expect(serializeFragList(fragment(listOf([entry(full, full)]))[0])).toBe(
+      serializeFragList(fragment(listOf([entry(partial, partial)]))[0]),
+    );
+  });
+
+  it("drops a malformed prior before any sound one, in one order whatever it holds", () => {
+    const m = rotated([500]);
+    const malformed = { key: 7, epoch: "nine" } as unknown as { key: string; epoch: number };
+    const withJunk = { ...m, channels: [{ ...m.channels[0], priors: [...m.channels[0].priors!, malformed] }] };
+    const sent = wireEntry(entry(withJunk, withJunk));
+    expect(sent.current.channels[0].priors).not.toContainEqual(malformed);
+    // The sound keys kept are the ones kept without the junk: it went first.
+    expect(priorsOf(sent)).toEqual(priorsOf(wireEntry(entry(m, m))));
+  });
+
+  it("trims a seed the wire omits with current, so it stays omitted", () => {
+    const m = rotated([500]);
+    const f = fragment(listOf([entry(structuredClone(m), m)]));
+    expect(f).toHaveLength(1);
+    expect(f[0].entries[0].seed).toBeUndefined();
+    expect(eventBytes(f[0])).toBeLessThanOrEqual(PACK_TARGET_BYTES);
   });
 });
 

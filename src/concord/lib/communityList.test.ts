@@ -24,6 +24,7 @@ import {
   type JoinMaterial,
 } from "@/concord/lib/communityList";
 import { bytesToHex, communityIdOf, random32 } from "@/concord/lib/derive";
+import { wireEntry } from "@/concord/lib/listFrag";
 
 function makeJoinMaterial(overrides: Partial<JoinMaterial> = {}): JoinMaterial {
   const ownerSk = random32();
@@ -593,6 +594,26 @@ describe("snapshot revisions (CORD-02 §8)", () => {
     const read = listOf(base, base);
     const revised = reviseSnapshots(read, read);
     expect("rev" in revised.entries[0].current).toBe(false);
+  });
+
+  it("revises against the trimmed form a write sends, so its own trimmed copy read back is no change", () => {
+    const base = makeJoinMaterial({ root_epoch: 3, rev: 2 });
+    const priors = Array.from({ length: 500 }, (_, i) => ({
+      key: (500 - i).toString(16).padStart(64, "0"),
+      epoch: 500 - i,
+      retired_at: 1_763_000_000 + 500 - i,
+    }));
+    const full = { ...base, channels: [{ id: "6".repeat(64), key: "7".repeat(64), epoch: 501, name: "busy", priors }] };
+    const local = listOf(full, full);
+    const sent = wireEntry(local.entries[0]).current;
+    expect(sent.channels[0].priors!.length).toBeLessThan(500);
+
+    const read = listOf(sent, sent);
+    const revised = reviseSnapshots(read, local, wireEntry);
+    expect(revised.entries[0].current.rev).toBe(2);
+    expect(revised.entries[0].current.channels[0].priors, "the device keeps every key").toHaveLength(500);
+    // Judged on the full copy instead, every pass would read as a change and bump again.
+    expect(reviseSnapshots(read, local).entries[0].current.rev).toBe(3);
   });
 
   /**

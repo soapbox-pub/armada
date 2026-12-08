@@ -40,6 +40,7 @@ import {
   fragment,
   parseFragList,
   serializeFragList,
+  wireEntry,
   type FragList,
 } from "@/concord/lib/listFrag";
 import { useCommunityPreview } from "@/concord/lib/communityPreview";
@@ -1038,6 +1039,7 @@ export async function syncCommunityList(
       retired ? mergeCommunityLists(liveAndLocal, retired) : liveAndLocal,
       queryClient.getQueryData<ListData>(queryKey)?.list,
     ),
+    wireEntry,
   );
   const next: ListData = {
     event: set.newestEvent,
@@ -1375,7 +1377,7 @@ export async function updateCommunityList(
     throw new AlreadyMemberError(action.entry.community_id, held?.current.name ?? action.entry.current.name);
   }
   // Revisions count against what the wire holds (CORD-02 §8).
-  const next = reviseSnapshots(relayList, applyAction(current, action));
+  const next = reviseSnapshots(relayList, applyAction(current, action), wireEntry);
 
   const newest = await publishFragments(
     nostr,

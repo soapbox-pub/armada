@@ -187,14 +187,24 @@ function sortChannelsById<T extends { id: string }>(channels: T[]): T[] {
  * read (CORD-02 §8): one past it when the content changed, the read one when
  * not. An entry the wire doesn't hold keeps what it carries. A seed at the
  * current epoch follows current, as every reader's merge settles it.
+ *
+ * `toWire` is the entry as it will be sent (listFrag's `wireEntry`): a write
+ * that trims what it sends must compare the trimmed form, or the copy it read
+ * back would count as changed and every write would bump the revision again.
  */
-export function reviseSnapshots(read: CommunityList, next: CommunityList): CommunityList {
+export function reviseSnapshots(
+  read: CommunityList,
+  next: CommunityList,
+  toWire: (e: CommunityListEntry) => CommunityListEntry = (e) => e,
+): CommunityList {
   const readById = new Map(read.entries.map((e) => [e.community_id, e]));
   const entries = next.entries.map((e) => {
     const theirs = readById.get(e.community_id)?.current;
     let current = rebuildSnapshot(e, theirs);
     if (theirs) {
-      const rev = unrevised(current) === unrevised(theirs) ? snapshotRev(theirs) : snapshotRev(theirs) + 1;
+      const seedNow = e.seed && e.seed.root_epoch === current.root_epoch ? current : e.seed;
+      const sent = toWire({ ...e, current, seed: seedNow }).current;
+      const rev = unrevised(sent) === unrevised(theirs) ? snapshotRev(theirs) : snapshotRev(theirs) + 1;
       current = withRev(current, rev);
     }
     const seed = e.seed && e.seed.root_epoch === current.root_epoch ? current : e.seed;
