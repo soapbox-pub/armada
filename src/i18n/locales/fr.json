@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "Envoyer un message dans #{channel} · Seuls certains membres peuvent publier",
   "concordPage.composer.signIn": "Connectez-vous pour envoyer",
   "concordPage.dissolve.confirm": "Dissoudre définitivement cette communauté pour tout le monde ? Cette action est irréversible. Vos liens d’invitation seront révoqués et vos annonces dans Découvrir supprimées.",
+  "concordPage.dissolve.confirmAction": "Dissoudre",
+  "concordPage.dissolve.confirmTitle": "Dissoudre la communauté ?",
   "concordPage.dissolve.done": "Communauté dissoute",
   "concordPage.dissolve.failed": "Impossible de dissoudre",
   "concordPage.dissolve.linksTakenDown": "Liens d’invitation et annonces retirés",

@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "Message #{channel} · Only some members can post",
   "concordPage.composer.signIn": "Sign in to send",
   "concordPage.dissolve.confirm": "Permanently dissolve this community for everyone? This cannot be undone. Your invite links will be revoked and your Discover listings removed.",
+  "concordPage.dissolve.confirmAction": "Dissolve",
+  "concordPage.dissolve.confirmTitle": "Dissolve community?",
   "concordPage.dissolve.done": "Community dissolved",
   "concordPage.dissolve.failed": "Couldn't dissolve",
   "concordPage.dissolve.linksTakenDown": "Invite links and listings taken down",

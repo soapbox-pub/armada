@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "#{channel} へメッセージ · 投稿できるのは一部のメンバーのみ",
   "concordPage.composer.signIn": "送信するにはログインしてください",
   "concordPage.dissolve.confirm": "このコミュニティを全員に対して完全に解散しますか？元に戻せません。招待リンクは無効になり、ディスカバーの掲載も削除されます。",
+  "concordPage.dissolve.confirmAction": "解散",
+  "concordPage.dissolve.confirmTitle": "コミュニティを解散しますか？",
   "concordPage.dissolve.done": "コミュニティを解散しました",
   "concordPage.dissolve.failed": "解散できませんでした",
   "concordPage.dissolve.linksTakenDown": "招待リンクと掲載を取り下げました",

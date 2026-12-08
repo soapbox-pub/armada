@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "Mensagem em #{channel} · Só alguns membros podem publicar",
   "concordPage.composer.signIn": "Entre para enviar",
   "concordPage.dissolve.confirm": "Dissolver esta comunidade permanentemente para todos? Isso não pode ser desfeito. Seus links de convite serão revogados e suas listagens no Descobrir, removidas.",
+  "concordPage.dissolve.confirmAction": "Dissolver",
+  "concordPage.dissolve.confirmTitle": "Dissolver a comunidade?",
   "concordPage.dissolve.done": "Comunidade dissolvida",
   "concordPage.dissolve.failed": "Não foi possível dissolver",
   "concordPage.dissolve.linksTakenDown": "Links de convite e listagens retirados",

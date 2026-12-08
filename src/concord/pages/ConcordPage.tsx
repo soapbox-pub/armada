@@ -7,6 +7,17 @@ import { Navigate, useLocation, useNavigationType, useSearchParams } from "react
 import { AppStageSlot } from "@/components/chat/AppStage";
 import { KeptTimelines, ScopedTimeline, useKeptTimelines } from "@/components/chat/keptTimelines";
 import { MountWhenOpened } from "@/components/MountWhenOpened";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { CallStageSlot } from "@/components/chat/CallStageSlot";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatMessage } from "@/components/chat/ChatMessage";
@@ -2260,6 +2271,8 @@ function ConcordCommunityPage() {
   >(null);
   // Community-name header menu, expanding inline below the header.
   const [communityMenuOpen, setCommunityMenuOpen] = useState(false);
+  // Asked in the app: a host that suppresses window.confirm answers "no" unasked.
+  const [confirmingDissolve, setConfirmingDissolve] = useState(false);
   const [membersPreferred, toggleMembersVisible] = useMemberListVisible();
   // Management pages are forms, not a conversation: the docked member list stays closed there.
   const membersPaged = Boolean(managedPane) || view === "manage";
@@ -3191,15 +3204,6 @@ function ConcordCommunityPage() {
   };
 
   const handleDissolve = async () => {
-    if (
-      !confirm(
-        t({
-          id: "concordPage.dissolve.confirm",
-          defaultMessage:
-            "Permanently dissolve this community for everyone? This cannot be undone. Your invite links will be revoked and your Discover listings removed.",
-        }),
-      )
-    ) return;
     let missed: RetirementOutcome | undefined;
     try {
       await dissolve({
@@ -3514,7 +3518,7 @@ function ConcordCommunityPage() {
                     <SidebarMenuItem
                       destructive
                       onClick={() => {
-                        handleDissolve();
+                        setConfirmingDissolve(true);
                         setCommunityMenuOpen(false);
                       }}
                     >
@@ -4540,6 +4544,29 @@ function ConcordCommunityPage() {
       <MountWhenOpened open={inviteOpen}>
         <InviteDialog community={community} open={inviteOpen} onOpenChange={setInviteOpen} canCreateLink={iAmAdminOrOwner} />
       </MountWhenOpened>
+      <AlertDialog open={confirmingDissolve} onOpenChange={setConfirmingDissolve}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <FormattedMessage id="concordPage.dissolve.confirmTitle" defaultMessage="Dissolve community?" />
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <FormattedMessage
+                id="concordPage.dissolve.confirm"
+                defaultMessage="Permanently dissolve this community for everyone? This cannot be undone. Your invite links will be revoked and your Discover listings removed."
+              />
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              <FormattedMessage {...common.cancel} />
+            </AlertDialogCancel>
+            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => void handleDissolve()}>
+              <FormattedMessage id="concordPage.dissolve.confirmAction" defaultMessage="Dissolve" />
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {panelChannel?.isPrivate && (
         <MountWhenOpened open={addMembersOpen}>
           <AddChannelMembersDialog

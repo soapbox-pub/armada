@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "Nachricht an #{channel} · Nur einige Mitglieder können posten",
   "concordPage.composer.signIn": "Melde dich an, um zu senden",
   "concordPage.dissolve.confirm": "Diese Community für alle endgültig auflösen? Das kann nicht rückgängig gemacht werden. Deine Einladungslinks werden widerrufen und deine Einträge in Entdecken entfernt.",
+  "concordPage.dissolve.confirmAction": "Auflösen",
+  "concordPage.dissolve.confirmTitle": "Community auflösen?",
   "concordPage.dissolve.done": "Community aufgelöst",
   "concordPage.dissolve.failed": "Auflösen fehlgeschlagen",
   "concordPage.dissolve.linksTakenDown": "Einladungslinks und Einträge entfernt",

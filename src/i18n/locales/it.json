@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "Scrivi in #{channel} · Solo alcuni membri possono pubblicare",
   "concordPage.composer.signIn": "Accedi per inviare",
   "concordPage.dissolve.confirm": "Sciogliere definitivamente questa community per tutti? L’operazione non può essere annullata. I tuoi link di invito verranno revocati e le tue inserzioni in Esplora rimosse.",
+  "concordPage.dissolve.confirmAction": "Sciogli",
+  "concordPage.dissolve.confirmTitle": "Sciogliere la community?",
   "concordPage.dissolve.done": "Community sciolta",
   "concordPage.dissolve.failed": "Impossibile sciogliere",
   "concordPage.dissolve.linksTakenDown": "Link di invito e inserzioni rimossi",

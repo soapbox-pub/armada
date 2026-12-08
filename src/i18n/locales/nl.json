@@ -1244,6 +1244,8 @@
   "concordPage.composer.placeholderRestricted": "Bericht in #{channel} · Alleen sommige leden kunnen posten",
   "concordPage.composer.signIn": "Log in om te verzenden",
   "concordPage.dissolve.confirm": "Deze community voor iedereen definitief opheffen? Dit kan niet ongedaan worden gemaakt. Je uitnodigingslinks worden ingetrokken en je vermeldingen in Ontdekken verwijderd.",
+  "concordPage.dissolve.confirmAction": "Opheffen",
+  "concordPage.dissolve.confirmTitle": "Community opheffen?",
   "concordPage.dissolve.done": "Community opgeheven",
   "concordPage.dissolve.failed": "Opheffen mislukt",
   "concordPage.dissolve.linksTakenDown": "Uitnodigingslinks en vermeldingen verwijderd",
