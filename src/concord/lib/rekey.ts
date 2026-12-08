@@ -500,6 +500,28 @@ export function rotationExcludesMe(rotatedAtMs: number, joinedAtMs: number): boo
   return rotatedAtMs >= joinedAtMs;
 }
 
+/** Whether a rotation carries any blob at all: one carrying none removes nobody (CORD-06 §2). */
+export function rotationHasBlobs(set: RekeyRotationSet): boolean {
+  for (const list of set.chunks.values()) for (const chunk of list) if (chunk.blobs.length > 0) return true;
+  return false;
+}
+
+/**
+ * A Channel rotation making a Public Channel private (CORD-03 §2, CORD-06 §2): from the
+ * owner or a MANAGE_CHANNELS holder, committing to `(prevEpoch, root)` for a community_root
+ * this member holds. It extends the chain for a holder of an earlier private era's key as
+ * well as for one holding none, and gives nobody anything: that bit can already make the
+ * Channel public.
+ */
+export function convertsChannel(
+  set: { rotator: string; prevEpoch: bigint; prevCommit: string },
+  folded: Pick<FoldedControl, "ownerHex" | "roster">,
+  heldRoots: ReadonlyArray<{ key: Uint8Array }>,
+): boolean {
+  if (set.rotator !== folded.ownerHex && !hasPermission(folded.roster, set.rotator, Permissions.MANAGE_CHANNELS)) return false;
+  return heldRoots.some((r) => checkContinuity(set, set.prevEpoch, r.key).ok);
+}
+
 
 /**
  * Race convergence (CORD-06 §3): among authorized candidates at one continuity

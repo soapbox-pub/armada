@@ -35,6 +35,7 @@ import {
   CHANNEL_REKEY_LOOKAHEAD,
   bytesToBase64,
   checkContinuity,
+  convertsChannel,
   decodeWrappedBaseKey,
   decodeWrappedKey,
   encodeWrappedBaseKey,
@@ -50,6 +51,7 @@ import {
   parseRekey,
   ROOT_SCOPE_HEX,
   rotationExcludesMe,
+  rotationHasBlobs,
   rotationPublishedAtMs,
   type ParsedRekey,
   type RekeyBlob,
@@ -541,7 +543,8 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
       let sawExcludingRotation = false;
       let sawStrandingRotation = false;
       for (const set of rotations) {
-        if (!set.complete) continue;
+        // A rotation carrying no blob removes, or strands, nobody (CORD-06 §2).
+        if (!set.complete || !rotationHasBlobs(set)) continue;
         // A stale-invite joiner lands ON a past Refounding with no blob for them; that
         // must not read as a removal. A rotation is my removal only if it postdates my
         // join AND its Rotator strictly outranks me (CORD-06 §Authority).
@@ -573,8 +576,7 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
             };
           }
         } catch {
-          // Undecryptable blob at my locator: treat as absent.
-          if (couldExcludeMe) sawExcludingRotation = true;
+          // A blob at my locator that won't open is never a removal (CORD-06 §2).
         }
       }
       if (cancelled) return;
@@ -887,6 +889,8 @@ export function useChannelRekeyWatch(community: Community | undefined) {
         for (const handle of marked) handled.current.delete(handle);
       };
       let changed = false;
+      // What a conversion may commit to: every root held.
+      const roots = community.heldRoots.length > 0 ? community.heldRoots : [{ key: community.root }];
 
       for (const ch of targets) {
         const chIdHex = ch.idHex;
@@ -945,8 +949,9 @@ export function useChannelRekeyWatch(community: Community | undefined) {
             const blob = findBlob(set, myLocator(set.rotator, user.pubkey, chIdHex, epoch));
             if (!blob) continue;
             addressedHere = true;
-            // Only a rotation off the key I hold can hand me the next one.
-            if (chainKey && !checkContinuity(set, chainEpoch, chainKey).ok) continue;
+            // Only a rotation off the key I hold can hand me the next one, or one making
+            // the Channel private again off a root I hold (CORD-03 §2).
+            if (chainKey && !checkContinuity(set, chainEpoch, chainKey).ok && !convertsChannel(set, folded, roots)) continue;
             try {
               const plainB64 = await nip44.decrypt(set.rotator, blob.wrapped);
               // Scope binds INSIDE the ciphertext, so blobs can't be spliced across channels.
@@ -980,10 +985,12 @@ export function useChannelRekeyWatch(community: Community | undefined) {
           // Keyless and not carried: nothing held to cut, and nothing adopted yet to lose.
           if (!chainKey) continue;
           // A rotation that could have carried my blob and didn't is the read-cut
-          // (CORD-06 §2) — but only from a rotator who STRICTLY OUTRANKS me (§Authority).
+          // (CORD-06 §2) — but only from a rotator who STRICTLY OUTRANKS me (§Authority),
+          // and never one carrying no blob at all.
           if (
             candidates.some(
               (set) =>
+                rotationHasBlobs(set) &&
                 rotationExcludesMe(rotationPublishedAtMs(set), joinedAt) &&
                 outranksMember(folded.roster, set.rotator, folded.ownerHex, user.pubkey),
             )

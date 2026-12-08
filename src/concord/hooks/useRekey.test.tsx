@@ -222,11 +222,12 @@ async function rotationWraps(
   authority?: AuthorityCitation,
   /**
    * `startAfter` extends the rotation already holding that many chunks, rather than
-   * start one; `controlPk` makes the blobs the split 104-byte form.
+   * start one; `controlPk` makes the blobs the split 104-byte form; `junkFor` puts a
+   * blob that won't open at each of those recipients' locators.
    */
-  opts: { startAfter?: number; severed?: boolean; controlPk?: string } = {},
+  opts: { startAfter?: number; severed?: boolean; controlPk?: string; junkFor?: string[] } = {},
 ): Promise<NostrEvent[]> {
-  const { startAfter, severed, controlPk } = opts;
+  const { startAfter, severed, controlPk, junkFor } = opts;
   const newEpoch = c.rootEpoch + 1n;
   const address = baseRekeyGroupKey(c.root, c.id, newEpoch);
   const prevCommit = bytesToHex(epochKeyCommitment(c.rootEpoch, c.root));
@@ -235,7 +236,7 @@ async function rotationWraps(
   );
   const blobs: RekeyBlob[] = recipients.map((pk) => ({
     locator: myLocator(rotator.pubkey, pk, "0".repeat(64), newEpoch),
-    wrapped: rotator.nip44encrypt(pk, plain),
+    wrapped: rotator.nip44encrypt(junkFor?.includes(pk) ? getPublicKey(generateSecretKey()) : pk, plain),
   }));
   const wraps: NostrEvent[] = [];
   for (const rumor of buildRekeyRumors(
@@ -338,7 +339,10 @@ function peerAdminsFold(ownerPk: string, communityId: Uint8Array, rotatorPk: str
   return { fold, citation };
 }
 
-/** A complete channel-scoped rotation (CORD-06 §2/§3), sealed under `root`. */
+/**
+ * A complete channel-scoped rotation (CORD-06 §2/§3), sealed under `root`, committing
+ * to the key held, or to `commitTo` (a conversion commits to the community_root).
+ */
 async function channelRotationWraps(
   rotator: ReturnType<typeof member>,
   root: Uint8Array, // the community_root the rekey is sealed under (the PRIOR one for a Refounding)
@@ -347,6 +351,7 @@ async function channelRotationWraps(
   recipients: string[],
   publishMs: number,
   authority?: AuthorityCitation,
+  commitTo?: Uint8Array,
 ): Promise<NostrEvent[]> {
   const chNext = ch.epoch + 1n;
   const address = channelRekeyGroupKey(root, ch.id, chNext);
@@ -363,7 +368,7 @@ async function channelRotationWraps(
       scope: { kind: "channel", channelId: ch.id },
       newEpoch: chNext,
       prevEpoch: ch.epoch,
-      prevCommit: bytesToHex(epochKeyCommitment(ch.epoch, ch.key)),
+      prevCommit: bytesToHex(epochKeyCommitment(ch.epoch, commitTo ?? ch.key)),
     },
     blobs,
     publishMs,
@@ -513,6 +518,38 @@ describe("useRekeyWatch (CORD-05 §2 / CORD-06 §2)", () => {
       expect(h.updateList).not.toHaveBeenCalledWith(expect.objectContaining({ type: "exclude" }));
     },
   );
+
+  /** The owner's complete Refounding, read by `me`; whether it marked `me` excluded. */
+  async function excludedBy(wraps: (owner: ReturnType<typeof member>, me: ReturnType<typeof member>, c: Community) => Promise<NostrEvent[]>) {
+    const owner = member();
+    const me = member();
+    const { community } = mintCommunity("Fleet", owner.pubkey, [RELAY]);
+    const relay = new FakeRelay();
+    relay.events = await wraps(owner, me, community);
+    h.pool = { relay: () => relay, query: async () => [] };
+    h.user = asNUser(me);
+    h.folded = foldedFor(owner.pubkey);
+    const updateList = vi.fn(async (_action: { type: string }) => {});
+    h.updateList = updateList;
+    const jm = jmOf(community, owner.pubkey);
+    h.entry = { community_id: community.idHex, seed: jm, current: jm, added_at: 1 } satisfies CommunityListEntry;
+    const { wrapper } = makeWrapper();
+    renderHook(() => useRekeyWatch(community), { wrapper });
+    await waitFor(() => expect(relay.queries.some((f) => f.kinds?.includes(1059))).toBe(true), { timeout: 10_000 });
+    await new Promise((r) => setTimeout(r, 200));
+    return updateList.mock.calls.some(([action]) => action.type === "exclude");
+  }
+
+  it("a blob at my locator that won't open is never a removal (CORD-06 §2)", { timeout: 30_000 }, async () => {
+    const excluded = await excludedBy((owner, me, c) => rotationWraps(owner, c, random32(), [owner.pubkey, me.pubkey], Date.now(), undefined, { junkFor: [me.pubkey] }));
+    expect(excluded).toBe(false);
+  });
+
+  it("a rotation carrying no blob removes nobody (CORD-06 §2)", { timeout: 30_000 }, async () => {
+    expect(await excludedBy((owner, _me, c) => rotationWraps(owner, c, random32(), [], Date.now()))).toBe(false);
+    // While one carrying blobs, none of them mine, does.
+    expect(await excludedBy((owner, _me, c) => rotationWraps(owner, c, random32(), [owner.pubkey], Date.now()))).toBe(true);
+  });
 });
 
 // ── The watchers read a rekey address whole, not its newest page ────────────
@@ -1154,6 +1191,69 @@ describe("useChannelRekeyWatch (CORD-06 §2 channel rotations)", () => {
       );
     },
   );
+
+  /** Run the walk for `me` holding `ch` over `wraps`; the list writes it made. */
+  async function channelWalk(o: { owner: ReturnType<typeof member>; me: ReturnType<typeof member>; community: Community; wraps: NostrEvent[]; fold?: unknown }) {
+    const relay = new FakeRelay();
+    relay.events = [...o.wraps];
+    h.pool = { relay: () => relay, query: async () => [] };
+    h.user = asNUser(o.me);
+    h.folded = o.fold ?? foldedFor(o.owner.pubkey);
+    const updateList = vi.fn(async (_action: { type: string; channels?: unknown[]; cuts?: unknown[] }) => {});
+    h.updateList = updateList;
+    const jm = jmOf(o.community, o.owner.pubkey);
+    h.entry = { community_id: o.community.idHex, seed: jm, current: jm, added_at: 1 } satisfies CommunityListEntry;
+    const { wrapper } = makeWrapper();
+    renderHook(() => useChannelRekeyWatch(o.community), { wrapper });
+    await waitFor(() => expect(relay.queries.length).toBeGreaterThan(0), { timeout: 10_000 });
+    return updateList;
+  }
+
+  it("a channel rotation carrying no blob cuts nobody (CORD-06 §2)", { timeout: 30_000 }, async () => {
+    const { owner, me, community, ch } = setupChannel();
+    const wraps = await channelRotationWraps(owner, community.root, ch, random32(), [], Date.now());
+    const updateList = await channelWalk({ owner, me, community, wraps });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(updateList).not.toHaveBeenCalled();
+  });
+
+  describe("a Channel made private again (CORD-03 §2)", () => {
+    it("is taken by a holder of an earlier private era's key, from the owner", { timeout: 30_000 }, async () => {
+      const { owner, me, community, ch } = setupChannel();
+      const minted = random32();
+      // The conversion commits to (epoch, community_root), not to the key I hold.
+      const wraps = await channelRotationWraps(owner, community.root, ch, minted, [owner.pubkey, me.pubkey], Date.now(), undefined, community.root);
+      const updateList = await channelWalk({ owner, me, community, wraps });
+      await waitFor(
+        () =>
+          expect(updateList).toHaveBeenCalledWith(
+            expect.objectContaining({ type: "refresh-channels", channels: [expect.objectContaining({ id: bytesToHex(ch.id), key: bytesToHex(minted), epoch: 1 })] }),
+          ),
+        { timeout: 10_000 },
+      );
+    });
+
+    it("isn't taken from a rotator holding Ban alone, and cuts nobody", { timeout: 30_000 }, async () => {
+      const { owner, me, community, ch } = setupChannel();
+      const moderator = member();
+      const roleId = "cc".repeat(32);
+      const grantEid = bytesToHex(grantLocator(community.id, hex32(moderator.pubkey)));
+      const grantHash = random32();
+      const fold = {
+        ...(foldedFor(owner.pubkey) as object),
+        roster: {
+          roles: [{ roleId, name: "Mods", position: 1, permissions: Permissions.BAN, scope: { kind: "server" }, color: 0 }],
+          grants: [{ member: moderator.pubkey, roleIds: [roleId] }],
+        },
+        heads: new Map([[grantEid, { version: 1n, hash: grantHash }]]),
+      };
+      const citation: AuthorityCitation = { entityId: hex32(grantEid), version: 1n, editionHash: grantHash };
+      const wraps = await channelRotationWraps(moderator, community.root, ch, random32(), [moderator.pubkey, me.pubkey], Date.now(), citation, community.root);
+      const updateList = await channelWalk({ owner, me, community, wraps, fold });
+      await new Promise((r) => setTimeout(r, 300));
+      expect(updateList).not.toHaveBeenCalled();
+    });
+  });
 
   describe("a Channel the fold lets me read but no key reached (Vector `follow_rekeys`)", () => {
     /** A ranked fold letting `me` read `ch`, sealed at epoch 1 under `sealKey`. */

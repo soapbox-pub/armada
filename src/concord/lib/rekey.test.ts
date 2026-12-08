@@ -20,6 +20,7 @@ import {
   highestRotatedEpoch,
   bytesToBase64,
   checkContinuity,
+  convertsChannel,
   decodeWrappedKey,
   encodeWrappedKey,
   findBlob,
@@ -40,7 +41,7 @@ import {
   rotationPublishedAtMs,
   type RekeyBlob,
 } from "@/concord/lib/rekey";
-import { adminRole, moderatorRole } from "@/concord/lib/roles";
+import { adminRole, moderatorRole, Permissions } from "@/concord/lib/roles";
 import { NIP44_MAX_PLAINTEXT, openWrap, sealRumor, wrapSeal } from "@/concord/lib/stream";
 
 function signer(sk = generateSecretKey()) {
@@ -563,5 +564,32 @@ describe("a non-owner base rotation must reach everyone it can't remove (CORD-06
   it("leaves an incomplete set to be judged once whole", () => {
     const partial = { ...rotation(MOD, [MOD]), complete: false, chunkCount: 2 };
     expect(rotationCoversOwed(partial, folded)).toBe(true);
+  });
+});
+
+describe("convertsChannel (CORD-03 §2, CORD-06 §2)", () => {
+  const owner = "aa".repeat(32);
+  const manager = "bb".repeat(32);
+  const member = "cc".repeat(32);
+  const roleId = "dd".repeat(32);
+  const folded = {
+    ownerHex: owner,
+    roster: {
+      roles: [{ roleId, name: "Managers", position: 1, permissions: Permissions.MANAGE_CHANNELS, scope: { kind: "server" as const }, color: 0 }],
+      grants: [{ member: manager, roleIds: [roleId] }],
+    },
+  } as unknown as Parameters<typeof convertsChannel>[1];
+  const root = random32();
+  const other = random32();
+  const at = (rotator: string, commitTo: Uint8Array) => ({ rotator, prevEpoch: 3n, prevCommit: bytesToHex(epochKeyCommitment(3n, commitTo)) });
+
+  it("takes a rotation committing to a root held, from the owner or a channel manager", () => {
+    expect(convertsChannel(at(owner, root), folded, [{ key: root }])).toBe(true);
+    expect(convertsChannel(at(manager, root), folded, [{ key: other }, { key: root }])).toBe(true);
+  });
+
+  it("refuses anyone else, and a root not held", () => {
+    expect(convertsChannel(at(member, root), folded, [{ key: root }])).toBe(false);
+    expect(convertsChannel(at(owner, other), folded, [{ key: root }])).toBe(false);
   });
 });
