@@ -12,6 +12,8 @@ interface TweetEmbedProps {
   className?: string;
   /** Shown instead when the frame never renders (blocked or unavailable). */
   fallback: ReactNode;
+  /** Shown above the frame until it reports having rendered. */
+  pending?: ReactNode;
 }
 
 /**
@@ -20,10 +22,10 @@ interface TweetEmbedProps {
  * Theme is read once (the iframe only re-themes on reload), which also keeps
  * this mountable without an AppProvider.
  */
-export function TweetEmbed({ tweetId, className, fallback }: TweetEmbedProps) {
+export function TweetEmbed({ tweetId, className, fallback, pending }: TweetEmbedProps) {
   const intl = useIntl();
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const { failed, markAlive, onLoad } = useEmbedLiveness(iframeRef);
+  const { failed, alive, markAlive, onLoad } = useEmbedLiveness(iframeRef);
 
   const resolvedTheme = getBackgroundThemeMode();
 
@@ -64,6 +66,7 @@ export function TweetEmbed({ tweetId, className, fallback }: TweetEmbedProps) {
       className={cn("max-w-md overflow-hidden", className)}
       onClick={(e) => e.stopPropagation()}
     >
+      {!alive && pending}
       <iframe
         ref={iframeRef}
         src={`https://platform.twitter.com/embed/Tweet.html?${params}`}
