@@ -1,7 +1,6 @@
 import { Check, Copy, ExternalLink, Loader2, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { Skeleton } from "@/components/ui/skeleton";
 import { EmbeddedEventCard } from "@/components/chat/EmbeddedNote";
 import { InstagramEmbed } from "@/components/chat/InstagramEmbed";
 import { Lightbox, type LightboxItem } from "@/components/chat/Lightbox";
@@ -83,7 +82,14 @@ export function LinkEmbed({ url, className }: LinkEmbedProps) {
   }
 
   if (tweetId) {
-    return <TweetEmbed tweetId={tweetId} className={className} fallback={<PlainLink url={url} />} />;
+    return (
+      <TweetEmbed
+        tweetId={tweetId}
+        className={className}
+        fallback={<PlainLink url={url} />}
+        pending={<LoadingLink url={url} className="mb-1.5" />}
+      />
+    );
   }
 
   if (instagramShortcode) {
@@ -92,6 +98,7 @@ export function LinkEmbed({ url, className }: LinkEmbedProps) {
         shortcode={instagramShortcode}
         className={className}
         fallback={<PlainLink url={url} />}
+        pending={<LoadingLink url={url} className="mb-1.5" />}
       />
     );
   }
@@ -162,9 +169,7 @@ export function LinkEmbed({ url, className }: LinkEmbedProps) {
 function TenorEmbed({ url, className }: { url: string; className?: string }) {
   const { data, isLoading } = useLinkPreview(url);
   const mp4 = tenorMp4FromThumbnail(data?.thumbnail_url);
-  if (isLoading) {
-    return <Skeleton className={cn("h-32 w-48 clip-corner-lg", className)} />;
-  }
+  if (isLoading) return <LoadingLink url={url} className={className} />;
   if (!mp4) return <LinkPreview url={url} className={className} />;
   const dim = data?.thumbnail_width && data.thumbnail_height
     ? `${data.thumbnail_width}x${data.thumbnail_height}`
@@ -207,6 +212,19 @@ function PlainLink({ url }: { url: string }) {
     >
       {url}
     </a>
+  );
+}
+
+/** The link while its embed loads, so it can be opened from the first render. */
+function LoadingLink({ url, className }: { url: string; className?: string }) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5", className)}>
+      <PlainLink url={url} />
+      <span role="status" className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        <Loader2 className="size-3 animate-spin" aria-hidden />
+        <FormattedMessage id="linkEmbed.loadingPreview" defaultMessage="Loading preview…" />
+      </span>
+    </div>
   );
 }
 
@@ -303,16 +321,7 @@ function PreviewCard({ url, embed, isLoading, className }: { url: string; embed:
   );
   const prevImage = useCallback(() => setLightboxIndex((i) => (i === null ? i : Math.max(0, i - 1))), []);
 
-  if (isLoading) {
-    return (
-      <div className={cn("max-w-md", EMBED_CARD, className)}>
-        <div className="px-3 py-2.5 space-y-1.5">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="h-4 w-3/4" />
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <LoadingLink url={url} className={className} />;
 
   if (!embed) return <PlainLink url={url} />;
 

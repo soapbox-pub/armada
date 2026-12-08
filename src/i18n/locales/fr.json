@@ -2687,6 +2687,7 @@
   "linkEmbed.gitworkshop.repository": "Dépôt",
   "linkEmbed.gitworkshop.repositoryField": "Dépôt",
   "linkEmbed.gitworkshop.type": "Type",
+  "linkEmbed.loadingPreview": "Chargement de l’aperçu…",
   "linkEmbed.odyseeVideo": "Vidéo Odysee",
   "linkEmbed.open": "Ouvrir",
   "linkEmbed.openOnSite": "Ouvrir sur {domain}",

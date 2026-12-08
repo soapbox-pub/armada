@@ -19,12 +19,13 @@ vi.mock("@capacitor/core", () => ({
 
 const preview = vi.hoisted(() => ({
   embed: null as RichEmbed | null,
+  loading: false,
   oembed: null as { title?: string; thumbnail_url?: string; thumbnail_width?: number; thumbnail_height?: number } | null,
 }));
 
 vi.mock("@/hooks/useLinkPreview", () => ({
-  useLinkPreview: () => ({ data: preview.oembed, isLoading: false }),
-  useRichEmbed: () => ({ data: preview.embed, isLoading: false }),
+  useLinkPreview: () => ({ data: preview.loading ? undefined : preview.oembed, isLoading: preview.loading }),
+  useRichEmbed: () => ({ data: preview.loading ? undefined : preview.embed, isLoading: preview.loading }),
 }));
 
 const nostrData = vi.hoisted(() => ({
@@ -179,6 +180,7 @@ describe("LinkPreview", () => {
 });
 
 beforeEach(() => {
+  preview.loading = false;
   native.platform = "web";
   native.pluginAvailable = false;
   native.open.mockClear().mockResolvedValue();
@@ -187,6 +189,33 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+describe("embeds still loading", () => {
+  it("shows a page link as a clickable link while its card loads", () => {
+    preview.loading = true;
+    render(<LinkEmbed url="https://example.com/slow" />);
+    expect(screen.getByRole("link", { name: "https://example.com/slow" })).toHaveAttribute("href", "https://example.com/slow");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading preview…");
+  });
+
+  it("shows a Tenor link as a clickable link while its GIF is looked up", () => {
+    preview.loading = true;
+    const url = "https://tenor.com/view/some-gif-3830858880492276737";
+    render(<LinkEmbed url={url} />);
+    expect(screen.getByRole("link", { name: url })).toHaveAttribute("href", url);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  it("replaces the loading link with the card once it arrives", () => {
+    preview.loading = true;
+    preview.embed = fromOEmbed({ title: "A page" });
+    const { rerender } = render(<LinkEmbed url="https://example.com/page" />);
+    preview.loading = false;
+    rerender(<LinkEmbed url="https://example.com/page" />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText("A page")).toBeInTheDocument();
+  });
 });
 
 describe("YouTubeEmbed", () => {
@@ -300,6 +329,24 @@ describe("provider iframe embeds", () => {
     act(() => vi.advanceTimersByTime(5_000));
     expect(screen.queryByTitle("Tweet")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: TWEET })).toHaveAttribute("href", TWEET);
+  });
+
+  it("shows the link above the frame until it reports in", () => {
+    render(<LinkEmbed url={TWEET} />);
+    const iframe = screen.getByTitle("Tweet") as HTMLIFrameElement;
+    expect(screen.getByRole("link", { name: TWEET })).toHaveAttribute("href", TWEET);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://platform.twitter.com",
+          source: iframe.contentWindow,
+          data: { "twttr.embed": { method: "twttr.private.resize", params: [{ height: 400 }] } },
+        }),
+      );
+    });
+    expect(screen.queryByRole("link", { name: TWEET })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("keeps a frame that posted its resize", () => {

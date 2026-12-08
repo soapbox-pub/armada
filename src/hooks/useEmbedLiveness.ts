@@ -13,6 +13,7 @@ const AFTER_VISIBLE_MS = 15_000;
  */
 export function useEmbedLiveness(iframeRef: RefObject<HTMLIFrameElement | null>) {
   const [failed, setFailed] = useState(false);
+  const [alive, setAlive] = useState(false);
   const aliveRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -27,6 +28,7 @@ export function useEmbedLiveness(iframeRef: RefObject<HTMLIFrameElement | null>)
   const markAlive = useCallback(() => {
     aliveRef.current = true;
     clearTimeout(timerRef.current);
+    setAlive(true);
   }, []);
 
   const onLoad = useCallback(() => arm(AFTER_LOAD_MS), [arm]);
@@ -47,5 +49,5 @@ export function useEmbedLiveness(iframeRef: RefObject<HTMLIFrameElement | null>)
 
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
-  return { failed, markAlive, onLoad };
+  return { failed, alive, markAlive, onLoad };
 }
