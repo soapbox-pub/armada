@@ -4,6 +4,31 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.18] - 2026-12-07
+
+Typing keeps up on phones, and folders on the server rail open as a grid you can
+rearrange. On slow connections the open channel loads first and posting unlocks
+sooner, older direct messages load from all your message relays at once, and
+Armada downloads much less when it starts. A newly signed-in device no longer
+overwrites your saved settings or read marks.
+
+### Changed
+- Folders on the server rail open as a grid beside it, and you can reorder a folder's communities by dragging within the grid
+- The open channel loads first and posting unlocks sooner on slow or busy connections, especially on phones
+- Older direct messages load from all your message relays at once, and a slow relay no longer holds up the rest
+- Armada downloads much less each time it starts in a large community
+- Images in messages are shown whole more often; only very tall images are cropped, from the top
+
+### Fixed
+- Text falling behind the keyboard when typing fast in the message box on phones
+- A newly signed-in device replacing your saved settings, such as your rail folders, or your read marks with its defaults
+- Your community list failing to save on some relays once it grew large, and being sent to them again and again
+- Posts and updates being retried endlessly at a relay that refused them for good
+- Communities going missing when your signer declined to open your community list; the saved list now stays on the rail, marked as possibly out of date, with Try again
+- A collapsed category's unread dot lighting up for muted channels
+- A mention or emoji picked while recording a voice message or filling in a bot command being lost
+- Followed members sometimes missing from @mention suggestions
+
 ## [0.69.17] - 2026-12-03
 
 A refreshed look, with the same shapes, spacing and menus throughout. Invites
