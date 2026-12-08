@@ -274,19 +274,25 @@ export async function queueSignedEvent(
   });
 }
 
-/** Apply one exact-relay attempt: only attempted destinations that accepted are removed. */
+/**
+ * Apply one exact-relay attempt: attempted destinations that accepted are removed,
+ * and so are those that refused it for good (`refusedRelays`, see relayRefusal.ts),
+ * which a retry would only resend to.
+ */
 export async function recordQueuedPublishAttempt(
   id: string,
   attemptedRelays: string[],
   rejectedRelays: string[],
+  refusedRelays: string[] = [],
 ): Promise<void> {
   const { kv } = getArmadaDB();
   const attempted = new Set(uniqueRelayUrls(attemptedRelays));
   const rejected = new Set(uniqueRelayUrls(rejectedRelays));
+  const refused = new Set(uniqueRelayUrls(refusedRelays));
   await mutateOutbox(async () => {
     const item = await kv.get<QueuedPublish>(itemKey(id));
     if (!isQueuedPublish(item) || !item.relays) return;
-    const remaining = item.relays.filter((relay) => !attempted.has(relay) || rejected.has(relay));
+    const remaining = item.relays.filter((relay) => !attempted.has(relay) || (rejected.has(relay) && !refused.has(relay)));
     if (remaining.length === 0) {
       await kv.delete(itemKey(id));
       return;

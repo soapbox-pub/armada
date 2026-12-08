@@ -368,10 +368,32 @@ describe("NIP-65 relay lists", () => {
     expect(result).toEqual({
       accepted: ["wss://home.example"],
       rejected: ["wss://reject.example"],
+      refused: [],
     });
     expect(delivered).toEqual([
       { url: "wss://home.example", event },
       { url: "wss://reject.example", event },
     ]);
+  });
+
+  it("tells a refusal no resend can change from one worth retrying, and counts a duplicate as held", async () => {
+    const event = relayList([["r", "wss://home.example"]], 5_000);
+    const answers: Record<string, string> = {
+      "wss://big.example": "invalid: event is larger than 65536 bytes",
+      "wss://kinds.example": "blocked: kind 10009 is not accepted by this relay",
+      "wss://busy.example": "rate-limited: slow down",
+      "wss://held.example": "duplicate: already have this event",
+    };
+    const nostr = {
+      relay: (url: string) => ({
+        event: async () => {
+          if (answers[url]) throw new Error(answers[url]);
+        },
+      }),
+    };
+    const result = await publishSignedEventToRelays(nostr, event, ["wss://ok.example", ...Object.keys(answers)], 1_000);
+    expect(result.accepted).toEqual(["wss://ok.example", "wss://held.example"]);
+    expect(result.rejected).toEqual(["wss://big.example", "wss://kinds.example", "wss://busy.example"]);
+    expect(result.refused).toEqual(["wss://big.example", "wss://kinds.example"]);
   });
 });

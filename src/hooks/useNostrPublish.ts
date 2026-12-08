@@ -4,6 +4,7 @@ import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import { withClientTag } from "@/lib/clientTag";
 import { t } from "@/i18n";
 import { publishSignedEventToRelays, uniqueRelayUrls } from "@/lib/nip65";
+import { isFinalRefusal } from "@/lib/relayRefusal";
 import {
   PublishQueuedError,
   isPublishOutboxConflictError,
@@ -120,16 +121,27 @@ export function useNostrPublish(): UseMutationResult<NostrEvent, Error, EventTem
 
       onSigned?.(event);
 
+      // Set when nothing is left to retry: every relay refused it for good (relayRefusal.ts).
+      let refusedForGood = false;
       try {
         // An auth-gating relay may need a NIP-42 sign here (a bunker round-trip).
         const timeout = publishTimeoutMs(user.method);
         if (relay) {
-          await nostr.relay(relay).event(event, { signal: AbortSignal.timeout(timeout) });
+          try {
+            await nostr.relay(relay).event(event, { signal: AbortSignal.timeout(timeout) });
+          } catch (error) {
+            if (isFinalRefusal(error)) {
+              refusedForGood = true;
+              await removeQueuedPublish(event.id).catch(() => undefined);
+            }
+            throw error;
+          }
         } else if (exactRelays) {
           const result = await publishSignedEventToRelays(nostr, event, exactRelays, timeout);
           // Settle only the destinations THIS attempt addressed; inherited targets stay pending.
-          await recordQueuedPublishAttempt(event.id, exactRelays, result.rejected).catch(() => undefined);
-          if (result.rejected.length > 0) {
+          await recordQueuedPublishAttempt(event.id, exactRelays, result.rejected, result.refused).catch(() => undefined);
+          const queuedFor = result.rejected.length - result.refused.length;
+          if (queuedFor > 0) {
             throw new Error(
               result.accepted.length > 0
                 ? t(
@@ -137,16 +149,20 @@ export function useNostrPublish(): UseMutationResult<NostrEvent, Error, EventTem
                     id: "useNostrPublish.partiallyQueued",
                     defaultMessage: "Queued for {count, plural, one {# relay} other {# relays}} that did not accept it",
                   },
-                  { count: result.rejected.length },
+                  { count: queuedFor },
                 )
                 : t({ id: "useNostrPublish.noneAccepted", defaultMessage: "No requested relay accepted the event" }),
             );
+          }
+          if (result.accepted.length === 0) {
+            refusedForGood = true;
+            throw new Error(t({ id: "useNostrPublish.noneAccepted", defaultMessage: "No requested relay accepted the event" }));
           }
         } else {
           await nostr.event(event, { signal: AbortSignal.timeout(timeout) });
         }
       } catch (error) {
-        if (durablyQueued) throw new PublishQueuedError(event, error);
+        if (durablyQueued && !refusedForGood) throw new PublishQueuedError(event, error);
         throw error;
       }
 

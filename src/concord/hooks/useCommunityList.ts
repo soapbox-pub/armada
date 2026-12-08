@@ -57,6 +57,10 @@ import {
   recordQueuedPublishAttempt,
 } from "@/lib/publishOutbox";
 
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { BoundedMap } from "@/lib/boundedMap";
+
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import type { NUser } from "@nostrify/react/login";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -140,6 +144,35 @@ function reconcileSpacingMs(pubkey: string | undefined): number {
 /** Test seam. */
 export function _resetReconcilePublishClock(): void {
   reconcilePublishes.clear();
+  refusedFragments.clear();
+}
+
+/**
+ * Fragments a relay refused for good (relayRefusal.ts), by account, relay and index,
+ * holding the refused bytes' digest. Those bytes can't land there, so neither the
+ * reconcile nor a write counts that relay stale for them until the fragment changes.
+ * Per session: a launch tries once more.
+ */
+const refusedFragments = new BoundedMap<string, string>({ name: "concord-list-refusals", max: 256 });
+
+const refusalKey = (pubkey: string, relay: string, index: number) => `${pubkey}|${relay}|${index}`;
+const utf8 = new TextEncoder();
+
+function fragmentDigest(frag: FragList): string {
+  return bytesToHex(sha256(utf8.encode(serializeFragList(frag))));
+}
+
+function refusedThere(pubkey: string | undefined, relay: string, index: number, frag: FragList): boolean {
+  if (!pubkey) return false;
+  const refused = refusedFragments.get(refusalKey(pubkey, relay, index));
+  return refused !== undefined && refused === fragmentDigest(frag);
+}
+
+function noteRefusals(pubkey: string, relays: readonly string[], index: number, frag: FragList): void {
+  if (relays.length === 0) return;
+  const digest = fragmentDigest(frag);
+  for (const relay of relays) refusedFragments.set(refusalKey(pubkey, relay, index), digest);
+  logSync("list2", `fragment ${index} refused for good by ${relays.join(", ")} — not resending these bytes there`);
 }
 
 /** Shared by the mutation and the reconcile's am-I-racing-a-mutation check. */
@@ -663,7 +696,8 @@ async function publishFragments(
       // No completed, decryptable relay-local read ⇒ no authority to write there (fail closed).
       if (!relayRead) return false;
       const old = relayRead.get(index);
-      return old === undefined || serializeFragList(old) !== serialized;
+      if (old !== undefined && serializeFragList(old) === serialized) return false;
+      return !refusedThere(user.pubkey, target, index, frag);
     });
   };
   // Persisted, not level-gated: silent non-landing writes are diagnosed after the fact.
@@ -693,16 +727,18 @@ async function publishFragments(
       fragmentTargets,
       LIST_IO_TIMEOUT_MS,
     );
-    await recordQueuedPublishAttempt(event.id, fragmentTargets, result.rejected).catch(() => undefined);
-    if (result.accepted.length === 0) {
+    await recordQueuedPublishAttempt(event.id, fragmentTargets, result.rejected, result.refused).catch(() => undefined);
+    noteRefusals(user.pubkey, result.refused, index, frag);
+    const retrying = result.rejected.length - result.refused.length;
+    if (result.accepted.length === 0 && retrying > 0) {
       // Already durably queued: treat as pending delivery rather than rolling back,
       // and continue queueing the other changed fragments.
       logSync("list2", `fragment ${index} accepted by no relay — durably queued for retry`);
     }
-    if (result.rejected.length > 0) {
+    if (retrying > 0) {
       logSync(
         "list2",
-        `fragment ${index} accepted by ${result.accepted.length} relay(s); ${result.rejected.length} queued for retry`,
+        `fragment ${index} accepted by ${result.accepted.length} relay(s); ${retrying} queued for retry`,
       );
     }
     if (!newest || event.created_at >= newest.created_at) newest = event;
@@ -740,30 +776,39 @@ async function publishFragments(
 /**
  * Whether publishing `frags` would change what relays hold. Must stay in
  * lockstep with {@link publishFragments}' skip logic, or the reconcile
- * publishes forever (or never).
+ * publishes forever (or never). `skip` passes over an index whose bytes the
+ * relay refused for good.
  */
-function wireDiffers(frags: FragList[], read: Map<number, FragList>): boolean {
+function wireDiffers(
+  frags: FragList[],
+  read: Map<number, FragList>,
+  skip?: (index: number, frag: FragList) => boolean,
+): boolean {
   for (let i = 0; i < frags.length; i++) {
     const old = read.get(i);
-    if (!old || serializeFragList(old) !== serializeFragList(frags[i])) return true;
+    if (old && serializeFragList(old) === serializeFragList(frags[i])) continue;
+    if (!skip?.(i, frags[i])) return true;
   }
-  const empty = serializeFragList(emptyFragList(frags.length));
+  const emptyFrag = emptyFragList(frags.length);
+  const empty = serializeFragList(emptyFrag);
   for (const [i, old] of read) {
-    if (i >= frags.length && serializeFragList(old) !== empty) return true;
+    if (i < frags.length || serializeFragList(old) === empty) continue;
+    if (!skip?.(i, emptyFrag)) return true;
   }
   return false;
 }
 
-/** Whether any safely answered relay is stale or missing at least one coordinate. */
+/** Whether any safely answered relay is stale or missing a coordinate it could still take. */
 function relayWireDiffers(
   frags: FragList[],
   reads: ReadonlyMap<string, Map<number, FragList>>,
   relays: Iterable<string>,
+  pubkey: string,
 ): boolean {
   for (const relay of relays) {
     const read = reads.get(relay);
     // Missing provenance isn't an empty read; fail closed.
-    if (read && wireDiffers(frags, read)) return true;
+    if (read && wireDiffers(frags, read, (index, frag) => refusedThere(pubkey, relay, index, frag))) return true;
   }
   return false;
 }
@@ -1068,7 +1113,7 @@ export async function syncCommunityList(
       const nowSec = nowSecs();
       const newestEdition = Math.max(0, ...set.createdAt.values());
       const lastPublish = reconcilePublishes.get(user.pubkey)?.at ?? 0;
-      const stale = relayWireDiffers(rebuilt, read.readFragsByRelay, read.answered);
+      const stale = relayWireDiffers(rebuilt, read.readFragsByRelay, read.answered, user.pubkey);
       if (!stale) reconcilePublishes.delete(user.pubkey);
       if (stale && newestEdition >= nowSec) {
         // An edition dated now or later is already out. Ditto-family relays hide

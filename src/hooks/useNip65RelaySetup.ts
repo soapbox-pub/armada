@@ -325,7 +325,7 @@ export function useNip65RelaySetup() {
     // Must be durably queued first, or a partial delivery could strand old devices.
     await queueSignedEvent(event, undefined, targets, { inheritPendingTargets: false });
     const result = await publishSignedEventToRelays(nostr, event, targets, timeout);
-    await recordQueuedPublishAttempt(event.id, targets, result.rejected).catch(() => undefined);
+    await recordQueuedPublishAttempt(event.id, targets, result.rejected, result.refused).catch(() => undefined);
     if (result.accepted.length === 0) {
       throw new Error(t({ id: "useNip65RelaySetup.noRelayAccepted", defaultMessage: "No relay accepted your signed relay list" }));
     }

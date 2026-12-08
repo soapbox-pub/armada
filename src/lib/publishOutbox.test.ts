@@ -123,6 +123,18 @@ describe("publish outbox", () => {
     expect(await getQueuedPublishes()).toEqual([]);
   });
 
+  it("settles a relay that refused the event for good rather than retrying it", async () => {
+    const ev = event();
+    const relays = ["wss://one.example", "wss://two.example", "wss://three.example"];
+    await queueSignedEvent(ev, undefined, relays);
+
+    await recordQueuedPublishAttempt(ev.id, relays, ["wss://two.example", "wss://three.example"], ["wss://three.example"]);
+    expect((await getQueuedPublishes())[0].relays).toEqual(["wss://two.example"]);
+
+    await recordQueuedPublishAttempt(ev.id, ["wss://two.example"], ["wss://two.example"], ["wss://two.example"]);
+    expect(await getQueuedPublishes()).toEqual([]);
+  });
+
   it("carries pending old targets onto a newer explicit replaceable", async () => {
     const older = event({ kind: 30078, created_at: 100, tags: [["d", "armada/test"]] });
     const newer = event({ kind: 30078, created_at: 200, tags: [["d", "armada/test"]] });

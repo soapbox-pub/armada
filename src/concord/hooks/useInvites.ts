@@ -99,7 +99,7 @@ export async function publishInviteListEvent(
   // exact event and every target are durable.
   await queueSignedEvent(event, undefined, targets, { inheritPendingTargets: false });
   const result = await publishSignedEventToRelays(nostr, event, targets, 8_000);
-  await recordQueuedPublishAttempt(event.id, targets, result.rejected).catch(() => undefined);
+  await recordQueuedPublishAttempt(event.id, targets, result.rejected, result.refused).catch(() => undefined);
   if (result.accepted.length === 0) {
     throw new Error(t({ id: "useInvites.noRelayAcceptedList", defaultMessage: "No relay accepted your creator invite list update" }));
   }

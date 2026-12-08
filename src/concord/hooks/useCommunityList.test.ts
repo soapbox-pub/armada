@@ -263,6 +263,48 @@ describe("syncCommunityList — reconcile", () => {
     }
   });
 
+  it("stops sending a relay the bytes it refused for good, and settles", async () => {
+    const { syncCommunityList } = await import("./useCommunityList");
+    const list: CommunityList = { entries: [entry("aa", "Joined")], tombstones: [] };
+    const [frag] = fragment(structuredClone(list));
+    const old = fragEvent(frag, 0, 1_722_000_000);
+    h.readFolded.mockImplementation(async (key: string) =>
+      key.startsWith("concord2-list:") ? { event: null, list: structuredClone(list) } : undefined,
+    );
+    const self = "wss://self.example.com";
+    const refusing = "wss://refusing.example.com";
+    const copies: Record<string, NostrRumor[]> = { [self]: [old] };
+    for (const url of STOCK_RELAYS) copies[url] = [old];
+    const { nostr } = perRelayNostr(copies, []);
+    let minute = 0;
+    const attempts: number[] = [];
+    const relay = {
+      ...nostr,
+      relay: (url: string) => url === refusing
+        ? {
+          query: async () => [] as NostrRumor[],
+          event: async () => {
+            attempts.push(minute);
+            throw new Error("invalid: event is larger than 65536 bytes");
+          },
+        }
+        : nostr.relay(url),
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    try {
+      let data: Awaited<ReturnType<typeof syncCommunityList>> | undefined;
+      for (minute = 0; minute <= 30; minute++) {
+        vi.setSystemTime(start + minute * 60_000);
+        data = await syncCommunityList(relay, user, new QueryClient(), undefined, [self, refusing]);
+      }
+      expect(attempts).toEqual([0]);
+      expect(data?.repairPending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never signs an update when every explicit community-list source fails", async () => {
     const { updateCommunityList } = await import("./useCommunityList");
     const signEvent = vi.fn(user.signer.signEvent.bind(user.signer));

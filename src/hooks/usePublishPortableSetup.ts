@@ -317,7 +317,7 @@ export async function publishSignedPortableRecords(
     // Never fan out without a durable exact-byte retry entry.
     await queueSignedEvent(event, undefined, targets, { inheritPendingTargets: false });
     const result = await publishSignedEventToRelays(nostr, event, targets, PUBLISH_TIMEOUT_MS);
-    await recordQueuedPublishAttempt(event.id, targets, result.rejected).catch(() => undefined);
+    await recordQueuedPublishAttempt(event.id, targets, result.rejected, result.refused).catch(() => undefined);
     rejectedDeliveries += result.rejected.length;
     if (result.accepted.length === 0) {
       throw new Error(t({ id: "usePublishPortableSetup.noRelayAccepted", defaultMessage: "No relay accepted setup record kind {kind}" }, { kind: event.kind }));

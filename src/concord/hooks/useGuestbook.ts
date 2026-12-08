@@ -42,6 +42,7 @@ import { citationSatisfied, type FoldedControl } from "@/concord/lib/control";
 import { canActOnMember, mayName, Permissions } from "@/concord/lib/roles";
 import type { Community } from "@/concord/lib/types";
 import { queueSignedEvent, recordQueuedPublishAttempt } from "@/lib/publishOutbox";
+import { isFinalRefusal } from "@/lib/relayRefusal";
 import { attemptGuestbookJoin, getPendingGuestbookJoin, queueGuestbookJoin } from "@/concord/lib/pendingGuestbookJoin";
 import { logSync } from "@/lib/syncLog";
 import { emitWireScopes, onWireScopes } from "@/wire/bus";
@@ -531,7 +532,11 @@ export function useGuestbookPublisher(community: Community | undefined) {
       );
       if (queued) {
         const rejected = community.relays.filter((_, i) => results[i]?.status === "rejected");
-        await recordQueuedPublishAttempt(wrap.id, community.relays, rejected).catch(() => undefined);
+        const refused = community.relays.filter((_, i) => {
+          const result = results[i];
+          return result?.status === "rejected" && isFinalRefusal(result.reason);
+        });
+        await recordQueuedPublishAttempt(wrap.id, community.relays, rejected, refused).catch(() => undefined);
       }
       if (!results.some((r) => r.status === "fulfilled")) {
         throw new Error(t({ id: "useGuestbook.noRelayAccepted", defaultMessage: "No relay accepted the update." }));

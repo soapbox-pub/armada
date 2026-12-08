@@ -40,14 +40,17 @@ export async function publishSelfStateEvent(
   await opts.beforePublish?.();
   const result = await publishSignedEventToRelays(nostr, event, relays, 8000);
   // Settle only this attempt's destinations; inherited old NIP-65 relays stay queued.
-  await recordQueuedPublishAttempt(event.id, relays, result.rejected).catch(() => undefined);
+  await recordQueuedPublishAttempt(event.id, relays, result.rejected, result.refused).catch(() => undefined);
   if (result.rejected.length === 0) return;
+  const retrying = result.rejected.length - result.refused.length;
+  // The rest refused it for good (a relay that doesn't take this kind): nothing to retry.
+  if (retrying === 0 && result.accepted.length > 0) return;
   const cause = new Error(
     result.accepted.length > 0
-      ? `${result.rejected.length} account relay delivery${result.rejected.length === 1 ? "" : "ies"} remain`
+      ? `${retrying} account relay delivery${retrying === 1 ? "" : "ies"} remain`
       : `No account relay accepted the ${opts.label} update`,
   );
   console.warn(`Failed to publish ${opts.label}:`, cause);
-  if (durablyQueued) throw new PublishQueuedError(event, cause);
+  if (durablyQueued && retrying > 0) throw new PublishQueuedError(event, cause);
   throw cause;
 }

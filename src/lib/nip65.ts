@@ -1,4 +1,5 @@
 import { normalizeRelayUrl } from "@/lib/platform";
+import { isDuplicateRefusal, isFinalRefusal } from "@/lib/relayRefusal";
 import { queryRelayStrict, type ReqRelay } from "@/lib/strictRelayQuery";
 import { verifyEventOnce, verifyEventsOnce } from "@/lib/verifyCache";
 import { ecVerifyBatch } from "@/lib/verifyPool";
@@ -118,6 +119,8 @@ interface RelayPublishClient {
 export interface RelayListPublishResult {
   accepted: string[];
   rejected: string[];
+  /** The rejections a retry can't change (`invalid:`, `blocked:`…): a subset of `rejected`. */
+  refused: string[];
 }
 
 export interface RelayListDiscovery {
@@ -360,8 +363,15 @@ export async function publishSignedEventToRelays(
       nostr.relay(url).event(event, { signal: AbortSignal.timeout(timeoutMs) }),
     ),
   );
-  return {
-    accepted: targets.filter((_, index) => settled[index]?.status === "fulfilled"),
-    rejected: targets.filter((_, index) => settled[index]?.status === "rejected"),
-  };
+  const result: RelayListPublishResult = { accepted: [], rejected: [], refused: [] };
+  targets.forEach((url, index) => {
+    const outcome = settled[index];
+    if (outcome?.status === "fulfilled" || isDuplicateRefusal(outcome?.reason)) {
+      result.accepted.push(url);
+      return;
+    }
+    result.rejected.push(url);
+    if (isFinalRefusal(outcome?.reason)) result.refused.push(url);
+  });
+  return result;
 }

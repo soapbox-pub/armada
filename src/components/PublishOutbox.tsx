@@ -9,6 +9,7 @@ import {
   removeQueuedPublish,
 } from "@/lib/publishOutbox";
 import { publishSignedEventToRelays } from "@/lib/nip65";
+import { isFinalRefusal } from "@/lib/relayRefusal";
 import { publishTimeoutMs } from "@/lib/publishTimeout";
 
 function isOffline(): boolean {
@@ -34,7 +35,12 @@ export function PublishOutbox() {
       for (const item of due) {
         try {
           if (item.relay) {
-            await nostr.relay(item.relay).event(item.event, { signal: AbortSignal.timeout(timeoutRef.current) });
+            try {
+              await nostr.relay(item.relay).event(item.event, { signal: AbortSignal.timeout(timeoutRef.current) });
+            } catch (error) {
+              // Refused for good: resending would only be refused again.
+              if (!isFinalRefusal(error)) throw error;
+            }
           } else if (item.relays?.length) {
             const result = await publishSignedEventToRelays(
               nostr,
@@ -43,11 +49,12 @@ export function PublishOutbox() {
               timeoutRef.current,
             );
             // Settle exactly the attempted snapshot: relays appended mid-flight are preserved.
-            await recordQueuedPublishAttempt(item.id, item.relays, result.rejected);
-            if (result.rejected.length > 0) {
+            await recordQueuedPublishAttempt(item.id, item.relays, result.rejected, result.refused);
+            const remaining = result.rejected.length - result.refused.length;
+            if (remaining > 0) {
               throw new Error(
                 result.accepted.length > 0
-                  ? `${result.rejected.length} relay deliveries remain`
+                  ? `${remaining} relay deliveries remain`
                   : "No requested relay accepted the event",
               );
             }
