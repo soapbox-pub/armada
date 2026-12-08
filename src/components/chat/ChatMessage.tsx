@@ -5,6 +5,7 @@ import { memo, useCallback, useContext, useMemo, useRef, useState } from "react"
 
 import { ChatContent } from "@/components/chat/ChatContent";
 import { emojify } from "@/components/chat/emojify";
+import { InboxMissNotice } from "@/components/chat/InboxMissNotice";
 import { MessageActionSheet } from "@/components/chat/MessageActionSheet";
 import { MessageEditBox } from "@/components/chat/MessageEditBox";
 import { MessageActionToolbar } from "@/components/chat/MessageActionToolbar";
@@ -77,6 +78,7 @@ import { cn } from "@/lib/utils";
 import type { MessageActionItem } from "@/components/chat/messageActions";
 import type { ChatMsg, MessageCalendar, MessagePoll, MessageReactions, MessageZaps, OnchainZapAnnouncement, SendStatus, ZapPayment } from "@/components/chat/transport";
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
+import type { InboxMiss } from "@/lib/nip17/inboxDelivery";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { ReactNode } from "react";
 
@@ -438,6 +440,9 @@ export interface ChatMessageProps {
   heading?: ReactNode;
   onRetry?: () => void;
   onDiscard?: () => void;
+  /** A sent DM that some recipient's inbox has no copy of (NIP-17 only). */
+  inboxMiss?: InboxMiss;
+  onRetryInbox?: () => void;
   onTogglePin?: (event: ChatMsg) => void;
   onDelete?: (event: ChatMsg) => void;
   onOpenThread?: (event: ChatMsg) => void;
@@ -508,6 +513,8 @@ const ChatMessageInner = memo(function ChatMessageInner({
   heading,
   onRetry,
   onDiscard,
+  inboxMiss,
+  onRetryInbox,
   onTogglePin,
   onDelete,
   onOpenThread,
@@ -1001,6 +1008,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
           )}
         </div>
       )}
+      {inboxMiss && !isPending && !isFailed && <InboxMissNotice miss={inboxMiss} onRetry={onRetryInbox} />}
     </>
   );
 

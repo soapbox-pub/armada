@@ -1,6 +1,6 @@
 import { useNostr } from "@nostrify/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useRef } from "react";
 
 import { accountDataRelays, effectiveDmRelays, selfStateRelays } from "@/contexts/AppContext";
 import { useAppContext } from "@/hooks/useAppContext";
@@ -17,7 +17,6 @@ import {
   KIND_RELAY_LIST,
   newestRelayList,
   parseRelayList,
-  queryExplicitRelays,
   queryExplicitRelaysWithStatus,
   uniqueRelayUrls,
 } from "@/lib/nip65";
@@ -51,7 +50,7 @@ export interface DmRelayListQuery {
   wireReady?: boolean;
 }
 
-type DmRelayQueryClient = Parameters<typeof queryExplicitRelays>[0];
+type DmRelayQueryClient = Parameters<typeof queryExplicitRelaysWithStatus>[0];
 
 /**
  * Per-round budget: the rounds are sequential, and a shared deadline would let a slow app
@@ -64,6 +63,23 @@ function newestDmRelayList(events: NostrEvent[], peer: string): NostrEvent | und
   return events
     .filter((event) => event.kind === KIND_DM_RELAYS && event.pubkey === peer)
     .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id))[0];
+}
+
+/** A peer's NIP-17 inbox as discovery found it. */
+export interface PeerInbox {
+  /** Their kind-10050 relays; empty when no list was found or theirs names none. */
+  relays: string[];
+  /**
+   * Whether `relays` is an answer. False when no list turned up while a relay asked didn't
+   * answer, since the list may be on that relay.
+   */
+  confirmed: boolean;
+}
+
+/** Every relay asked answered; asking none proves nothing. */
+function allAnswered(asked: readonly string[], answered: readonly string[]): boolean {
+  const got = new Set(answered);
+  return asked.length > 0 && asked.every((url) => got.has(url));
 }
 
 /**
@@ -79,12 +95,13 @@ export async function discoverDmRelaysFor(
   discoveryRelays: Iterable<string>,
   signal: AbortSignal,
   { followPeerRelays }: { followPeerRelays: boolean },
-): Promise<string[]> {
+): Promise<PeerInbox> {
   const round = () => AbortSignal.any([signal, AbortSignal.timeout(DISCOVERY_ROUND_MS)]);
 
-  const discoveryEvents = await queryExplicitRelays(
+  const asked = uniqueRelayUrls(discoveryRelays);
+  const discovery = await queryExplicitRelaysWithStatus(
     nostr,
-    discoveryRelays,
+    asked,
     [
       { kinds: [KIND_DM_RELAYS], authors: [peer], limit: 1 },
       { kinds: [KIND_RELAY_LIST], authors: [peer], limit: 1 },
@@ -93,21 +110,27 @@ export async function discoverDmRelaysFor(
   );
 
   const relayList = followPeerRelays
-    ? newestRelayList(discoveryEvents.filter((event) => event.pubkey === peer))
+    ? newestRelayList(discovery.events.filter((event) => event.pubkey === peer))
     : undefined;
   const peerWriteRelays = relayList
-    ? parseRelayList(relayList).filter((relay) => relay.write).map((relay) => relay.url)
+    ? uniqueRelayUrls(parseRelayList(relayList).filter((relay) => relay.write).map((relay) => relay.url))
     : [];
-  const peerEvents = peerWriteRelays.length > 0
-    ? await queryExplicitRelays(
+  const peerRead = peerWriteRelays.length > 0
+    ? await queryExplicitRelaysWithStatus(
         nostr,
         peerWriteRelays,
         [{ kinds: [KIND_DM_RELAYS], authors: [peer], limit: 1 }],
         round(),
       )
-    : [];
+    : undefined;
 
-  return parseDmRelays(newestDmRelayList([...discoveryEvents, ...peerEvents], peer));
+  const newest = newestDmRelayList([...discovery.events, ...(peerRead?.events ?? [])], peer);
+  if (newest) return { relays: parseDmRelays(newest), confirmed: true };
+  return {
+    relays: [],
+    confirmed: allAnswered(asked, discovery.answered)
+      && (!peerRead || allAnswered(peerWriteRelays, peerRead.answered)),
+  };
 }
 
 /** The user's NIP-17 DM relay list (kind 10050), read and written by Settings. */
@@ -265,13 +288,36 @@ export function useDmRelaysFor(peer: string | undefined): string[] {
 /** Stable identity for peerless renders. */
 const EMPTY_RELAYS: string[] = [];
 
+/** How long a looked-up inbox stands: an unconfirmed "none" is asked again sooner. */
+const INBOX_STALE_MS = 5 * 60 * 1000;
+const UNCONFIRMED_INBOX_STALE_MS = 30_000;
+
+const UNKNOWN_INBOX: PeerInbox = { relays: [], confirmed: false };
+const EMPTY_INBOXES: ReadonlyMap<string, PeerInbox> = new Map();
+
+function inboxMap(data: Record<string, PeerInbox> | undefined): ReadonlyMap<string, PeerInbox> {
+  return data ? new Map(Object.entries(data)) : EMPTY_INBOXES;
+}
+
+export interface PeerInboxes {
+  /** Each peer's inbox once looked up; empty while the first lookup runs. */
+  byPeer: ReadonlyMap<string, PeerInbox>;
+  /**
+   * Every peer's inbox, waiting for a lookup still running: a send that read `byPeer`
+   * mid-lookup reached only the sender's own relays. A stored answer is taken as it stands
+   * (and asked again behind it when stale); `fresh` waits for a new one.
+   */
+  resolve: (opts?: { fresh?: boolean }) => Promise<ReadonlyMap<string, PeerInbox>>;
+}
+
 /**
  * Every recipient's NIP-17 inbox, keyed by pubkey (a group sends one wrap per inbox).
  * Resolved concurrently under one key; `followPeerRelays` stays per peer — see
  * {@link discoverDmRelaysFor}.
  */
-export function useDmRelaysForAll(peers: readonly string[]): Map<string, string[]> {
+export function usePeerInboxes(peers: readonly string[]): PeerInboxes {
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const { isKnown } = useKnownDmPeers();
@@ -293,25 +339,58 @@ export function useDmRelaysForAll(peers: readonly string[]): Map<string, string[
   );
   const knownKey = targets.map((peer) => (isKnown(peer, false) ? "1" : "0")).join("");
 
-  const query = useQuery<Record<string, string[]>>({
-    queryKey: ["dm-relay-list", "peers", targets.join(","), relayKey, knownKey],
-    enabled: targets.length > 0,
-    staleTime: 5 * 60 * 1000,
-    // Deliberately NOT React Query's `signal`: reading it cancels the query on unmount and
-    // discards the result. Rounds are already bounded by DISCOVERY_ROUND_MS.
-    queryFn: async () => {
-      const signal = new AbortController().signal;
-      const settled = await Promise.all(
-        targets.map(async (peer) => {
-          const relays = await discoverDmRelaysFor(nostr, peer, discoveryRelays, signal, {
-            followPeerRelays: isKnown(peer, false),
-          }).catch(() => [] as string[]);
-          return [peer, relays] as const;
-        }),
-      );
-      return Object.fromEntries(settled);
-    },
-  });
+  const options = useMemo(
+    () => queryOptions({
+      queryKey: ["dm-relay-list", "peers", targets.join(","), relayKey, knownKey] as const,
+      staleTime: (query) =>
+        Object.values(query.state.data ?? {}).every((inbox) => inbox.confirmed)
+          ? INBOX_STALE_MS
+          : UNCONFIRMED_INBOX_STALE_MS,
+      // Deliberately NOT React Query's `signal`: reading it cancels the query on unmount and
+      // discards the result. Rounds are already bounded by DISCOVERY_ROUND_MS.
+      queryFn: async (): Promise<Record<string, PeerInbox>> => {
+        const signal = new AbortController().signal;
+        const settled = await Promise.all(
+          targets.map(async (peer, index) => {
+            const inbox = await discoverDmRelaysFor(nostr, peer, discoveryRelays, signal, {
+              followPeerRelays: knownKey[index] === "1",
+            }).catch(() => UNKNOWN_INBOX);
+            return [peer, inbox] as const;
+          }),
+        );
+        return Object.fromEntries(settled);
+      },
+    }),
+    [nostr, targets, discoveryRelays, relayKey, knownKey],
+  );
 
-  return useMemo(() => new Map(Object.entries(query.data ?? {})), [query.data]);
+  const query = useQuery({ ...options, enabled: targets.length > 0 });
+
+  // Read by `resolve`, so its identity holds across renders.
+  const lookupRef = useRef({ options, empty: targets.length === 0 });
+  lookupRef.current = { options, empty: targets.length === 0 };
+
+  const resolve = useCallback(
+    async ({ fresh = false }: { fresh?: boolean } = {}) => {
+      const { options: current, empty } = lookupRef.current;
+      if (empty) return EMPTY_INBOXES;
+      const data = fresh
+        ? await queryClient.fetchQuery({ ...current, staleTime: 0 })
+        : await queryClient.ensureQueryData({ ...current, revalidateIfStale: true });
+      return inboxMap(data);
+    },
+    [queryClient],
+  );
+
+  const byPeer = useMemo(() => inboxMap(query.data), [query.data]);
+  return useMemo(() => ({ byPeer, resolve }), [byPeer, resolve]);
+}
+
+/** {@link usePeerInboxes}' relays alone, for readers that need no answer about a missing list. */
+export function useDmRelaysForAll(peers: readonly string[]): Map<string, string[]> {
+  const { byPeer } = usePeerInboxes(peers);
+  return useMemo(
+    () => new Map([...byPeer].map(([peer, inbox]) => [peer, inbox.relays])),
+    [byPeer],
+  );
 }

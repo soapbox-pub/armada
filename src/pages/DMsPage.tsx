@@ -706,7 +706,7 @@ const Conversation = memo(function Conversation({
       ? route.messageId
       : undefined;
   }, [location.pathname, conversation]);
-  const { transport, entries, latestAt, syncing, disappearingTimer, resolveDisappearingTimer, setDisappearingTimer, encryptedIds, dm17Ids, dm17Enabled, legacyPinned, decryptVisible, decryptOne, decryptAll, decryptDeclined, hasEncrypted, send } =
+  const { transport, entries, latestAt, syncing, disappearingTimer, resolveDisappearingTimer, setDisappearingTimer, encryptedIds, dm17Ids, dm17Enabled, legacyPinned, decryptVisible, decryptOne, decryptAll, decryptDeclined, hasEncrypted, send, inboxMissFor, retryInbox } =
     useDmTransport(conversation, peers, focusedRumorId);
   const { messages } = transport;
 
@@ -1400,6 +1400,7 @@ const Conversation = memo(function Conversation({
           renderMessage={(msg, continuation) => {
             const sendStatus = transport.sendStatusFor?.(msg.id);
             const failed = sendStatus === "failed";
+            const inboxMiss = sendStatus === undefined ? inboxMissFor(msg.id) : undefined;
             return encryptedIds.has(msg.id) ? (
               <DmPlaceholderRow
                 key={msg.id}
@@ -1419,13 +1420,15 @@ const Conversation = memo(function Conversation({
                 canWrite={transport.canWrite}
                 canModerate={transport.canModerate}
                 sendStatus={sendStatus}
-                // Closures only for failed rows, so other rows keep their memo.
+                // Closures only for failed or inbox-missed rows, so other rows keep their memo.
                 onRetry={failed && transport.retry ? () => transport.retry!(msg) : undefined}
                 onDiscard={
                   failed && dm17Ids.has(msg.id) && transport.discard
                     ? () => transport.discard!(msg.id)
                     : undefined
                 }
+                inboxMiss={inboxMiss}
+                onRetryInbox={inboxMiss ? () => retryInbox(msg.id) : undefined}
                 // Every DM p-tags you; that's addressing, not a mention.
                 mentionHighlight={false}
                 nameBadge={!dm17Ids.has(msg.id) ? LEGACY_BADGE : undefined}

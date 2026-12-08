@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { effectiveDmRelays } from "@/contexts/AppContext";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useDmRelaysForAll } from "@/hooks/useDmRelayList";
+import { usePeerInboxes } from "@/hooks/useDmRelayList";
 import {
   DM_WEBXDC_PEER_SCOPE,
   dmWebxdcPeerScope,
@@ -90,7 +90,7 @@ export function useDmAppSync(
   // Reuses the thread's send path; its query key is already mounted, so this hits cache.
   const { sendWebxdc } = useDm17Thread(conversation);
 
-  const inboxRelays = useDmRelaysForAll(recipients);
+  const { resolve: resolveInboxes } = usePeerInboxes(recipients);
 
   const stateKey = useMemo(
     () => ["dm17", "app-state", self, conversation, uuid] as const,
@@ -192,12 +192,14 @@ export function useDmAppSync(
       });
 
       const myRelays = effectiveDmRelays(config);
+      // Waits out a lookup still running, which would leave the signal on our relays alone.
+      const inboxes = await resolveInboxes();
       await Promise.allSettled(
         recipients.map(async (recipient) => {
           const seal = await sealDmRumor(rumor, recipient, signer);
           const wrap = await wrapDmSeal(seal, recipient);
           const targets = [
-            ...new Set([...(inboxRelays.get(recipient) ?? []), ...myRelays]),
+            ...new Set([...(inboxes.get(recipient)?.relays ?? []), ...myRelays]),
           ];
           return Promise.allSettled(
             targets.map((url) =>
@@ -207,7 +209,7 @@ export function useDmAppSync(
         }),
       );
     },
-    [self, user, peers, recipients, config, nostr, inboxRelays],
+    [self, user, peers, recipients, config, nostr, resolveInboxes],
   );
 
   // Ref keeps the join effect keyed on the session only.

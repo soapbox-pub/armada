@@ -61,10 +61,13 @@ vi.mock("@/hooks/useDecryptConsent", () => ({
   useDecryptConsent: () => ({ consent: "allowed", declined: false }),
 }));
 
-vi.mock("@/hooks/useDmRelayList", () => ({
-  useDmRelayList: () => ({ relays: [], hasList: false, isLoading: false }),
-  useDmRelaysForAll: () => new Map(),
-}));
+vi.mock("@/hooks/useDmRelayList", () => {
+  const none = { byPeer: new Map(), resolve: async () => new Map() };
+  return {
+    useDmRelayList: () => ({ relays: [], hasList: false, isLoading: false }),
+    usePeerInboxes: () => none,
+  };
+});
 
 vi.mock("@/hooks/useEventStore", () => ({
   useEventStore: () => Promise.resolve({ event: async () => undefined }),
