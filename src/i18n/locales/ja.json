@@ -2666,6 +2666,7 @@
   "landingPage.sourceCode": "ソースコード",
   "landingPage.statementOwners": "チャットアプリは、サーバーを運営する者のものです。",
   "landingPage.statementSpread": "Armada は無料の公開サーバーに分散しています。",
+  "landingPage.whatsNew": "新機能",
   "landingPage.why": "なぜ？",
   "landingPage.whyBody": "Armada は、インターネットを再定義するソーシャルプロトコル <link>Nostr</link> の上に構築されています。Nostr ではアプリとインフラが分離されています。ユーザーは秘密鍵でイベントに署名し、複数の公開リレーに配信します。メッセージは暗号化でき、Nostr リレーでさえ内容を知ることはできません。",
   "legacyControlBanner.dismiss": "閉じる",

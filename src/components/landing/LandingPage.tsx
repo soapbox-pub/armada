@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { RELAY_DICTIONARY } from "@/concord/lib/stockRelays";
 import { defineMessage, defineMessages, FormattedMessage, useIntl } from "@/i18n";
+import { appVersionLabel } from "@/lib/appVersion";
 import { isDesktop } from "@/lib/desktop";
 import { ANDROID_STORES } from "@/lib/downloads";
 import { DEPLOYMENT_RELAYS, isNativeRuntime, relayToHttpUrl } from "@/lib/platform";
@@ -80,7 +81,7 @@ export const LandingPage = memo(function LandingPage({
           </div>
         )}
 
-        <section className="mx-auto flex min-h-[100svh] max-w-xl flex-col items-center justify-center gap-10 px-6 py-16 safe-area-top">
+        <section className="relative mx-auto flex min-h-[100svh] max-w-xl flex-col items-center justify-center gap-10 px-6 py-16 safe-area-top">
           <div className="flex flex-col items-center gap-8">
             <ArmadaCrest size={150} />
             <BrandMark />
@@ -108,6 +109,20 @@ export const LandingPage = memo(function LandingPage({
                 &#8595;
               </span>
             </button>
+          </div>
+
+          {/* The same version label as Settings › About, which a signed-out visitor can't open. */}
+          <div className="absolute inset-x-0 bottom-0 safe-area-bottom">
+            <p className="flex flex-wrap items-center justify-center gap-x-2 px-6 pb-3 font-mono text-[11px] tracking-wide text-muted-foreground">
+              <span className="tabular-nums">{appVersionLabel()}</span>
+              <span aria-hidden="true" className="text-muted-foreground/40">·</span>
+              <Link
+                to="/changelog"
+                className="inline-flex h-8 items-center lowercase text-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring touch:h-11"
+              >
+                <FormattedMessage id="landingPage.whatsNew" defaultMessage="what's new" />
+              </Link>
+            </p>
           </div>
         </section>
 

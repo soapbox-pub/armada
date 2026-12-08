@@ -2666,6 +2666,7 @@
   "landingPage.sourceCode": "code source",
   "landingPage.statementOwners": "Les apps de chat appartiennent à ceux qui gèrent les serveurs.",
   "landingPage.statementSpread": "Armada est répartie sur des serveurs publics gratuits.",
+  "landingPage.whatsNew": "nouveautés",
   "landingPage.why": "Pourquoi ?",
   "landingPage.whyBody": "Armada repose sur <link>Nostr</link>, un protocole social qui redéfinit Internet. Sur Nostr, les apps sont séparées de l’infrastructure. Les utilisateurs signent des événements avec leurs clés privées et les distribuent sur plusieurs relais publics. Les messages peuvent être chiffrés pour que même les relais Nostr ignorent leur contenu.",
   "legacyControlBanner.dismiss": "Ignorer",

@@ -2666,6 +2666,7 @@
   "landingPage.sourceCode": "código-fonte",
   "landingPage.statementOwners": "Apps de chat pertencem a quem controla os servidores.",
   "landingPage.statementSpread": "O Armada é distribuído por servidores públicos gratuitos.",
+  "landingPage.whatsNew": "novidades",
   "landingPage.why": "Por quê?",
   "landingPage.whyBody": "O Armada é construído sobre o <link>Nostr</link>, um protocolo social que redefine a Internet. No Nostr, os apps são separados da infraestrutura. Os usuários assinam eventos com chaves privadas e os distribuem por vários relays públicos. As mensagens podem ser criptografadas para que nem os relays Nostr saibam o que elas dizem.",
   "legacyControlBanner.dismiss": "Dispensar",

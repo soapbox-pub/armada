@@ -2666,6 +2666,7 @@
   "landingPage.sourceCode": "broncode",
   "landingPage.statementOwners": "Chatapps zijn van wie de servers draait.",
   "landingPage.statementSpread": "Armada is verspreid over gratis openbare servers.",
+  "landingPage.whatsNew": "wat is er nieuw",
   "landingPage.why": "Waarom?",
   "landingPage.whyBody": "Armada is gebouwd op <link>Nostr</link>, een sociaal protocol dat het internet herdefinieert. Op Nostr staan apps los van de infrastructuur. Gebruikers ondertekenen events met privésleutels en verspreiden ze over meerdere openbare relays. Berichten kunnen worden versleuteld, zodat zelfs Nostr-relays niet weten wat erin staat.",
   "legacyControlBanner.dismiss": "Verbergen",
