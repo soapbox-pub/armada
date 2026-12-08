@@ -3670,7 +3670,7 @@ function ConcordCommunityPage() {
                   name={group.name}
                   collapsed={collapsed}
                   onToggle={() => toggleCategory(group.key)}
-                  hasUnread={group.channels.some((c) => unreadByChannel[c.idHex])}
+                  hasUnread={unmuted.some((c) => unreadByChannel[c.idHex])}
                   highlight={
                     channelDrag.dragging &&
                     !channelDrag.target?.newCategory &&
