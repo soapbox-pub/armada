@@ -10,6 +10,7 @@
 import { NSecSigner } from "@nostrify/nostrify";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { getPow } from "nostr-tools/nip13";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +31,11 @@ const h = vi.hoisted(() => {
     published: [] as Array<{ url: string; wrap: NostrEvent }>,
     /** A relay's refusal, by URL; absent relays accept. */
     refuse: new Map<string, string>(),
+    /** NIP-13 bits a relay refuses a wrap without. */
+    needPow: new Map<string, number>(),
+    /** What a relay's NIP-11 document says when asked, and what a stored one says. */
+    askedFloors: new Map<string, number>(),
+    storedFloors: new Map<string, number>(),
     /** The inbox lookup, swapped per test. */
     lookup: (async () => new Map()) as (opts?: { fresh?: boolean }) => Promise<ReadonlyMap<string, PeerInbox>>,
   };
@@ -48,6 +54,8 @@ vi.mock("@nostrify/react", () => ({
         query: async () => [],
         event: async (wrap: NostrEvent) => {
           h.published.push({ url, wrap });
+          const need = h.needPow.get(url) ?? 0;
+          if (getPow(wrap.id) < need) throw new Error(`pow: ${need} bits required`);
           const refusal = h.refuse.get(url);
           if (refusal) throw new Error(refusal);
         },
@@ -79,6 +87,12 @@ vi.mock("@/hooks/useDecryptConsent", () => ({
 vi.mock("@/hooks/useDmRelayList", () => ({
   useDmRelayList: () => ({ relays: [], hasList: false, isLoading: false }),
   usePeerInboxes: () => h.inboxes,
+}));
+
+vi.mock("@/hooks/useRelayInfo", () => ({
+  relayMaxLimit: async () => undefined,
+  relayPowFloor: async (url: string) => h.storedFloors.get(url),
+  askRelayPowFloor: async (url: string) => h.askedFloors.get(url),
 }));
 
 vi.mock("@/hooks/useEventStore", () => ({
@@ -171,8 +185,17 @@ beforeEach(() => {
   h.written = [];
   h.published = [];
   h.refuse = new Map();
+  h.needPow = new Map();
+  h.askedFloors = new Map();
+  h.storedFloors = new Map();
+  h.inboxes.byPeer = new Map();
   h.lookup = async () => inboxAt(INBOX);
 });
+
+/** The `nonce` tag's committed target, which is what a NIP-13 relay counts. */
+function powTarget(wrap: NostrEvent): number {
+  return Number(wrap.tags.find(([name]) => name === "nonce")?.[2] ?? 0);
+}
 
 describe("NIP-17 inbox delivery", () => {
   it("waits for an inbox lookup still running instead of sending to the sender's relays alone", async () => {
@@ -192,7 +215,7 @@ describe("NIP-17 inbox delivery", () => {
   });
 
   it("marks a sent message whose recipient's inbox refused it, with the relay's reason", async () => {
-    h.refuse.set(INBOX, "pow: difficulty 0 is less than 16");
+    h.refuse.set(INBOX, "blocked: members only");
     const { result } = await renderThread();
 
     await act(async () => {
@@ -208,16 +231,35 @@ describe("NIP-17 inbox delivery", () => {
       recipients: [{
         pubkey: h.peer,
         cause: "refused",
-        refusals: [{ url: INBOX, reason: "pow: difficulty 0 is less than 16" }],
+        refusals: [{ url: INBOX, reason: "blocked: members only" }],
       }],
       group: false,
       retrying: false,
     });
   });
 
-  it("marks a message to someone with no inbox list", async () => {
-    h.lookup = async () => new Map([[h.peer, { relays: [], confirmed: true }]]);
+  it("tells of someone known to list no inbox above the composer, not on each message", async () => {
+    const none = new Map([[h.peer, { relays: [], confirmed: true }]]);
+    h.inboxes.byPeer = none;
+    h.lookup = async () => none;
     const { result } = await renderThread();
+    expect(result.current.withoutInbox).toEqual([h.peer]);
+
+    await act(async () => {
+      await result.current.send("hello");
+    });
+    const id = await sentMessageId();
+    await waitFor(() => expect(h.published.map(({ url }) => url)).toEqual([OWN]));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(result.current.inboxMissFor(id)).toBeUndefined();
+  });
+
+  it("marks a message when no inbox list could be found for sure", async () => {
+    // A relay asked didn't answer: the list may be there, so this one is told per message.
+    h.lookup = async () => new Map([[h.peer, { relays: [], confirmed: false }]]);
+    const { result } = await renderThread();
+    expect(result.current.withoutInbox).toEqual([]);
 
     await act(async () => {
       await result.current.send("hello");
@@ -228,6 +270,58 @@ describe("NIP-17 inbox delivery", () => {
       { pubkey: h.peer, cause: "no-inbox" },
     ]));
     expect(h.published.map(({ url }) => url)).toEqual([OWN]);
+  });
+
+  it("mines the wrap again to what the inbox relay asks after it refuses for work", async () => {
+    h.needPow.set(INBOX, 8);
+    h.askedFloors.set(INBOX, 8);
+    const { result } = await renderThread();
+
+    await act(async () => {
+      await result.current.send("hello");
+    });
+    const id = await sentMessageId();
+
+    await waitFor(() => expect(h.published.filter(({ url }) => url === INBOX)).toHaveLength(2));
+    const [first, second] = h.published.filter(({ url }) => url === INBOX).map(({ wrap }) => wrap);
+    expect(powTarget(first)).toBe(0);
+    expect(powTarget(second)).toBe(8);
+    expect(getPow(second.id)).toBeGreaterThanOrEqual(8);
+    // A fresh wrap of the same seal: only the inbox needed it.
+    expect(second.id).not.toBe(first.id);
+    expect(h.published.filter(({ url }) => url === OWN)).toHaveLength(1);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(result.current.inboxMissFor(id)).toBeUndefined();
+  });
+
+  it("mines before the first try where the inbox relay's stored document asks for work", async () => {
+    h.needPow.set(INBOX, 8);
+    h.storedFloors.set(INBOX, 8);
+    const { result } = await renderThread();
+
+    await act(async () => {
+      await result.current.send("hello");
+    });
+    await sentMessageId();
+
+    await waitFor(() => expect(h.published.map(({ url }) => url).sort()).toEqual([INBOX, OWN]));
+    expect(powTarget(h.published[0].wrap)).toBe(8);
+  });
+
+  it("keeps the miss when the refusing relay doesn't say how much work it wants", async () => {
+    h.needPow.set(INBOX, 8);
+    const { result } = await renderThread();
+
+    await act(async () => {
+      await result.current.send("hello");
+    });
+    const id = await sentMessageId();
+
+    await waitFor(() => expect(result.current.inboxMissFor(id)?.recipients).toEqual([
+      { pubkey: h.peer, cause: "refused", refusals: [{ url: INBOX, reason: "pow: 8 bits required" }] },
+    ]));
+    expect(h.published.filter(({ url }) => url === INBOX)).toHaveLength(1);
   });
 
   it("leaves a message their inbox took unmarked", async () => {

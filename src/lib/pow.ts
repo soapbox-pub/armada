@@ -116,9 +116,12 @@ function yieldToEventLoop(): Promise<void> {
   });
 }
 
-/** `finalizeEvent` with proof of work, for events signed by a key held here. */
-export async function finalizePowEvent(template: EventTemplate, sk: Uint8Array): Promise<NostrEvent> {
-  return finalizeEvent(await minePow(template, getPublicKey(sk)), sk);
+/**
+ * `finalizeEvent` with proof of work, for events signed by a key held here: the configured
+ * difficulty, or `atLeast` where the relays it goes to ask for more.
+ */
+export async function finalizePowEvent(template: EventTemplate, sk: Uint8Array, atLeast = 0): Promise<NostrEvent> {
+  return finalizeEvent(await minePow(template, getPublicKey(sk), Math.max(powDifficulty(), atLeast)), sk);
 }
 
 /**

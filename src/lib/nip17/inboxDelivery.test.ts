@@ -4,12 +4,16 @@ import {
   claimInboxRetry,
   deliverWrap,
   inboxMissesVersion,
+  MAX_INBOX_POW,
   missedInboxes,
   noteInboxMiss,
   readInboxMiss,
+  retryForPow,
   subscribeInboxMisses,
+  upfrontPow,
   type InboxMiss,
   type PublishWrap,
+  type RecipientMiss,
 } from "@/lib/nip17/inboxDelivery";
 
 import type { NostrEvent } from "@nostrify/nostrify";
@@ -115,6 +119,89 @@ describe("deliverWrap", () => {
     ]);
 
     expect(missed.map((miss) => miss.pubkey)).toEqual(["a".repeat(64)]);
+  });
+});
+
+describe("upfrontPow", () => {
+  it("mines before the first try only when every inbox relay is known to ask for work", () => {
+    expect(upfrontPow([16, 16], 0)).toBe(16);
+    // A relay that never said, or asks none, is tried as it is.
+    expect(upfrontPow([16, undefined], 0)).toBe(0);
+    expect(upfrontPow([16, 0], 0)).toBe(0);
+    expect(upfrontPow([], 0)).toBe(0);
+  });
+
+  it("pays the cheapest ask, which lands the wrap on one of them", () => {
+    expect(upfrontPow([16, 12], 0)).toBe(12);
+  });
+
+  it("adds nothing the configured difficulty already covers, or past the ceiling", () => {
+    expect(upfrontPow([16], 16)).toBe(0);
+    expect(upfrontPow([MAX_INBOX_POW + 4], 0)).toBe(0);
+  });
+});
+
+describe("retryForPow", () => {
+  const powMiss = (refusals: { url: string; reason?: string }[]): RecipientMiss => ({
+    pubkey: RECIPIENT,
+    cause: "refused",
+    refusals,
+  });
+  const MINED: NostrEvent = { ...WRAP, id: "0".repeat(64) };
+
+  it("mines to what the refusing relay's document asks and sends there alone", async () => {
+    const publish = relays({});
+    const rewrap = vi.fn(async () => MINED);
+    const miss = powMiss([{ url: INBOX_A, reason: "pow: needs 12 bits" }, { url: INBOX_B }]);
+
+    await expect(retryForPow(miss, publish, {
+      floorOf: async (url) => (url === INBOX_A ? 12 : undefined),
+      rewrap,
+      minedTo: 0,
+    }, 1000)).resolves.toBeUndefined();
+    expect(rewrap).toHaveBeenCalledWith(12);
+    expect(publish.calls).toEqual([INBOX_A]);
+  });
+
+  it("pays the cheapest of several asks, and sends only where that is enough", async () => {
+    const publish = relays({});
+    const rewrap = vi.fn(async () => MINED);
+    const miss = powMiss([{ url: INBOX_A, reason: "pow: 20" }, { url: INBOX_B, reason: "pow: 16" }]);
+
+    await retryForPow(miss, publish, {
+      floorOf: async (url) => (url === INBOX_A ? 20 : 16),
+      rewrap,
+      minedTo: 0,
+    }, 1000);
+    expect(rewrap).toHaveBeenCalledWith(16);
+    expect(publish.calls).toEqual([INBOX_B]);
+  });
+
+  it("keeps the miss, with the relay's new answer, when the mined wrap is refused too", async () => {
+    const publish = relays({ [INBOX_A]: "blocked: members only" });
+    const miss = powMiss([{ url: INBOX_A, reason: "pow: needs 12 bits" }, { url: INBOX_B }]);
+
+    await expect(retryForPow(miss, publish, {
+      floorOf: async () => 12,
+      rewrap: async () => MINED,
+      minedTo: 0,
+    }, 1000)).resolves.toEqual(powMiss([{ url: INBOX_A, reason: "blocked: members only" }, { url: INBOX_B }]));
+  });
+
+  it("does no work it can't expect to help", async () => {
+    const rewrap = vi.fn(async () => MINED);
+    const retry = (floor: number | undefined, minedTo = 0) => ({ floorOf: async () => floor, rewrap, minedTo });
+    const pow = powMiss([{ url: INBOX_A, reason: "pow: no" }]);
+
+    // Not refused for work; no document to say how much; past the ceiling; already mined that far.
+    const blocked = powMiss([{ url: INBOX_A, reason: "blocked: no" }]);
+    await expect(retryForPow(blocked, relays({}), retry(12), 1000)).resolves.toBe(blocked);
+    await expect(retryForPow(pow, relays({}), retry(undefined), 1000)).resolves.toBe(pow);
+    await expect(retryForPow(pow, relays({}), retry(MAX_INBOX_POW + 1), 1000)).resolves.toBe(pow);
+    await expect(retryForPow(pow, relays({}), retry(12, 12), 1000)).resolves.toBe(pow);
+    const none: RecipientMiss = { pubkey: RECIPIENT, cause: "no-inbox" };
+    await expect(retryForPow(none, relays({}), retry(12), 1000)).resolves.toBe(none);
+    expect(rewrap).not.toHaveBeenCalled();
   });
 });
 

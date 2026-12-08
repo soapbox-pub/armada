@@ -30,6 +30,8 @@ export interface RelayInfoDocument {
     restricted_writes?: boolean;
     /** The most events the relay returns for one filter, whatever `limit` asks. */
     max_limit?: number;
+    /** NIP-13 difficulty an event needs for the relay to store it. */
+    min_pow_difficulty?: number;
   };
   fees?: {
     admission?: { amount: number; unit: string }[];
@@ -91,12 +93,15 @@ export function sanitizeRelayInfo(payload: unknown): RelayInfoDocument {
   if (typeof payload.auth_required === 'boolean') info.auth_required = payload.auth_required;
   if (typeof payload.payment_required === 'boolean') info.payment_required = payload.payment_required;
   if (isRecord(payload.limitation)) {
-    const { auth_required, payment_required, restricted_writes, max_limit } = payload.limitation;
+    const { auth_required, payment_required, restricted_writes, max_limit, min_pow_difficulty } = payload.limitation;
     info.limitation = {
       ...(typeof auth_required === 'boolean' && { auth_required }),
       ...(typeof payment_required === 'boolean' && { payment_required }),
       ...(typeof restricted_writes === 'boolean' && { restricted_writes }),
       ...(Number.isSafeInteger(max_limit) && (max_limit as number) > 0 && { max_limit: max_limit as number }),
+      ...(Number.isSafeInteger(min_pow_difficulty) && (min_pow_difficulty as number) >= 0 && {
+        min_pow_difficulty: min_pow_difficulty as number,
+      }),
     };
   }
   if (isRecord(payload.fees)) {
@@ -192,6 +197,29 @@ export function relayMaxLimit(relayUrl: string): Promise<number | undefined> {
     maxLimits.set(relayUrl, answer);
   }
   return answer.catch(() => undefined);
+}
+
+/**
+ * The NIP-13 difficulty `relayUrl`'s stored NIP-11 document asks of an event: 0 when it asks
+ * none, undefined with no document held. No request goes out.
+ */
+export async function relayPowFloor(relayUrl: string): Promise<number | undefined> {
+  await relayInfoCache.ready();
+  const info = readCachedInfo(relayUrl);
+  return info ? info.limitation?.min_pow_difficulty ?? 0 : undefined;
+}
+
+/**
+ * {@link relayPowFloor}, asked of the relay itself: for one that just refused for proof of
+ * work, whose stored document may be stale or missing. The stored answer when it can't be asked.
+ */
+export async function askRelayPowFloor(relayUrl: string): Promise<number | undefined> {
+  try {
+    const info = await fetchRelayInfoDoc(relayUrl, undefined, 5000);
+    return info.limitation?.min_pow_difficulty ?? 0;
+  } catch {
+    return relayPowFloor(relayUrl);
+  }
 }
 
 export function useRelayInfo(relayUrl: string | undefined) {

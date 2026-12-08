@@ -19,6 +19,14 @@ describe('sanitizeRelayInfo', () => {
     });
   });
 
+  it('keeps the proof-of-work floor a relay states, and nothing that isn\'t one', () => {
+    expect(sanitizeRelayInfo({ limitation: { min_pow_difficulty: 16 } }).limitation).toEqual({ min_pow_difficulty: 16 });
+    expect(sanitizeRelayInfo({ limitation: { min_pow_difficulty: 0 } }).limitation).toEqual({ min_pow_difficulty: 0 });
+    for (const bad of ['16', -1, 2.5, null]) {
+      expect(sanitizeRelayInfo({ limitation: { min_pow_difficulty: bad } }).limitation).toEqual({});
+    }
+  });
+
   it('keeps only numbers in supported_nips', () => {
     expect(sanitizeRelayInfo({ supported_nips: [1, '42', 50, null] }).supported_nips).toEqual([1, 50]);
   });

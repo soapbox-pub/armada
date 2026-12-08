@@ -96,6 +96,65 @@ export function deliverWrap(
   };
 }
 
+/** The most NIP-13 work mined for an inbox unasked: the highest the PoW setting offers. */
+export const MAX_INBOX_POW = 20;
+
+/** NIP-01's prefix for a refusal over proof of work. */
+const POW_REFUSAL = /^pow\s*:/i;
+
+/**
+ * Work to mine into a recipient's wrap before the first try, given each inbox relay's stored
+ * NIP-11 floor: only when every one is known to ask more than `minedAnyway` (a relay that
+ * never said is tried as it is), and then the cheapest ask, which lands it on one of them.
+ */
+export function upfrontPow(floors: readonly (number | undefined)[], minedAnyway: number): number {
+  if (floors.length === 0) return 0;
+  let cheapest = Infinity;
+  for (const floor of floors) {
+    if (floor === undefined || floor <= minedAnyway) return 0;
+    cheapest = Math.min(cheapest, floor);
+  }
+  return cheapest <= MAX_INBOX_POW ? cheapest : 0;
+}
+
+export interface PowRetry {
+  /** What a relay's NIP-11 document asks now; undefined when it can't be read. */
+  floorOf: (url: string) => Promise<number | undefined>;
+  /** The same seal in a fresh wrap, mined to at least `difficulty`. */
+  rewrap: (difficulty: number) => Promise<NostrEvent>;
+  /** The difficulty the refused wrap was mined to. */
+  minedTo: number;
+}
+
+/**
+ * A miss whose inbox relays refused for proof of work, sent once more in a wrap mined to the
+ * cheapest of their asks (within {@link MAX_INBOX_POW}) to the relays it satisfies. Undefined
+ * once one of them takes it; otherwise the miss, with those relays' new answers.
+ */
+export async function retryForPow(
+  miss: RecipientMiss,
+  publish: PublishWrap,
+  retry: PowRetry,
+  timeoutMs: number,
+): Promise<RecipientMiss | undefined> {
+  if (miss.cause !== "refused") return miss;
+  const asked = miss.refusals.filter(({ reason }) => reason !== undefined && POW_REFUSAL.test(reason));
+  if (asked.length === 0) return miss;
+  const floors = await Promise.all(asked.map(({ url }) => retry.floorOf(url).catch(() => undefined)));
+  const payable = asked
+    .map(({ url }, index) => ({ url, floor: floors[index] }))
+    .filter((relay): relay is { url: string; floor: number } =>
+      relay.floor !== undefined && relay.floor > retry.minedTo && relay.floor <= MAX_INBOX_POW);
+  if (payable.length === 0) return miss;
+  const difficulty = Math.min(...payable.map(({ floor }) => floor));
+  const wrap = await retry.rewrap(difficulty);
+  const targets = payable.filter(({ floor }) => floor <= difficulty).map(({ url }) => url);
+  const after = await deliverWrap(publish, wrap, miss.pubkey, targets, [], AbortSignal.timeout(timeoutMs)).inbox;
+  if (!after) return undefined;
+  const again = new Map(after.cause === "refused" ? after.refusals.map((refusal) => [refusal.url, refusal]) : []);
+  return { ...miss, refusals: miss.refusals.map((refusal) => again.get(refusal.url) ?? refusal) };
+}
+
 /** The recipients whose inbox missed, once every delivery's inbox has answered. */
 export async function missedInboxes(deliveries: readonly WrapDelivery[]): Promise<RecipientMiss[]> {
   const outcomes = await Promise.all(deliveries.map((delivery) => delivery.inbox));

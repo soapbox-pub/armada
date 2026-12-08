@@ -1,4 +1,4 @@
-import { AtSign, Bell, BellOff, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Headphones, Inbox, ListX, Loader2, Lock, MessageSquare, MoreVertical, PanelLeft, PanelLeftDashed, PenSquare, Phone, PhoneOff, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Timer, User, UserCheck, Users, UserX, X } from "lucide-react";
+import { AlertTriangle, AtSign, Bell, BellOff, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Headphones, Inbox, ListX, Loader2, Lock, MessageSquare, MoreVertical, PanelLeft, PanelLeftDashed, PenSquare, Phone, PhoneOff, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Timer, User, UserCheck, Users, UserX, X } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { useLocation, useNavigate, useParams, Navigate } from "react-router-dom";
@@ -672,6 +672,50 @@ function DmRequestNotice({
   );
 }
 
+/**
+ * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list:
+ * messages go to the sender's relays alone, where their app may not look. Not shown while
+ * the chat sends kind 4 (pinned to legacy encryption).
+ */
+function DmNoInboxNotice({ peers, name, group }: { peers: string[]; name: string; group: boolean }) {
+  return (
+    <div className="mx-gutter mb-3 clip-hairline-lg [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-4 py-2.5 text-sm" role="status">
+      <div className="flex items-center gap-3">
+        <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-muted-foreground break-words">
+            {group ? (
+              <FormattedMessage
+                id="dmsPage.noInbox.group"
+                defaultMessage="{count, plural, one {# member hasn't} other {# members haven't}} published a messaging inbox"
+                values={{ count: peers.length }}
+              />
+            ) : (
+              <FormattedMessage
+                id="dmsPage.noInbox.single"
+                defaultMessage="{name} hasn't published a messaging inbox"
+                values={{
+                  name: (
+                    <span className="font-medium text-foreground">
+                      <DisplayName pubkey={peers[0]} name={name} />
+                    </span>
+                  ),
+                }}
+              />
+            )}
+          </p>
+          <p className="text-xs text-muted-foreground/80">
+            <FormattedMessage
+              id="dmsPage.noInbox.detail"
+              defaultMessage="Your messages are saved on your relays, but other apps may not look there."
+            />
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Memoized with stable props so conversation-LIST changes don't re-render the open thread. */
 const Conversation = memo(function Conversation({
   conversation,
@@ -706,7 +750,7 @@ const Conversation = memo(function Conversation({
       ? route.messageId
       : undefined;
   }, [location.pathname, conversation]);
-  const { transport, entries, latestAt, syncing, disappearingTimer, resolveDisappearingTimer, setDisappearingTimer, encryptedIds, dm17Ids, dm17Enabled, legacyPinned, decryptVisible, decryptOne, decryptAll, decryptDeclined, hasEncrypted, send, inboxMissFor, retryInbox } =
+  const { transport, entries, latestAt, syncing, disappearingTimer, resolveDisappearingTimer, setDisappearingTimer, encryptedIds, dm17Ids, dm17Enabled, legacyPinned, decryptVisible, decryptOne, decryptAll, decryptDeclined, hasEncrypted, send, inboxMissFor, retryInbox, withoutInbox } =
     useDmTransport(conversation, peers, focusedRumorId);
   const { messages } = transport;
 
@@ -1472,6 +1516,10 @@ const Conversation = memo(function Conversation({
           onBlock={group ? undefined : () => setMuteConfirmOpen(true)}
           blocking={muteUser.isPending}
         />
+      )}
+
+      {dm17Enabled && withoutInbox.length > 0 && (
+        <DmNoInboxNotice peers={withoutInbox} name={name} group={group} />
       )}
 
       {legacyBlocked && !group ? (

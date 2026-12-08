@@ -313,7 +313,8 @@ export async function sealDmRumor(
 export function wrapDmSeal(
   seal: NostrEvent,
   recipientPk: string,
-  opts?: { firstContact?: boolean; expiresAt?: number },
+  /** `pow`: NIP-13 bits at least, where the recipient's inbox relays ask for work. */
+  opts?: { firstContact?: boolean; expiresAt?: number; pow?: number },
 ): Promise<NostrEvent> {
   const wrapSk = generateSecretKey();
   const convKey = getConversationKey(wrapSk, recipientPk);
@@ -329,6 +330,7 @@ export function wrapDmSeal(
       created_at: tweakedPast(),
     },
     wrapSk,
+    opts?.pow,
   );
 }
 

@@ -9,7 +9,7 @@
  *   Optimistic: the rumor id is computable synchronously.
  */
 
-import { relayMaxLimit } from "@/hooks/useRelayInfo";
+import { askRelayPowFloor, relayMaxLimit, relayPowFloor } from "@/hooks/useRelayInfo";
 import { useNostr } from "@nostrify/react";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDecryptConsent } from "@/hooks/useDecryptConsent";
-import { useDmRelayList, usePeerInboxes } from "@/hooks/useDmRelayList";
+import { useDmRelayList, usePeerInboxes, type PeerInbox } from "@/hooks/useDmRelayList";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { customEmojiReactionTags } from "@/hooks/useReactions";
@@ -93,12 +93,16 @@ import {
   missedInboxes,
   noteInboxMiss,
   readInboxMiss,
+  retryForPow,
   subscribeInboxMisses,
+  upfrontPow,
   type InboxMiss,
+  type PowRetry,
   type PublishWrap,
   type RecipientMiss,
   type WrapDelivery,
 } from "@/lib/nip17/inboxDelivery";
+import { powDifficulty } from "@/lib/pow";
 import { persistDm17ThreadSnapshot, prewarmDm17ThreadSnapshot } from "@/lib/nip17/threadSnapshot";
 import {
   parseDmPeerSignal,
@@ -1417,6 +1421,12 @@ function hasRow(kind: number): boolean {
   return kind === KIND_DM_CHAT || kind === KIND_DM_FILE;
 }
 
+/** The lookup confirmed they list no inbox: the composer notice says so, not each message. */
+function knownWithoutInbox(found: ReadonlyMap<string, PeerInbox> | undefined, pubkey: string): boolean {
+  const inbox = found?.get(pubkey);
+  return !!inbox && inbox.confirmed && inbox.relays.length === 0;
+}
+
 /** How long a relay has to answer a wrap. */
 const WRAP_PUBLISH_MS = 8000;
 
@@ -1461,6 +1471,8 @@ export interface Dm17Thread {
   inboxMissFor: (id: string) => InboxMiss | undefined;
   /** Send it again to just those recipients' inboxes, after looking them up again. */
   retryInbox: (id: string) => void;
+  /** Recipients the lookup confirmed publish no inbox list, so their app may not find these messages. */
+  withoutInbox: string[];
   loadOlder: () => Promise<number>;
   hasMore: boolean;
   isLoadingOlder: boolean;
@@ -1504,6 +1516,10 @@ export function useDm17Thread(
   // readiness signal: older clients never published 10050.
   const hasPeerInbox = recipients.some((peer) => (inboxes.byPeer.get(peer)?.relays.length ?? 0) > 0);
   const canSend = support && peers.length > 0 && (hasPeerInbox || myRelays.length > 0);
+  const withoutInbox = useMemo(
+    () => recipients.filter((peer) => knownWithoutInbox(inboxes.byPeer, peer)),
+    [recipients, inboxes.byPeer],
+  );
 
   const [pending, setPending] = useState<Map<string, PendingRumor>>(new Map());
   useEffect(() => setPending(new Map()), [self, conversation]);
@@ -1742,6 +1758,41 @@ export function useDm17Thread(
   );
 
   /**
+   * One recipient's wrap of `seal`, to their inbox and `own`: mined up front only where every
+   * inbox relay is known to ask for work, and once more after one refuses for it.
+   */
+  const deliverSeal = useCallback(
+    async (
+      seal: NostrEvent,
+      recipient: string,
+      inbox: readonly string[],
+      own: readonly string[],
+      wrapOpts: { firstContact?: boolean; expiresAt?: number },
+    ): Promise<WrapDelivery> => {
+      const pow = upfrontPow(await Promise.all(inbox.map(relayPowFloor)), powDifficulty());
+      const wrap = await wrapDmSeal(seal, recipient, { ...wrapOpts, pow });
+      const first = deliverWrap(publishWrap, wrap, recipient, inbox, own, AbortSignal.timeout(WRAP_PUBLISH_MS));
+      const retry: PowRetry = {
+        floorOf: askRelayPowFloor,
+        rewrap: (difficulty) => wrapDmSeal(seal, recipient, { ...wrapOpts, pow: difficulty }),
+        minedTo: Math.max(powDifficulty(), pow),
+      };
+      return {
+        stored: first.stored,
+        inbox: first.inbox.then(async (miss) => {
+          if (!miss) return undefined;
+          try {
+            return await retryForPow(miss, publishWrap, retry, WRAP_PUBLISH_MS);
+          } catch {
+            return miss;
+          }
+        }),
+      };
+    },
+    [publishWrap],
+  );
+
+  /**
    * Seal + wrap + publish: one copy per recipient to their 10050 relays, plus a best-effort
    * self copy. Seals are SEQUENTIAL (NIP-07 rejects concurrent signEvent). All-or-nothing:
    * a wrap no relay took fails the send; re-delivery dedupes on rumor id. Resolves once
@@ -1759,14 +1810,9 @@ export function useDm17Thread(
       // Waits out a lookup still running: read mid-lookup, the wraps reached only our relays.
       const inboxesFound = recipients.length > 0 ? await resolveInboxes() : undefined;
 
-      const outgoing: Array<{ recipient: string; wrap: NostrEvent }> = [];
+      const sealed: Array<{ recipient: string; seal: NostrEvent }> = [];
       for (const recipient of recipients) {
-        const seal = await sealDmRumor(rumor, recipient, signer);
-        const wrap = await wrapDmSeal(seal, recipient, {
-          firstContact: opts?.firstContact,
-          expiresAt,
-        });
-        outgoing.push({ recipient, wrap });
+        sealed.push({ recipient, seal: await sealDmRumor(rumor, recipient, signer) });
       }
       const sealSelf = await sealDmRumor(rumor, self, signer);
       const wrapSelf = await wrapDmSeal(sealSelf, self, { expiresAt });
@@ -1788,14 +1834,22 @@ export function useDm17Thread(
       void selfPublish.catch(() => {});
 
       // Their 10050 inbox unioned with our own DM relays, in case theirs is unreachable.
-      const signal = AbortSignal.timeout(WRAP_PUBLISH_MS);
-      const deliveries = outgoing.map(({ recipient, wrap }) =>
-        deliverWrap(publishWrap, wrap, recipient, inboxesFound?.get(recipient)?.relays ?? [], myRelays, signal),
+      const deliveries = await Promise.all(
+        sealed.map(({ recipient, seal }) =>
+          deliverSeal(seal, recipient, inboxesFound?.get(recipient)?.relays ?? [], myRelays, {
+            firstContact: opts?.firstContact,
+            expiresAt,
+          }),
+        ),
       );
       await Promise.all(deliveries.map((delivery) => delivery.stored));
-      return { inbox: missedInboxes(deliveries) };
+      return {
+        inbox: missedInboxes(deliveries).then((missed) =>
+          missed.filter((miss) => !knownWithoutInbox(inboxesFound, miss.pubkey)),
+        ),
+      };
     },
-    [nostr, user, self, peers, recipients, resolveInboxes, publishWrap, myRelays, eventStore],
+    [nostr, user, self, peers, recipients, resolveInboxes, deliverSeal, myRelays, eventStore],
   );
 
   /**
@@ -2071,16 +2125,16 @@ export function useDm17Thread(
         let recipients = miss.recipients;
         try {
           const found = await resolveInboxes({ fresh: true });
+          const resend = miss.recipients.filter(({ pubkey }) => !knownWithoutInbox(found, pubkey));
           for (const rumorId of miss.rumorIds) {
             const opened = loaded.get(rumorId);
             if (!opened) throw new Error("Message is no longer loaded");
             const rumor = rumorOf(opened);
-            const signal = AbortSignal.timeout(WRAP_PUBLISH_MS);
             const deliveries: WrapDelivery[] = [];
-            for (const { pubkey } of miss.recipients) {
+            for (const { pubkey } of resend) {
               const seal = await sealDmRumor(rumor, pubkey, signer);
-              const wrap = await wrapDmSeal(seal, pubkey, { expiresAt: expirationOf(rumor.tags) });
-              deliveries.push(deliverWrap(publishWrap, wrap, pubkey, found.get(pubkey)?.relays ?? [], [], signal));
+              const wrapOpts = { expiresAt: expirationOf(rumor.tags) };
+              deliveries.push(await deliverSeal(seal, pubkey, found.get(pubkey)?.relays ?? [], [], wrapOpts));
             }
             const missed = await missedInboxes(deliveries);
             if (rumorId === id) recipients = missed;
@@ -2091,7 +2145,7 @@ export function useDm17Thread(
         noteInboxMiss(self, id, recipients.length > 0 ? { ...miss, recipients, retrying: false } : undefined);
       })();
     },
-    [self, user, resolveInboxes, publishWrap],
+    [self, user, resolveInboxes, deliverSeal],
   );
 
   /**
@@ -2187,6 +2241,7 @@ export function useDm17Thread(
     discard,
     inboxMissFor,
     retryInbox,
+    withoutInbox,
     loadOlder,
     hasMore,
     isLoadingOlder,

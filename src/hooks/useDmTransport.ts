@@ -137,6 +137,8 @@ export function useDmTransport(
   /** A NIP-17 message sent this session that some recipient's inbox has no copy of. */
   inboxMissFor: (id: string) => InboxMiss | undefined;
   retryInbox: (id: string) => void;
+  /** Recipients confirmed to publish no inbox list, whose app may not find NIP-17 messages. */
+  withoutInbox: string[];
 } {
   const { user } = useCurrentUser();
   // Undefined for a group, taking every kind-4 branch to its empty case.
@@ -456,5 +458,6 @@ export function useDmTransport(
     send: sendText,
     inboxMissFor: dm17.inboxMissFor,
     retryInbox: dm17.retryInbox,
+    withoutInbox: dm17.withoutInbox,
   };
 }
