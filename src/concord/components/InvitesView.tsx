@@ -24,6 +24,7 @@ import { parseInviteLink, type InviteListEntry } from "@/concord/lib/invite";
 import type { Community } from "@/concord/lib/types";
 import { DisplayName } from "@/components/DisplayName";
 import { JsonBlock } from "@/components/JsonBlock";
+import { useConfirm } from "@/hooks/useConfirm";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
@@ -38,6 +39,7 @@ import { LIST_CARD } from "@/components/ui/list-card";
  * only mine show URLs), and the community registry (who minted how many).
  */
 export function InvitesView({ community }: { community: Community }) {
+  const { confirm: ask, dialog: confirmDialog } = useConfirm();
   const { data: folded } = useControlFold(community);
   const {
     myLinks,
@@ -100,13 +102,14 @@ export function InvitesView({ community }: { community: Community }) {
     const privatizes = revokeWouldPrivatize(url);
     if (
       privatizes &&
-      !confirm(
+      !(await ask(
         t({
           id: "invitesView.confirmRevokeLast",
           defaultMessage:
             "This is the last live invite link. Revoking it makes the community private: new members can then only be added by direct invite, and banning a member will rotate the community keys.",
         }),
-      )
+        { destructive: true },
+      ))
     ) {
       return;
     }
@@ -480,6 +483,7 @@ export function InvitesView({ community }: { community: Community }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {confirmDialog}
     </div>
   );
 }

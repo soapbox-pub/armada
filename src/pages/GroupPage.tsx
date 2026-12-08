@@ -50,6 +50,7 @@ import { ChannelGlyph } from "@/concord/components/ChannelGlyph";
 import { ChannelNavContext } from "@/contexts/ChannelNavContext";
 import { ChatScopeContext } from "@/contexts/ChatScopeContext";
 import { MemberActionsContext, type MemberActionItem, type MemberActionsValue } from "@/contexts/MemberActionsContext";
+import { useConfirm } from "@/hooks/useConfirm";
 import { CustomEmojisProvider } from "@/hooks/useCustomEmojis";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCall } from "@/hooks/useCall";
@@ -71,7 +72,7 @@ import { usePinnedMessages } from "@/hooks/usePinnedMessages";
 import { useUpdateUserGroupList, useUserGroupList } from "@/hooks/useUserGroupList";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { toast } from "@/hooks/useToast";
-import { FormattedMessage, t, useIntl } from "@/i18n";
+import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { routeParamToRelay } from "@/lib/platform";
 import { rememberLastChannel } from "@/lib/lastChannel";
 import { chatRoute } from "@/lib/routes";
@@ -155,6 +156,7 @@ function JoinBanner({ relayUrl, groupId, isClosed }: { relayUrl: string; groupId
  * member panel, join/leave and admin controls.
  */
 export function GroupPage() {
+  const { confirm: ask, dialog: confirmDialog } = useConfirm();
   const { server, groupId: rawGroupId } = useParams<{ server: string; groupId: string }>();
   const relayUrl = server ? routeParamToRelay(server) : undefined;
   const groupId = rawGroupId ? decodeURIComponent(rawGroupId) : undefined;
@@ -389,13 +391,13 @@ export function GroupPage() {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(t(
+    if (!(await ask(t(
       {
         id: "groupPage.deleteConfirm",
         defaultMessage: "Delete \"{name}\"? This removes the channel for everyone and cannot be undone.",
       },
       { name: group?.name ?? groupId },
-    ))) {
+    ), { destructive: true, confirmLabel: t(common.delete) }))) {
       return;
     }
     try {
@@ -749,6 +751,7 @@ export function GroupPage() {
         open={createEventOpen}
         onOpenChange={setCreateEventOpen}
       />
+      {confirmDialog}
     </ServerScopeProvider>
   );
 }

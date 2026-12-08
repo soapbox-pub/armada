@@ -74,6 +74,7 @@ import { useCommunityDiscoverListings } from "@/concord/hooks/useDiscoverListing
 import { refreshInviteBundlesFor } from "@/concord/hooks/useRekey";
 import { useMetadataActions } from "@/concord/hooks/useRoles";
 import { DisplayName } from "@/components/DisplayName";
+import { useConfirm } from "@/hooks/useConfirm";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsTouch } from "@/hooks/useIsMobile";
@@ -535,6 +536,7 @@ export function ConnectedRepositoriesSection({
   const { data: folded } = useControlFold(community);
   const { attachRepository, detachRepository } = useCommunityManagement(community);
   const [connectOpen, setConnectOpen] = useState(false);
+  const { confirm: ask, dialog: confirmDialog } = useConfirm();
 
   const repositories = channels.flatMap((channel) => {
     const metadata = folded?.channels.get(channel.idHex)?.metadata;
@@ -563,13 +565,13 @@ export function ConnectedRepositoriesSection({
   };
 
   const detach = async (channel: Channel, address: string, name: string) => {
-    if (!confirm(t(
+    if (!(await ask(t(
       {
         id: "communitySettingsView.repo.confirmDisconnect",
         defaultMessage: "Disconnect {name} from #{channel}? Historical activity remains attached to its original interval.",
       },
       { name, channel: channel.name },
-    ))) return;
+    ), { destructive: true }))) return;
     try {
       await detachRepository({ channelIdHex: channel.idHex, address });
       toast({ title: t({ id: "communitySettingsView.repo.disconnected", defaultMessage: "Repository disconnected" }), description: name });
@@ -620,6 +622,7 @@ export function ConnectedRepositoriesSection({
           onConnect={connect}
         />
       )}
+      {confirmDialog}
     </SettingsGroup>
   );
 }
@@ -1872,6 +1875,7 @@ function RelaysSection({
   const { user } = useCurrentUser();
   const { updateMetadata } = useMetadataActions(community);
 
+  const { confirm: ask, dialog: confirmDialog } = useConfirm();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>([]);
   const [busy, setBusy] = useState<MirrorProgress | { phase: "edition" } | null>(null);
@@ -1898,7 +1902,7 @@ function RelaysSection({
     // Diff against the OPERATIVE set: those relays hold the history to copy.
     const added = draft.filter((r) => !community.relays.includes(r));
     if (!draft.some((r) => relays.includes(r))) {
-      const ok = confirm(
+      const ok = await ask(
         t({
           id: "communitySettingsView.relays.confirmReplaceAll",
           defaultMessage: "This replaces every current relay at once. Members offline during the switch may lose track of the community, and previously shared invite links will keep pointing at the old relays. Keeping at least one current relay through a transition is safer. Continue?",
@@ -2037,6 +2041,7 @@ function RelaysSection({
         </div>
         </SettingsRow>
       )}
+      {confirmDialog}
     </SettingsGroup>
   );
 }

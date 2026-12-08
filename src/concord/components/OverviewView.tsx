@@ -18,6 +18,7 @@ import type { ModerationAccess, ModerationPane } from "@/concord/lib/moderationP
 import type { NewMember } from "@/concord/lib/newMembers";
 import type { Role } from "@/concord/lib/roles";
 import type { Channel, Community } from "@/concord/lib/types";
+import { type ConfirmOptions, useConfirm } from "@/hooks/useConfirm";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
@@ -64,7 +65,8 @@ export function OverviewView({
   const travelers = useTimeTravelers(community, channels);
   const gate = useApprovalGate(community);
   const { pending, members, markReviewed } = useNewMembers(community, folded, gate.awaiting);
-  const { urlFor, revoke, isRevoking } = useJoinLinkRevoker(community);
+  const { confirm: ask, dialog: confirmDialog } = useConfirm();
+  const { urlFor, revoke, isRevoking } = useJoinLinkRevoker(community, ask);
   const [approving, setApproving] = useState<ReadonlySet<string>>(() => new Set());
 
   const recentReports = useMemo(() => {
@@ -103,10 +105,10 @@ export function OverviewView({
   );
 
   const { approveAll } = gate;
-  const onApproveAll = () => {
+  const onApproveAll = async () => {
     const role = gate.grantable[0];
     if (!role) return;
-    const ok = confirm(t(
+    const ok = await ask(t(
       { id: "overviewView.confirmApproveAll", defaultMessage: "{count, plural, one {Approve the # member waiting? They get the {role} role and can post right away.} other {Approve all # members waiting? They get the {role} role and can post right away.}}" },
       { count: pending.length, role: role.name },
     ));
@@ -245,6 +247,7 @@ export function OverviewView({
           ))
         )}
       </SettingsGroup>
+      {confirmDialog}
     </div>
   );
 }
@@ -455,7 +458,7 @@ function InviteText({ invite }: { invite: { creator: string; label?: string } })
  * The viewer's own live link a member says they joined through, when its label names
  * exactly one: only a link's creator holds what revoking it takes.
  */
-function useJoinLinkRevoker(community: Community) {
+function useJoinLinkRevoker(community: Community, ask: (message: string, options?: ConfirmOptions) => Promise<boolean>) {
   const { user } = useCurrentUser();
   const { myLinks, revokeLink, isRevoking, revokeWouldPrivatize } = useInviteActions(community);
   const me = user?.pubkey;
@@ -471,17 +474,17 @@ function useJoinLinkRevoker(community: Community) {
     async (url: string): Promise<boolean> => {
       if (
         revokeWouldPrivatize(url) &&
-        !confirm(t({
+        !(await ask(t({
           id: "overviewView.confirmRevokeLast",
           defaultMessage: "This is the last live invite link. Revoking it makes the community private: new members can then only be added by direct invite.",
-        }))
+        }), { destructive: true }))
       ) {
         return false;
       }
       await revokeLink({ url });
       return true;
     },
-    [revokeLink, revokeWouldPrivatize],
+    [revokeLink, revokeWouldPrivatize, ask],
   );
   return { urlFor, revoke, isRevoking };
 }

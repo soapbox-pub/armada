@@ -14,6 +14,7 @@ import { settledScope } from "@/concord/hooks/rosterSettle";
 import { RankedRolesBody, RankedRolesSwitch } from "@/concord/components/RankedRolesView";
 import { useRoles } from "@/concord/hooks/useRoles";
 import type { SettleReport } from "@/concord/lib/keySettle";
+import { useConfirm } from "@/hooks/useConfirm";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { toast } from "@/hooks/useToast";
@@ -784,6 +785,7 @@ export function RoleEditor({
   // `0` is "theme default" on the wire, so black can't be distinguished; remember to explain.
   const [choseBlack, setChoseBlack] = useState(false);
   const [scopeValue, setScopeValue] = useState(role.scope.kind === "channel" ? role.scope.channelId : "server");
+  const { confirm: ask, dialog: confirmDialog } = useConfirm();
 
   const toggle = (bit: bigint, on: boolean) => {
     setPerms((p) => (on ? p | bit : p & ~bit));
@@ -799,14 +801,14 @@ export function RoleEditor({
 
   return (
     <form
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const scope: RoleScope = scopeValue === "server" ? { kind: "server" } : { kind: "channel", channelId: scopeValue };
         const rescoped = role.scope.kind === "channel" && (scope.kind !== "channel" || scope.channelId !== role.scope.channelId);
         // Scope is a private channel's access list (CORD-04 §2); saving doesn't move
         // keys, so warn before publishing.
         if (rescoped && savedChannel?.isPrivate) {
-          const ok = confirm(
+          const ok = await ask(
             t(
               {
                 id: "rolesView.confirmRescope",
@@ -821,7 +823,7 @@ export function RoleEditor({
         const gainsPrivate = scope.kind === "channel" && selectedChannel?.isPrivate &&
           !(role.scope.kind === "channel" && role.scope.channelId === scope.channelId);
         if (gainsPrivate && holders > 0) {
-          const ok = confirm(
+          const ok = await ask(
             t(
               {
                 id: "rolesView.confirmGainsAccess",
@@ -1017,6 +1019,7 @@ export function RoleEditor({
           )}
         </Button>
       </div>
+      {confirmDialog}
     </form>
   );
 }
