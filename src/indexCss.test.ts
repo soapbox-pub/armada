@@ -52,6 +52,15 @@ describe("index.css", () => {
     expect(registered?.inherits).toBe("false");
   });
 
+  it("strips only backdrop-filter under Remove blur: spoilers hide their media with `filter`", () => {
+    const stripped: string[] = [];
+    css.walkRules((rule) => {
+      if (rule.selector.includes("data-reduce-blur")) rule.walkDecls((d) => void stripped.push(d.prop));
+    });
+    expect(stripped).not.toEqual([]);
+    expect(stripped.filter((prop) => !prop.endsWith("backdrop-filter"))).toEqual([]);
+  });
+
   it("recognizes the shapes the first rule exists to catch", () => {
     expect(descendFromBodyAttribute(':where(body:not([style*="pointer-events: none"])) .timeline-row > *')).toBe(true);
     expect(descendFromBodyAttribute("body[data-scroll-locked] .row")).toBe(true);

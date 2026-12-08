@@ -28,6 +28,7 @@ vi.mock("@/hooks/useCustomEmojis", () => ({
 }));
 
 import { ChatContent } from "@/components/chat/ChatContent";
+import { SPOILER_MEDIA_CLASS } from "@/components/chat/MediaSpoiler";
 
 afterEach(cleanup);
 
@@ -46,8 +47,8 @@ function message(content: string, tags: string[][]): NostrEvent {
 const IMAGE = "https://blossom.example.com/cat.jpg";
 
 describe("ChatContent spoilered image", () => {
-  it("keeps the image behind its cover until revealed", () => {
-    const { container } = render(
+  function renderSpoileredImage() {
+    return render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
           <ChatContent
@@ -56,6 +57,10 @@ describe("ChatContent spoilered image", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+  }
+
+  it("keeps the image behind its cover until revealed", () => {
+    const { container } = renderSpoileredImage();
     const cover = screen.getByRole("button", { name: "Reveal spoiler" });
     const imageButton = cover.closest("button")!;
     expect(imageButton.tabIndex).toBe(-1);
@@ -68,6 +73,19 @@ describe("ChatContent spoilered image", () => {
     expect(screen.queryByRole("button", { name: "Reveal spoiler" })).toBeNull();
     expect(imageButton.tabIndex).toBe(0);
     expect(container.querySelector("img")!.getAttribute("alt")).toBe("the ending");
+  });
+
+  // Remove blur (`data-reduce-blur`, which the OS's reduced motion turns on)
+  // strips every backdrop-filter, so the cover can't be what hides the image.
+  it("blurs the image itself rather than the cover's backdrop, until revealed", () => {
+    const { container } = renderSpoileredImage();
+    const cover = screen.getByRole("button", { name: "Reveal spoiler" });
+    const blur = SPOILER_MEDIA_CLASS.split(" ");
+    expect(cover.className).not.toMatch(/backdrop-/);
+    expect(container.querySelector("img")).toHaveClass(...blur);
+
+    fireEvent.click(cover);
+    for (const c of blur) expect(container.querySelector("img")).not.toHaveClass(c);
   });
 });
 

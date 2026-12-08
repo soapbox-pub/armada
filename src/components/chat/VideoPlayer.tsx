@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { BlurhashCanvas } from "@/components/BlurhashCanvas";
 import { MediaFallback } from "@/components/chat/MediaFallback";
-import { MediaSpoilerCover } from "@/components/chat/MediaSpoiler";
+import { MediaSpoilerCover, SPOILER_MEDIA_CLASS } from "@/components/chat/MediaSpoiler";
 import { useChatImageMenu } from "@/contexts/ChatImageMenuContext";
 import { useRoutedCandidates } from "@/hooks/useBlossomCandidates";
 import { useLongPress } from "@/hooks/useLongPress";
@@ -393,7 +393,7 @@ export function VideoPlayer({
             disablePictureInPicture
             preload="metadata"
             aria-label={spoilerCover ? undefined : alt}
-            className="w-full h-full object-contain"
+            className={cn("w-full h-full object-contain", spoilerCover && SPOILER_MEDIA_CLASS)}
             onError={onError}
           />
         ) : failed ? (
@@ -455,6 +455,7 @@ export function VideoPlayer({
           // Hidden while the thumbnail covers it; revealed on playback or first frame.
           "transition-opacity duration-150",
           hasStarted || (videoReady && !generatedPoster) ? "opacity-100" : "opacity-0",
+          spoilerCover && SPOILER_MEDIA_CLASS,
         )}
         playsInline
         loop
@@ -495,6 +496,7 @@ export function VideoPlayer({
           className={cn(
             "absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-150",
             posterLoaded ? "opacity-100" : "opacity-0",
+            spoilerCover && SPOILER_MEDIA_CLASS,
           )}
           onLoad={(e) => {
             setPosterLoaded(true);

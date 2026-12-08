@@ -22,7 +22,7 @@ import { GiftEmbed } from "@/components/chat/GiftEmbed";
 import { Lightbox } from "@/components/chat/Lightbox";
 import { LinkEmbed } from "@/components/chat/LinkEmbed";
 import { MediaFallback } from "@/components/chat/MediaFallback";
-import { MediaSpoilerCover } from "@/components/chat/MediaSpoiler";
+import { MediaSpoilerCover, SPOILER_MEDIA_CLASS } from "@/components/chat/MediaSpoiler";
 import { CodeBlock, InlineCode } from "@/components/chat/Markdown";
 import { ChatRouteEmbed } from "@/components/chat/ChatRouteEmbed";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
@@ -2118,6 +2118,7 @@ function InlineImage({
               // Fitted, not cropped: an unsized image's real shape is unknown.
               fitted ? "w-full h-full object-contain object-left" : "w-full h-full object-cover",
               box.cropped && "object-top",
+              covered && SPOILER_MEDIA_CLASS,
             )}
             loading="lazy"
             decoding="async"
@@ -2213,7 +2214,10 @@ function GridImage({
                 captureLoadedMedia(resolved.src);
               }}
               onError={onError}
-              className="absolute inset-0 w-full h-full object-cover hover:opacity-90 transition-opacity [-webkit-user-drag:none]"
+              className={cn(
+                "absolute inset-0 w-full h-full object-cover hover:opacity-90 transition-opacity [-webkit-user-drag:none]",
+                covered && SPOILER_MEDIA_CLASS,
+              )}
             />
           )}
         </>

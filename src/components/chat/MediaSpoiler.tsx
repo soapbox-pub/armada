@@ -4,8 +4,16 @@ import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
 /**
+ * On the covered media itself, not a backdrop-filter on the cover: Remove blur
+ * (which the OS's reduced motion turns on) strips every backdrop-filter, and a
+ * spoiler must stay hidden. Scaled so the blur's faded edges fall outside the box.
+ */
+export const SPOILER_MEDIA_CLASS = "blur-2xl scale-150";
+
+/**
  * Spoiler cover inside the media's `relative` box; the reveal click does nothing
- * else. A span, not a button, since the covered image is usually a button.
+ * else. A span, not a button, since the covered image is usually a button. It
+ * only tints and labels: the media under it carries {@link SPOILER_MEDIA_CLASS}.
  */
 export function MediaSpoilerCover({ onReveal, compact = false }: { onReveal: () => void; compact?: boolean }) {
   const intl = useIntl();
@@ -25,7 +33,7 @@ export function MediaSpoilerCover({ onReveal, compact = false }: { onReveal: () 
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") reveal(e);
       }}
-      className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center bg-black/40 backdrop-blur-3xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center bg-black/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <span
         className={cn(

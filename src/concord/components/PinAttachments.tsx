@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { FileAttachment } from "@/components/chat/FileAttachment";
-import { MediaSpoilerCover } from "@/components/chat/MediaSpoiler";
+import { MediaSpoilerCover, SPOILER_MEDIA_CLASS } from "@/components/chat/MediaSpoiler";
 import { useMediaWithFallback } from "@/hooks/useMediaWithFallback";
 import {
   isImageAttachment,
@@ -61,7 +61,7 @@ function PinImage({ entry, onOpen }: { entry: ImetaEntry; onOpen?: () => void })
       alt={cover ? "" : (entry.name ?? intl.formatMessage({ id: "pinAttachments.imageAlt", defaultMessage: "Pinned image" }))}
       aria-hidden={cover ? true : undefined}
       loading="lazy"
-      className={PREVIEW_CLASS}
+      className={cn(PREVIEW_CLASS, cover && SPOILER_MEDIA_CLASS)}
       onError={onError}
     />
   );

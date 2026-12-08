@@ -1,6 +1,7 @@
 import { Blocks, EyeOff, Eye, FileIcon, Loader2, Music, Paperclip, Pencil, Play, Trash2, X } from "lucide-react";
 import { memo, useState } from "react";
 
+import { SPOILER_MEDIA_CLASS } from "@/components/chat/MediaSpoiler";
 import { Button } from "@/components/ui/button";
 import { ChromeDialogContent, ChromeDialogFooter, ChromeDialogHeader, Dialog } from "@/components/ui/dialog";
 import { FallbackImage } from "@/components/ui/FallbackImage";
@@ -148,9 +149,11 @@ function AttachmentCard({
         title={item.label}
         className={cn(squareClass, previewable && !isTouch && "cursor-zoom-in")}
       >
-        <CardPreview item={item} />
+        <span className={cn("block size-full", item.spoiler && SPOILER_MEDIA_CLASS)}>
+          <CardPreview item={item} />
+        </span>
         {item.spoiler && (
-          <span className="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-xl">
+          <span className="absolute inset-0 flex items-center justify-center bg-black/30">
             <span className="rounded-full bg-black/70 px-2 py-0.5 text-3xs font-bold tracking-wide text-white">
               <FormattedMessage id="attachmentTray.spoilerBadge" defaultMessage="SPOILER" />
             </span>
