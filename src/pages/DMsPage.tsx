@@ -34,6 +34,7 @@ import { UltraPill } from "@/components/UltraPill";
 import { DeferredRow } from "@/components/DeferredRow";
 import { DisplayName, NameSkeleton } from "@/components/DisplayName";
 import { DmAvatar } from "@/components/DmAvatar";
+import { DmSearchResult } from "@/components/DmSearchResult";
 import { NoteToSelfAvatar, NoteToSelfIcon, NOTE_TO_SELF_NAME } from "@/components/NoteToSelfAvatar";
 import { ReportDialog } from "@/components/ReportDialog";
 import { ModerationMenuSection } from "@/components/chat/ModerationMenuSection";
@@ -531,6 +532,7 @@ function DmLegacyBadge() {
 /** Shared element: a fresh badge per render would defeat the row memo. */
 const LEGACY_BADGE = <DmLegacyBadge />;
 
+
 /**
  * Replaces the composer when the peer can't receive NIP-17: falling back to
  * kind 4 leaks metadata, so the downgrade must be an explicit choice.
@@ -883,6 +885,14 @@ const Conversation = memo(function Conversation({
     setSearchOpen(false);
     setSearchQuery("");
   }, []);
+  // The timeline is unmounted while results show, so the jump goes through the
+  // `/m/<id>` permalink, which scrolls to and highlights the row once it mounts.
+  const jumpFromSearch = useCallback((id: string) => {
+    closeSearch();
+    stableNavigate(chatRoute({ kind: "dm", peer: dmRouteParam(conversationRef.current), messageId: id }), {
+      replace: true,
+    });
+  }, [closeSearch, stableNavigate]);
 
   // Placeholders have no text, so they're excluded while searching.
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
@@ -1377,16 +1387,15 @@ const Conversation = memo(function Conversation({
                 />
               </p>
               {searchResults.map((msg) => (
-                <ChatMessage
+                <DmSearchResult
                   key={msg.id}
                   event={msg}
                   canWrite={transport.canWrite}
                   canModerate={transport.canModerate}
                   highlight={searchQuery}
                   sendStatus={transport.sendStatusFor?.(msg.id)}
-                  mentionHighlight={false}
                   nameBadge={!dm17Ids.has(msg.id) ? LEGACY_BADGE : undefined}
-                  continuation={false}
+                  onJumpTo={jumpFromSearch}
                 />
               ))}
             </>
