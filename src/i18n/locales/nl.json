@@ -1054,6 +1054,7 @@
   "communityListingCard.memberCount": "{count, plural, one {# lid} other {# leden}}",
   "communityListingCard.memberCountHint": "Zoals geteld door de Vector Hub",
   "communityListingCard.open": "Openen",
+  "communityListingCard.ownedBy": "Eigendom van {name}",
   "communityListingCard.preview": "Voorbeeld",
   "communityListingCard.removeFailed": "Kan de vermelding niet verwijderen",
   "communityListingCard.removeFromDiscover": "Verwijderen uit Ontdekken",

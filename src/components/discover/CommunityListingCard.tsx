@@ -4,6 +4,9 @@ import { ArrowRight, Check, Copy, Eye, Loader2, MoreHorizontal, RefreshCw, Skull
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { DisplayName } from "@/components/DisplayName";
+import { UserAvatar } from "@/components/UserAvatar";
+import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
 import { ThumbImg } from "@/components/ui/ThumbImg";
 import { AVATAR_LOOPS } from "@/components/ui/avatarLoops";
 import { observeIntersection } from "@/lib/sharedIntersection";
@@ -45,6 +48,7 @@ import {
 } from "@/concord/lib/inviteDiscovery";
 import { parseInviteLink } from "@/concord/lib/invite";
 import { isStaff } from "@/concord/lib/roles";
+import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toast } from "@/hooks/useToast";
 import { defineMessage, FormattedMessage, t, useIntl } from "@/i18n";
@@ -52,6 +56,7 @@ import { useIsBlocked } from "@/lib/blocklistStore";
 import { writeClipboardText } from "@/lib/clipboard";
 import { boostsFor, vouchingBoosts, type Boost } from "@/lib/discoverBoost";
 import { shortTimeAgoPhrase } from "@/lib/formatTime";
+import { getDisplayName } from "@/lib/getDisplayName";
 import { cn } from "@/lib/utils";
 
 interface CommunityListingCardProps {
@@ -192,6 +197,12 @@ const ListingCard = memo(function ListingCard({
       cancelled = true;
     };
   }, [parsed, linkSigner, queryClient]);
+
+  // The bundle's verified owner, not the announcement's author (who may only have shared it).
+  const owner = bundle?.owner;
+  const ownerAuthor = useAuthor(owner);
+  const ownerMetadata = ownerAuthor.data?.metadata;
+  const ownerName = owner ? getDisplayName(ownerMetadata, owner) : "";
 
   const isBlocked = useIsBlocked();
   const blocked = !!bundle?.community_id && isBlocked(bundle.community_id);
@@ -505,6 +516,33 @@ const ListingCard = memo(function ListingCard({
             <h3 className="truncate font-semibold leading-tight">{name}</h3>
           )}
           {description && <p className="mt-0.5 truncate text-sm text-muted-foreground">{description}</p>}
+
+          {owner && (
+            <div className="mt-1 flex min-w-0">
+              <ProfilePreviewCard pubkey={owner}>
+                <button
+                  type="button"
+                  className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <UserAvatar
+                    pubkey={owner}
+                    metadata={ownerMetadata}
+                    imeta={ownerAuthor.data?.imeta?.picture}
+                    name={ownerName}
+                    className="size-4 shrink-0"
+                    fallbackClassName="text-monogram"
+                  />
+                  <span className="truncate">
+                    <FormattedMessage
+                      id="communityListingCard.ownedBy"
+                      defaultMessage="Owned by {name}"
+                      values={{ name: <DisplayName pubkey={owner} name={ownerName} /> }}
+                    />
+                  </span>
+                </button>
+              </ProfilePreviewCard>
+            </div>
+          )}
 
           {stats.length > 0 && (
             <p className="mt-1 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
