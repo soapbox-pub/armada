@@ -53,6 +53,8 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 
+import { negentropyRelay } from "../src/test/negentropyRelay.ts";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -64,6 +66,8 @@ const flag = (name) => args.includes(`--${name}`);
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" }).trim();
 const BASE = opt("base", git("describe", "--tags", "--abbrev=0"));
 const HEAD = opt("head", "working tree");
+/** Each side's `armada:planeSync` (walk | vector | early): one build measured against itself in another mode. */
+const SYNC = { base: opt("base-sync", ""), head: opt("head-sync", "") };
 const RUNS = Number(opt("runs", "2"));
 const WINDOW_SEC = Number(opt("window", "240"));
 const IDLE_SEC = Number(opt("idle", "120"));
@@ -274,6 +278,25 @@ function installGateRelays({ bandwidthKBps, linkKBps, connectMs, mute }) {
           stats.published.push(e);
           for (const s of sockets) for (const [sub, fs] of s.subs) if (!(mute && s.h === "mute") && fs.some((f) => matches(e, f))) s.reply(["EVENT", sub, e]);
         });
+      } else if (msg[0] === "NEG-OPEN" || msg[0] === "NEG-MSG") {
+        // NIP-77, answered by Node over this relay's own events (`negentropyRelay`).
+        const sub = msg[1];
+        if (msg[0] === "NEG-OPEN") {
+          tally(this.h).reqs++;
+          if (this.h === "flaky" && ++this.n % 3 === 0) {
+            tally(this.h).closed++;
+            this.reply(["NEG-ERR", sub, "rate-limited: slow down"]);
+            return;
+          }
+          if (mute && this.h === "mute") return;
+        }
+        const [op, filter, query] = msg[0] === "NEG-OPEN" ? ["open", msg[2], msg[3]] : ["msg", null, msg[2]];
+        void window.__gateNeg(this.h, sub, op, filter, query).then(
+          (out) => this.reply(["NEG-MSG", sub, out]),
+          (err) => this.reply(["NEG-ERR", sub, `error: ${String(err).slice(0, 80)}`]),
+        );
+      } else if (msg[0] === "NEG-CLOSE") {
+        void window.__gateNeg(this.h, msg[1], "close", null, null);
       } else if (msg[0] === "CLOSE") {
         this.subs.delete(msg[1]);
       } else if (msg[0] === "AUTH") {
@@ -299,12 +322,34 @@ function installGateRelays({ bandwidthKBps, linkKBps, connectMs, mute }) {
 }
 
 /** A fresh context (fresh storage) on `origin`; its relays serve `holder.world`, read at each page load. */
-async function newPage(browser, origin, holder, { mute = false, linkKBps = 0, connectMs = 0 } = {}) {
+/** A filter's match, as the in-page relays judge one. */
+const matchesFilter = (e, f) =>
+  (!f.ids || f.ids.includes(e.id)) &&
+  (!f.authors || f.authors.includes(e.pubkey)) &&
+  (!f.kinds || f.kinds.includes(e.kind)) &&
+  (f.since === undefined || e.created_at >= f.since) &&
+  (f.until === undefined || e.created_at <= f.until);
+
+async function newPage(browser, origin, holder, { mute = false, linkKBps = 0, connectMs = 0, sync = "" } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: origin, serviceWorkers: "block" });
   // Nothing leaves the machine: only the build's own origin is reachable.
   await context.route(/^https?:\/\//, (route) => (route.request().url().startsWith(origin) ? route.fallback() : route.abort()));
   await context.route("**/__gate-world.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(holder.world) }));
   await context.addInitScript(installGateRelays, { bandwidthKBps: BANDWIDTH_KBPS, linkKBps, connectMs, mute });
+  // The relay side of NIP-77, per relay and subscription, over what that relay holds.
+  const negs = new Map();
+  await context.exposeFunction("__gateNeg", (host, sub, op, filter, query) => {
+    const key = `${host}|${sub}`;
+    if (op === "close") return void negs.delete(key);
+    if (op === "open") {
+      const lacks = host === "stale" ? new Set(holder.world.notOnStale) : new Set();
+      negs.set(key, negentropyRelay(holder.world.events.filter((e) => !lacks.has(e.id) && matchesFilter(e, filter))));
+    }
+    const neg = negs.get(key);
+    if (!neg) throw new Error("no such reconciliation");
+    return neg.reconcile(query);
+  });
+  if (sync) await context.addInitScript((mode) => localStorage.setItem("armada:planeSync", mode), sync);
   const page = await context.newPage();
   return { context, page };
 }
@@ -449,9 +494,9 @@ function withAbove(w) {
 
 // ── One run ──────────────────────────────────────────────────────────────────
 
-async function run(browser, origin, w, label) {
+async function run(browser, origin, w, label, sync = "") {
   // The world is built at full speed; the shared link is the run's.
-  const { context, page } = await newPage(browser, origin, { world: w.world }, { mute: flag("mute"), linkKBps: LINK_KBPS, connectMs: CONNECT_MS });
+  const { context, page } = await newPage(browser, origin, { world: w.world }, { mute: flag("mute"), linkKBps: LINK_KBPS, connectMs: CONNECT_MS, sync });
   // The page's memory floor: its JS heap after a forced GC, with its DOM nodes and listeners.
   const cdp = await context.newCDPSession(page);
   await cdp.send("Performance.enable");
@@ -626,7 +671,8 @@ try {
   const sides = { base: BASE, head: HEAD };
   for (let i = 0; i < RUNS; i++) {
     for (const side of i % 2 ? ["head", "base"] : ["base", "head"]) {
-      results[side].push(await run(browser, servers[sides[side]].origin, served, `${side} ${sides[side]} #${i + 1}`));
+      const label = `${side} ${sides[side]}${SYNC[side] ? ` [${SYNC[side]}]` : ""} #${i + 1}`;
+      results[side].push(await run(browser, servers[sides[side]].origin, served, label, SYNC[side]));
     }
   }
 
