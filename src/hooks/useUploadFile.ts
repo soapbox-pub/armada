@@ -110,9 +110,9 @@ export async function uploadToServers(
   });
   const authorization = `Nostr ${N64.encodeEventUrl(token)}`;
 
-  const put = async (server: string): Promise<UploadTags> => {
+  const putAs = async (server: string, type: string): Promise<UploadTags> => {
     const timeout = AbortSignal.timeout(timeoutMs);
-    const headers: Record<string, string> = { authorization, "content-type": file.type, "x-sha-256": x };
+    const headers: Record<string, string> = { authorization, "content-type": type, "x-sha-256": x };
     const response = await fetchWithExpiration(new URL("/upload", server), {
       method: "PUT",
       body: file,
@@ -121,6 +121,13 @@ export async function uploadToServers(
     }, expiration);
     return finishTags(await parseDescriptor(response, x), file.name);
   };
+  const put = (server: string): Promise<UploadTags> =>
+    putAs(server, file.type).catch((error: unknown) => {
+      // The refusal stored nothing, so the same blob can go again under the type the server sniffed.
+      const type = signal?.aborted ? undefined : retryTypeAfterRefusal(error, file.type);
+      if (type === undefined) throw error;
+      return putAs(server, type);
+    });
 
   const preferred = opts.preferred && servers.includes(opts.preferred) ? opts.preferred : undefined;
   const started = Date.now();
@@ -203,6 +210,22 @@ export async function uploadToServers(
  */
 function mayRewrite(error: unknown): boolean {
   return error instanceof BlossomRequestError && error.status >= 500 && !writeInDoubt(error.status);
+}
+
+/**
+ * The type to PUT a blob as again after a server refused its declared one as not matching
+ * the bytes: the type the server says it expected, else `application/octet-stream`.
+ * An encrypted attachment keeps its plaintext's type (servers reject octet-stream), which
+ * servers that sniff the body refuse, since ciphertext matches no media type. Undefined for
+ * any other failure. Exported for testing.
+ */
+export function retryTypeAfterRefusal(error: unknown, sent: string): string | undefined {
+  if (!(error instanceof BlossomRequestError) || (error.status !== 400 && error.status !== 415)) return undefined;
+  const reason = error.message;
+  if (!/content[- ]?type/i.test(reason) || !/match/i.test(reason)) return undefined;
+  const expected = reason.match(/expected:?\s+["']?([\w.+-]+\/[\w.+-]+)/i)?.[1]?.toLowerCase();
+  const type = expected ?? "application/octet-stream";
+  return type === sent.toLowerCase() ? undefined : type;
 }
 
 /** A BUD-02 blob descriptor as NIP-94 tags, the server's own `nip94` taking precedence. */

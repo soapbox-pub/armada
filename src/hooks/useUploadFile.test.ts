@@ -293,6 +293,44 @@ describe("uploadToServers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("puts a blob again under the type a server says its bytes are after a type-mismatch refusal", async () => {
+    const MISMATCH = "Content-Type header does not match the file content, expected application/json";
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (new Headers(init?.headers).get("content-type") === "image/jpeg") {
+        return new Response("", { status: 400, headers: { "x-reason": MISMATCH } });
+      }
+      return new Response(JSON.stringify({ url: `${new URL(String(input)).origin}/${HASH}`, sha256: HASH, size: 5 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sealed = new File(["hello"], "photo.jpg", { type: "image/jpeg" });
+    const tags = await uploadToServers(sealed, ["https://band.example/"], signer);
+    expect(tags[0]).toEqual(["url", `https://band.example/${HASH}.jpg`]);
+    const types = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("content-type"));
+    expect(types).toEqual(["image/jpeg", "application/json"]);
+    expect(await (fetchMock.mock.calls[1][1]?.body as File).text()).toBe("hello");
+  });
+
+  it("falls back to application/octet-stream when the refusal names no type", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (new Headers(init?.headers).get("content-type") === "image/png") {
+        return new Response("", { status: 415, headers: { "x-reason": "Content type does not match file" } });
+      }
+      return new Response(JSON.stringify({ url: `${new URL(String(input)).origin}/${HASH}`, sha256: HASH, size: 5 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await uploadToServers(new File(["hello"], "a.png", { type: "image/png" }), ["https://a.example/"], signer);
+    const types = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("content-type"));
+    expect(types).toEqual(["image/png", "application/octet-stream"]);
+  });
+
+  it("does not put a blob again after any other refusal", async () => {
+    const calls = stubServers({ "https://a.example": [{ status: 400 }] });
+    await expect(uploadToServers(file(), ["https://a.example/"], signer)).rejects.toBeInstanceOf(AggregateError);
+    expect(calls).toEqual(["https://a.example/upload"]);
+  });
+
   it("passes the expiration on to a mirror", async () => {
     const calls = stubServers({ "https://flaky.example": [{ status: 500 }] });
     const fetchMock = vi.mocked(globalThis.fetch);
