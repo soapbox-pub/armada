@@ -1,3 +1,4 @@
+import { ReplaceCommunityListRow } from "@/components/settings/ReplaceCommunityListRow";
 import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -139,6 +140,7 @@ export function SyncSettings() {
           </div>
         </SettingsRow>
       )}
+      <ReplaceCommunityListRow />
     </SettingsGroup>
   );
 }

@@ -1252,3 +1252,83 @@ describe("a join from an invite link never re-keys a membership already held", (
     expect(holdsJoinMaterial(held, forged({ root_epoch: 3, community_root: "33".repeat(32) }).current)).toBe(false);
   });
 });
+
+describe("replaceUnreadableCommunityList (Settings › Sync, from a confirmed click)", () => {
+  const SELF_RELAY = "wss://self.example.com";
+  const garbled = (event: NostrRumor): NostrRumor => ({ ...event, id: nextId(), content: "not-our-ciphertext" });
+
+  function heldOnDevice(list: CommunityList | undefined) {
+    h.readFolded.mockImplementation(async (key: string) =>
+      key.startsWith("concord2-list:") && list ? { event: null, list: structuredClone(list) } : undefined,
+    );
+  }
+
+  it("publishes this device's communities over an unreadable head, superseding every index seen", async () => {
+    const { replaceUnreadableCommunityList, decodeCommunityListFragments } = await import("./useCommunityList");
+    const [opened] = fragment({ entries: [entry("aa", "Still readable")], tombstones: [] });
+    const [lost] = fragment({ entries: [entry("cc", "Only in the garbled one")], tombstones: [] });
+    const readable = fragEvent({ ...opened!, frags: 3 }, 0, 1_722_000_000);
+    const unreadable1 = garbled(fragEvent({ ...lost!, frags: 3 }, 1, 1_722_000_500));
+    const unreadable2 = garbled(fragEvent({ ...lost!, frags: 3 }, 2, 1_722_000_900));
+    heldOnDevice({ entries: [entry("bb", "On this device")], tombstones: [] });
+    const { nostr, published } = fakeNostr([readable, unreadable1, unreadable2]);
+    const queryClient = new QueryClient();
+
+    const next = await replaceUnreadableCommunityList(nostr, user, queryClient, [SELF_RELAY]);
+
+    expect(isLive(next, "aa".repeat(32))).toBe(true);
+    expect(isLive(next, "bb".repeat(32))).toBe(true);
+    expect(isLive(next, "cc".repeat(32))).toBe(false);
+    const byIndex = new Map(published.map((event) => [event.tags[0]![1], event]));
+    expect([...byIndex.keys()].sort()).toEqual(["0", "1", "2"]);
+    expect(byIndex.get("1")!.created_at).toBeGreaterThan(unreadable1.created_at);
+    expect(byIndex.get("2")!.created_at).toBeGreaterThan(unreadable2.created_at);
+    // The wire with the replacement on it reads whole and writable again.
+    const after = await decodeCommunityListFragments([readable, unreadable1, unreadable2, ...published], user);
+    expect(after.unreadable).toBe(false);
+    expect(after.set?.complete).toBe(true);
+    expect(isLive(after.set!.list, "bb".repeat(32))).toBe(true);
+    expect(queryClient.getQueryData<{ list: CommunityList }>(["concord", "list", SELF])?.list).toEqual(next);
+  });
+
+  it("refuses when the list decrypts, leaving normal writes to handle it", async () => {
+    const { replaceUnreadableCommunityList } = await import("./useCommunityList");
+    const [frag] = fragment({ entries: [entry("aa", "Readable")], tombstones: [] });
+    heldOnDevice({ entries: [entry("bb", "On this device")], tombstones: [] });
+    const { nostr, published } = fakeNostr([fragEvent(frag!, 0)]);
+
+    await expect(replaceUnreadableCommunityList(nostr, user, new QueryClient(), [SELF_RELAY]))
+      .rejects.toThrow(/can be decrypted now/i);
+    expect(published).toEqual([]);
+  });
+
+  it("refuses when this device holds no communities to replace it with", async () => {
+    const { replaceUnreadableCommunityList } = await import("./useCommunityList");
+    const [frag] = fragment({ entries: [entry("aa", "Garbled")], tombstones: [] });
+    heldOnDevice(undefined);
+    const { nostr, published } = fakeNostr([garbled(fragEvent(frag!, 0))]);
+
+    await expect(replaceUnreadableCommunityList(nostr, user, new QueryClient(), [SELF_RELAY]))
+      .rejects.toThrow(/doesn't know any communities/i);
+    expect(published).toEqual([]);
+  });
+
+  it("refuses when the signer only declined, since the list itself may be fine", async () => {
+    const { replaceUnreadableCommunityList } = await import("./useCommunityList");
+    const [frag] = fragment({ entries: [entry("aa", "Declined")], tombstones: [] });
+    const head = fragEvent(frag!, 0);
+    const saysNo = {
+      ...user,
+      signer: {
+        ...user.signer,
+        nip44: { ...nip44, decrypt: async () => { throw new DOMException("User rejected the request", "NotAllowedError"); } },
+      },
+    } as unknown as NUser;
+    heldOnDevice({ entries: [entry("bb", "On this device")], tombstones: [] });
+    const { nostr, published } = fakeNostr([head]);
+
+    await expect(replaceUnreadableCommunityList(nostr, saysNo, new QueryClient(), [SELF_RELAY]))
+      .rejects.toThrow(/declined/i);
+    expect(published).toEqual([]);
+  });
+});

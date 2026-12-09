@@ -525,6 +525,8 @@ export interface CommunityListFetchResult {
   answered: string[];
   failed: string[];
   targets: string[];
+  /** Per index, the newest `created_at` of any fragment seen, readable or not. */
+  seenCreatedAt: Map<number, number>;
 }
 
 /**
@@ -648,6 +650,12 @@ export async function fetchCommunityListFragments(
     readFragsByRelay.set(url, relayDecoded.set?.readFrags ?? new Map());
   }
   const unopened = new Map([...decoded.unopened, ...wireDecoded.unopened].map((event) => [event.id, event]));
+  const seenCreatedAt = new Map<number, number>();
+  for (const event of combinedEvents()) {
+    const index = fragIndexOf(event);
+    if (index === undefined) continue;
+    seenCreatedAt.set(index, Math.max(seenCreatedAt.get(index) ?? 0, event.created_at));
+  }
   return {
     set,
     unreadable: decoded.unreadable || wireDecoded.unreadable,
@@ -657,6 +665,7 @@ export async function fetchCommunityListFragments(
     answered: [...answered],
     failed: [...failed],
     targets,
+    seenCreatedAt,
   };
 }
 
@@ -1451,6 +1460,64 @@ export async function updateCommunityList(
 }
 
 /**
+ * Replace a list whose wire copy won't decrypt with the one this device holds,
+ * from an explicit, confirmed user action only. Every write refuses an unreadable
+ * read (`assertWritable`), so without this the list can never be repaired. The
+ * held copy is merged with whatever fragments did open; facts only in the
+ * unopened ones are lost. Each index ever seen, readable or not, is superseded
+ * (indices above the new count are emptied) on every relay that answered.
+ */
+export async function replaceUnreadableCommunityList(
+  nostr: NostrLike,
+  user: NUser,
+  queryClient: QueryClient,
+  relays: string[],
+  seedEvents: Iterable<NostrRumor> = [],
+): Promise<CommunityList> {
+  const read = await fetchCommunityListFragments(nostr, user, relays, undefined, seedEvents);
+  if (!read.unreadable) {
+    throw new Error(
+      t({ id: "useCommunityList.replaceNotNeeded", defaultMessage: "Your community list can be decrypted now, so it was left as it is." }),
+    );
+  }
+  if (read.refused) {
+    throw new Error(
+      t({ id: "useCommunityList.replaceRefused", defaultMessage: "Your signer declined to decrypt your community list. Allow decryption and try again before replacing it." }),
+    );
+  }
+  const canonical = uniqueRelayUrls(relays);
+  const requiredFloor = canonical.length > 0 ? canonical : uniqueRelayUrls(RESCUE_RELAYS);
+  if (!read.answered.some((url) => requiredFloor.includes(url))) {
+    throw new Error(
+      t({ id: "useCommunityList.unconfirmed", defaultMessage: "Couldn't confirm your community list on an account-state relay; not saving to avoid overwriting it." }),
+    );
+  }
+  const held = await heldList(queryClient, user.pubkey, undefined);
+  const local = held && !held.decryptFailed ? held.list : EMPTY_COMMUNITY_LIST;
+  const next = read.set ? mergeCommunityLists(local, read.set.list) : local;
+  if (next.entries.length === 0) {
+    throw new Error(
+      t({ id: "useCommunityList.replaceEmpty", defaultMessage: "This device doesn't know any communities, so there is nothing to replace your list with." }),
+    );
+  }
+  const floors = new Map(
+    [...read.seenCreatedAt].filter(([index]) => index < MAX_DECLARED_FRAGS),
+  );
+  logSync("list2", `replacing an unreadable list: ${liveEntries(next).length} live entries from this device, ${floors.size} index(es) superseded`);
+  // No read bytes and no per-relay map: every fragment goes to every answered relay.
+  const newest = await publishFragments(nostr, user, next, floors, new Map(), read.answered);
+  const event = newest ?? held?.event ?? null;
+  queryClient.setQueryData<ListData>(listQueryKey(user.pubkey), {
+    event,
+    list: next,
+    repairPending: read.failed.some((url) => requiredFloor.includes(url)),
+  });
+  await writeFolded(foldKeyOf(user.pubkey), { event, list: next } satisfies PersistedList);
+  void writeFolded(seedKeyOf(user.pubkey), true);
+  return next;
+}
+
+/**
  * Leave a community LOCALLY, now: tombstone it in the cached list and folded
  * plaintext. The vault write runs behind it; if it never lands, the next sync's
  * reconcile publishes the tombstone.
@@ -1545,6 +1612,33 @@ export function useUpdateCommunityList() {
     [user, queryClient, writeThrough],
   );
   return useMemo(() => ({ ...mutation, mutateAsync, checkWritable }), [mutation, mutateAsync, checkWritable]);
+}
+
+/** {@link replaceUnreadableCommunityList}, queued behind (and ahead of) every other list write. */
+export function useReplaceUnreadableCommunityList() {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const eventStore = useEventStore();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: [...LIST_MUTATION_KEY],
+    scope: { id: "concord-list" },
+    mutationFn: async () => {
+      if (!user) throw new Error(t({ id: "useCommunityList.notLoggedIn", defaultMessage: "User is not logged in" }));
+      if (!user.signer.nip44) throw new Error(t({ id: "useCommunityList.nip44Unsupported", defaultMessage: "NIP-44 encryption not supported by this signer" }));
+      let cached: NostrRumor[] = [];
+      try {
+        cached = await (await eventStore).query([{ kinds: [KIND_COMMUNITY_LIST_FRAG], authors: [user.pubkey] }]);
+      } catch {
+        // The wire read alone still finds every index to supersede.
+      }
+      return replaceUnreadableCommunityList(nostr, user, queryClient, selfStateRelays(config, user.pubkey), cached);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["concord", "list"] });
+    },
+  });
 }
 
 /** Key adoptions held locally whose own list write hasn't landed yet, per account. */
