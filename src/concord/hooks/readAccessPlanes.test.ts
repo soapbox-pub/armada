@@ -464,6 +464,32 @@ describe("readAccessPlanes", () => {
     expect(asked.filter((f) => f.since === undefined && f.until === undefined)).toEqual([]);
   }, 60_000);
 
+  it("goes on with a cancelled member walk below a busy last hour, reading what arrived above it down to its floor first", async () => {
+    const me = "aa".repeat(32);
+    const now = Math.floor(Date.now() / 1000);
+    // A hundred wraps inside the hour a resumed walk reads again above itself, the rest a day back.
+    const plane = [...(await realWraps(200, (i) => now - 86_400 + i)), ...(await realWraps(100, (i) => now - 1_800 + i))];
+    const firstAsked: NostrFilter[] = [];
+    let wanted = true;
+    const nostr = {
+      relay: () => ({
+        query: async (filters: NostrFilter[]) => {
+          const got = await relayOver(plane, firstAsked).query(filters);
+          if (firstAsked.length >= 2 * community.relays.length) wanted = false;
+          return got;
+        },
+      }),
+    };
+    await readAccessPlanes(nostr as never, community, [channel], signal, { partial: true, me, wanted: () => wanted, onOpened: () => undefined }).catch(() => undefined);
+    expect(wanted).toBe(false);
+
+    const asked: NostrFilter[] = [];
+    const got = await readAccessPlanes({ relay: () => relayOver(plane, asked) } as never, community, [channel], signal, { partial: true, me, wanted: () => true, onOpened: () => undefined });
+    expect(new Set(got.map((g) => g.opened.wrapId)).size).toBe(300);
+    // A full page of the last hour no longer sends the walk back to the plane's top.
+    expect(asked.filter((f) => f.since === undefined && f.until === undefined)).toEqual([]);
+  }, 60_000);
+
   it("goes on from a cancelled member walk still under way, rather than walking the same pages beside it", async () => {
     const me = "aa".repeat(32);
     const base = Math.floor(Date.now() / 1000) - 86_400;

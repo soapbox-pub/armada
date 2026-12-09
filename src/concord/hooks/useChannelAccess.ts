@@ -998,22 +998,45 @@ async function walkPlaneWanted(
   };
   if (hot) hotWalks++;
   try {
+    // The top a walk this read keeps holds everything down from: this read's start once what
+    // arrived above the walk it goes on from has been read whole.
+    let heldFrom = held?.readAt ?? startAt;
+    // Set when what arrived above is itself as deep as a walk goes: that is this read's walk.
+    let flooded: number | undefined;
     if (held) {
-      // What arrived since the walk began; a page of it full is too much to go on past: from the top.
-      const above = await page(0, { limit: KEY_READ_HOT_LIMIT, since: held.readAt - ACCESS_OVERLAP_SECS });
-      if (above && above.got.length >= KEY_READ_HOT_LIMIT) held = undefined;
+      // What arrived since the walk began (and the hour before, for skew), read down to that
+      // floor so nothing in it is passed over; then the walk goes on below where it stopped.
+      const floor = held.readAt - ACCESS_OVERLAP_SECS;
+      let top: number | undefined;
+      for (let read = 0; ; read += KEY_READ_HOT_LIMIT) {
+        if (read >= PARTIAL_DEPTH) {
+          held = undefined;
+          flooded = top;
+          break;
+        }
+        const r = await page(0, { limit: KEY_READ_HOT_LIMIT, since: floor, ...(top !== undefined ? { until: top } : {}) });
+        if (!r) break;
+        if (r.got.length < KEY_READ_HOT_LIMIT) {
+          heldFrom = startAt;
+          break;
+        }
+        const oldest = Math.min(...r.got.map((e) => e.created_at));
+        // One second fuller than a page: take it whole, then step past it.
+        if (oldest === top && !(await page(0, { limit: ACCESS_WALL, since: Math.max(oldest, floor), until: oldest }))) break;
+        top = oldest === top ? oldest - 1 : oldest;
+      }
     }
     const walk = held;
     const walkAt = walk?.readAt ?? startAt;
-    let until = walk?.until;
+    let until = walk?.until ?? flooded;
     let depth = walk?.depth ?? 0;
-    let covered = walk?.covered ?? 0;
+    let covered = walk?.covered ?? (flooded !== undefined ? PARTIAL_DEPTH : 0);
     let ended = false;
     runner.walked = depth;
     /** What this walk holds, for the next read to go on from. */
     const keep = () => {
       raceWalked(pk, race, runner, depth);
-      if (generation === planeGeneration) memberWalks.set(key, { readAt: walkAt, until, depth, covered, ids: new Set([...(walk?.ids ?? []), ...fresh.keys()]) });
+      if (generation === planeGeneration) memberWalks.set(key, { readAt: walk ? heldFrom : startAt, until, depth, covered, ids: new Set([...(walk?.ids ?? []), ...fresh.keys()]) });
     };
     while (covered < PARTIAL_DEPTH) {
       // The open Channel's pages stay small enough to be hot (`hotAuthors.ts`), however deep.
