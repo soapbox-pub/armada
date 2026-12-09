@@ -227,6 +227,10 @@ export class VerifiedRelay extends NRelay1 {
       this.negs.get(neg[1])?.(neg);
       return;
     }
+    // A relay without NIP-77 most often says so in a NOTICE, which names no subscription.
+    if (msg[0] === "NOTICE" && this.negs.size > 0 && /\bNEG-|negentropy/i.test(msg[1])) {
+      for (const [id, answer] of [...this.negs]) answer(["NEG-ERR", id, `notice: ${msg[1]}`]);
+    }
     // A read moved to the lane takes the shared connection's answer too, but not its refusal of the CLOSE.
     if (msg[0] === "CLOSED" && this.reqs.onLane(msg[1])) return;
     this.fromRelay(msg);

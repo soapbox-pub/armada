@@ -109,7 +109,7 @@ async function whenAuthReady(url: string, groupsOf: () => StreamKeyView[]): Prom
  * REQ racing NIP-42 is CLOSED and reads back as an empty page. Ends early once
  * `signal` aborts: a page another relay already answered waits on nothing.
  */
-export async function whenAuthSettled(url: string, groupsOf: () => StreamKeyView[], signal?: AbortSignal): Promise<void> {
+export async function whenAuthSettled(url: string, groupsOf: () => ReadonlyArray<Pick<StreamKeyView, "pk">>, signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + authWait.maxWaitMs;
   for (;;) {
     if (signal?.aborted || streamAuthsSettled(url, groupsOf().map((g) => g.pk)) || Date.now() >= deadline) return;

@@ -49,7 +49,7 @@
   "src/concord/hooks/useChannelAccess.ts#hotWalkWaiters": "other planes' pages waiting on the open Channel's walk, each removed when it ends or after HOT_WALK_YIELD_MS; released on logout",
   "src/concord/hooks/useChannelAccess.ts#memberWalks": "one entry per relay and plane a member read stopped short on (at most PARTIAL_DEPTH ids each), deleted when its walk ends; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#unreconciling": "relays whose NIP-77 reconciliation failed and when to ask again, at most one per configured relay, deleted when one reconciles; cleared on logout",
-  "src/concord/hooks/useChannelAccess.ts#planeFetches": "one entry per plane a NIP-77 sync is under way on, with the wraps fetched by id in it, deleted when the last sync of that plane ends; cleared on logout",
+  "src/concord/hooks/useChannelAccess.ts#planeFetches": "one entry per plane a NIP-77 sync is under way on, with the batch fetching each wrap by id in it, deleted once the last sync of that plane has recorded its read; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#planeWalks": "one entry per relay and plane whose whole read was cut off, deleted when it ends; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#openedPlaneWraps": "FIFO 32768 openings, held without the seal; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#openingPlaneWraps": "openings under way only, each deleted when it settles",

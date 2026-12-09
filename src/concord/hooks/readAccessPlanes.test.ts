@@ -784,13 +784,19 @@ describe("readAccessPlanes", () => {
 
 /**
  * A relay that reconciles (NIP-77) as `VerifiedRelay.negentropy` does with one, the client's
- * engine against `negentropyRelay`, and answers by-id fetches; `refuses` makes it one that won't.
+ * engine against `negentropyRelay`, and answers by-id fetches; `refuses` makes it one that won't,
+ * `gate` one that refuses its first reconciliation until AUTH, as relay.dreamith.to does,
+ * `stalls` one that never answers a fetch, as a stalled socket, and `lagMs` one that answers
+ * a reconciliation that late.
  */
-function reconcilingRelay(events: NostrEvent[], seen: NostrFilter[], o: { refuses?: boolean } = {}) {
+function reconcilingRelay(events: NostrEvent[], seen: NostrFilter[], o: { refuses?: boolean; gate?: { refused: number; reason?: string }; stalls?: boolean; lagMs?: number } = {}) {
+  const relay = relayOver(events, seen);
   return {
-    ...relayOver(events, seen),
+    query: (filters: NostrFilter[]) => (o.stalls && filters[0].ids ? (seen.push(filters[0]), new Promise<never>(() => undefined)) : relay.query(filters)),
     negentropy: async (filter: NostrFilter, items: Iterable<{ id: string; at: number }>) => {
       if (o.refuses) throw new Error("negentropy: blocked");
+      if (o.lagMs) await new Promise((r) => setTimeout(r, o.lagMs));
+      if (o.gate && o.gate.refused++ === 0) throw new Error(`negentropy: ${o.gate.reason ?? "auth-required: all authors or all #p tags must be authenticated"}`);
       const storage = new nip77.NegentropyStorageVector();
       for (const { id, at } of items) storage.insert(at, id);
       storage.seal();
@@ -817,10 +823,17 @@ describe("reading a plane by NIP-77", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   /** A member's read until its delivery lands: what it was handed, and when. */
-  async function collect(events: NostrEvent[], asked: Map<string, NostrFilter[]>, o: { refuses?: (url: string) => boolean } = {}) {
+  async function collect(
+    events: NostrEvent[],
+    asked: Map<string, NostrFilter[]>,
+    o: { refuses?: (url: string) => boolean; gate?: (url: string) => { refused: number; reason?: string }; stalls?: (url: string) => boolean; lagMs?: (url: string) => number } = {},
+  ) {
     const handed: string[] = [];
     let owed = true;
-    const nostr = { relay: (url: string) => reconcilingRelay(events, asked.get(url) ?? (asked.set(url, []), asked.get(url)!), { refuses: o.refuses?.(url) }) };
+    const nostr = {
+      relay: (url: string) =>
+        reconcilingRelay(events, asked.get(url) ?? (asked.set(url, []), asked.get(url)!), { refuses: o.refuses?.(url), gate: o.gate?.(url), stalls: o.stalls?.(url), lagMs: o.lagMs?.(url) }),
+    };
     await readAccessPlanes(nostr as never, community, [channel], signal, {
       partial: true,
       me,
@@ -858,9 +871,26 @@ describe("reading a plane by NIP-77", () => {
     const below = junk(1_000, (i) => 1_000 + i);
     const asked = new Map<string, NostrFilter[]>();
     expect((await collect([key, ...below], asked)).owed).toBe(false);
-    // The key was the newest: only the first fetch from each relay went out.
-    expect(fetched(asked).length).toBeLessThanOrEqual(3 * 200);
+    // The key was the newest: only a walk's first probe page went out, each relay's newest few.
+    expect(fetched(asked).length).toBeLessThanOrEqual(3 * 4);
+    expect(fetched(asked).filter((id) => id === key.id)).toHaveLength(1);
   }, 60_000);
+
+  it("reconciles no plane a member is owed nothing on, as a walk asks nothing of one", async () => {
+    mode = "early";
+    const plane = junk(50, (i) => 1_000 + i);
+    const asked = new Map<string, NostrFilter[]>();
+    const reconciled: string[] = [];
+    const nostr = {
+      relay: (url: string) => {
+        const relay = reconcilingRelay(plane, asked.get(url) ?? (asked.set(url, []), asked.get(url)!));
+        return { ...relay, negentropy: (filter: NostrFilter, items: Iterable<{ id: string; at: number }>) => (reconciled.push(url), relay.negentropy(filter, items)) };
+      },
+    };
+    await readAccessPlanes(nostr as never, community, [channel], signal, { partial: true, me, wanted: () => false });
+    expect(reconciled).toEqual([]);
+    expect([...asked.values()].flat()).toEqual([]);
+  }, 30_000);
 
   it("hands a member nothing until the plane is synced, as Vector's store does", async () => {
     mode = "vector";
@@ -881,6 +911,49 @@ describe("reading a plane by NIP-77", () => {
     expect(fetched(asked)).toEqual([]);
   }, 30_000);
 
+  it("reconciles again once a relay that wanted AUTH has it, rather than reading by pages", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const asked = new Map<string, NostrFilter[]>();
+    const gates = new Map<string, { refused: number }>();
+    const gate = (url: string) => gates.get(url) ?? (gates.set(url, { refused: 0 }), gates.get(url)!);
+    expect((await collect([key, ...junk(20, (i) => 1_000 + i)], asked, { gate })).owed).toBe(false);
+    // The read ends with a majority; the last relay's second reconciliation may still be due.
+    await vi.waitFor(() => {
+      expect(gates.size).toBe(community.relays.length);
+      for (const g of gates.values()) expect(g.refused).toBe(2);
+    });
+    expect([...asked.values()].flat().every((f) => f.ids !== undefined)).toBe(true);
+  }, 30_000);
+
+  it("asks a relay that refused for a rate limit again shortly, rather than reading it by pages", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const asked = new Map<string, NostrFilter[]>();
+    const gates = new Map<string, { refused: number; reason: string }>();
+    const gate = (url: string) => gates.get(url) ?? (gates.set(url, { refused: 0, reason: "rate-limited: slow down" }), gates.get(url)!);
+    expect((await collect([key, ...junk(20, (i) => 1_000 + i)], asked, { gate })).owed).toBe(false);
+    await vi.waitFor(() => {
+      expect(gates.size).toBe(community.relays.length);
+      for (const g of gates.values()) expect(g.refused).toBe(2);
+    }, { timeout: 5_000 });
+    expect([...asked.values()].flat().every((f) => f.ids !== undefined)).toBe(true);
+  }, 30_000);
+
+  it("takes a batch another relay stalled on once a walk would call it stalled", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const asked = new Map<string, NostrFilter[]>();
+    const started = Date.now();
+    // a.test reconciles first, takes the probe page holding the key, and never answers it.
+    const stalls = (url: string) => url === "wss://a.test";
+    const { owed } = await collect([key, ...junk(20, (i) => 1_000 + i)], asked, { stalls, lagMs: (url) => (stalls(url) ? 0 : 20) });
+    expect(owed).toBe(false);
+    expect(asked.get("wss://a.test")?.[0]?.ids?.[0]).toBe(key.id);
+    expect(fetched(asked).filter((id) => id === key.id)).toHaveLength(2);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(5_000);
+  }, 30_000);
+
   it("syncs a duty's read whole, and the next asks the relay only for what arrived since", async () => {
     mode = "early";
     const plane = [...(await deliveries(2, 1_000, me, other)), ...junk(300, (i) => 2_000 + i)];
@@ -894,5 +967,20 @@ describe("reading a plane by NIP-77", () => {
     plane.push(late);
     expect(await readAccessPlanes(nostr as never, community, [channel], signal, { me })).toHaveLength(3);
     expect(fetched(asked)).toEqual([late.id]);
+  }, 60_000);
+
+  it("fetches nothing again off a relay that reconciles once another's sync of the plane has ended", async () => {
+    mode = "early";
+    const plane = [...(await deliveries(2, 1_000, me, other)), ...junk(300, (i) => 2_000 + i)];
+    const asked = new Map<string, NostrFilter[]>();
+    const lagMs = (url: string) => community.relays.indexOf(url) * 50;
+    const nostr = { relay: (url: string) => reconcilingRelay(plane, asked.get(url) ?? (asked.set(url, []), asked.get(url)!), { lagMs: lagMs(url) }) };
+    const opened = await readAccessPlanes(nostr as never, community, [channel], signal, { me });
+    expect(opened).toHaveLength(2);
+    // A relay a majority didn't wait for is still read, and records the plane all the same.
+    await vi.waitFor(() => expect(asked.size).toBe(community.relays.length));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(fetched(asked)).toHaveLength(plane.length);
+    expect(new Set(fetched(asked)).size).toBe(plane.length);
   }, 60_000);
 });

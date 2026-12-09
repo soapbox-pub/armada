@@ -21,6 +21,8 @@ class NegSocket {
   static all: NegSocket[] = [];
   static stored: NostrEvent[] = [];
   static refuse = false;
+  /** A NOTICE sent on each NEG-OPEN, which is then answered unless the NOTICE names NEG-OPEN. */
+  static notice: string | undefined;
   readonly CONNECTING = 0;
   readonly OPEN = 1;
   readonly CLOSING = 2;
@@ -49,6 +51,8 @@ class NegSocket {
     const msg = JSON.parse(data) as [string, string, ...unknown[]];
     this.sent.push(msg[0]);
     if (msg[0] === "NEG-OPEN") {
+      if (NegSocket.notice !== undefined) this.emit(["NOTICE", NegSocket.notice]);
+      if (NegSocket.notice?.includes("NEG-OPEN")) return;
       if (NegSocket.refuse) return this.emit(["NEG-ERR", msg[1], "blocked: this relay doesn't reconcile"]);
       this.negs.set(msg[1], negentropyRelay(NegSocket.stored.filter((e) => matchFilters([msg[2] as Filter], e))));
       this.answer(msg[1], msg[3] as string);
@@ -96,6 +100,7 @@ describe("VerifiedRelay.negentropy (NIP-77)", () => {
   beforeEach(() => {
     NegSocket.all = [];
     NegSocket.refuse = false;
+    NegSocket.notice = undefined;
     vi.stubGlobal("WebSocket", NegSocket);
     relay = new VerifiedRelay("wss://relay.test", { idleTimeout: false, skipVerify: (e) => e.kind === 1059, ecVerify: inlineEcVerify });
   });
@@ -141,6 +146,17 @@ describe("VerifiedRelay.negentropy (NIP-77)", () => {
     await vi.waitFor(() => expect(NegSocket.all.length).toBe(1));
     NegSocket.all[0].open();
     await expect(result).rejects.toThrow(/doesn't reconcile/);
+  });
+
+  it("rejects at once when a relay without NIP-77 says so in a NOTICE, and not for another NOTICE", async () => {
+    NegSocket.stored = [wrap(1, 1)];
+    NegSocket.notice = "rate-limited: slow down";
+    const answered = relay.negentropy(filter, []);
+    await vi.waitFor(() => expect(NegSocket.all.length).toBe(1));
+    NegSocket.all[0].open();
+    expect((await answered).need).toHaveLength(1);
+    NegSocket.notice = "ERROR: unknown message type NEG-OPEN";
+    await expect(relay.negentropy(filter, [])).rejects.toThrow(/unknown message type/);
   });
 
   it("rejects when the relay never answers", async () => {
