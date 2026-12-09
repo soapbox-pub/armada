@@ -969,6 +969,23 @@ describe("reading a plane by NIP-77", () => {
     expect(fetched(asked)).toEqual([late.id]);
   }, 60_000);
 
+  it("stores a relay's synced read as soon as it ends, though its round returned without it", async () => {
+    const plane = await deliveries(2, Math.floor(Date.now() / 1000) - 600, me, other);
+    let release!: () => void;
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const nostr = {
+      relay: (url: string) => {
+        const relay = reconcilingRelay(plane, []);
+        if (url !== "wss://c.test") return relay;
+        return { ...relay, negentropy: async (filter: NostrFilter, items: Iterable<{ id: string; at: number }>) => (await late, relay.negentropy(filter, items)) };
+      },
+    };
+    expect(await readAccessPlanes(nostr as never, community, [channel], signal, { me })).toHaveLength(2);
+    expect((await storedKeys(`c2pr:${me}:`)).length).toBe(2);
+    release();
+    await vi.waitFor(async () => expect((await storedKeys(`c2pr:${me}:`)).length).toBe(3));
+  }, 30_000);
+
   it("fetches nothing again off a relay that reconciles once another's sync of the plane has ended", async () => {
     mode = "early";
     const plane = [...(await deliveries(2, 1_000, me, other)), ...junk(300, (i) => 2_000 + i)];

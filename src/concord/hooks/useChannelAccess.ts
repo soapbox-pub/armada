@@ -1195,6 +1195,7 @@ async function syncPlaneFrom(
   mode: Exclude<PlaneSyncMode, "walk">,
   onPage: ((wraps: NostrEvent[]) => Promise<void>) | undefined,
   wanted?: () => boolean,
+  plane?: GroupKey,
 ): Promise<HeldWrap[] | undefined> {
   const relay = nostr.relay(url) as { negentropy?: (filter: NostrFilter, items: Iterable<{ id: string; at: number }>, opts?: { idleMs?: number }) => Promise<{ need: string[]; have: string[] }> };
   const refused = unreconciling.get(url);
@@ -1379,7 +1380,10 @@ async function syncPlaneFrom(
       if (other && !wraps.has(id) && !fresh.has(id)) wraps.set(id, other.wrap);
     }
     memberWalks.delete(key);
-    return [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps }, fresh, now, startAt, me).values()];
+    const whole = [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps }, fresh, now, startAt, me).values()];
+    // Stored as it ends, as a read by pages is, not when its round does.
+    if (me && plane) void settlePlaneRead(key, plane, me);
+    return whole;
   } finally {
     if (--pass.syncing === 0 && planeFetches.get(pk) === pass) planeFetches.delete(pk);
   }
@@ -1405,7 +1409,7 @@ async function readPlanesFrom(
       pks.map(async (pk) => {
         if (signal.aborted) throw signal.reason;
         const wanted = () => !signal.aborted && collect.wanted(pk);
-        const synced = mode === "walk" ? undefined : await syncPlaneFrom(nostr, url, pk, me, mode, onPage, wanted);
+        const synced = mode === "walk" ? undefined : await syncPlaneFrom(nostr, url, pk, me, mode, onPage, wanted, planeFor?.(pk));
         out.push(...(synced ?? (await readPlaneWanted(nostr, url, pk, collect.rank, onPage, wanted, me, planeFor?.(pk)))));
       }),
     );
@@ -1416,7 +1420,7 @@ async function readPlanesFrom(
     for (let pk = queue.shift(); pk !== undefined; pk = queue.shift()) {
       if (signal.aborted) throw signal.reason;
       // The duties judge absence, so a synced read is whole whatever the mode.
-      const synced = mode === "walk" ? undefined : await syncPlaneFrom(nostr, url, pk, me, "vector", onPage);
+      const synced = mode === "walk" ? undefined : await syncPlaneFrom(nostr, url, pk, me, "vector", onPage, undefined, planeFor?.(pk));
       out.push(...(synced ?? (await readPlaneFrom(nostr, url, pk, me, onPage && ((w) => void onPage(w)), planeFor?.(pk)))));
     }
   };
