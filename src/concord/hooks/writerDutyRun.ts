@@ -11,7 +11,7 @@ import { readAccessPlanes } from "@/concord/hooks/useChannelAccess";
 import { citationFor, publishEdition, withControlWrite } from "@/concord/hooks/useControlPlane";
 import type { OpenedChat } from "@/concord/lib/chat";
 import type { FoldedControl } from "@/concord/lib/control";
-import { accessPlane, buildAccessDeliveries, parseDelivery } from "@/concord/lib/delivery";
+import { accessPlane, buildAccessDeliveries, parseDelivery, type ParsedDelivery } from "@/concord/lib/delivery";
 import { bytesToHex, certifierScope, hex32, writerScope } from "@/concord/lib/derive";
 import { kickedSpanFrom, type GuestbookHistory } from "@/concord/lib/guestbook";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
@@ -186,7 +186,12 @@ async function dutyFor(
   // Nothing to plan, so nothing to read: the read is every relay's whole plane.
   if (!writerDutyMayAct(folded, me, certifying !== undefined)) return;
   const planes = await readAccessPlanes(env.nostr, community, [ch], env.signal, { me: env.user.pubkey });
-  const deliveries = planes.flatMap((p) => parseDelivery(p.opened) ?? []);
+  const deep = new Set<ParsedDelivery>();
+  const deliveries = planes.flatMap((p) => {
+    const d = parseDelivery(p.opened);
+    if (d && p.deep) deep.add(d);
+    return d ? [d] : [];
+  });
   const live = heldLiveSecret(community.idHex, ledger);
   const posters = postersOf(folded, members, ch);
   const mayManage = me === folded.ownerHex || posters.vouchesAsManager(me);
@@ -208,6 +213,7 @@ async function dutyFor(
     members,
     candidates,
     deliveries,
+    reaches: (d) => !deep.has(d),
     holdsLive: live !== undefined,
     holdsCertifier: certifying !== undefined,
     postableSince: postableSince(community.idHex, ch, keyless, nowMs),

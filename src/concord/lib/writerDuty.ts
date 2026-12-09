@@ -226,6 +226,11 @@ export interface WriterDutyInput {
   candidates: readonly string[];
   /** Every access delivery on the Channel's access plane. */
   deliveries: readonly ParsedDelivery[];
+  /**
+   * Whether a member's walk reaches a delivery (`readAccessPlanes`' `deep`): one buried past
+   * it still vouches and holds, but serves nobody, since a new device can't find it there.
+   */
+  reaches?: (d: ParsedDelivery) => boolean;
   /** Whether this device holds the live writer secret, and the live certifier. */
   holdsLive: boolean;
   holdsCertifier: boolean;
@@ -280,16 +285,21 @@ export function planWriterDuty(i: WriterDutyInput): WriterPlan {
   const { epoch } = current;
   const scope = bytesToHex(writerScope(hex32(ch)));
   const named = namedDeliveries(i.deliveries, ledger, ch);
+  // A delivery a new device of the member can't find there is handed again; it still vouches
+  // and holds, and still counts against minting over the epoch.
+  const reached = i.reaches ? named.filter(i.reaches) : named;
   const minted = (d: string, e: number) => d === minterOf(ledger, e);
   const trusted = (d: string, e: number) => minted(d, e) || posters.manages(d);
   const vouching = (d: string, e: number) => minted(d, e) || posters.vouchesAsManager(d);
   // At a certified epoch, served means handed a certificate too, one covering all they may write.
-  const certified = (p: string, e: number) =>
-    certifierOf(ledger, e) === undefined ||
-    named.some((d) => Number(d.newEpoch) === e && trusted(d.deliverer, e) && (
-      d.certs.some(([w, c]) => w === p && certifies(i.communityId, ledger, e, w, c)) ||
-      d.scoped.some(([w, c, r]) => w === p && rightsCover(r, posters.owed(p)) && certifiesScoped(i.communityId, ledger, e, w, r, c))));
-  const served = (p: string, e: number) => named.some((d) => Number(d.newEpoch) === e && trusted(d.deliverer, e) && blobFor(d, p, scope, e)) && certified(p, e);
+  const servedBy = (ds: readonly ParsedDelivery[]) => (p: string, e: number) =>
+    ds.some((d) => Number(d.newEpoch) === e && trusted(d.deliverer, e) && blobFor(d, p, scope, e)) &&
+    (certifierOf(ledger, e) === undefined ||
+      ds.some((d) => Number(d.newEpoch) === e && trusted(d.deliverer, e) && (
+        d.certs.some(([w, c]) => w === p && certifies(i.communityId, ledger, e, w, c)) ||
+        d.scoped.some(([w, c, r]) => w === p && rightsCover(r, posters.owed(p)) && certifiesScoped(i.communityId, ledger, e, w, r, c)))));
+  const served = servedBy(reached);
+  const servedAnywhere = reached === named ? served : servedBy(named);
   let handover: { epoch: number; recipients: string[] } | undefined;
   const finish = (p: WriterPlan): WriterPlan => {
     if (!handover) return p;
@@ -313,7 +323,9 @@ export function planWriterDuty(i: WriterDutyInput): WriterPlan {
       return { kind: "backstop", act, lanes: out.map(([member]) => ({ kind: "cut", member })) };
     }
     if (i.holdsCertifier) {
-      const owed = i.candidates.filter((p) => p !== me && posters.manages(p) && !holding.has(p) && !i.sentCertifier.has(p));
+      // A manager whose certifier lies past a walk's reach is handed it again, as a writer is.
+      const reachable = i.reaches ? certifierHolders(ledger, epoch, i.deliveries.filter(i.reaches), ch, pool, manager) : holding;
+      const owed = i.candidates.filter((p) => p !== me && posters.manages(p) && !reachable.has(p) && !i.sentCertifier.has(p));
       if (owed.length > 0) handover = { epoch, recipients: owed };
     }
     const starved = now - Math.max(live.at, i.postableSince) > STARVED_MS;
@@ -343,8 +355,9 @@ export function planWriterDuty(i: WriterDutyInput): WriterPlan {
   }
   if (unserved.length === 0) return finish(none);
   if (i.holdsLive && i.holdsCertifier) return finish({ kind: "deliver", epoch, recipients: unserved });
-  // A fresh epoch's own deliveries get a while to land before anyone mints over it.
-  if (mayManage && now - live.at > STARVED_MS && unserved.some((p) => posters.writes(p)) && i.due({ kind: "unserved" })) {
+  // A fresh epoch's own deliveries get a while to land before anyone mints over it; one only
+  // buried is the keyholders' to hand again, not a reason to mint.
+  if (mayManage && now - live.at > STARVED_MS && unserved.some((p) => posters.writes(p) && !servedAnywhere(p, epoch)) && i.due({ kind: "unserved" })) {
     return finish({ kind: "backstop", act: { kind: "mint", cut: [] }, lanes: [{ kind: "unserved" }] });
   }
   return finish(none);

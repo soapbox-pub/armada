@@ -85,6 +85,11 @@ const planeReads = new Map<string, { fullAt: number; readAt: number; wraps: Map<
  */
 const PLANE_WRAP_KV = "c2pw:";
 const PLANE_READ_KV = "c2pr:";
+/** A stored opening, and its wrap's `created_at` (absent in ones stored before it was kept). */
+interface StoredOpening {
+  o: OpenedEvent | null;
+  a?: number;
+}
 /**
  * A read's record: `fullAt` (ms), `readAt` (s) and its wraps' ids, each its first
  * {@link ID_PREFIX} digits, sorted. A whole read cut off part-way is stored as a walk
@@ -240,10 +245,23 @@ export function planeReadsHeld(): { planes: number; wraps: number; whole: number
  * hash is memoized or served from here. Held without the seal, which no reader of a
  * plane uses and which is most of an opening. Holds plaintext: cleared on logout.
  */
-const openedPlaneWraps = new Map<string, { pk: string; opened: OpenedEvent | null; for?: string; stored?: boolean }>();
+const openedPlaneWraps = new Map<string, PlaneOpening>();
 const OPENED_PLANE_WRAPS_MAX = 32_768;
 
-function memoizeOpening(id: string, entry: { pk: string; opened: OpenedEvent | null; for?: string; stored?: boolean }): void {
+/** A memoized opening; `at` is its wrap's `created_at`, which places a slim wrap on its plane ({@link PlaneOpened}'s `deep`). */
+interface PlaneOpening {
+  pk: string;
+  opened: OpenedEvent | null;
+  for?: string;
+  stored?: boolean;
+  at?: number;
+}
+
+function storedOpening(hit: PlaneOpening): StoredOpening {
+  return { o: hit.opened, ...(hit.at !== undefined ? { a: hit.at } : {}) };
+}
+
+function memoizeOpening(id: string, entry: PlaneOpening): void {
   if (!openedPlaneWraps.has(id) && openedPlaneWraps.size >= OPENED_PLANE_WRAPS_MAX) openedPlaneWraps.delete(openedPlaneWraps.keys().next().value!);
   openedPlaneWraps.set(id, entry);
 }
@@ -310,7 +328,7 @@ async function openPlaneWraps(items: ReadonlyArray<{ wrap: NostrEvent; at: { pla
       const o = openingFor(opened[j], me);
       out[i] = o;
       if (!idIsHash(wrap)) return;
-      memoizeOpening(wrap.id, { pk: wrap.pubkey, opened: o, ...(me ? { for: me } : {}) });
+      memoizeOpening(wrap.id, { pk: wrap.pubkey, opened: o, ...(me ? { for: me } : {}), at: wrap.created_at });
     });
     for (const { i, j } of repeats) out[i] = out[todo[j].i];
   }
@@ -367,7 +385,7 @@ async function loadPlanes(me: string, todo: readonly string[]): Promise<void> {
     const wrapsAt = `${PLANE_WRAP_KV}${me}:${pk}:`;
     const readsAt = `${PLANE_READ_KV}${me}:${pk}:`;
     const [wraps, reads] = await Promise.all([
-      kv.list<{ o: OpenedEvent | null }>({ prefix: wrapsAt }),
+      kv.list<StoredOpening>({ prefix: wrapsAt }),
       kv.list<PersistedRead>({ prefix: readsAt }),
     ]).catch(() => [[], []] as const);
     if (generation !== planeGeneration) return;
@@ -376,8 +394,11 @@ async function loadPlanes(me: string, todo: readonly string[]): Promise<void> {
       const id = key.slice(wrapsAt.length);
       byPrefix.set(id.slice(0, ID_PREFIX), id);
       const hit = openedPlaneWraps.get(id);
-      if (hit && hit.pk === pk && hit.for === me) hit.stored = true;
-      else if (!hit) memoizeOpening(id, { pk, opened: value?.o ?? null, for: me, stored: true });
+      const at = typeof value?.a === "number" ? value.a : undefined;
+      if (hit && hit.pk === pk && hit.for === me) {
+        hit.stored = true;
+        hit.at ??= at;
+      } else if (!hit) memoizeOpening(id, { pk, opened: value?.o ?? null, for: me, stored: true, ...(at !== undefined ? { at } : {}) });
     }
     for (const { key, value } of reads) {
       const at = `${key.slice(readsAt.length)}|${pk}`;
@@ -423,7 +444,7 @@ function persistPlaneReads(me: string, keys: readonly string[]): void {
     for (const { id, hit } of hits) {
       if (hit.stored) continue;
       hit.stored = true;
-      void kv.set(`${PLANE_WRAP_KV}${me}:${pk}:${id}`, { o: hit.opened }).catch(() => void (hit.stored = false));
+      void kv.set(`${PLANE_WRAP_KV}${me}:${pk}:${id}`, storedOpening(hit)).catch(() => void (hit.stored = false));
     }
     read.stored = record;
     const url = key.slice(0, key.lastIndexOf("|"));
@@ -492,6 +513,12 @@ const partialPageSize = (depth: number) => PARTIAL_PAGE_SIZES[depth] ?? ACCESS_P
 /** A member's pages that are on screen for the open Channel (`hotAuthors.ts`): the first ones, where its key usually is. */
 export const KEY_READ_HOT_LIMIT = Math.max(...PARTIAL_PAGE_SIZES);
 const PARTIAL_DEPTH = ACCESS_PAGES * ACCESS_PAGE;
+/**
+ * How deep a member's walk surely reaches: {@link PARTIAL_DEPTH}, less a margin for the
+ * wraps each page boundary's second repeats. A delivery below it can't be found by a device
+ * that never read it, so it serves nobody new ({@link readAccessPlanes}' `deep`).
+ */
+export const MEMBER_WALK_REACH = Math.floor(PARTIAL_DEPTH * 0.9);
 /**
  * Pages a member's collection asks for at once across every relay, shallowest first and
  * then by relay: every relay's first page comes before anyone's second, so one relay
@@ -831,7 +858,7 @@ async function storeWalk(key: string, walk: PlaneWalk, page: NostrEvent[], plane
   for (const { id, hit } of hits) {
     if (hit.stored) continue;
     hit.stored = true;
-    void kv.set(`${PLANE_WRAP_KV}${me}:${pk}:${id}`, { o: hit.opened }).catch(() => void (hit.stored = false));
+    void kv.set(`${PLANE_WRAP_KV}${me}:${pk}:${id}`, storedOpening(hit)).catch(() => void (hit.stored = false));
   }
   const record: PersistedRead = { f: 0, r: walk.readAt, ids: hits.map(({ id }) => id.slice(0, ID_PREFIX)).sort().join(""), u: walk.until, p: walk.pages };
   void kv.set(`${PLANE_READ_KV}${me}:${pk}:${key.slice(0, key.lastIndexOf("|"))}`, record).catch(() => undefined);
@@ -1084,6 +1111,16 @@ async function readPlanesFrom(
 }
 
 /**
+ * An opened access-plane wrap. `deep` when more of its plane's wraps are newer than a
+ * member's walk passes ({@link MEMBER_WALK_REACH}): a device that never read it can't find it.
+ */
+export interface PlaneOpened {
+  channelIdHex: string;
+  opened: OpenedEvent;
+  deep?: true;
+}
+
+/**
  * Every delivery wrap on the access planes of `channelIds`, opened, each plane paged per
  * relay since any root holder can write a plane and bury one page (Vector
  * `fetch_plane_deliveries`). Throws when no majority read the planes: an unread plane is
@@ -1114,7 +1151,7 @@ export async function readAccessPlanes(
      */
     me?: string;
   },
-): Promise<Array<{ channelIdHex: string; opened: OpenedEvent }>> {
+): Promise<PlaneOpened[]> {
   const planes = new Map(channelIds.map((id) => [accessPlane(community, hex32(id)).pk, { id, plane: accessPlane(community, hex32(id)) }]));
   const groups = [...planes.values()].map((p) => p.plane);
   if (opts?.me) await hydratePlanes(opts.me, [...planes.keys()]);
@@ -1159,7 +1196,7 @@ export async function readAccessPlanes(
   if (planes.size > 0 && answered < needed) {
     throw new Error(`access planes read on ${answered} of ${community.relays.length} relay(s)`);
   }
-  const out: Array<{ channelIdHex: string; opened: OpenedEvent }> = [];
+  const out: PlaneOpened[] = [];
   const seen = new Set<string>();
   const listed: Array<{ wrap: HeldWrap; at: { id: string; plane: ReturnType<typeof accessPlane> } }> = [];
   for (const wrap of results.flatMap((r) => r ?? [])) {
@@ -1181,10 +1218,24 @@ export async function readAccessPlanes(
   const opened = await openPlaneWraps(fresh, me);
   const freshOpenings = new Map<HeldWrap, OpenedEvent | null>();
   fresh.forEach(({ wrap }, i) => freshOpenings.set(wrap, opened[i]));
-  listed.forEach(({ wrap, at }, i) => {
+  const times = new Map<string, number[]>();
+  const placed = listed.map(({ wrap, at }, i) => {
     const o = openings[i] ?? freshOpenings.get(wrap);
-    if (o) out.push({ channelIdHex: at.id, opened: { ...o } });
+    // A stored slim wrap kept no time before `at` was kept; a delivery's own is the same second.
+    const time = isSlim(wrap) ? (openedPlaneWraps.get(wrap.id)?.at ?? o?.createdAt) : wrap.created_at;
+    if (time !== undefined) {
+      let ts = times.get(at.id);
+      if (!ts) times.set(at.id, (ts = []));
+      ts.push(time);
+    }
+    return { o, time, id: at.id };
   });
+  const horizons = new Map([...times].map(([id, ts]) => [id, ts.length >= MEMBER_WALK_REACH ? ts.sort((a, b) => b - a)[MEMBER_WALK_REACH - 1] : undefined]));
+  for (const { o, time, id } of placed) {
+    if (!o) continue;
+    const horizon = horizons.get(id);
+    out.push({ channelIdHex: id, opened: { ...o }, ...(time !== undefined && horizon !== undefined && time < horizon ? { deep: true as const } : {}) });
+  }
   slimPlaneReads(me);
   const keys = community.relays.flatMap((url) => [...planes.keys()].map((pk) => `${url}|${pk}`));
   prunePlaneReads(Date.now(), new Set(keys));

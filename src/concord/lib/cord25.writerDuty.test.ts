@@ -120,6 +120,21 @@ describe("the writer duty (Vector fixture)", () => {
     expect(planFor(fold(editionsOf(at(actors.after_grant))), deliveriesIn(at(actors.after_grant)))).toEqual({ kind: "none" });
   });
 
+  it("hands the key again to a writer whose delivery lies past a member's walk, and still stops on it", () => {
+    const buried = { reaches: () => false };
+    const after = at(actors.after_grant);
+    expect(planFor(fold(editionsOf(after)), deliveriesIn(after), buried)).toEqual({ kind: "deliver", epoch: actors.writer_epoch, recipients: [actors.member] });
+    // Without the keys, a manager mints over the epoch for a writer nobody served, never for one only buried.
+    const keyless = { holdsLive: false, holdsCertifier: false };
+    const unserved = after.filter((e) => e.pubkey !== plane.pk || actors.before_grant.includes(e.id));
+    expect(planFor(fold(editionsOf(after)), deliveriesIn(unserved), keyless)).toEqual({ kind: "backstop", act: { kind: "mint", cut: [] }, lanes: [{ kind: "unserved" }] });
+    expect(planFor(fold(editionsOf(after)), deliveriesIn(after), { ...buried, ...keyless })).toEqual({ kind: "none" });
+    // Buried, it still vouches: the writer the Channel no longer lets post is stopped all the same.
+    const eds = editionsOf(at(actors.after_lose));
+    const before = fold(eds.filter((e) => e !== ledgers(eds).at(-1)));
+    expect(planFor(before, deliveriesIn(at(actors.after_lose)), buried)).toEqual({ kind: "backstop", act: { kind: "stop", writer: actors.member, had: "full" }, lanes: [{ kind: "cut", member: actors.member }] });
+  });
+
   it("stops the one writer the Channel no longer lets post, as Vector did, then owes nothing", () => {
     const eds = editionsOf(at(actors.after_lose));
     const last = ledgers(eds).at(-1)!;

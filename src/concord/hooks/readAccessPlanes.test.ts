@@ -12,7 +12,7 @@ vi.mock("@/concord/lib/stream", async (orig) => {
   };
 });
 
-import { _configurePartialSlotHoldForTests, clearAccessPlaneMemory, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
+import { _configurePartialSlotHoldForTests, clearAccessPlaneMemory, MEMBER_WALK_REACH, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes, type PlaneOpened } from "@/concord/hooks/useChannelAccess";
 import { accessPlane, parseDelivery } from "@/concord/lib/delivery";
 import { myLocator } from "@/concord/lib/rekey";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
@@ -60,6 +60,12 @@ async function deliveries(n: number, at: number, a: string, b: string): Promise<
     const rumor = buildRumor({ kind: 3303, content: JSON.stringify(blobs), tags: [["scope", channel], ["newepoch", "1"], ["delivery", "access"]], pubkey: author, createdAtSecs: at });
     return wrapSeal(await sealRumor(rumor, KIND_SEAL_ENCRYPTED, plane, signer), plane, { createdAt: at });
   }));
+}
+
+/** `n` wraps on the plane that open as nothing, as anyone holding the root can post, each id its hash. */
+function junk(n: number, at: (i: number) => number, on = plane): NostrEvent[] {
+  return Array.from({ length: n }, (_, i) =>
+    finalizeEvent({ kind: 1059, content: Buffer.from(randomBytes(96)).toString("base64"), tags: [["p", bytesToHex(randomBytes(32))]], created_at: at(i) }, on.sk));
 }
 
 /** A relay answering like strfry: newest first, ties by id, `limit` honored up to `cap`. */
@@ -519,6 +525,17 @@ describe("readAccessPlanes", () => {
     expect(filters.every((f) => f.since !== undefined && f.since > now - 2 * 3600)).toBe(true);
   });
 
+  it("marks a delivery as deep once more wraps lie above it than a member's walk passes", async () => {
+    const me = "aa".repeat(32);
+    const other = "cc".repeat(32);
+    const [buried] = await deliveries(1, 1_000, me, other);
+    const [top] = await deliveries(1, 9_000, me, other);
+    const plane = [buried, ...junk(MEMBER_WALK_REACH, (i) => 2_000 + i), top];
+    const got = await readAccessPlanes({ relay: () => relayOver(plane, []) } as never, community, [channel], signal);
+    expect(got.find((g) => g.opened.wrapId === buried.id)?.deep).toBe(true);
+    expect(got.find((g) => g.opened.wrapId === top.id)?.deep).toBeUndefined();
+  });
+
   describe("across a reload", () => {
     const me = "aa".repeat(32);
     const other = "cc".repeat(32);
@@ -550,6 +567,22 @@ describe("readAccessPlanes", () => {
         expect(d.blobs.find((b) => b.locator === myLocator(d.deliverer, me, channel, 1n))?.wrapped).toMatch(/^A/);
         expect(d.blobs.find((b) => b.locator === myLocator(d.deliverer, other, channel, 1n))?.wrapped).toBe("");
       }
+    });
+
+    it("places a stored wrap by the time stored with it, so junk that opens as nothing still buries a delivery after a launch", async () => {
+      const then = Math.floor(Date.now() / 1000) - 3 * 3600;
+      const [buried] = await deliveries(1, then, me, other);
+      const plane = [buried, ...junk(MEMBER_WALK_REACH, (i) => then + 1 + i)];
+      const deepOf = (got: PlaneOpened[]) => got.find((g) => g.opened.wrapId === buried.id)?.deep;
+      expect(deepOf(await readAccessPlanes({ relay: askedBy().relay(plane) } as never, community, [channel], signal, { me }))).toBe(true);
+      await storedKeys(`c2pw:${me}:`);
+
+      clearAccessPlaneMemory();
+      // Nothing arrived since: every wrap is the store's, junk and delivery alike.
+      const again = askedBy();
+      const got = await readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { me });
+      for (const asks of again.asked.values()) expect(asks.every((f) => f.since !== undefined)).toBe(true);
+      expect(deepOf(got)).toBe(true);
     });
 
     it("hands a member the deliveries the store holds before any relay answers", async () => {
