@@ -32,6 +32,10 @@
  * --connect-ms to open: a mobile link, where what a read waits behind is the whole
  * device's traffic.
  *
+ * The relays reconcile (NIP-77) over what each holds, flaky refusing every third NEG-OPEN as
+ * it does a REQ. --base-sync and --head-sync set a side's `armada:planeSync` (walk, vector,
+ * early, early-hold), to measure one build against itself reading planes another way.
+ *
  * Each run is a fresh install: log in as a member, accept the invite, open #general.
  * Measured: when the composer first says the posting key is on its way and when it
  * unlocks (accuracy); what the relays served in the first --settle seconds (300) after
@@ -66,7 +70,7 @@ const flag = (name) => args.includes(`--${name}`);
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" }).trim();
 const BASE = opt("base", git("describe", "--tags", "--abbrev=0"));
 const HEAD = opt("head", "working tree");
-/** Each side's `armada:planeSync` (walk | vector | early): one build measured against itself in another mode. */
+/** Each side's `armada:planeSync` (walk | vector | early | early-hold): one build measured against itself in another mode. */
 const SYNC = { base: opt("base-sync", ""), head: opt("head-sync", "") };
 const RUNS = Number(opt("runs", "2"));
 const WINDOW_SEC = Number(opt("window", "240"));
