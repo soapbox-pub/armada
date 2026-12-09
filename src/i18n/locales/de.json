@@ -2538,6 +2538,8 @@
   "invitesPage.friendsHere.two": "{a} und {b} sind hier",
   "invitesPage.friendsHere.twoAndRest": "{a}, {b} und {rest, plural, one {# weitere Person} other {# weitere}} sind hier",
   "invitesPage.hostedOn": "Gehostet auf",
+  "invitesPage.locked.action": "Zum Entschlüsseln mit deinem Signer tippen",
+  "invitesPage.locked.title": "{count, plural, one {# Einladung wartet} other {# Einladungen warten}}",
   "invitesPage.noPending": "Du hast keine ausstehenden Einladungen.",
   "invitesPage.row.invitedBy": "Eingeladen von {name}",
   "invitesPage.row.keysBy": "Aktualisierte Schlüssel von {name}",

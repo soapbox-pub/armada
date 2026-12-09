@@ -2538,6 +2538,8 @@
   "invitesPage.friendsHere.two": "{a} and {b} are here",
   "invitesPage.friendsHere.twoAndRest": "{a}, {b} and {rest, plural, one {# other} other {# others}} are here",
   "invitesPage.hostedOn": "Hosted on",
+  "invitesPage.locked.action": "Tap to decrypt with your signer",
+  "invitesPage.locked.title": "{count, plural, one {# invite waiting} other {# invites waiting}}",
   "invitesPage.noPending": "You have no pending invites.",
   "invitesPage.row.invitedBy": "Invited by {name}",
   "invitesPage.row.keysBy": "Updated keys by {name}",

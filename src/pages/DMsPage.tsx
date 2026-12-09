@@ -24,7 +24,7 @@ import { TypingIndicator } from "@/components/chat/TypingIndicator";
 import { AccountBar } from "@/components/auth/AccountBar";
 import { ServerRail } from "@/components/layout/ServerRail";
 import { MeshPane, type MeshView } from "@/components/mesh/MeshPane";
-import { InviteListRow, MeshDmRow, NearbyRow, type MeshDmEntry, type MessagesExtras } from "@/components/messages/MessagesExtraRows";
+import { InviteListRow, LockedInvitesRow, MeshDmRow, NearbyRow, type MeshDmEntry, type MessagesExtras } from "@/components/messages/MessagesExtraRows";
 import { InboxInviteDetail } from "@/concord/components/InviteDetail";
 import { useInviteInbox, type InviteInboxItem } from "@/concord/hooks/useDirectInvites";
 import { useMeshTransport } from "@/hooks/useMeshTransport";
@@ -2792,6 +2792,7 @@ export function ConversationList({
                 onClick={() => onViewChange("requests")}
               />
             )}
+            {!searching && extras && <LockedInvitesRow />}
             {sectioned ? (
               <>
                 {/* First in the list it needs room under the top bar; after the requests row it doesn't. */}

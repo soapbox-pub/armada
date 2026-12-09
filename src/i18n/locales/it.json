@@ -2538,6 +2538,8 @@
   "invitesPage.friendsHere.two": "{a} e {b} sono qui",
   "invitesPage.friendsHere.twoAndRest": "{a}, {b} e {rest, plural, one {# altra persona} other {altre # persone}} sono qui",
   "invitesPage.hostedOn": "Ospitata su",
+  "invitesPage.locked.action": "Tocca per decifrare con il tuo firmatario",
+  "invitesPage.locked.title": "{count, plural, one {# invito in attesa} other {# inviti in attesa}}",
   "invitesPage.noPending": "Non hai inviti in sospeso.",
   "invitesPage.row.invitedBy": "Invito da {name}",
   "invitesPage.row.keysBy": "Chiavi aggiornate da {name}",

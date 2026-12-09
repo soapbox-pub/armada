@@ -11,6 +11,7 @@
 
 import type { NostrEvent } from "@nostrify/nostrify";
 
+import { BoundedMap } from "@/lib/boundedMap";
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import type { NRumorStore } from "@/lib/db/types";
 import { readFolded, writeFolded } from "@/lib/foldedCache";
@@ -159,17 +160,6 @@ export function bufferLiveInviteWraps(wraps: NostrEvent[]): NostrEvent[] {
   return fresh;
 }
 
-/**
- * Put drained wraps back after a consent-gate decline, bypassing the seen-skip
- * so a later allow or the poll can drain them.
- */
-export function rebufferLiveInviteWraps(wraps: NostrEvent[]): void {
-  for (const w of wraps) {
-    if (liveInviteWraps.size >= LIVE_INVITE_CAP && !liveInviteWraps.has(w.id)) continue;
-    liveInviteWraps.set(w.id, w);
-  }
-}
-
 export function hasBufferedLiveInviteWraps(): boolean {
   return liveInviteWraps.size > 0;
 }
@@ -185,4 +175,61 @@ export function drainLiveInviteWraps(): NostrEvent[] {
 export function resetLiveInviteWraps(): void {
   liveInviteWraps.clear();
   liveInviteSeen.clear();
+}
+
+/**
+ * Invite wraps fetched but not opened: the signer prompts and bulk-decrypt consent wasn't
+ * given. Held (ciphertext only, never persisted) so the inbox can say invites are waiting and
+ * open them on an explicit tap; the cursor isn't advanced past them, so a later "allow"
+ * re-fetches them anyway. Cleared on logout.
+ */
+const lockedInvites = new BoundedMap<string, { recipient: string; wrap: NostrEvent }>({
+  name: "concord:lockedInvites",
+  max: 64,
+  // An invite bundle can carry many channel keys: bound the ciphertext, not the count.
+  maxSize: 2_000_000,
+  sizeOf: (value) => value.wrap.content.length,
+});
+const lockedListeners = new Set<() => void>();
+let lockedVersion = 0;
+
+function lockedChanged(): void {
+  lockedVersion += 1;
+  for (const listener of lockedListeners) listener();
+}
+
+/** Hold wraps that couldn't be opened without a prompt the user hasn't agreed to. */
+export function holdLockedInvites(recipient: string, wraps: readonly NostrEvent[]): void {
+  let added = false;
+  for (const wrap of wraps) {
+    if (lockedInvites.has(wrap.id)) continue;
+    lockedInvites.set(wrap.id, { recipient, wrap });
+    added = true;
+  }
+  if (added) lockedChanged();
+}
+
+/** The held wraps addressed to `recipient`. */
+export function lockedInvitesFor(recipient: string): NostrEvent[] {
+  const out: NostrEvent[] = [];
+  for (const { recipient: to, wrap } of lockedInvites.values()) if (to === recipient) out.push(wrap);
+  return out;
+}
+
+/** Drop held wraps once opened (or found already stored). */
+export function releaseLockedInvites(ids: Iterable<string>): void {
+  let removed = false;
+  for (const id of ids) removed = lockedInvites.delete(id) || removed;
+  if (removed) lockedChanged();
+}
+
+export function subscribeLockedInvites(listener: () => void): () => void {
+  lockedListeners.add(listener);
+  return () => {
+    lockedListeners.delete(listener);
+  };
+}
+
+export function lockedInvitesVersion(): number {
+  return lockedVersion;
 }

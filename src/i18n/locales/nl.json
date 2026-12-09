@@ -2538,6 +2538,8 @@
   "invitesPage.friendsHere.two": "{a} en {b} zijn hier",
   "invitesPage.friendsHere.twoAndRest": "{a}, {b} en {rest, plural, one {# ander} other {# anderen}} zijn hier",
   "invitesPage.hostedOn": "Gehost op",
+  "invitesPage.locked.action": "Tik om te ontsleutelen met je ondertekenaar",
+  "invitesPage.locked.title": "{count, plural, one {# uitnodiging wacht} other {# uitnodigingen wachten}}",
   "invitesPage.noPending": "Je hebt geen openstaande uitnodigingen.",
   "invitesPage.row.invitedBy": "Uitgenodigd door {name}",
   "invitesPage.row.keysBy": "Bijgewerkte sleutels van {name}",

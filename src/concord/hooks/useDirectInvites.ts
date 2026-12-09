@@ -1,6 +1,6 @@
 import { useNostr } from "@nostrify/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { catchUpIsManual, catchUpIsRefused, catchUpVerdictsVersion, subscribeCatchUpVerdicts } from "@/concord/lib/catchUpVerdicts";
 
 import { assertNotBanned, assertNotBlocked, assertNotDissolved, bundleToEntry } from "@/concord/hooks/useCommunityActions";
@@ -23,15 +23,18 @@ import {
   drainLiveInviteWraps,
   hasBufferedLiveInviteWraps,
   inviteInboxSince,
+  holdLockedInvites,
+  lockedInvitesFor,
+  lockedInvitesVersion,
   queryStoredInvites,
-  rebufferLiveInviteWraps,
+  releaseLockedInvites,
+  subscribeLockedInvites,
   writeStoredInvites,
 } from "@/concord/lib/inviteInbox";
 import { liveEntries, rehydrateCommunity } from "@/concord/lib/communityList";
 import { inviteDeliveryRelays, recipientInboxRelays } from "@/concord/lib/inviteRelays";
 import { useIsBlocked } from "@/lib/blocklistStore";
-import { getDecryptConsent } from "@/lib/decryptConsent";
-import { signerNeedsApproval } from "@/lib/bulkDecryptGate";
+import { mayBulkDecrypt, signerNeedsApproval } from "@/lib/bulkDecryptGate";
 import { useDecryptConsent } from "@/hooks/useDecryptConsent";
 import { useWireScopes } from "@/wire/useWireScopes";
 import type { InviteBundle } from "@/concord/lib/invite";
@@ -66,33 +69,44 @@ export interface ParkedInvite {
 }
 
 /**
- * May this signer decrypt in the background without popping the consent prompt?
- * A local nsec always may; prompting signers wait for interactive consent.
- */
-function mayDecryptInvites(method: string | undefined): boolean {
-  return !signerNeedsApproval(method) || getDecryptConsent() === "allowed";
-}
-
-/**
- * Unwrap and persist invite wraps not already stored (caller gates consent).
- * Returns the fresh count and the newest wrap `created_at` (the cursor floor).
+ * Unwrap and persist invite wraps not already stored. A prompting signer goes through the
+ * app-wide bulk-decrypt gate, as DMs do: undecided, a waiting invite opens the one consent
+ * prompt; declined, the wraps are held locked for an explicit tap ({@link useLockedInvites})
+ * and the cursor stays put. `interactive` is that tap. Returns the fresh count and the newest
+ * wrap `created_at` (the cursor floor, 0 when held).
  */
 async function storeFreshInviteWraps(
   user: InviteUser,
   wraps: NostrEvent[],
   signal?: AbortSignal,
+  interactive = false,
 ): Promise<{ stored: number; newestWrap: number }> {
   const seen = new Set((await queryStoredInvites(user.pubkey, { signal })).map((i) => i.wrapId));
-  const fresh: { wrap: NostrEvent; unwrapped: NonNullable<Awaited<ReturnType<typeof unwrapDirectInvite>>> }[] = [];
   let newestWrap = 0;
-  for (const wrap of wraps) {
-    if (wrap.created_at > newestWrap) newestWrap = wrap.created_at;
-    if (seen.has(wrap.id)) continue;
+  for (const wrap of wraps) if (wrap.created_at > newestWrap) newestWrap = wrap.created_at;
+  const unseen = wraps.filter((wrap) => !seen.has(wrap.id));
+  releaseLockedInvites(wraps.filter((wrap) => seen.has(wrap.id)).map((wrap) => wrap.id));
+  if (unseen.length === 0) return { stored: 0, newestWrap };
+
+  const allowed = interactive || await mayBulkDecrypt(
+    user.signer,
+    "nip44",
+    unseen.map((wrap) => ({ counterparty: wrap.pubkey, ciphertext: wrap.content })),
+    signerNeedsApproval(user.method),
+  );
+  if (!allowed) {
+    holdLockedInvites(user.pubkey, unseen);
+    return { stored: 0, newestWrap: 0 };
+  }
+
+  const fresh: { wrap: NostrEvent; unwrapped: NonNullable<Awaited<ReturnType<typeof unwrapDirectInvite>>> }[] = [];
+  for (const wrap of unseen) {
     const unwrapped = await unwrapDirectInvite(wrap, user.signer);
     if (!unwrapped) continue;
     fresh.push({ wrap, unwrapped });
   }
   await writeStoredInvites(user.pubkey, fresh);
+  releaseLockedInvites(unseen.map((wrap) => wrap.id));
   return { stored: fresh.length, newestWrap };
 }
 
@@ -109,9 +123,7 @@ export async function sweepInviteInbox(
   communityRelays: readonly string[] = [],
 ): Promise<boolean> {
   const pubkey = user.pubkey;
-  // No consent: nothing fetched could be opened or kept, and the cursor stays
-  // put, so the first poll after an "allow" scans everything anyway.
-  if (!mayDecryptInvites(user.method)) return false;
+  if (!user.signer.nip44) return false;
   // The cursor is rewound by NIP-59's backdate window (these wraps backdate).
   const since = await inviteInboxSince(pubkey);
   const filter: { kinds: number[]; "#p": string[]; "#k": string[]; limit: number; since?: number } = {
@@ -145,17 +157,13 @@ export async function sweepInviteInbox(
 }
 
 /**
- * Decrypt the invite wraps the wire buffered live (no relay round-trip).
- * Consent-gated like the sweep: without consent, wraps re-buffer for the poll.
+ * Decrypt the invite wraps the wire buffered live (no relay round-trip), through the same
+ * consent gate as the sweep: what it won't open is held locked, not re-buffered.
  */
-async function openLiveInviteWraps(user: InviteUser): Promise<"changed" | "nochange" | "deferred"> {
+async function openLiveInviteWraps(user: InviteUser): Promise<"changed" | "nochange"> {
   if (!user.signer.nip44) return "nochange";
   const wraps = drainLiveInviteWraps();
   if (wraps.length === 0) return "nochange";
-  if (!mayDecryptInvites(user.method)) {
-    rebufferLiveInviteWraps(wraps);
-    return "deferred";
-  }
   const { stored, newestWrap } = await storeFreshInviteWraps(user, wraps);
   if (newestWrap > 0) await advanceInviteInboxCursor(user.pubkey, newestWrap);
   return stored > 0 ? "changed" : "nochange";
@@ -165,14 +173,14 @@ async function openLiveInviteWraps(user: InviteUser): Promise<"changed" | "nocha
  * In-flight live drain, so the many mounted copies of {@link useDirectInvites}
  * coalesce onto one destructive drain. Mirrors useDm17's `openLiveDm17Wraps`.
  */
-let liveInvitePass: Promise<"changed" | "nochange" | "deferred"> | undefined;
+let liveInvitePass: Promise<"changed" | "nochange"> | undefined;
 
-async function drainLiveInvitesOnce(user: InviteUser): Promise<"changed" | "nochange" | "deferred"> {
+async function drainLiveInvitesOnce(user: InviteUser): Promise<"changed" | "nochange"> {
   const prior = liveInvitePass;
   if (prior) {
     const result = await prior;
-    // Drain again if wraps arrived meanwhile; never loop on "deferred" (it re-buffered).
-    if (result === "deferred" || !hasBufferedLiveInviteWraps()) return result;
+    // Drain again if wraps arrived meanwhile.
+    if (!hasBufferedLiveInviteWraps()) return result;
     return drainLiveInvitesOnce(user);
   }
   const pass = openLiveInviteWraps(user);
@@ -414,6 +422,33 @@ export function useInviteInbox(): InviteInbox {
     },
     [invites, lastRead, isKnown, mutedPeers, isBlocked, verdicts],
   );
+}
+
+/**
+ * Invites that arrived but stay locked: the signer prompts and bulk decryption was declined.
+ * `open` decrypts them on the user's explicit tap (one signer request per layer per invite).
+ */
+export function useLockedInvites(): { count: number; open: () => Promise<void>; opening: boolean } {
+  const { user } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const version = useSyncExternalStore(subscribeLockedInvites, lockedInvitesVersion);
+  const pubkey = user?.pubkey;
+  const count = useMemo(() => {
+    void version;
+    return pubkey ? lockedInvitesFor(pubkey).length : 0;
+  }, [pubkey, version]);
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!user) return;
+      const wraps = lockedInvitesFor(user.pubkey);
+      const { newestWrap } = await storeFreshInviteWraps(user, wraps, undefined, true);
+      if (newestWrap > 0) await advanceInviteInboxCursor(user.pubkey, newestWrap);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["concord", "direct-invites"] }),
+  });
+  const { mutateAsync } = mutation;
+  const open = useCallback(() => mutateAsync(), [mutateAsync]);
+  return { count, open, opening: mutation.isPending };
 }
 
 /**

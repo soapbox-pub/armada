@@ -2538,6 +2538,8 @@
   "invitesPage.friendsHere.two": "{a} と {b} が参加中",
   "invitesPage.friendsHere.twoAndRest": "{a}、{b} と{rest, plural, other {ほか # 人}}が参加中",
   "invitesPage.hostedOn": "ホスト先",
+  "invitesPage.locked.action": "タップして署名アプリで復号",
+  "invitesPage.locked.title": "{count, plural, other {#件の招待が届いています}}",
   "invitesPage.noPending": "保留中の招待はありません。",
   "invitesPage.row.invitedBy": "{name} からの招待",
   "invitesPage.row.keysBy": "{name} による鍵の更新",

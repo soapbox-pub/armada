@@ -1,10 +1,10 @@
-import { Bluetooth } from "lucide-react";
+import { Bluetooth, Loader2, Lock } from "lucide-react";
 import { memo } from "react";
 
 import type { ChatMsg } from "@/components/chat/transport";
 import { MeshPeerAvatar } from "@/components/mesh/MeshPane";
 import { CommunityAvatar } from "@/concord/components/CommunityAvatar";
-import type { InviteInboxItem } from "@/concord/hooks/useDirectInvites";
+import { useLockedInvites, type InviteInboxItem } from "@/concord/hooks/useDirectInvites";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useMeshTransport } from "@/hooks/useMeshTransport";
 import { FormattedMessage, useIntl } from "@/i18n";
@@ -96,6 +96,39 @@ export const InviteListRow = memo(function InviteListRow({
     </button>
   );
 });
+
+/**
+ * Invites that arrived but stay locked: the signer asks before each decrypt and bulk
+ * decryption was declined. Nothing else says they exist, so the row does; a tap opens them.
+ */
+export function LockedInvitesRow() {
+  const { count, open, opening } = useLockedInvites();
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void open().catch(() => undefined)}
+      disabled={opening}
+      className={cn(ROW, rowFill(false))}
+    >
+      <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
+        {opening ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Lock className="size-5" aria-hidden />}
+      </span>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="text-chat truncate font-medium">
+          <FormattedMessage
+            id="invitesPage.locked.title"
+            defaultMessage="{count, plural, one {# invite waiting} other {# invites waiting}}"
+            values={{ count }}
+          />
+        </div>
+        <div className="text-sm truncate text-muted-foreground">
+          <FormattedMessage id="invitesPage.locked.action" defaultMessage="Tap to decrypt with your signer" />
+        </div>
+      </div>
+    </button>
+  );
+}
 
 /** The mesh `#nearby` broadcast: where mesh chat is on, off, or starting. */
 export function NearbyRow({ active, onOpen }: { active: boolean; onOpen: () => void }) {
