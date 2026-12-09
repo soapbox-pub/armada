@@ -352,6 +352,8 @@ export function clearAccessPlaneMemory(): void {
   for (const race of planeRaces.values()) clearTimeout(race.timer);
   planeRaces.clear();
   for (const finish of [...hotWalkWaiters]) finish();
+  planeFetches.clear();
+  unreconciling.clear();
   planeGeneration++;
   swept = "";
 }
@@ -547,7 +549,7 @@ let hotWalks = 0;
 const hotWalkWaiters = new Set<() => void>();
 const HOT_WALK_YIELD_MS = 20_000;
 
-function afterHotWalks(): Promise<void> {
+function afterHotWalks(yieldMs = HOT_WALK_YIELD_MS): Promise<void> {
   if (hotWalks <= 0) return Promise.resolve();
   return new Promise((done) => {
     const finish = () => {
@@ -555,7 +557,7 @@ function afterHotWalks(): Promise<void> {
       hotWalkWaiters.delete(finish);
       done();
     };
-    const timer = setTimeout(finish, HOT_WALK_YIELD_MS);
+    const timer = Number.isFinite(yieldMs) ? setTimeout(finish, yieldMs) : undefined;
     hotWalkWaiters.add(finish);
   });
 }
@@ -1099,6 +1101,178 @@ function heldOpenings(relays: readonly string[], pks: Iterable<string>, me: stri
   return out;
 }
 
+/**
+ * How a plane is read off a relay that reconciles (NIP-77), set per device for benchmarking:
+ * `walk` never asks; `vector` syncs what the relay holds that this device lacks and then
+ * adopts it, as Vector's store does; `early` syncs newest first, adopting each batch as it
+ * lands, and stops a member's read once nothing it owes is left; `early-hold` as `early`, other
+ * planes holding off for as long as the open Channel's sync runs rather than a batch at a time.
+ */
+export type PlaneSyncMode = "walk" | "vector" | "early" | "early-hold";
+
+export function planeSyncMode(): PlaneSyncMode {
+  try {
+    const mode = globalThis.localStorage?.getItem("armada:planeSync");
+    return mode === "vector" || mode === "early" || mode === "early-hold" ? mode : "walk";
+  } catch {
+    return "walk";
+  }
+}
+
+/**
+ * Relays whose reconciliation failed, read by pages until `until`: a refusal is often a rate
+ * limit, so one is asked again after {@link NEG_RETRY_MS}, doubling to {@link NEG_RETRY_MAX_MS}.
+ */
+const unreconciling = new Map<string, { until: number; wait: number }>();
+const NEG_RETRY_MS = 5 * 60_000;
+const NEG_RETRY_MAX_MS = 60 * 60_000;
+/**
+ * The syncs of a plane under way across its relays: every wrap fetched by id in them, kept
+ * while any runs, so a relay naming one another fetched or is fetching takes it from there;
+ * and the batches still being adopted, which an `early` sync's next fetch waits on.
+ */
+interface PlaneSyncPass {
+  fetches: Map<string, Promise<NostrEvent | undefined>>;
+  adopting: Set<Promise<void>>;
+  syncing: number;
+}
+const planeFetches = new Map<string, PlaneSyncPass>();
+/** What one pass may fetch of a plane before it is read by pages instead (Vector `BUDGET`). */
+const SYNC_BUDGET = 16_000;
+/** Wraps one fetch by id asks for (Vector `FETCH_BATCH`); the open Channel's stay hot. */
+const SYNC_FETCH_BATCH = 200;
+
+/**
+ * This device's copy of `pk`'s plane: every wrap a read of it holds, with when it was posted. A
+ * held slim wrap whose opening, and with it its time, is gone is left out, for the relay to name.
+ */
+function deviceCopy(pk: string, me: string | undefined): Map<string, { at: number; wrap: HeldWrap }> {
+  const out = new Map<string, { at: number; wrap: HeldWrap }>();
+  const add = (id: string, wrap?: HeldWrap) => {
+    if (out.has(id)) return;
+    if (wrap && !isSlim(wrap)) return void out.set(id, { at: wrap.created_at, wrap });
+    const hit = openedPlaneWraps.get(id);
+    if (!hit || hit.pk !== pk || !servesFor(hit, me)) return;
+    const at = hit.at ?? hit.opened?.createdAt;
+    if (at !== undefined) out.set(id, { at, wrap: { id, pubkey: pk, slim: true } });
+  };
+  for (const [key, read] of planeReads) if (planeOf(key) === pk) for (const [id, wrap] of read.wraps) add(id, wrap);
+  for (const [key, walk] of planeWalks) if (planeOf(key) === pk) for (const id of walk.ids) add(id);
+  for (const [key, walk] of memberWalks) if (planeOf(key) === pk) for (const id of walk.ids) add(id);
+  return out;
+}
+
+/**
+ * `pk`'s plane off `url` by NIP-77 (Vector `sync_plane`): what the relay holds that this device
+ * lacks, fetched by id newest first, each wrap once across relays. `undefined` when the relay
+ * can't reconcile or names more than a pass fetches: the caller reads it by pages.
+ */
+async function syncPlaneFrom(
+  nostr: NPool,
+  url: string,
+  pk: string,
+  me: string | undefined,
+  mode: Exclude<PlaneSyncMode, "walk">,
+  onPage: ((wraps: NostrEvent[]) => Promise<void>) | undefined,
+  wanted?: () => boolean,
+): Promise<HeldWrap[] | undefined> {
+  const relay = nostr.relay(url) as { negentropy?: (filter: NostrFilter, items: Iterable<{ id: string; at: number }>, opts?: { idleMs?: number }) => Promise<{ need: string[]; have: string[] }> };
+  const refused = unreconciling.get(url);
+  if ((refused && Date.now() < refused.until) || typeof relay.negentropy !== "function") return undefined;
+  const key = `${url}|${pk}`;
+  const now = Date.now();
+  const startAt = nowSecs();
+  const generation = planeGeneration;
+  const copy = deviceCopy(pk, me);
+  let diff: { need: string[]; have: string[] };
+  try {
+    diff = await relay.negentropy({ kinds: [KIND_WRAP], authors: [pk] }, [...copy].map(([id, { at }]) => ({ id, at })), { idleMs: PLANE_PAGE_TIMEOUT_MS });
+  } catch (err) {
+    const wait = refused ? Math.min(refused.wait * 2, NEG_RETRY_MAX_MS) : NEG_RETRY_MS;
+    unreconciling.set(url, { until: Date.now() + wait, wait });
+    logSync("access", `${url}: no NIP-77 (${err instanceof Error ? err.message : String(err)}); planes read by pages for ${Math.round(wait / 60_000)} min`);
+    return undefined;
+  }
+  unreconciling.delete(url);
+  // One this device holds under another time is the relay's too: only the times disagree.
+  const named = new Set(diff.need);
+  const need = diff.need.filter((id) => !copy.has(id)).reverse();
+  if (need.length > SYNC_BUDGET) return undefined;
+  let pass = planeFetches.get(pk);
+  if (!pass) planeFetches.set(pk, (pass = { fetches: new Map(), adopting: new Set(), syncing: 0 }));
+  const { fetches, adopting } = pass;
+  pass.syncing++;
+  // As a walk does: the open Channel's plane goes first, the others yield to it a batch at a time.
+  const hot = isHotAuthor(pk, 0);
+  if (hot) hotWalks++;
+  const batch = hot ? KEY_READ_HOT_LIMIT : SYNC_FETCH_BATCH;
+  const early = mode === "early" || mode === "early-hold";
+  const fresh = new Map<string, NostrEvent>();
+  const elsewhere = new Map<string, Promise<NostrEvent | undefined>>();
+  const never = new AbortController().signal;
+  let stopped = false;
+  try {
+    for (let i = 0; i < need.length; i += batch) {
+      if (!hot) await afterHotWalks(mode === "early-hold" ? Infinity : HOT_WALK_YIELD_MS);
+      if (early) {
+        // A batch being adopted may hold what is owed: no more is fetched until it has been.
+        while (adopting.size > 0) await Promise.all(adopting);
+        if (wanted && !wanted()) {
+          stopped = true;
+          break;
+        }
+      }
+      const mine: string[] = [];
+      for (const id of need.slice(i, i + batch)) {
+        const other = fetches.get(id);
+        if (other) elsewhere.set(id, other);
+        else mine.push(id);
+      }
+      if (mine.length === 0) continue;
+      const got = queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: mine, limit: mine.length }, never)
+        .then((events) => new Map(events.filter((e) => e.pubkey === pk).map((e) => [e.id, e])));
+      for (const id of mine) fetches.set(id, got.then((m) => m.get(id), () => undefined));
+      const page = await got;
+      const added = mine.flatMap((id) => {
+        const e = page.get(id);
+        if (e) fresh.set(id, e);
+        return e ? [e] : [];
+      });
+      if (early && added.length > 0 && onPage) {
+        const adoption = onPage(added).catch(() => undefined);
+        adopting.add(adoption);
+        await adoption;
+        adopting.delete(adoption);
+      }
+    }
+    // What another relay fetched for this one is this relay's too; one it failed to is asked here.
+    const missed: string[] = [];
+    for (const [id, other] of elsewhere) {
+      const e = await other;
+      if (e) fresh.set(id, e);
+      else missed.push(id);
+    }
+    if (missed.length > 0) for (const e of await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: missed, limit: missed.length }, never)) if (e.pubkey === pk) fresh.set(e.id, e);
+  } finally {
+    if (hot) hotWalkEnded();
+    if (--pass.syncing === 0 && planeFetches.get(pk) === pass) planeFetches.delete(pk);
+  }
+  if (mode === "vector" && fresh.size > 0) await onPage?.([...fresh.values()]);
+  logSync("access", `${url} ${pk.slice(0, 8)}: reconciled, ${need.length} named, ${fresh.size} taken${stopped ? ", stopped with nothing owed" : ""}`);
+  if (generation !== planeGeneration) return [...fresh.values()];
+  if (stopped) {
+    // Cut short with nothing owed: what it holds is the next pass's copy, still to be gone on from.
+    memberWalks.set(key, { readAt: startAt, until: undefined, depth: 0, covered: 0, ids: new Set([...copy.keys(), ...fresh.keys()]) });
+    return [...[...copy.values()].map((c) => c.wrap), ...fresh.values()];
+  }
+  // The relay's set: what this device held that it holds too, and what it handed over.
+  const wraps = new Map<string, HeldWrap>();
+  const lacks = new Set(diff.have);
+  for (const [id, { wrap }] of copy) if (!lacks.has(id) || named.has(id)) wraps.set(id, wrap);
+  memberWalks.delete(key);
+  return [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps }, fresh, now, startAt, me).values()];
+}
+
 /** `pks` off one relay, a few at a time; throws if any plane went unread. */
 async function readPlanesFrom(
   nostr: NPool,
@@ -1111,13 +1285,16 @@ async function readPlanesFrom(
   planeFor?: (pk: string) => GroupKey | undefined,
 ): Promise<HeldWrap[]> {
   const out: HeldWrap[] = [];
+  const mode = planeSyncMode();
   if (collect) {
     // A member's collection: every plane at once, each page through the shared slots and
     // skipped once any relay has handed over what the plane owed.
     await Promise.all(
       pks.map(async (pk) => {
         if (signal.aborted) throw signal.reason;
-        out.push(...(await readPlaneWanted(nostr, url, pk, collect.rank, onPage, () => !signal.aborted && collect.wanted(pk), me, planeFor?.(pk))));
+        const wanted = () => !signal.aborted && collect.wanted(pk);
+        const synced = mode === "walk" ? undefined : await syncPlaneFrom(nostr, url, pk, me, mode, onPage, wanted);
+        out.push(...(synced ?? (await readPlaneWanted(nostr, url, pk, collect.rank, onPage, wanted, me, planeFor?.(pk)))));
       }),
     );
     return out;
@@ -1126,7 +1303,9 @@ async function readPlanesFrom(
   const worker = async () => {
     for (let pk = queue.shift(); pk !== undefined; pk = queue.shift()) {
       if (signal.aborted) throw signal.reason;
-      out.push(...(await readPlaneFrom(nostr, url, pk, me, onPage && ((w) => void onPage(w)), planeFor?.(pk))));
+      // The duties judge absence, so a synced read is whole whatever the mode.
+      const synced = mode === "walk" ? undefined : await syncPlaneFrom(nostr, url, pk, me, "vector", onPage);
+      out.push(...(synced ?? (await readPlaneFrom(nostr, url, pk, me, onPage && ((w) => void onPage(w)), planeFor?.(pk)))));
     }
   };
   await Promise.all(Array.from({ length: Math.min(PLANES_AT_ONCE, queue.length) }, worker));

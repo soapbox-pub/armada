@@ -9,9 +9,10 @@
  */
 
 import { NRelay1, type NRelay1Opts } from "@nostrify/nostrify";
-import type { NostrClientMsg, NostrClientREQ, NostrEvent, NostrRelayMsg } from "@nostrify/types";
+import type { NostrClientMsg, NostrClientREQ, NostrEvent, NostrFilter, NostrRelayMsg } from "@nostrify/types";
+import { nip77 } from "nostr-tools";
 
-import { relayMsgSchema } from "./relayMsgParse";
+import { relayMsgSchema, type NegRelayMsg } from "./relayMsgParse";
 import { type EcVerifyBatch, idIsHash, primeHashes, verifyEventsOnce } from "./verifyCache";
 import { ecVerifyBatch } from "./verifyPool";
 import { HotLane } from "@/lib/hotLane";
@@ -114,6 +115,16 @@ export interface VerifiedRelayOpts extends Omit<NRelay1Opts, "verifyEvent">, Rel
 const LANE_REST_MS = 30_000;
 const LANE_REST_MAX_MS = 5 * 60_000;
 
+/** The bytes one NIP-77 message of ours may carry, well inside a relay's frame limit once hex. */
+const NEG_FRAME_LIMIT = 40_000;
+
+/** What a NIP-77 reconciliation found: what the relay holds that we lack, and what we hold that it lacks. */
+export interface NegResult {
+  /** In the order the relay's ranges named them: oldest first. */
+  need: string[];
+  have: string[];
+}
+
 /** `NRelay1` with its EVENT verification routed through a {@link RelayInbox}. */
 export class VerifiedRelay extends NRelay1 {
   private readonly inbox: RelayInbox;
@@ -140,7 +151,82 @@ export class VerifiedRelay extends NRelay1 {
     return this.socket.readyState === WebSocket.OPEN;
   }
 
+  /** NIP-77 reconciliations under way, by subscription id. */
+  private readonly negs = new Map<string, (msg: NegRelayMsg) => void>();
+
+  /**
+   * NIP-77: reconcile `filter`'s events on this relay with `items`, this device's copy of
+   * them. Rejects on the relay's `NEG-ERR` (one that can't reconcile says so, or nothing),
+   * on `idleMs` without an answer, or when the connection won't open: the caller reads by pages.
+   */
+  async negentropy(filter: NostrFilter, items: Iterable<{ id: string; at: number }>, opts: { signal?: AbortSignal; idleMs?: number } = {}): Promise<NegResult> {
+    const { signal, idleMs = 20_000 } = opts;
+    const storage = new nip77.NegentropyStorageVector();
+    for (const { id, at } of items) storage.insert(at, id);
+    storage.seal();
+    const neg = new nip77.Negentropy(storage, NEG_FRAME_LIMIT);
+    await this.opened(signal, idleMs);
+    const id = crypto.randomUUID();
+    const send = (msg: unknown[]) => super.send(msg as unknown as NostrClientMsg);
+    return new Promise<NegResult>((resolve, reject) => {
+      const result: NegResult = { need: [], have: [] };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (error?: unknown) => {
+        clearTimeout(timer);
+        this.negs.delete(id);
+        signal?.removeEventListener("abort", onAbort);
+        if (error === undefined) resolve(result);
+        else reject(error instanceof Error ? error : new Error(String(error)));
+      };
+      const onAbort = () => {
+        send(["NEG-CLOSE", id]);
+        finish(signal?.reason ?? new Error("aborted"));
+      };
+      const idle = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          send(["NEG-CLOSE", id]);
+          finish(new Error("negentropy: no answer"));
+        }, idleMs);
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.negs.set(id, (msg) => {
+        if (msg[0] === "NEG-ERR") return finish(new Error(`negentropy: ${msg[2]}`));
+        let next: string | null;
+        try {
+          next = neg.reconcile(msg[2], (have) => void result.have.push(have), (need) => void result.need.push(need));
+        } catch (error) {
+          send(["NEG-CLOSE", id]);
+          return finish(error);
+        }
+        if (next === null) {
+          send(["NEG-CLOSE", id]);
+          return finish();
+        }
+        idle();
+        send(["NEG-MSG", id, next]);
+      });
+      idle();
+      send(["NEG-OPEN", id, filter, neg.initiate()]);
+    });
+  }
+
+  /** Once the shared connection is open, woken if an idle timeout closed it. */
+  private async opened(signal: AbortSignal | undefined, ms: number): Promise<void> {
+    (this as unknown as { wake(): void }).wake();
+    for (const until = Date.now() + ms; !this.connected(); ) {
+      if (signal?.aborted) throw signal.reason;
+      if (Date.now() > until) throw new Error("negentropy: the connection didn't open");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
   protected override receive(msg: NostrRelayMsg): void {
+    const neg = msg as unknown as NegRelayMsg | NostrRelayMsg;
+    if (neg[0] === "NEG-MSG" || neg[0] === "NEG-ERR") {
+      this.negs.get(neg[1])?.(neg);
+      return;
+    }
     // A read moved to the lane takes the shared connection's answer too, but not its refusal of the CLOSE.
     if (msg[0] === "CLOSED" && this.reqs.onLane(msg[1])) return;
     this.fromRelay(msg);

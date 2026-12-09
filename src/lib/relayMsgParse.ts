@@ -2,12 +2,17 @@
  * Hand-written replacement for NRelay1's zod relay-message schema, which cost
  * ~0.1ms per frame on phones. Same contract exactly (accepted events carry only
  * the seven NIP-01 fields); `relayMsgParse.test.ts` checks it against `NSchema`.
+ * It also takes NIP-77's two relay frames, which `VerifiedRelay` routes itself.
  */
 import type { NostrEvent, NostrRelayMsg } from "@nostrify/types";
+
+/** NIP-77's relay frames: a reconciliation message (hex), or why the relay won't reconcile. */
+export type NegRelayMsg = ["NEG-MSG", string, string] | ["NEG-ERR", string, string];
 
 type Result = { success: true; data: NostrRelayMsg } | { success: false; error: Error };
 
 const HEX64 = /^[0-9a-f]{64}$/;
+const HEX = /^(?:[0-9a-f]{2})*$/i;
 
 const isNonNegInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
@@ -30,9 +35,13 @@ function parseEvent(v: unknown): NostrEvent | undefined {
   return { id, kind, pubkey, tags: tags as string[][], content, created_at, sig };
 }
 
-function parseMsg(m: unknown): NostrRelayMsg | undefined {
+function parseMsg(m: unknown): NostrRelayMsg | NegRelayMsg | undefined {
   if (!Array.isArray(m) || m.length === 0) return undefined;
   switch (m[0]) {
+    case "NEG-MSG":
+      return m.length === 3 && typeof m[1] === "string" && typeof m[2] === "string" && HEX.test(m[2]) ? ["NEG-MSG", m[1], m[2]] : undefined;
+    case "NEG-ERR":
+      return m.length === 3 && typeof m[1] === "string" && typeof m[2] === "string" ? ["NEG-ERR", m[1], m[2]] : undefined;
     case "EVENT": {
       if (m.length !== 3 || typeof m[1] !== "string") return undefined;
       const event = parseEvent(m[2]);
@@ -77,6 +86,7 @@ export const relayMsgSchema = {
       return { success: false, error: error instanceof Error ? error : new Error(String(error)) };
     }
     const msg = parseMsg(json);
-    return msg ? { success: true, data: msg } : { success: false, error: new Error("not a relay message") };
+    // A NIP-77 frame rides NRelay1's message type to `VerifiedRelay.receive`, which takes it first.
+    return msg ? { success: true, data: msg as NostrRelayMsg } : { success: false, error: new Error("not a relay message") };
   },
 };

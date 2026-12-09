@@ -19,6 +19,8 @@ import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { buildRumor, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";
 import { getArmadaDB } from "@/lib/db/armadaDB";
+import { negentropyRelay } from "@/test/negentropyRelay";
+import { nip77 } from "nostr-tools";
 
 const root = randomBytes(32);
 const channel = bytesToHex(randomBytes(32));
@@ -74,7 +76,7 @@ function relayOver(events: NostrEvent[], seen: NostrFilter[], cap = Infinity) {
     query: async ([f]: NostrFilter[]) => {
       seen.push(f);
       return events
-        .filter((e) => (!f.authors || f.authors.includes(e.pubkey)) && (f.since === undefined || e.created_at >= f.since) && (f.until === undefined || e.created_at <= f.until))
+        .filter((e) => (!f.ids || f.ids.includes(e.id)) && (!f.authors || f.authors.includes(e.pubkey)) && (f.since === undefined || e.created_at >= f.since) && (f.until === undefined || e.created_at <= f.until))
         .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id))
         .slice(0, Math.min(f.limit ?? Infinity, cap));
     },
@@ -778,4 +780,119 @@ describe("readAccessPlanes", () => {
       for (const asks of theirs.asked.values()) expect(asks[0].since).toBeUndefined();
     });
   });
+});
+
+/**
+ * A relay that reconciles (NIP-77) as `VerifiedRelay.negentropy` does with one, the client's
+ * engine against `negentropyRelay`, and answers by-id fetches; `refuses` makes it one that won't.
+ */
+function reconcilingRelay(events: NostrEvent[], seen: NostrFilter[], o: { refuses?: boolean } = {}) {
+  return {
+    ...relayOver(events, seen),
+    negentropy: async (filter: NostrFilter, items: Iterable<{ id: string; at: number }>) => {
+      if (o.refuses) throw new Error("negentropy: blocked");
+      const storage = new nip77.NegentropyStorageVector();
+      for (const { id, at } of items) storage.insert(at, id);
+      storage.seal();
+      const client = new nip77.Negentropy(storage, 40_000);
+      const relay = negentropyRelay(events.filter((e) => filter.authors!.includes(e.pubkey)));
+      const need: string[] = [];
+      const have: string[] = [];
+      for (let msg: string | null = client.initiate(); msg; ) msg = client.reconcile(relay.reconcile(msg), (id) => void have.push(id), (id) => void need.push(id));
+      return { need, have };
+    },
+  };
+}
+
+describe("reading a plane by NIP-77", () => {
+  const me = "aa".repeat(32);
+  const other = "cc".repeat(32);
+  let mode = "early";
+
+  beforeEach(async () => {
+    clearAccessPlaneMemory();
+    await wipeStore();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "armada:planeSync" ? mode : null) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A member's read until its delivery lands: what it was handed, and when. */
+  async function collect(events: NostrEvent[], asked: Map<string, NostrFilter[]>, o: { refuses?: (url: string) => boolean } = {}) {
+    const handed: string[] = [];
+    let owed = true;
+    const nostr = { relay: (url: string) => reconcilingRelay(events, asked.get(url) ?? (asked.set(url, []), asked.get(url)!), { refuses: o.refuses?.(url) }) };
+    await readAccessPlanes(nostr as never, community, [channel], signal, {
+      partial: true,
+      me,
+      wanted: () => owed,
+      onOpened: (batch) => {
+        for (const { opened } of batch) {
+          handed.push(opened.wrapId ?? "");
+          const d = parseDelivery(opened);
+          if (d?.blobs.some((b) => b.locator === myLocator(d.deliverer, me, channel, 1n))) owed = false;
+        }
+      },
+    });
+    return { handed, owed };
+  }
+  const fetched = (asked: Map<string, NostrFilter[]>) => [...asked.values()].flat().flatMap((f) => f.ids ?? []);
+
+  it("finds a member's key below what a walk reaches, fetching each wrap once across relays", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 1_000, me, other);
+    const above = junk(MEMBER_WALK_REACH + 220, (i) => 2_000 + i);
+    const asked = new Map<string, NostrFilter[]>();
+    const { handed, owed } = await collect([key, ...above], asked);
+    expect(owed).toBe(false);
+    expect(handed).toContain(key.id);
+    const ids = fetched(asked);
+    expect(ids).toHaveLength(new Set(ids).size);
+    expect(new Set(ids).size).toBe(above.length + 1);
+    // Nothing read by pages: every relay reconciled.
+    expect([...asked.values()].flat().every((f) => f.ids !== undefined)).toBe(true);
+  }, 60_000);
+
+  it("stops fetching once a member's key has landed, newest first", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const below = junk(1_000, (i) => 1_000 + i);
+    const asked = new Map<string, NostrFilter[]>();
+    expect((await collect([key, ...below], asked)).owed).toBe(false);
+    // The key was the newest: only the first fetch from each relay went out.
+    expect(fetched(asked).length).toBeLessThanOrEqual(3 * 200);
+  }, 60_000);
+
+  it("hands a member nothing until the plane is synced, as Vector's store does", async () => {
+    mode = "vector";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const below = junk(500, (i) => 1_000 + i);
+    const asked = new Map<string, NostrFilter[]>();
+    const { handed } = await collect([key, ...below], asked);
+    expect(handed).toContain(key.id);
+    expect(new Set(fetched(asked)).size).toBe(below.length + 1);
+  }, 60_000);
+
+  it("reads a relay that won't reconcile by pages", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const asked = new Map<string, NostrFilter[]>();
+    const { owed } = await collect([key, ...junk(20, (i) => 1_000 + i)], asked, { refuses: () => true });
+    expect(owed).toBe(false);
+    expect(fetched(asked)).toEqual([]);
+  }, 30_000);
+
+  it("syncs a duty's read whole, and the next asks the relay only for what arrived since", async () => {
+    mode = "early";
+    const plane = [...(await deliveries(2, 1_000, me, other)), ...junk(300, (i) => 2_000 + i)];
+    const asked = new Map<string, NostrFilter[]>();
+    const nostr = { relay: (url: string) => reconcilingRelay(plane, asked.get(url) ?? (asked.set(url, []), asked.get(url)!)) };
+    expect(await readAccessPlanes(nostr as never, community, [channel], signal, { me })).toHaveLength(2);
+    expect(new Set(fetched(asked)).size).toBe(plane.length);
+
+    asked.clear();
+    const [late] = await deliveries(1, 5_000, me, other);
+    plane.push(late);
+    expect(await readAccessPlanes(nostr as never, community, [channel], signal, { me })).toHaveLength(3);
+    expect(fetched(asked)).toEqual([late.id]);
+  }, 60_000);
 });
