@@ -331,7 +331,7 @@ describe("provider iframe embeds", () => {
     expect(screen.getByRole("link", { name: TWEET })).toHaveAttribute("href", TWEET);
   });
 
-  it("shows the link above the frame until it reports in", () => {
+  it("shows a tweet's link over its frame until the frame reports in", () => {
     render(<LinkEmbed url={TWEET} />);
     const iframe = screen.getByTitle("Tweet") as HTMLIFrameElement;
     expect(screen.getByRole("link", { name: TWEET })).toHaveAttribute("href", TWEET);
@@ -346,6 +346,25 @@ describe("provider iframe embeds", () => {
       );
     });
     expect(screen.queryByRole("link", { name: TWEET })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows an Instagram post's link over its frame until the frame measures itself", () => {
+    const POST = "https://www.instagram.com/p/C0abcdEFGhi/";
+    render(<LinkEmbed url={POST} />);
+    const iframe = screen.getByTitle("Instagram post") as HTMLIFrameElement;
+    expect(screen.getByRole("link", { name: POST })).toHaveAttribute("href", POST);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.instagram.com",
+          source: iframe.contentWindow,
+          data: JSON.stringify({ type: "MEASURE", details: { height: 600 } }),
+        }),
+      );
+    });
+    expect(screen.queryByRole("link", { name: POST })).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 

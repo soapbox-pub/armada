@@ -87,7 +87,7 @@ export function LinkEmbed({ url, className }: LinkEmbedProps) {
         tweetId={tweetId}
         className={className}
         fallback={<PlainLink url={url} />}
-        pending={<LoadingLink url={url} className="mb-1.5" />}
+        pending={<LoadingLink url={url} />}
       />
     );
   }
@@ -98,7 +98,7 @@ export function LinkEmbed({ url, className }: LinkEmbedProps) {
         shortcode={instagramShortcode}
         className={className}
         fallback={<PlainLink url={url} />}
-        pending={<LoadingLink url={url} className="mb-1.5" />}
+        pending={<LoadingLink url={url} />}
       />
     );
   }

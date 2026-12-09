@@ -12,7 +12,7 @@ interface TweetEmbedProps {
   className?: string;
   /** Shown instead when the frame never renders (blocked or unavailable). */
   fallback: ReactNode;
-  /** Shown above the frame until it reports having rendered. */
+  /** Shown over the top of the frame's box until it reports having rendered. */
   pending?: ReactNode;
 }
 
@@ -63,10 +63,11 @@ export function TweetEmbed({ tweetId, className, fallback, pending }: TweetEmbed
 
   return (
     <div
-      className={cn("max-w-md overflow-hidden", className)}
+      className={cn("relative max-w-md overflow-hidden", className)}
       onClick={(e) => e.stopPropagation()}
     >
-      {!alive && pending}
+      {/* Over the frame's box rather than above it, so its reporting in moves nothing. */}
+      {!alive && pending && <div className="absolute inset-x-0 top-0">{pending}</div>}
       <iframe
         ref={iframeRef}
         src={`https://platform.twitter.com/embed/Tweet.html?${params}`}

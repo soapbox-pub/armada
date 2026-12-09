@@ -11,7 +11,7 @@ interface InstagramEmbedProps {
   className?: string;
   /** Shown instead when the frame never renders (blocked or unavailable). */
   fallback: ReactNode;
-  /** Shown above the frame until it reports having rendered. */
+  /** Shown over the top of the frame's box until it reports having rendered. */
   pending?: ReactNode;
 }
 
@@ -60,10 +60,16 @@ export function InstagramEmbed({ shortcode, className, fallback, pending }: Inst
 
   return (
     <div
-      className={cn("max-w-md overflow-hidden clip-corner-lg", className)}
+      className={cn("relative max-w-md overflow-hidden clip-corner-lg", className)}
       onClick={(e) => e.stopPropagation()}
     >
-      {!alive && pending}
+      {/* Over the frame's box rather than above it, so its reporting in moves nothing; inset
+          past the cut corner, and on the theme's background since the frame is white. */}
+      {!alive && pending && (
+        <div className="absolute inset-x-0 top-0 p-2">
+          <div className="w-fit max-w-full bg-background px-2 py-1 clip-corner">{pending}</div>
+        </div>
+      )}
       <iframe
         ref={iframeRef}
         src={`https://www.instagram.com/p/${shortcode}/embed/captioned/`}
