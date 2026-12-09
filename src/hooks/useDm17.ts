@@ -17,7 +17,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDecryptConsent } from "@/hooks/useDecryptConsent";
-import { useDmRelayList, usePeerInboxes, type PeerInbox } from "@/hooks/useDmRelayList";
+import { useDmRelayList, usePeerInboxes } from "@/hooks/useDmRelayList";
+import { confirmedWithoutInbox, type PeerInbox } from "@/lib/nip17/peerInbox";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { customEmojiReactionTags } from "@/hooks/useReactions";
@@ -93,6 +94,7 @@ import {
   missedInboxes,
   noteInboxMiss,
   readInboxMiss,
+  retryAfterAuth,
   retryForPow,
   subscribeInboxMisses,
   upfrontPow,
@@ -119,6 +121,7 @@ import type { NostrEvent, NostrFilter, NostrSigner } from "@nostrify/nostrify";
 import { t } from "@/i18n";
 import { nowSecs } from "@/lib/relayClock";
 import { withClientTag } from "@/lib/clientTag";
+import { publishAfterAuth } from "@/lib/relayAuthSettled";
 
 const SYNC_MIN_INTERVAL_MS = 30_000;
 /** Wraps are backdated ≤ 2 days; a FULL scan re-reads this far behind the cursor. */
@@ -1423,12 +1426,14 @@ function hasRow(kind: number): boolean {
 
 /** The lookup confirmed they list no inbox: the composer notice says so, not each message. */
 function knownWithoutInbox(found: ReadonlyMap<string, PeerInbox> | undefined, pubkey: string): boolean {
-  const inbox = found?.get(pubkey);
-  return !!inbox && inbox.confirmed && inbox.relays.length === 0;
+  return confirmedWithoutInbox(found?.get(pubkey));
 }
 
 /** How long a relay has to answer a wrap. */
 const WRAP_PUBLISH_MS = 8000;
+
+/** How long an inbox relay's NIP-42 handshake is waited for: a signer prompt the user answers. */
+const AUTH_WAIT_MS = 60_000;
 
 export interface Dm17Thread {
   /** Chat/file rumors, deletes applied, ascending. */
@@ -1758,6 +1763,15 @@ export function useDm17Thread(
   );
 
   /**
+   * {@link publishWrap} once the connection's NIP-42 handshake has settled; a relay never
+   * challenged gets the ordinary send window.
+   */
+  const publishWrapAfterAuth = useCallback<PublishWrap>(
+    (url, wrap, signal) => publishAfterAuth(nostr.relay(url), wrap, signal, WRAP_PUBLISH_MS),
+    [nostr],
+  );
+
+  /**
    * One recipient's wrap of `seal`, to their inbox and `own`: mined up front only where every
    * inbox relay is known to ask for work, and once more after one refuses for it.
    */
@@ -1782,14 +1796,16 @@ export function useDm17Thread(
         inbox: first.inbox.then(async (miss) => {
           if (!miss) return undefined;
           try {
-            return await retryForPow(miss, publishWrap, retry, WRAP_PUBLISH_MS);
+            const afterAuth = await retryAfterAuth(miss, wrap, publishWrapAfterAuth, AUTH_WAIT_MS);
+            if (!afterAuth) return undefined;
+            return await retryForPow(afterAuth, publishWrap, retry, WRAP_PUBLISH_MS);
           } catch {
             return miss;
           }
         }),
       };
     },
-    [publishWrap],
+    [publishWrap, publishWrapAfterAuth],
   );
 
   /**
@@ -1808,7 +1824,7 @@ export function useDm17Thread(
       // The NIP-40 deadline is copied onto the seal and repeated on the wrap for relays.
       const expiresAt = expirationOf(rumor.tags);
       // Waits out a lookup still running: read mid-lookup, the wraps reached only our relays.
-      const inboxesFound = recipients.length > 0 ? await resolveInboxes() : undefined;
+      const inboxesFound = recipients.length > 0 ? await resolveInboxes({ forSend: true }) : undefined;
 
       const sealed: Array<{ recipient: string; seal: NostrEvent }> = [];
       for (const recipient of recipients) {
@@ -2124,7 +2140,7 @@ export function useDm17Thread(
       void (async () => {
         let recipients = miss.recipients;
         try {
-          const found = await resolveInboxes({ fresh: true });
+          const found = await resolveInboxes({ fresh: true, forSend: true });
           const resend = miss.recipients.filter(({ pubkey }) => !knownWithoutInbox(found, pubkey));
           for (const rumorId of miss.rumorIds) {
             const opened = loaded.get(rumorId);

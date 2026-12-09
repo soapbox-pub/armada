@@ -2,8 +2,10 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  confirmedWithoutInbox,
   discoverDmRelaysFor,
   KIND_DM_RELAYS,
+  readPeerInboxAnonymously,
 } from "@/hooks/useDmRelayList";
 import { KIND_RELAY_LIST } from "@/lib/nip65";
 
@@ -96,14 +98,65 @@ describe("NIP-17 DM relay discovery", () => {
 
     // No inbox is found, and — the point of the case — the viewer's client
     // never opens a socket to the relay the PEER named.
-    await expect(discoverDmRelaysFor(
+    const found = await discoverDmRelaysFor(
       nostr,
       peer,
       ["wss://discovery.example"],
       new AbortController().signal,
       { followPeerRelays: false },
-    )).resolves.toEqual({ relays: [], confirmed: true });
+    );
     expect(query.mock.calls.some(([url]) => url === "wss://private.example")).toBe(false);
+    // Nor is that "no inbox": the list may be on the relay not asked.
+    expect(found).toEqual({ relays: [], confirmed: true, unasked: ["wss://private.example"] });
+    expect(confirmedWithoutInbox(found)).toBe(false);
+  });
+
+  it("finds a stranger's inbox that lives only on their own relays when a send reads them", async () => {
+    // A 10050 published only to the peer's outbox relays, as relay.tools users' are: the
+    // indexers the viewer reads carry their 10002 and nothing else.
+    const relayList = signedEvent(KIND_RELAY_LIST, [["r", "wss://outbox.example"]], 6_000);
+    const inbox = signedEvent(KIND_DM_RELAYS, [["relay", "wss://auth.inbox.example"]], 5_000);
+    const viewerRelays = {
+      relay: (url: string) => ({
+        query: async () => (url === "wss://indexer.example" ? [relayList] : [] as NostrEvent[]),
+      }),
+    };
+    const found = await discoverDmRelaysFor(
+      viewerRelays,
+      peer,
+      ["wss://indexer.example"],
+      new AbortController().signal,
+      { followPeerRelays: false },
+    );
+    expect(confirmedWithoutInbox(found)).toBe(false);
+
+    const anonymous = vi.fn((url: string) => ({
+      query: async () => (url === "wss://outbox.example" ? [inbox] : [] as NostrEvent[]),
+    }));
+    await expect(readPeerInboxAnonymously({ relay: anonymous }, peer, found, new AbortController().signal))
+      .resolves.toEqual({ relays: ["wss://auth.inbox.example"], confirmed: true });
+    expect(anonymous.mock.calls.map(([url]) => url)).toEqual(["wss://outbox.example"]);
+  });
+
+  it("leaves a stranger's inbox unconfirmed when their relay wants AUTH to serve it", async () => {
+    const found = { relays: [], confirmed: true, unasked: ["wss://outbox.example"] };
+    const anonymous = {
+      relay: () => ({
+        query: async (): Promise<NostrEvent[]> => {
+          throw new Error("auth-required: you must auth");
+        },
+      }),
+    };
+    const read = await readPeerInboxAnonymously(anonymous, peer, found, new AbortController().signal);
+    expect(read).toEqual({ relays: [], confirmed: false });
+    expect(confirmedWithoutInbox(read)).toBe(false);
+  });
+
+  it("confirms no inbox once a stranger's own relays answered without one", async () => {
+    const found = { relays: [], confirmed: true, unasked: ["wss://outbox.example"] };
+    const anonymous = { relay: () => ({ query: async () => [] as NostrEvent[] }) };
+    const read = await readPeerInboxAnonymously(anonymous, peer, found, new AbortController().signal);
+    expect(confirmedWithoutInbox(read)).toBe(true);
   });
 
   it("honors a newer empty inbox list found on the peer's relays", async () => {

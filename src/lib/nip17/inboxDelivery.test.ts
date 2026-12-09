@@ -8,6 +8,7 @@ import {
   missedInboxes,
   noteInboxMiss,
   readInboxMiss,
+  retryAfterAuth,
   retryForPow,
   subscribeInboxMisses,
   upfrontPow,
@@ -138,6 +139,43 @@ describe("upfrontPow", () => {
   it("adds nothing the configured difficulty already covers, or past the ceiling", () => {
     expect(upfrontPow([16], 16)).toBe(0);
     expect(upfrontPow([MAX_INBOX_POW + 4], 0)).toBe(0);
+  });
+});
+
+describe("retryAfterAuth", () => {
+  const miss = (refusals: { url: string; reason?: string }[]): RecipientMiss => ({
+    pubkey: RECIPIENT,
+    cause: "refused",
+    refusals,
+  });
+
+  it("offers the same wrap again to inbox relays that were silent or asked for AUTH", async () => {
+    // A prompting signer took longer to sign the AUTH than the send waited; the relay has the
+    // wrap by now, and says so (a duplicate counts).
+    const publish = relays({ [INBOX_A]: "duplicate: have this event" });
+    const before = miss([{ url: INBOX_A }, { url: INBOX_B, reason: "auth-required: you must auth" }]);
+    await expect(retryAfterAuth(before, WRAP, publish, 1000)).resolves.toBeUndefined();
+    expect(publish.calls.sort()).toEqual([INBOX_A, INBOX_B]);
+  });
+
+  it("leaves a relay that refused for another reason alone", async () => {
+    const publish = relays({});
+    const before = miss([{ url: INBOX_A, reason: "blocked: members only" }]);
+    await expect(retryAfterAuth(before, WRAP, publish, 1000)).resolves.toBe(before);
+    expect(publish.calls).toEqual([]);
+  });
+
+  it("keeps the miss, with the new answers, when the relay still won't take it", async () => {
+    const publish = relays({ [INBOX_A]: "restricted: the pubkey does not have access to this relay" });
+    const before = miss([{ url: INBOX_A, reason: "auth-required: you must auth" }]);
+    await expect(retryAfterAuth(before, WRAP, publish, 1000)).resolves.toEqual(
+      miss([{ url: INBOX_A, reason: "restricted: the pubkey does not have access to this relay" }]),
+    );
+  });
+
+  it("passes a no-inbox miss through", async () => {
+    const noInbox: RecipientMiss = { pubkey: RECIPIENT, cause: "no-inbox" };
+    await expect(retryAfterAuth(noInbox, WRAP, relays({}), 1000)).resolves.toBe(noInbox);
   });
 });
 

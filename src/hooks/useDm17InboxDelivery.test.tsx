@@ -37,12 +37,12 @@ const h = vi.hoisted(() => {
     askedFloors: new Map<string, number>(),
     storedFloors: new Map<string, number>(),
     /** The inbox lookup, swapped per test. */
-    lookup: (async () => new Map()) as (opts?: { fresh?: boolean }) => Promise<ReadonlyMap<string, PeerInbox>>,
+    lookup: (async () => new Map()) as (opts?: { fresh?: boolean; forSend?: boolean }) => Promise<ReadonlyMap<string, PeerInbox>>,
   };
   // Stable, like the hook's own `resolve`, which reads the current lookup when called.
   const inboxes = {
     byPeer: new Map<string, PeerInbox>(),
-    resolve: (opts?: { fresh?: boolean }) => state.lookup(opts),
+    resolve: (opts?: { fresh?: boolean; forSend?: boolean }) => state.lookup(opts),
   };
   return Object.assign(state, { inboxes });
 });
@@ -212,6 +212,20 @@ describe("NIP-17 inbox delivery", () => {
     await act(async () => finishLookup(inboxAt(INBOX)));
     await waitFor(() => expect(h.published.map(({ url }) => url).sort()).toEqual([INBOX, OWN]));
     expect(h.published[0].wrap.tags).toContainEqual(["p", h.peer]);
+  });
+
+  it("reads a stranger's own relays for their inbox before sending, rather than keeping the message on ours", async () => {
+    // Their list isn't on the sender's relays; it is on the relays they named, which only a
+    // send-time lookup reads.
+    h.lookup = async (opts) => opts?.forSend
+      ? inboxAt(INBOX)
+      : new Map([[h.peer, { relays: [], confirmed: true, unasked: ["wss://their-outbox.example"] }]]);
+    const { result } = await renderThread();
+
+    await act(async () => {
+      await result.current.send("hello");
+    });
+    await waitFor(() => expect(h.published.map(({ url }) => url).sort()).toEqual([INBOX, OWN]));
   });
 
   it("marks a sent message whose recipient's inbox refused it, with the relay's reason", async () => {

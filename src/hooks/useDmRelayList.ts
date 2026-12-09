@@ -12,7 +12,11 @@ import {
   newestCanonicalSelfList,
   readStoredCanonicalSelfLists,
 } from "@/lib/canonicalSelfList";
+import { anonymousRelays } from "@/lib/anonymousRelays";
 import { normalizeRelayUrl } from "@/lib/platform";
+import type { PeerInbox } from "@/lib/nip17/peerInbox";
+
+export { confirmedWithoutInbox, type PeerInbox } from "@/lib/nip17/peerInbox";
 import {
   KIND_RELAY_LIST,
   newestRelayList,
@@ -65,15 +69,20 @@ function newestDmRelayList(events: NostrEvent[], peer: string): NostrEvent | und
     .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id))[0];
 }
 
-/** A peer's NIP-17 inbox as discovery found it. */
-export interface PeerInbox {
-  /** Their kind-10050 relays; empty when no list was found or theirs names none. */
-  relays: string[];
-  /**
-   * Whether `relays` is an answer. False when no list turned up while a relay asked didn't
-   * answer, since the list may be on that relay.
-   */
-  confirmed: boolean;
+/** Read a peer's kind 10050 off `relays`; the newest wins, and silence leaves it unconfirmed. */
+async function readInboxFrom(
+  nostr: DmRelayQueryClient,
+  peer: string,
+  relays: readonly string[],
+  signal: AbortSignal,
+): Promise<{ newest: NostrEvent | undefined; allAnswered: boolean }> {
+  const read = await queryExplicitRelaysWithStatus(
+    nostr,
+    relays,
+    [{ kinds: [KIND_DM_RELAYS], authors: [peer], limit: 1 }],
+    signal,
+  );
+  return { newest: newestDmRelayList(read.events, peer), allAnswered: allAnswered(relays, read.answered) };
 }
 
 /** Every relay asked answered; asking none proves nothing. */
@@ -87,7 +96,8 @@ function allAnswered(asked: readonly string[], answered: readonly string[]): boo
  * (only when `followPeerRelays`) the peer's NIP-65 write relays; newest event wins, and a
  * newer empty list is authoritative.
  * `followPeerRelays` is a disclosure decision: dialing peer-named relays answers NIP-42 with
- * the viewer's key, revealing IP + pubkey to them.
+ * the viewer's key, revealing IP + pubkey to them. Without it, the relays not asked are
+ * returned as `unasked`, for a send to read anonymously.
  */
 export async function discoverDmRelaysFor(
   nostr: DmRelayQueryClient,
@@ -109,28 +119,43 @@ export async function discoverDmRelaysFor(
     round(),
   );
 
-  const relayList = followPeerRelays
-    ? newestRelayList(discovery.events.filter((event) => event.pubkey === peer))
-    : undefined;
+  const relayList = newestRelayList(discovery.events.filter((event) => event.pubkey === peer));
   const peerWriteRelays = relayList
     ? uniqueRelayUrls(parseRelayList(relayList).filter((relay) => relay.write).map((relay) => relay.url))
+        .filter((url) => !asked.includes(url))
     : [];
-  const peerRead = peerWriteRelays.length > 0
-    ? await queryExplicitRelaysWithStatus(
-        nostr,
-        peerWriteRelays,
-        [{ kinds: [KIND_DM_RELAYS], authors: [peer], limit: 1 }],
-        round(),
-      )
+  const peerRead = followPeerRelays && peerWriteRelays.length > 0
+    ? await readInboxFrom(nostr, peer, peerWriteRelays, round())
     : undefined;
 
-  const newest = newestDmRelayList([...discovery.events, ...(peerRead?.events ?? [])], peer);
+  const newest = newestDmRelayList(
+    [...discovery.events, ...(peerRead?.newest ? [peerRead.newest] : [])],
+    peer,
+  );
   if (newest) return { relays: parseDmRelays(newest), confirmed: true };
-  return {
-    relays: [],
-    confirmed: allAnswered(asked, discovery.answered)
-      && (!peerRead || allAnswered(peerWriteRelays, peerRead.answered)),
-  };
+  const confirmed = allAnswered(asked, discovery.answered) && (!peerRead || peerRead.allAnswered);
+  // A stranger's list often lives only on their own relays, never on ours.
+  return !followPeerRelays && peerWriteRelays.length > 0
+    ? { relays: [], confirmed, unasked: peerWriteRelays }
+    : { relays: [], confirmed };
+}
+
+/**
+ * A stranger's inbox, read at SEND time off the write relays discovery didn't dial, over
+ * connections that answer no NIP-42 challenge: the relays they named learn the sender's IP,
+ * never their pubkey. A send dials the found inbox anyway; a relay that wants AUTH to serve
+ * the list leaves the answer unconfirmed rather than "no inbox".
+ */
+export async function readPeerInboxAnonymously(
+  anonymous: DmRelayQueryClient,
+  peer: string,
+  inbox: PeerInbox,
+  signal: AbortSignal,
+): Promise<PeerInbox> {
+  if (inbox.relays.length > 0 || !inbox.unasked?.length) return inbox;
+  const read = await readInboxFrom(anonymous, peer, inbox.unasked, signal);
+  if (read.newest) return { relays: parseDmRelays(read.newest), confirmed: true };
+  return { relays: [], confirmed: inbox.confirmed && read.allAnswered };
 }
 
 /** The user's NIP-17 DM relay list (kind 10050), read and written by Settings. */
@@ -305,9 +330,11 @@ export interface PeerInboxes {
   /**
    * Every peer's inbox, waiting for a lookup still running: a send that read `byPeer`
    * mid-lookup reached only the sender's own relays. A stored answer is taken as it stands
-   * (and asked again behind it when stale); `fresh` waits for a new one.
+   * (and asked again behind it when stale); `fresh` waits for a new one. `forSend` also reads
+   * a stranger's own relays ({@link readPeerInboxAnonymously}), since the send is about to
+   * contact them.
    */
-  resolve: (opts?: { fresh?: boolean }) => Promise<ReadonlyMap<string, PeerInbox>>;
+  resolve: (opts?: { fresh?: boolean; forSend?: boolean }) => Promise<ReadonlyMap<string, PeerInbox>>;
 }
 
 /**
@@ -371,13 +398,30 @@ export function usePeerInboxes(peers: readonly string[]): PeerInboxes {
   lookupRef.current = { options, empty: targets.length === 0 };
 
   const resolve = useCallback(
-    async ({ fresh = false }: { fresh?: boolean } = {}) => {
+    async ({ fresh = false, forSend = false }: { fresh?: boolean; forSend?: boolean } = {}) => {
       const { options: current, empty } = lookupRef.current;
       if (empty) return EMPTY_INBOXES;
       const data = fresh
         ? await queryClient.fetchQuery({ ...current, staleTime: 0 })
         : await queryClient.ensureQueryData({ ...current, revalidateIfStale: true });
-      return inboxMap(data);
+      const strangers = Object.entries(data).filter(
+        ([, inbox]) => inbox.relays.length === 0 && (inbox.unasked?.length ?? 0) > 0,
+      );
+      if (!forSend || strangers.length === 0) return inboxMap(data);
+
+      const anonymous = anonymousRelays();
+      try {
+        const signal = AbortSignal.timeout(DISCOVERY_ROUND_MS);
+        const read = await Promise.all(
+          strangers.map(async ([peer, inbox]) =>
+            [peer, await readPeerInboxAnonymously(anonymous, peer, inbox, signal).catch(() => inbox)] as const),
+        );
+        const merged = { ...data, ...Object.fromEntries(read) };
+        queryClient.setQueryData(current.queryKey, merged);
+        return inboxMap(merged);
+      } finally {
+        void anonymous.close();
+      }
     },
     [queryClient],
   );
