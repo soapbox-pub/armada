@@ -1,7 +1,7 @@
 /**
  * Whether a NIP-17 wrap reached its recipient's inbox: the kind-10050 relays their app
- * reads DMs from. Every wrap also goes to the sender's own DM relays, so a send that some
- * relay stored can still have missed the only place the recipient looks.
+ * reads DMs from. A wrap goes to that inbox alone (NIP-17), or to other relays only when no
+ * inbox was found, so a send some relay stored can still have missed where they look.
  *
  * Misses are remembered for the session, for the row's warning: relay URLs, their refusals
  * and who was missed, never plaintext. Cleared on logout with the other bounded maps.
@@ -69,19 +69,19 @@ async function attempt(publish: PublishWrap, url: string, wrap: NostrEvent, sign
 }
 
 /**
- * Publish one recipient's wrap to their inbox relays and to `own` (the sender's DM relays, a
- * fallback copy), answering apart whether it was stored anywhere and whether it reached the inbox.
+ * Publish one recipient's wrap to their inbox relays and to `elsewhere` (for someone with no
+ * inbox), answering apart whether it was stored anywhere and whether it reached the inbox.
  */
 export function deliverWrap(
   publish: PublishWrap,
   wrap: NostrEvent,
   recipient: string,
   inbox: readonly string[],
-  own: readonly string[],
+  elsewhere: readonly string[],
   signal: AbortSignal,
 ): WrapDelivery {
   const attempts = new Map<string, Promise<Attempt>>();
-  for (const url of [...inbox, ...own]) {
+  for (const url of [...inbox, ...elsewhere]) {
     if (!attempts.has(url)) attempts.set(url, attempt(publish, url, wrap, signal));
   }
   const inboxAttempts = [...new Set(inbox)].map((url) => attempts.get(url)!);

@@ -13,6 +13,7 @@ import {
   readStoredCanonicalSelfLists,
 } from "@/lib/canonicalSelfList";
 import { anonymousRelays } from "@/lib/anonymousRelays";
+import { queryIndexers, type IndexerQuery } from "@/lib/indexerLookup";
 import { normalizeRelayUrl } from "@/lib/platform";
 import type { PeerInbox } from "@/lib/nip17/peerInbox";
 
@@ -98,28 +99,29 @@ function allAnswered(asked: readonly string[], answered: readonly string[]): boo
  * `followPeerRelays` is a disclosure decision: dialing peer-named relays answers NIP-42 with
  * the viewer's key, revealing IP + pubkey to them. Without it, the relays not asked are
  * returned as `unasked`, for a send to read anonymously.
+ * `indexers` is asked alongside: our relays often hold nothing by someone from another app.
  */
 export async function discoverDmRelaysFor(
   nostr: DmRelayQueryClient,
   peer: string,
   discoveryRelays: Iterable<string>,
   signal: AbortSignal,
-  { followPeerRelays }: { followPeerRelays: boolean },
+  { followPeerRelays, indexers }: { followPeerRelays: boolean; indexers?: IndexerQuery },
 ): Promise<PeerInbox> {
   const round = () => AbortSignal.any([signal, AbortSignal.timeout(DISCOVERY_ROUND_MS)]);
 
   const asked = uniqueRelayUrls(discoveryRelays);
-  const discovery = await queryExplicitRelaysWithStatus(
-    nostr,
-    asked,
-    [
-      { kinds: [KIND_DM_RELAYS], authors: [peer], limit: 1 },
-      { kinds: [KIND_RELAY_LIST], authors: [peer], limit: 1 },
-    ],
-    round(),
-  );
+  const filters = [
+    { kinds: [KIND_DM_RELAYS], authors: [peer], limit: 1 },
+    { kinds: [KIND_RELAY_LIST], authors: [peer], limit: 1 },
+  ];
+  const [discovery, indexed] = await Promise.all([
+    queryExplicitRelaysWithStatus(nostr, asked, filters, round()),
+    indexers?.(filters, round()).catch(() => undefined),
+  ]);
+  const found = [...discovery.events, ...(indexed?.events ?? [])].filter((event) => event.pubkey === peer);
 
-  const relayList = newestRelayList(discovery.events.filter((event) => event.pubkey === peer));
+  const relayList = newestRelayList(found);
   const peerWriteRelays = relayList
     ? uniqueRelayUrls(parseRelayList(relayList).filter((relay) => relay.write).map((relay) => relay.url))
         .filter((url) => !asked.includes(url))
@@ -129,15 +131,32 @@ export async function discoverDmRelaysFor(
     : undefined;
 
   const newest = newestDmRelayList(
-    [...discovery.events, ...(peerRead?.newest ? [peerRead.newest] : [])],
+    [...found, ...(peerRead?.newest ? [peerRead.newest] : [])],
     peer,
   );
   if (newest) return { relays: parseDmRelays(newest), confirmed: true };
-  const confirmed = allAnswered(asked, discovery.answered) && (!peerRead || peerRead.allAnswered);
-  // A stranger's list often lives only on their own relays, never on ours.
-  return !followPeerRelays && peerWriteRelays.length > 0
-    ? { relays: [], confirmed, unasked: peerWriteRelays }
-    : { relays: [], confirmed };
+  const confirmed = allAnswered(asked, discovery.answered)
+    && (!peerRead || peerRead.allAnswered)
+    // With no relay list either, the indexers are the last place to have pointed to one.
+    && (!!relayList || !indexers || (indexed?.answered.length ?? 0) > 0);
+  const fallback = relayList ? fallbackRelays(relayList) : [];
+  return {
+    relays: [],
+    confirmed,
+    // A stranger's list often lives only on their own relays, never on ours.
+    ...(!followPeerRelays && peerWriteRelays.length > 0 ? { unasked: peerWriteRelays } : {}),
+    ...(fallback.length > 0 ? { fallback } : {}),
+  };
+}
+
+/** Most of someone's NIP-65 relays a message sent without an inbox goes to: they choose the list's length. */
+const MAX_FALLBACK_RELAYS = 4;
+
+/** Their read relays, else whatever they list. */
+function fallbackRelays(relayList: NostrEvent): string[] {
+  const listed = parseRelayList(relayList);
+  const read = listed.filter((relay) => relay.read);
+  return uniqueRelayUrls((read.length > 0 ? read : listed).map((relay) => relay.url)).slice(0, MAX_FALLBACK_RELAYS);
 }
 
 /**
@@ -155,7 +174,11 @@ export async function readPeerInboxAnonymously(
   if (inbox.relays.length > 0 || !inbox.unasked?.length) return inbox;
   const read = await readInboxFrom(anonymous, peer, inbox.unasked, signal);
   if (read.newest) return { relays: parseDmRelays(read.newest), confirmed: true };
-  return { relays: [], confirmed: inbox.confirmed && read.allAnswered };
+  return {
+    relays: [],
+    confirmed: inbox.confirmed && read.allAnswered,
+    ...(inbox.fallback ? { fallback: inbox.fallback } : {}),
+  };
 }
 
 /** The user's NIP-17 DM relay list (kind 10050), read and written by Settings. */
@@ -381,6 +404,7 @@ export function usePeerInboxes(peers: readonly string[]): PeerInboxes {
           targets.map(async (peer, index) => {
             const inbox = await discoverDmRelaysFor(nostr, peer, discoveryRelays, signal, {
               followPeerRelays: knownKey[index] === "1",
+              indexers: queryIndexers,
             }).catch(() => UNKNOWN_INBOX);
             return [peer, inbox] as const;
           }),

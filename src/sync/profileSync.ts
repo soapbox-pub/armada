@@ -13,6 +13,7 @@ import { KvPrefixCache } from "@/lib/db/kvCache";
 import { perfCount } from "@/lib/perf";
 import { appEventStore } from "@/lib/db/mainEventStore";
 import { seedAuthorCache } from "@/lib/authorCache";
+import { queryIndexers } from "@/lib/indexerLookup";
 import { clearProfileLoading, markProfileSettled } from "@/lib/profileLoading";
 import { invalidateSyncTopic, registerSyncTopic, want } from "@/sync/syncManager";
 
@@ -81,6 +82,11 @@ let hintGeneration = 0;
 
 /** The hint generation each pubkey was last stamped under. Session-scoped. */
 const stampedGeneration = new Map<string, number>();
+
+/** People the user is talking to, refcounted by mounted views: a miss is asked of the public indexers too. */
+const contacts = new Map<string, number>();
+/** Contacts the indexers have been asked about this session, so a remounted row doesn't skip the backoff. */
+const indexedContacts = new Set<string>();
 
 let ctx: ProfileSyncContext | undefined;
 
@@ -176,6 +182,35 @@ export function addProfileRelayHints(relays: string[]): () => void {
   };
 }
 
+/**
+ * Mark pubkeys as people the user is talking to; returns a release. Someone from another app
+ * may have no kind 0 on any relay we read. Not for rosters: the indexers would learn who is
+ * in a private community together.
+ */
+export function addProfileContacts(pubkeys: readonly string[]): () => void {
+  const pks = [...new Set(pubkeys)].filter(Boolean);
+  let unasked = false;
+  for (const pk of pks) {
+    contacts.set(pk, (contacts.get(pk) ?? 0) + 1);
+    if (foundProfiles.has(pk) || indexedContacts.has(pk)) continue;
+    // An earlier miss asked only our relays: due again now.
+    stampedGeneration.delete(pk);
+    unasked = true;
+  }
+  if (unasked) invalidateSyncTopic(PROFILE_SYNC_TOPIC);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const pk of pks) {
+      const count = contacts.get(pk);
+      if (count === undefined) continue;
+      if (count <= 1) contacts.delete(pk);
+      else contacts.set(pk, count - 1);
+    }
+  };
+}
+
 async function runProfileSync(signal: AbortSignal): Promise<void> {
   const c = ctx;
   // No context means no demand (woken by a hint or stale stamp).
@@ -262,6 +297,20 @@ async function runProfileSync(signal: AbortSignal): Promise<void> {
   );
 
   await Promise.all([poolPass, hintPass]);
+
+  const unfound = candidates.filter((pk) => contacts.has(pk) && !newest.has(pk) && !found.has(pk));
+  for (let i = 0; i < unfound.length && !runSignal.aborted; i += HINT_CHUNK) {
+    const chunk = unfound.slice(i, i + HINT_CHUNK);
+    try {
+      take((await queryIndexers([{ kinds: [0], authors: chunk, limit: chunk.length }], runSignal)).events);
+    } catch {
+      // a miss for now
+    }
+    for (const pk of chunk) {
+      indexedContacts.add(pk);
+      capFifo(indexedContacts);
+    }
+  }
   perfCount(signal.aborted ? "profiles.run (torn down)" : "profiles.run", 0, candidates.length, "pubkeys");
 
   await Promise.all(writes);
@@ -308,6 +357,7 @@ registerSyncTopic(PROFILE_SYNC_TOPIC, {
 export function clearProfileSyncMemory(): void {
   stampedGeneration.clear();
   foundProfiles.clear();
+  indexedContacts.clear();
   missAttempts.clear();
   clearProfileLoading();
 }
@@ -317,6 +367,7 @@ export function _resetProfileSyncForTests(): void {
   clearProfileSyncMemory();
   demand.clear();
   hintRelays.clear();
+  contacts.clear();
   hintGeneration = 0;
   ctx = undefined;
   demandHolds = 0;

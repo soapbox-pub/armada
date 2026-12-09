@@ -14,6 +14,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import type { AuthorResult } from "@/lib/authorCache";
 
+const indexers = vi.hoisted(() => ({ asked: [] as string[][], events: [] as unknown[] }));
+vi.mock("@/lib/indexerLookup", () => ({
+  queryIndexers: async (filters: NostrFilter[]) => {
+    indexers.asked.push(filters[0]?.authors ?? []);
+    return { events: indexers.events, answered: [], failed: [] };
+  },
+}));
+
 /** A fresh module graph: scheduler, KV stamps, store handle, and the topic. */
 async function freshModules() {
   vi.resetModules();
@@ -396,5 +404,25 @@ describe("profileSync — the profiles topic", () => {
     expect(m._missRetryDelayMs(20)).toBe(30 * 60_000);
     // Defensive: an unseen pubkey reads as the first attempt, never faster.
     expect(m._missRetryDelayMs(0)).toBe(60_000);
+  });
+
+  it("asks the indexers only about people being talked to, never the rest of what's on screen", { timeout: 30_000 }, async () => {
+    const m = await freshModules();
+    indexers.asked = [];
+    indexers.events = [profile(sk1, "from another app", 1_700_000_000)];
+    const { nostr } = makeNostr({ pool: () => [] });
+    const queryClient = new QueryClient();
+
+    const releaseContacts = m.addProfileContacts([PK1]);
+    const release = m.demandProfiles([PK1, PK2], { nostr, queryClient });
+    await settled(m);
+
+    expect(indexers.asked).toEqual([[PK1]]);
+    expect(queryClient.getQueryData<AuthorResult>(["author", PK1])?.metadata?.name).toBe("from another app");
+
+    release();
+    releaseContacts();
+    m._resetProfileSyncForTests();
+    m._resetSyncManagerForTests();
   });
 });

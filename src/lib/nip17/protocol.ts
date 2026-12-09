@@ -6,8 +6,8 @@
  *         └ wrap(kind 1059, ["p", recipient], backdated, single-use ephemeral key)
  *
  * Groups: more than one `p` on the rumor; one seal+wrap per participant (plus
- * self), each to their kind-10050 inbox. First-contact wraps carry an outer
- * `["k", "14"]` hint for k-aware inbox indexing.
+ * self), each to their kind-10050 inbox. A wrap's outer tags are the recipient's `p`
+ * and, where set, `expiration`: anything more tells relays what the wrap hides.
  *
  * Disappearing messages (Armada extension, {@link KIND_DM_TIMER}): NIP-40
  * `expiration` is stamped on rumor, seal AND wrap, so relays can drop the wrap
@@ -314,13 +314,11 @@ export function wrapDmSeal(
   seal: NostrEvent,
   recipientPk: string,
   /** `pow`: NIP-13 bits at least, where the recipient's inbox relays ask for work. */
-  opts?: { firstContact?: boolean; expiresAt?: number; pow?: number },
+  opts?: { expiresAt?: number; pow?: number },
 ): Promise<NostrEvent> {
   const wrapSk = generateSecretKey();
   const convKey = getConversationKey(wrapSk, recipientPk);
   const tags: string[][] = [["p", recipientPk]];
-  // First-contact hint for k-aware inbox indexing; omitted afterwards to avoid leaking the inner kind.
-  if (opts?.firstContact) tags.push(["k", String(KIND_DM_CHAT)]);
   // The outer NIP-40 tag is the only expiry a relay can act on.
   return finalizePowEvent(
     {

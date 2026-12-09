@@ -1,6 +1,6 @@
 import { APP_BLOSSOM_SERVERS, normalizeBlossomServerUrl } from "@/lib/blossom";
 import { KIND_RELAY_LIST, uniqueRelayUrls } from "@/lib/nip65";
-import { APP_RELAYS, DM_INBOX_RELAYS, RELAY_LIST_DISCOVERY_RELAYS, SEARCH_RELAYS } from "@/lib/platform";
+import { APP_RELAYS, defaultDmInbox, RELAY_LIST_DISCOVERY_RELAYS, SEARCH_RELAYS } from "@/lib/platform";
 import { finalizePowEvent } from "@/lib/pow";
 import { KIND_BLOSSOM_SERVERS, KIND_DM_RELAYS, KIND_SEARCH_RELAYS } from "@/lib/selfSyncKinds";
 
@@ -46,7 +46,7 @@ export function defaultSignupSetup(
   const homeRelays = uniqueRelayUrls(home.length > 0 ? home : APP_RELAYS);
   return {
     home: homeRelays,
-    dm: uniqueRelayUrls([...homeRelays, ...DM_INBOX_RELAYS]),
+    dm: defaultDmInbox(homeRelays),
     search: uniqueRelayUrls(config.searchRelays.length > 0 ? config.searchRelays : SEARCH_RELAYS),
     blossom: [...APP_BLOSSOM_SERVERS],
     community: uniqueRelayUrls(config.communityRelays),

@@ -107,7 +107,12 @@ describe("NIP-17 DM relay discovery", () => {
     );
     expect(query.mock.calls.some(([url]) => url === "wss://private.example")).toBe(false);
     // Nor is that "no inbox": the list may be on the relay not asked.
-    expect(found).toEqual({ relays: [], confirmed: true, unasked: ["wss://private.example"] });
+    expect(found).toEqual({
+      relays: [],
+      confirmed: true,
+      unasked: ["wss://private.example"],
+      fallback: ["wss://private.example"],
+    });
     expect(confirmedWithoutInbox(found)).toBe(false);
   });
 
@@ -230,7 +235,7 @@ describe("NIP-17 DM relay discovery", () => {
       ["wss://discovery.example"],
       new AbortController().signal,
       { followPeerRelays: true },
-    )).resolves.toEqual({ relays: [], confirmed: false });
+    )).resolves.toEqual({ relays: [], confirmed: false, fallback: ["wss://private.example"] });
   });
 
   it("takes a list found on one relay as the answer whatever another did", async () => {
@@ -251,5 +256,30 @@ describe("NIP-17 DM relay discovery", () => {
       new AbortController().signal,
       { followPeerRelays: false },
     )).resolves.toEqual({ relays: ["wss://dm.example"], confirmed: true });
+  });
+
+  it("finds someone from another app through the indexers when our relays hold nothing of theirs", async () => {
+    const relayList = signedEvent(KIND_RELAY_LIST, [["r", "wss://theirs.example"]], 7_000);
+    const inbox = signedEvent(KIND_DM_RELAYS, [["relay", "wss://dm.example"]], 7_000);
+    const ours = { relay: () => ({ query: async () => [] as NostrEvent[] }) };
+    const discover = (events: NostrEvent[]) => discoverDmRelaysFor(
+      ours, peer, ["wss://ours.example"], new AbortController().signal,
+      { followPeerRelays: false, indexers: async () => ({ events, answered: ["wss://indexer.example"], failed: [] }) },
+    );
+
+    await expect(discover([relayList, inbox])).resolves.toEqual({ relays: ["wss://dm.example"], confirmed: true });
+    // Without a 10050, the relay list says where else to look and where they read.
+    await expect(discover([relayList])).resolves.toEqual({
+      relays: [], confirmed: true, unasked: ["wss://theirs.example"], fallback: ["wss://theirs.example"],
+    });
+  });
+
+  it("doesn't confirm a missing inbox when no indexer answered and no relay list was found", async () => {
+    const ours = { relay: () => ({ query: async () => [] as NostrEvent[] }) };
+    const found = await discoverDmRelaysFor(
+      ours, peer, ["wss://ours.example"], new AbortController().signal,
+      { followPeerRelays: false, indexers: async () => ({ events: [], answered: [], failed: ["wss://indexer.example"] }) },
+    );
+    expect(found).toEqual({ relays: [], confirmed: false });
   });
 });

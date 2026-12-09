@@ -106,13 +106,11 @@ describe("NIP-17 seal + wrap round trip", () => {
     expect(rumor.created_at).toBeGreaterThanOrEqual(now - 1);
   });
 
-  it("adds the first-contact k hint only when asked", async () => {
+  it("tells relays nothing on the wrap but who it is for", async () => {
     const rumor = buildDmRumor({ kind: KIND_DM_CHAT, content: "hi", tags: dmChatTags([recipientPk]), pubkey: senderPk });
     const seal = await sealDmRumor(rumor, recipientPk, rawSigner(senderSk));
-    const first = await wrapDmSeal(seal, recipientPk, { firstContact: true });
-    const later = await wrapDmSeal(seal, recipientPk);
-    expect(first.tags).toContainEqual(["k", "14"]);
-    expect(later.tags.some(([n]) => n === "k")).toBe(false);
+    const wrap = await wrapDmSeal(seal, recipientPk);
+    expect(wrap.tags).toEqual([["p", recipientPk]]);
   });
 
   it("rejects a rumor whose claimed pubkey differs from the seal author", async () => {

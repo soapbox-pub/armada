@@ -13,6 +13,11 @@ export interface PeerInbox {
    * (`readPeerInboxAnonymously`).
    */
   unasked?: string[];
+  /**
+   * Where else they read (their NIP-65 relays), set only when no inbox was found. NIP-17
+   * sends to the kind 10050 alone, so this is used only for a message sent anyway.
+   */
+  fallback?: string[];
 }
 
 /** No list was found, and every place it could be was asked. */

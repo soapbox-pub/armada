@@ -5,7 +5,7 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDmRelayList } from "@/hooks/useDmRelayList";
 import { uniqueRelayUrls } from "@/lib/nip65";
-import { DM_INBOX_RELAYS } from "@/lib/platform";
+import { defaultDmInbox } from "@/lib/platform";
 
 const dismissKey = (pubkey: string) => `armada:dm-inbox-notice-dismissed:${pubkey}`;
 
@@ -18,9 +18,9 @@ function readDismissed(pubkey: string | undefined): boolean {
   }
 }
 
-/** Where this client already receives DMs, plus the AUTH-gated inboxes a new account lists. */
+/** The first relays this client already receives DMs on, and the AUTH-gated inbox a new account lists. */
 export function recommendedDmInbox(config: AppConfig): string[] {
-  return uniqueRelayUrls([...effectiveDmRelays(config), ...DM_INBOX_RELAYS]);
+  return defaultDmInbox(uniqueRelayUrls(effectiveDmRelays(config)));
 }
 
 /**

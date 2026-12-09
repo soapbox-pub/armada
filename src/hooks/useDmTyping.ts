@@ -148,7 +148,7 @@ export function useDmTyping(conversation: string | undefined, enabled = true, me
         });
         // Peer copy only; a self copy would just echo our own indicator.
         const wrap = await wrapDmSealEphemeral(await sealDmRumor(rumor, publishPeer, signer), publishPeer);
-        const targets = [...new Set([...peerInboxRelays, ...myRelays])];
+        const targets = peerInboxRelays.length > 0 ? peerInboxRelays : myRelays;
         await Promise.allSettled(
           targets.map((url) => nostr.relay(url).event(wrap, { signal: AbortSignal.timeout(6000) })),
         );

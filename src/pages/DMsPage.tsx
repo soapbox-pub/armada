@@ -74,7 +74,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ChromeDialogContent, Dialog } from "@/components/ui/dialog";
+import { ProfileShareDialog } from "@/components/dialogs/ProfileShareDialog";
 import { MountWhenOpened } from "@/components/MountWhenOpened";
+import { useProfileContacts } from "@/hooks/useProfileContacts";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
 import { PaneCoveredContext, useListShowing } from "@/contexts/PaneCoveredContext";
@@ -248,6 +251,7 @@ const ConversationRow = memo(function ConversationRow({
 }) {
   const group = peers.length > 1;
   const { name, metadata, emojiTags } = useDmConversationName(peers, selfPubkey);
+  useProfileContacts(peers);
   // Note to Self uses Signal's name/mark: your own face would read as a message FROM you.
   const noteToSelf = !group && peers[0] === selfPubkey;
 
@@ -675,11 +679,17 @@ function DmRequestNotice({
 }
 
 /**
- * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list:
- * messages go to the sender's relays alone, where their app may not look. Not shown while
- * the chat sends kind 4 (pinned to legacy encryption).
+ * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list.
+ * Before the first message to them, `onMessageAnyway` is the go-ahead the composer waits for.
+ * Not shown while the chat sends kind 4 (pinned to legacy encryption).
  */
-function DmNoInboxNotice({ peers, name, group }: { peers: string[]; name: string; group: boolean }) {
+function DmNoInboxNotice({ peers, name, group, onMessageAnyway }: {
+  peers: string[];
+  name: string;
+  group: boolean;
+  onMessageAnyway?: () => void;
+}) {
+  const [inviteOpen, setInviteOpen] = useState(false);
   return (
     <div className="mx-gutter mb-3 clip-hairline-lg [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-4 py-2.5 text-sm" role="status">
       <div className="flex items-center gap-3">
@@ -709,11 +719,24 @@ function DmNoInboxNotice({ peers, name, group }: { peers: string[]; name: string
           <p className="text-xs text-muted-foreground/80">
             <FormattedMessage
               id="dmsPage.noInbox.detail"
-              defaultMessage="Your messages are saved on your relays, but other apps may not look there."
+              defaultMessage="Their app may never show your messages. Armada can set up an inbox for them."
             />
           </p>
         </div>
       </div>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        {onMessageAnyway && (
+          <Button size="sm" variant="ghost" className="touch:h-11" onClick={onMessageAnyway}>
+            <FormattedMessage id="dmsPage.noInbox.messageAnyway" defaultMessage="Message anyway" />
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" className="touch:h-11" onClick={() => setInviteOpen(true)}>
+          <FormattedMessage id="dmsPage.noInbox.invite" defaultMessage="Invite to Armada" />
+        </Button>
+      </div>
+      <MountWhenOpened open={inviteOpen}>
+        <ProfileShareDialog open={inviteOpen} onOpenChange={setInviteOpen} />
+      </MountWhenOpened>
     </div>
   );
 }
@@ -752,7 +775,7 @@ const Conversation = memo(function Conversation({
       ? route.messageId
       : undefined;
   }, [location.pathname, conversation]);
-  const { transport, entries, latestAt, syncing, disappearingTimer, resolveDisappearingTimer, setDisappearingTimer, encryptedIds, dm17Ids, dm17Enabled, legacyPinned, decryptVisible, decryptOne, decryptAll, decryptDeclined, hasEncrypted, send, inboxMissFor, retryInbox, withoutInbox } =
+  const { transport, entries, latestAt, syncing, disappearingTimer, resolveDisappearingTimer, setDisappearingTimer, encryptedIds, dm17Ids, dm17Enabled, legacyPinned, decryptVisible, decryptOne, decryptAll, decryptDeclined, hasEncrypted, send, inboxMissFor, retryInbox, withoutInbox, lookUpInboxes } =
     useDmTransport(conversation, peers, focusedRumorId);
   const { messages } = transport;
 
@@ -828,6 +851,26 @@ const Conversation = memo(function Conversation({
   // Block only once we KNOW there's no NIP-17 inbox (no flash while loading);
   // legacy-pinned threads send kind 4 directly.
   const legacyBlocked = !legacyPinned && !dm17Enabled && !transport.isLoading && !legacyAllowed;
+
+  // NIP-17 says not to message someone with no inbox, so the first message to them waits for
+  // an explicit go-ahead. Having written here before is one.
+  const [noInboxAllowed, setNoInboxAllowed] = useState(false);
+  useEffect(() => setNoInboxAllowed(false), [conversation]);
+  const wroteHere = useMemo(
+    () => messages.some((m) => m.pubkey === user?.pubkey),
+    [messages, user?.pubkey],
+  );
+  const noInboxBlocked = dm17Enabled && !noInboxAllowed && !wroteHere
+    && withoutInbox.length > 0 && withoutInbox.length === peers.filter((pk) => pk !== user?.pubkey).length;
+  // Checked before the composer clears, so the draft stays.
+  const refuseSend = useStableCallback(() => noInboxBlocked
+    ? t({ id: "dmsPage.noInbox.refused", defaultMessage: "They have no messaging inbox. Choose \"Message anyway\" to send it regardless." })
+    : null);
+  const handleTyping = useStableCallback(() => {
+    if (dm17Enabled) lookUpInboxes();
+    publishTyping();
+  });
+  useProfileContacts(peers);
 
   // Quote jumps, permalinks, and touch tap-to-reveal (the toolbar is inert
   // until the row is tapped).
@@ -1528,7 +1571,12 @@ const Conversation = memo(function Conversation({
       )}
 
       {dm17Enabled && withoutInbox.length > 0 && (
-        <DmNoInboxNotice peers={withoutInbox} name={name} group={group} />
+        <DmNoInboxNotice
+          peers={withoutInbox}
+          name={name}
+          group={group}
+          onMessageAnyway={noInboxBlocked ? () => setNoInboxAllowed(true) : undefined}
+        />
       )}
 
       {legacyBlocked && !group ? (
@@ -1554,7 +1602,8 @@ const Conversation = memo(function Conversation({
           disappearingTimer={resolveDisappearingTimer}
           // Not on touch: the keyboard would spring up mid slide-in.
           autoFocus={!isTouch}
-          onTyping={publishTyping}
+          onTyping={handleTyping}
+          canSend={refuseSend}
           sendOverride={handleSubmit}
           onEditLast={editLast}
         />

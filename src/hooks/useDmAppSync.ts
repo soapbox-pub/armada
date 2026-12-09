@@ -198,9 +198,8 @@ export function useDmAppSync(
         recipients.map(async (recipient) => {
           const seal = await sealDmRumor(rumor, recipient, signer);
           const wrap = await wrapDmSeal(seal, recipient);
-          const targets = [
-            ...new Set([...(inboxes.get(recipient)?.relays ?? []), ...myRelays]),
-          ];
+          const inbox = inboxes.get(recipient)?.relays ?? [];
+          const targets = inbox.length > 0 ? inbox : myRelays;
           return Promise.allSettled(
             targets.map((url) =>
               nostr.relay(url).event(wrap, { signal: AbortSignal.timeout(8000) }),

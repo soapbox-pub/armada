@@ -186,15 +186,27 @@ export const SEARCH_RELAYS: string[] = OWN_RELAYS ? DEPLOYMENT_RELAYS : PUBLIC_R
 export const BROADCAST_RELAYS: string[] = OWN_RELAYS ? [] : relayList("wss://relay.primal.net");
 
 /**
- * AUTH-gated NIP-17 inbox relays a new account's kind 10050 lists beside its
- * home relays, so DMs survive a single operator going away. None when the
- * deployment names its own relays.
+ * AUTH-gated NIP-17 inbox relays a new account's kind 10050 lists beside its first
+ * home relays ({@link defaultDmInbox}). None when the deployment names its own relays.
  */
 export const DM_INBOX_RELAYS: string[] = OWN_RELAYS
   ? []
-  : relayList("wss://auth.nostr1.com,wss://relay.0xchat.com");
+  : relayList("wss://auth.nostr1.com");
 
-/** Public NIP-65 indexes used only for a bounded kind-10002 lookup at login. May be empty. */
+/** NIP-17: keep a kind 10050 small, since every sender writes every message to all of it. */
+const MAX_DM_INBOX_RELAYS = 3;
+
+/** A kind 10050 to start from: the first of `home` (where the push gateways listen), then the AUTH-gated ones. */
+export function defaultDmInbox(home: readonly string[]): string[] {
+  const gated = DM_INBOX_RELAYS.slice(0, MAX_DM_INBOX_RELAYS - 1);
+  const open = home.filter((url) => !gated.includes(url)).slice(0, MAX_DM_INBOX_RELAYS - gated.length);
+  return [...new Set([...open, ...gated])];
+}
+
+/**
+ * Public indexers: a bounded kind-10002 lookup at login, and finding the profile and inbox of
+ * someone the user messages (`indexerLookup.ts`). May be empty.
+ */
 export const RELAY_LIST_DISCOVERY_RELAYS: string[] = OWN_RELAYS
   ? []
   : relayList("wss://purplepag.es,wss://user.kindpag.es,wss://relay.nos.social");
