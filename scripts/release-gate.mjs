@@ -533,6 +533,9 @@ async function run(browser, origin, w, label) {
     )
     .catch(() => null);
 
+  // Every REQ of the settle span, to name what the first minutes' bytes were asked by.
+  const settleReqs = await page.evaluate(() => window.__gateStats.reqs);
+  writeFileSync(resolve(OUT, `release-gate-settle-reqs-${label.replace(/[^\w.-]+/g, "_")}.json`), JSON.stringify(settleReqs, null, 1));
   await page.evaluate(() => {
     window.__gateStats.byHost = {};
     window.__gateStats.byAuthor = {};
