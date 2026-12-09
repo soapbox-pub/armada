@@ -148,6 +148,7 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { usePerfMilestone } from "@/hooks/usePerfMilestone";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import { useCall } from "@/hooks/useCall";
+import { useVoiceSwitchGuard } from "@/components/VoiceSwitchGuard";
 import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useChannelNavValue } from "@/hooks/useChannelNav";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -2195,14 +2196,9 @@ function ConcordCommunityPage() {
     activeCall?.concord && channel && activeCall.concord.channel.idHex === channel.idHex,
   );
 
-  const handleJoinVoice = useCallback(
-    async (ch: Channel, broker: string | null) => {
-      if (!community || !user) return;
-      if (activeCall?.concord?.channel.idHex === ch.idHex) return; // already there
-      if (!mayConnect(folded, ch.idHex, ch.isPrivate, user.pubkey)) {
-        toast({ title: t({ id: "concordPage.voice.cantConnect", defaultMessage: "You can't connect to this channel" }), variant: "destructive" });
-        return;
-      }
+  const { guard: guardVoiceSwitch, dialog: voiceSwitchDialog } = useVoiceSwitchGuard();
+  const connectVoice = useCallback(
+    async (community: Community, ch: Channel, broker: string | null) => {
       let resolved = broker;
       if (!resolved) {
         // Broker may be loading or a cached `null`; re-run the rendezvous live.
@@ -2235,7 +2231,20 @@ function ConcordCommunityPage() {
       // Members on another broker are reported by the room (it knows the real origin).
       joinConcordCall({ community, channel: ch, broker: resolved });
     },
-    [community, user, activeCall, joinConcordCall, avBrokers, voiceRelays, folded],
+    [joinConcordCall, avBrokers, voiceRelays],
+  );
+  const handleJoinVoice = useCallback(
+    (ch: Channel, broker: string | null) => {
+      if (!community || !user) return;
+      if (activeCall?.concord?.channel.idHex === ch.idHex) return; // already there
+      if (!mayConnect(folded, ch.idHex, ch.isPrivate, user.pubkey)) {
+        toast({ title: t({ id: "concordPage.voice.cantConnect", defaultMessage: "You can't connect to this channel" }), variant: "destructive" });
+        return;
+      }
+      // In another call: ask first, unless turned off in Settings › Voice.
+      guardVoiceSwitch(ch.name, () => void connectVoice(community, ch, broker));
+    },
+    [community, user, activeCall, folded, guardVoiceSwitch, connectVoice],
   );
   // What every sidebar row gets: stable, reading the latest through a ref.
   const joinVoiceRef = useRef(handleJoinVoice);
@@ -4634,6 +4643,7 @@ function ConcordCommunityPage() {
           onConfirm={runKick}
         />
       </MountWhenOpened>
+      {voiceSwitchDialog}
       <MountWhenOpened open={rotateKeysOpen}>
         <RotateKeysDialog
           open={rotateKeysOpen}
