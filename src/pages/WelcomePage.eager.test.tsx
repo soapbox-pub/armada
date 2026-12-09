@@ -51,4 +51,11 @@ describe("WelcomePage (the signed-out landing)", () => {
     expect(screen.queryByRole("heading", { name: /log in/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/generate my key/i)).not.toBeInTheDocument();
   });
+
+  it("shows the app version and links to the changelog", () => {
+    renderLanding();
+
+    expect(screen.getByText(`v${import.meta.env.VERSION}`, { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "what's new" })).toHaveAttribute("href", "/changelog");
+  });
 });
