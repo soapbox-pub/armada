@@ -1103,20 +1103,21 @@ function heldOpenings(relays: readonly string[], pks: Iterable<string>, me: stri
 }
 
 /**
- * How a plane is read off a relay that reconciles (NIP-77), set per device for benchmarking:
- * `walk` never asks; `vector` syncs what the relay holds that this device lacks and then
- * adopts it, as Vector's store does; `early` syncs newest first, adopting each batch as it
- * lands, and stops a member's read once nothing it owes is left; `early-hold` as `early`, other
- * planes holding off for as long as the open Channel's sync runs rather than a batch at a time.
+ * How a plane is read off a relay that reconciles (NIP-77), `early-hold` unless a device's
+ * `armada:planeSync` names another (the release gate's `--base-sync`/`--head-sync`): `walk` never
+ * asks; `vector` syncs what the relay holds that this device lacks and then adopts it, as
+ * Vector's store does; `early` syncs newest first, adopting each batch as it lands, and stops a
+ * member's read once nothing it owes is left; `early-hold` as `early`, other planes holding off
+ * for as long as the open Channel's sync runs rather than a batch at a time.
  */
 export type PlaneSyncMode = "walk" | "vector" | "early" | "early-hold";
 
 export function planeSyncMode(): PlaneSyncMode {
   try {
     const mode = globalThis.localStorage?.getItem("armada:planeSync");
-    return mode === "vector" || mode === "early" || mode === "early-hold" ? mode : "walk";
+    return mode === "walk" || mode === "vector" || mode === "early" ? mode : "early-hold";
   } catch {
-    return "walk";
+    return "early-hold";
   }
 }
 
