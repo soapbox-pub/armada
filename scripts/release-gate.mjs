@@ -10,9 +10,14 @@
  * The world is built once, by the working tree's own code: a ranked community with
  * members who all posted, whose owner then turns "Require approval to post" on through
  * the real UI, so the writer keys every member needs are minted and delivered by the
- * production duties. Each Channel's access plane is then flooded with junk wraps above
- * those deliveries. Everything the app under test sees comes from three in-page relays
- * that disagree, so the same world works for any build back to the Concord protocol:
+ * production duties. Each Channel's access plane then holds a standing flood of junk wraps
+ * from the two days before those deliveries, which a whole read pages through and a
+ * member's newest-first walk never reaches. With --above N, each plane also carries N
+ * junk wraps dated after the deliveries and before the run, so the key a member walks
+ * down to lies N wraps deep, as on a plane that kept taking traffic after the member was
+ * served (a fresh device of an old member). Everything the app under test sees comes from
+ * three in-page relays that disagree, so the same world works for any build back to the
+ * Concord protocol:
  *
  *   stale.invalid  never received the owner's gate (its control edits, the deliveries)
  *   slow.invalid   has everything, answers 3 s late
@@ -69,6 +74,8 @@ const CHANNELS = Number(opt("channels", "4"));
 const FLOOD = Number(opt("flood", "1000"));
 /** Each flood wrap's payload, KB: a real plane delivery runs tens of KB. */
 const FLOOD_KB = Number(opt("flood-kb", "20"));
+/** Junk wraps per plane dated after the deliveries, so a member's key lies that deep (0: none). */
+const ABOVE = Number(opt("above", "0"));
 /** What each relay connection delivers, KB/s: traffic costs time, as it does on a phone. */
 const BANDWIDTH_KBPS = Number(opt("bandwidth", "1000"));
 /** One link every connection shares, KB/s (0: none), and how long a socket takes to open over it. */
@@ -412,7 +419,32 @@ async function buildWorld(browser, origin) {
     generalId: seeded.channelIds[0],
     invitePath: seeded.invitePath,
     planes: seeded.planes.map((p) => p.pk),
+    // For --above, signed at run time: junk dated before the run but after every delivery.
+    planeSks: seeded.planes.map((p) => p.sk),
+    deliveredAt: Math.max(...published.map((e) => e.created_at)),
   };
+}
+
+/**
+ * `w`'s world with {@link ABOVE} junk wraps on every plane, dated evenly between the
+ * newest delivery and now, so a member's newest-first walk passes them all before its key.
+ */
+function withAbove(w) {
+  if (ABOVE <= 0) return w.world;
+  if (!w.planeSks) throw new Error("--above needs a world built by this version of the gate: run once without --world");
+  const from = w.deliveredAt + 1;
+  const span = Math.max(0, Math.floor(Date.now() / 1000) - 1 - from);
+  const above = [];
+  for (const skHex of w.planeSks) {
+    const sk = Uint8Array.from(Buffer.from(skHex, "hex"));
+    for (let i = 0; i < ABOVE; i++) {
+      const k = i % w.world.pool.length;
+      const e = finalizeEvent({ kind: 1059, content: w.world.pool[k], tags: [["p", getPublicKey(generateSecretKey())]], created_at: from + Math.floor((i * span) / ABOVE) }, sk);
+      above.push({ ...e, content: `\u0000pool:${k}` });
+    }
+  }
+  console.log(`  ${ABOVE} junk wrap(s) per plane above the deliveries, over ${span}s`);
+  return { ...w.world, events: [...w.world.events, ...above] };
 }
 
 // ── One run ──────────────────────────────────────────────────────────────────
@@ -585,12 +617,13 @@ try {
     ? JSON.parse(readFileSync(resolve(OUT, "release-gate-world.json"), "utf8"))
     : await buildWorld(browser, builder.origin);
   writeFileSync(resolve(OUT, "release-gate-world.json"), JSON.stringify(worldBuild));
+  const served = { ...worldBuild, world: withAbove(worldBuild) };
 
   const results = { base: [], head: [] };
   const sides = { base: BASE, head: HEAD };
   for (let i = 0; i < RUNS; i++) {
     for (const side of i % 2 ? ["head", "base"] : ["base", "head"]) {
-      results[side].push(await run(browser, servers[sides[side]].origin, worldBuild, `${side} ${sides[side]} #${i + 1}`));
+      results[side].push(await run(browser, servers[sides[side]].origin, served, `${side} ${sides[side]} #${i + 1}`));
     }
   }
 
