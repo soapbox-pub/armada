@@ -41,6 +41,12 @@ const DM_WRAP_REPLAY_LIMIT_STEADY = 10;
 const GIT_CHILD_REPLAY_LIMIT_STEADY = 100;
 /** Conservative relay-filter cardinality: keeps REQ frames comfortably small. */
 export const GIT_ROOT_FILTER_CHUNK_SIZE = 100;
+/**
+ * Stored wraps a round replays of the watched addresses (`concordWatch`). An arrival only
+ * wakes the hook that reads its plane, so a flood inside the replay window (5 minutes on a
+ * fresh device, then the cursor's overlap) was downloaded whole on every round and resubscribe.
+ */
+export const WATCH_REPLAY_LIMIT = 20;
 
 /** The NIP-17 inbox filter (`{kinds:[1059], "#p":[me]}`); Concord wrap filters use `authors` and no `#p`. */
 function isDmWrapInboxFilter(f: NostrFilter): boolean {
@@ -345,7 +351,7 @@ export function buildWireSpec(inputs: WireInputs): WireSpec {
     }
   }
   for (const [relay, pks] of watchByRelay) {
-    add(relay, { kinds: [KIND_WRAP], authors: [...pks].sort() });
+    add(relay, { kinds: [KIND_WRAP], authors: [...pks].sort(), limit: WATCH_REPLAY_LIMIT });
   }
 
   // NIP-34 roots: one `#a` filter per activity relay; detached intervals stay

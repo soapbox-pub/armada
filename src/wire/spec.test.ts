@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_WRAP_BACKDATE_SECS } from "@/lib/nip17/protocol";
 
-import { GIT_ROOT_FILTER_CHUNK_SIZE, buildWireSpec, stampRoundSince } from "./spec";
+import { GIT_ROOT_FILTER_CHUNK_SIZE, WATCH_REPLAY_LIMIT, buildWireSpec, stampRoundSince } from "./spec";
 
 import type { GroupKey } from "@/concord/lib/derive";
 import type { Channel } from "@/concord/lib/types";
@@ -152,7 +152,7 @@ describe("buildWireSpec", () => {
     expect(anon.subs[0].filters.filter((f) => f["#p"])).toEqual([]);
   });
 
-  it("holds watched rekey and access-plane addresses live, merged per relay (Vector `rekey_authors`)", () => {
+  it("holds watched rekey and access-plane addresses live, merged per relay, replaying only their newest wraps (Vector `rekey_authors`)", () => {
     const spec = buildWireSpec({
       pubkey: PUBKEY,
       groups: [],
@@ -164,8 +164,10 @@ describe("buildWireSpec", () => {
         { relays: ["wss://c.relay", "wss://d.relay"], pks: ["acc"] },
       ],
     });
-    expect(spec.subs.find((s) => s.relay === "wss://c.relay")!.filters).toEqual([{ kinds: [1059], authors: ["acc", "rk1", "rk2"] }]);
-    expect(spec.subs.find((s) => s.relay === "wss://d.relay")!.filters).toEqual([{ kinds: [1059], authors: ["acc"] }]);
+    expect(spec.subs.find((s) => s.relay === "wss://c.relay")!.filters).toEqual([{ kinds: [1059], authors: ["acc", "rk1", "rk2"], limit: WATCH_REPLAY_LIMIT }]);
+    expect(spec.subs.find((s) => s.relay === "wss://d.relay")!.filters).toEqual([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT }]);
+    // A round stamps its `since` and keeps the cap: a flood inside the window comes down once at most.
+    expect(stampRoundSince([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT }], 900, 1_000, false, true)).toEqual([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT, since: 900 }]);
   });
 
   it("subscribes to Concord guestbook authors and maps guestbook pk → community", () => {
