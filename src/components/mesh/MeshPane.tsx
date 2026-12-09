@@ -226,7 +226,7 @@ export function MeshPane({
 
   if (!mesh.available || !mesh.enabled) {
     return (
-      <main className="flex flex-col flex-1 min-w-0 safe-area-top bg-background h-full">
+      <div className="flex flex-col flex-1 min-h-0">
         <header className="relative h-12 mx-gutter mt-2 px-2 touch:px-1 flex items-center shrink-0 sidebar:hidden">
           <Button
             variant="ghost"
@@ -239,12 +239,12 @@ export function MeshPane({
           </Button>
         </header>
         {!mesh.available ? <UnavailableState /> : <DisabledState onEnable={() => mesh.setEnabled(true)} />}
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="flex flex-col flex-1 min-w-0 safe-area-top bg-background h-full">
+    <div className="flex flex-col flex-1 min-h-0">
       <ChatHeader
         view={view}
         peer={selectedPeer}
@@ -361,7 +361,7 @@ export function MeshPane({
           />
         )}
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -445,7 +445,7 @@ function ChatHeader({
   const membersShown = membersVisible || membersOpen;
 
   return (
-    <header className="relative h-12 mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-2 shrink-0 clip-panel bg-chrome">
+    <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-2 shrink-0 clip-panel bg-chrome">
       <Button
         variant="ghost"
         size="icon"
