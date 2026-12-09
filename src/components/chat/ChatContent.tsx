@@ -1528,6 +1528,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             encryption={token.encryption}
             fallbacks={token.fallbacks}
             torrentHeld={isTorrentAttachment(token.url, token.mime, token.name) && heldReason(token.url) !== undefined}
+            previewHeld={heldReason(token.url) !== undefined}
             thumbnail={thumbnail && heldReason(thumbnail) === undefined ? thumbnail : undefined}
           />
         );

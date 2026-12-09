@@ -3,6 +3,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 
 import { getCachedHighlight, highlightAsync } from "@/lib/codeHighlight";
 import { writeClipboardText } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import { common, useIntl } from "@/i18n";
 
 import type { Root, RootContent } from "hast";
@@ -52,7 +53,14 @@ function useHighlight(code: string, lang: string | undefined): Root | null {
   return cached ?? null;
 }
 
-export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+export function CodeBlock({ code, lang, copyValue = code, className, preClassName }: {
+  code: string;
+  lang?: string;
+  /** What the copy button copies, when `code` is only part of it. */
+  copyValue?: string;
+  className?: string;
+  preClassName?: string;
+}) {
   const intl = useIntl();
   const tree = useHighlight(code, lang);
   const copyLabel = intl.formatMessage({ id: "markdown.copyCode", defaultMessage: "Copy code" });
@@ -60,14 +68,14 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(resetTimer.current), []);
   return (
-    <div className="group/code relative my-1.5 max-w-full">
+    <div className={cn("group/code relative my-1.5 max-w-full", className)}>
       <button
         type="button"
         aria-label={copied ? intl.formatMessage(common.copied) : copyLabel}
         title={copied ? intl.formatMessage(common.copied) : copyLabel}
         onClick={(e) => {
           e.stopPropagation();
-          writeClipboardText(code).then(
+          writeClipboardText(copyValue).then(
             () => {
               setCopied(true);
               clearTimeout(resetTimer.current);
@@ -82,7 +90,7 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
       </button>
       <pre
         data-lang={lang}
-        className="max-w-full min-h-9 touch:min-h-11 overflow-x-auto clip-corner-lg bg-muted/50 py-2 pl-3 pr-10 touch:pr-11 font-mono text-[13px] leading-snug whitespace-pre-wrap break-words"
+        className={cn("max-w-full min-h-9 touch:min-h-11 overflow-x-auto clip-corner-lg bg-muted/50 py-2 pl-3 pr-10 touch:pr-11 font-mono text-[13px] leading-snug whitespace-pre-wrap break-words", preClassName)}
       >
         <code className={tree ? "hljs" : undefined}>{tree ? renderHast(tree.children) : code}</code>
       </pre>

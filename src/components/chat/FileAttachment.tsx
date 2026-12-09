@@ -1,6 +1,7 @@
 import { Box, Download, File, FileArchive, FileAudio, FileImage, FileText, FileVideo, Loader2, Rotate3d } from "lucide-react";
 import { lazy, Suspense, useCallback, useState } from "react";
 
+import { TextAttachment } from "@/components/chat/TextAttachment";
 import { TorrentAttachment } from "@/components/chat/TorrentAttachment";
 import { useBlossomCandidates } from "@/hooks/useBlossomCandidates";
 import { useMediaWithFallback } from "@/hooks/useMediaWithFallback";
@@ -15,6 +16,7 @@ import {
 import { filenameFromUrl, formatBytes, safeFilename } from "@/lib/fileBytes";
 import { companionEncryption } from "@/lib/imeta";
 import { isTorrentAttachment, modelFormat } from "@/lib/mediaUrls";
+import { textAttachmentLanguage } from "@/lib/textAttachment";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 
@@ -41,6 +43,8 @@ interface FileAttachmentProps {
   /** Always the plain download row (e.g. the pin bar). */
   compact?: boolean;
   torrentHeld?: boolean;
+  /** The message's media is held: a text file's preview loads only on a tap. */
+  previewHeld?: boolean;
   className?: string;
 }
 
@@ -70,7 +74,7 @@ function typeLabel(name: string, mime: string | undefined): string | null {
  * Previews read only torrent metainfo or draw models into a canvas without
  * loading outside resources (`modelRenderer`).
  */
-export function FileAttachment({ url, mime, name, size, encryption, fallbacks, thumbnail, compact, torrentHeld, className }: FileAttachmentProps) {
+export function FileAttachment({ url, mime, name, size, encryption, fallbacks, thumbnail, compact, torrentHeld, previewHeld, className }: FileAttachmentProps) {
   const intl = useIntl();
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [viewing3d, setViewing3d] = useState(false);
@@ -83,6 +87,7 @@ export function FileAttachment({ url, mime, name, size, encryption, fallbacks, t
   const Icon = iconFor(mime);
   const kind = typeLabel(displayName, mime);
   const format = compact || torrent ? undefined : modelFormat(mime, name ?? url);
+  const textLang = compact || torrent || format ? null : textAttachmentLanguage(mime, name);
   // Mirrors on the viewer's other Blossom servers. Fetched directly, not via the
   // image proxy (that's for passive display): a download or a model is a deliberate open.
   const candidates = useBlossomCandidates(url, fallbacks);
@@ -184,7 +189,7 @@ export function FileAttachment({ url, mime, name, size, encryption, fallbacks, t
       }}
       className={cn(
         "group my-1.5 flex w-full items-center gap-3 max-w-sm clip-hairline-lg [--fill:var(--secondary)/0.3] [--fill-hover:var(--secondary)/0.5] px-3 py-2.5 text-left",
-        className,
+        textLang === null ? className : "my-0 max-w-none",
       )}
     >
       <span className="size-10 shrink-0 clip-corner-lg bg-primary/10 text-primary flex items-center justify-center">
@@ -207,6 +212,21 @@ export function FileAttachment({ url, mime, name, size, encryption, fallbacks, t
       </span>
     </button>
   );
+  if (textLang !== null) {
+    return (
+      <TextAttachment
+        key={`${url}:${encryption?.key}:${encryption?.nonce}:${encryption?.ox}`}
+        url={url}
+        lang={textLang}
+        encryption={encryption}
+        fallbacks={fallbacks}
+        size={size}
+        held={previewHeld}
+        downloadRow={row}
+        className={className}
+      />
+    );
+  }
   return torrent ? (
     <TorrentAttachment
       key={`${url}:${encryption?.key}:${encryption?.nonce}:${encryption?.ox}`}
