@@ -22,6 +22,8 @@ export interface UploadRequest {
   signal?: AbortSignal;
   /** Unix seconds the blob may be deleted after; see `uploadToServers`. */
   expiration?: number;
+  /** The bytes are ciphertext, `file.type` naming the plaintext; see `uploadToServers`. */
+  opaque?: boolean;
 }
 
 /**
@@ -37,11 +39,11 @@ export function useUploadFile() {
       if (!user) {
         throw new Error(t({ id: "useUploadFile.notLoggedIn", defaultMessage: "Must be logged in to upload files" }));
       }
-      const { file, signal, expiration } = request instanceof File ? { file: request } as UploadRequest : request;
+      const { file, signal, expiration, opaque } = request instanceof File ? { file: request } as UploadRequest : request;
 
       const { servers, preferred } = uploadTargets(config.blossomServerMetadata);
 
-      return uploadToServers(file, servers, user.signer, { preferred, signal, expiration });
+      return uploadToServers(file, servers, user.signer, { preferred, signal, expiration, opaque });
     },
   });
 }
@@ -84,15 +86,17 @@ function writeInDoubt(status: number | undefined): boolean {
  * Neither the retry nor a mirror goes to a server whose PUT may still be landing (`writeInDoubt`).
  * With `expiration`, each request asks the server to drop the blob after it
  * (`X-Expiration`, blossom#115); servers that don't know the header ignore it.
+ * An `opaque` file (ciphertext) is sent as `application/octet-stream`, which servers that
+ * sniff the body require, and again under `file.type` to a server refusing that type.
  * Exported for testing.
  */
 export async function uploadToServers(
   file: File,
   servers: string[],
   signer: NostrSigner,
-  opts: { preferred?: string; signal?: AbortSignal; expiration?: number } = {},
+  opts: { preferred?: string; signal?: AbortSignal; expiration?: number; opaque?: boolean } = {},
 ): Promise<UploadTags> {
-  const { signal, expiration } = opts;
+  const { signal, expiration, opaque } = opts;
   const x = bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())));
   // Scaled to the file size, so a flat timeout doesn't cap upload size by uplink speed.
   const timeoutMs = uploadTimeoutMs(file.size);
@@ -121,13 +125,20 @@ export async function uploadToServers(
     }, expiration);
     return finishTags(await parseDescriptor(response, x), file.name);
   };
-  const put = (server: string): Promise<UploadTags> =>
-    putAs(server, file.type).catch((error: unknown) => {
-      // The refusal stored nothing, so the same blob can go again under the type the server sniffed.
+  const put = (server: string): Promise<UploadTags> => {
+    // A refusal stored nothing, so the same blob can go again under another type.
+    if (opaque && file.type && file.type !== OCTET_STREAM) {
+      return putAs(server, OCTET_STREAM).catch((error: unknown) => {
+        if (signal?.aborted || !refusesType(error)) throw error;
+        return putAs(server, file.type);
+      });
+    }
+    return putAs(server, file.type).catch((error: unknown) => {
       const type = signal?.aborted ? undefined : retryTypeAfterRefusal(error, file.type);
       if (type === undefined) throw error;
       return putAs(server, type);
     });
+  };
 
   const preferred = opts.preferred && servers.includes(opts.preferred) ? opts.preferred : undefined;
   const started = Date.now();
@@ -212,19 +223,24 @@ function mayRewrite(error: unknown): boolean {
   return error instanceof BlossomRequestError && error.status >= 500 && !writeInDoubt(error.status);
 }
 
+const OCTET_STREAM = "application/octet-stream";
+
+/** Whether a server answered with a refusal that may be of the declared type (BUD-02 has no fixed status for it). */
+function refusesType(error: unknown): error is BlossomRequestError {
+  return error instanceof BlossomRequestError && (error.status === 400 || error.status === 415);
+}
+
 /**
  * The type to PUT a blob as again after a server refused its declared one as not matching
- * the bytes: the type the server says it expected, else `application/octet-stream`.
- * An encrypted attachment keeps its plaintext's type (servers reject octet-stream), which
- * servers that sniff the body refuse, since ciphertext matches no media type. Undefined for
- * any other failure. Exported for testing.
+ * the bytes (a picked file the browser mislabelled): the type the server says it expected,
+ * else `application/octet-stream`. Undefined for any other failure. Exported for testing.
  */
 export function retryTypeAfterRefusal(error: unknown, sent: string): string | undefined {
-  if (!(error instanceof BlossomRequestError) || (error.status !== 400 && error.status !== 415)) return undefined;
+  if (!refusesType(error)) return undefined;
   const reason = error.message;
   if (!/content[- ]?type/i.test(reason) || !/match/i.test(reason)) return undefined;
   const expected = reason.match(/expected:?\s+["']?([\w.+-]+\/[\w.+-]+)/i)?.[1]?.toLowerCase();
-  const type = expected ?? "application/octet-stream";
+  const type = expected ?? OCTET_STREAM;
   return type === sent.toLowerCase() ? undefined : type;
 }
 

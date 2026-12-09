@@ -325,6 +325,53 @@ describe("uploadToServers", () => {
     expect(types).toEqual(["image/png", "application/octet-stream"]);
   });
 
+  describe("an opaque (encrypted) file", () => {
+    const sealed = () => new File(["hello"], "photo.jpg", { type: "image/jpeg" });
+    const typesSent = (fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) =>
+      fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("content-type"));
+
+    /** A server refusing the types in `refused` with the given status and reason. */
+    function stubTypePolicy(refused: Record<string, [number, string]>) {
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const refusal = refused[new Headers(init?.headers).get("content-type") ?? ""];
+        if (refusal) return new Response(refusal[1], { status: refusal[0] });
+        return new Response(JSON.stringify({ url: `${new URL(String(input)).origin}/${HASH}`, sha256: HASH, size: 5 }));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    }
+
+    it("is sent as application/octet-stream, the type its bytes have", async () => {
+      const fetchMock = stubTypePolicy({ "image/jpeg": [400, "Content-Type header does not match the file content"] });
+      const tags = await uploadToServers(sealed(), ["https://primal.example/"], signer, { opaque: true });
+      expect(tags[0]).toEqual(["url", `https://primal.example/${HASH}.jpg`]);
+      expect(typesSent(fetchMock)).toEqual(["application/octet-stream"]);
+    });
+
+    it("goes again under the plaintext's type to a server refusing octet-stream", async () => {
+      const fetchMock = stubTypePolicy({ "application/octet-stream": [415, "File type not allowed, unsupported."] });
+      await uploadToServers(sealed(), ["https://images.example/"], signer, { opaque: true });
+      expect(typesSent(fetchMock)).toEqual(["application/octet-stream", "image/jpeg"]);
+      expect(await (fetchMock.mock.calls[1][1]?.body as File).text()).toBe("hello");
+    });
+
+    it("stops after both types are refused", async () => {
+      const fetchMock = stubTypePolicy({
+        "application/octet-stream": [415, "File type not allowed, unsupported."],
+        "image/jpeg": [400, "Content-Type header does not match the file content, expected application/json"],
+      });
+      await expect(uploadToServers(sealed(), ["https://band.example/"], signer, { opaque: true }))
+        .rejects.toBeInstanceOf(AggregateError);
+      expect(typesSent(fetchMock)).toEqual(["application/octet-stream", "image/jpeg"]);
+    });
+
+    it("is not sent again after a refusal that isn't of its type", async () => {
+      const fetchMock = stubTypePolicy({ "application/octet-stream": [401, "invalid auth event"] });
+      await expect(uploadToServers(sealed(), ["https://a.example/"], signer, { opaque: true })).rejects.toBeDefined();
+      expect(typesSent(fetchMock)).toEqual(["application/octet-stream"]);
+    });
+  });
+
   it("does not put a blob again after any other refusal", async () => {
     const calls = stubServers({ "https://a.example": [{ status: 400 }] });
     await expect(uploadToServers(file(), ["https://a.example/"], signer)).rejects.toBeInstanceOf(AggregateError);

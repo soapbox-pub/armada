@@ -88,7 +88,7 @@ import { contentTagsFor, forwardedAttachment, stripUrlsFromText } from "@/lib/fo
 import { IMETA_MEDIA_URL_REGEX, mimeFromExt, modelFormat, modelMimeFromExt, type ModelFormat } from "@/lib/mediaUrls";
 import { MAX_ENCRYPTED_BYTES, deviceInputLimit, keepUserFields, mimeOfPicked } from "@/lib/attachmentLimits";
 import { attachmentExpiration } from "@/lib/blossom";
-import { describeRefusal, uploadFailureReason } from "@/lib/blossomPreflight";
+import { describeRefusal, encryptedUploadFailureReason, uploadFailureReason } from "@/lib/blossomPreflight";
 import { KIND_GROUP_CHAT, relayRejectionMessage } from "@/lib/nip29";
 import { canDecodeImage, makeImageThumb, resizeImage } from "@/lib/resizeImage";
 import { reducedMotion } from "@/lib/reducedMotion";
@@ -1542,13 +1542,13 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       let posterUrl: string | undefined;
       if (posterFile) {
         try {
-          posterUrl = (await uploadFile({ file: posterFile, signal: abort.signal, expiration }))[0][1];
+          posterUrl = (await uploadFile({ file: posterFile, signal: abort.signal, expiration, opaque: !!encryption }))[0][1];
         } catch {
           posterUrl = undefined;
         }
       }
 
-      const tags = await uploadFile({ file: uploadableFile, signal: abort.signal, expiration });
+      const tags = await uploadFile({ file: uploadableFile, signal: abort.signal, expiration, opaque: !!encryption });
       const url = tags[0][1];
       // Under the inline-decrypt cap only: past it a render wouldn't download it either.
       if (plainFile.size <= MAX_DECRYPT_BYTES) primeAttachment(url, encryption, plainFile);
@@ -1625,8 +1625,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       if (!abort.signal.aborted) {
         toast({
           title: t({ id: "chatComposer.uploadFailed", defaultMessage: "Upload failed" }),
-          // The server's X-Reason, when given.
-          description: uploadFailureReason(error) ?? t({ id: "chatComposer.uploadFailedDescription", defaultMessage: "Could not upload file." }),
+          // The server's X-Reason, when given; ciphertext refused is almost always the type policy.
+          description: (encryptAttachments ? encryptedUploadFailureReason(error) : uploadFailureReason(error)) ?? t({ id: "chatComposer.uploadFailedDescription", defaultMessage: "Could not upload file." }),
           variant: "destructive",
         });
       }
@@ -2239,7 +2239,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       }
 
       const expiration = encryptAttachments && disappearingTimer ? attachmentExpiration(await disappearingTimer()) : undefined;
-      const uploadTags = await uploadFile({ file, expiration });
+      const uploadTags = await uploadFile({ file, expiration, opaque: !!encryption });
       const audioUrl = uploadTags[0][1];
       primeAttachment(audioUrl, encryption, plainFile);
 
