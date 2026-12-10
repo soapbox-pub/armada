@@ -511,6 +511,8 @@ export interface ScriptedCommunity {
   description?: string;
   /** Icon image as SVG markup, encrypted into a real pointer (see `seedIcon`). */
   iconSvg?: string;
+  /** Banner image as SVG markup, seeded like `iconSvg`. */
+  bannerSvg?: string;
   channels: Array<{ name: string; category?: string; forum?: boolean }>;
   /** Server-scope roles, highest authority first; `members` are pubkeys (hex). */
   roles?: Array<{ name: string; color: string; members: string[]; hoist?: boolean }>;
@@ -583,6 +585,7 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
           relays: community.relays,
           ...(spec.description ? { description: spec.description } : {}),
           ...(spec.iconSvg ? { icon: await seedIcon(spec.iconSvg) } : {}),
+          ...(spec.bannerSvg ? { banner: await seedIcon(spec.bannerSvg) } : {}),
         },
         common,
       ),

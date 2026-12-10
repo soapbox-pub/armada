@@ -350,7 +350,11 @@ function Banner({ banner }: { banner: ImagePointer | undefined }) {
         type="button"
         className="size-full overflow-hidden cursor-zoom-in"
         aria-label={intl.formatMessage({ id: "concordPage.viewBanner", defaultMessage: "View banner" })}
-        onClick={() => setOpen(true)}
+        onClick={(e) => {
+          // On a phone the banner sits inside the community menu's header button.
+          e.stopPropagation();
+          setOpen(true);
+        }}
       >
         <ThumbImg src={url} alt="" className="size-full object-cover" />
       </button>

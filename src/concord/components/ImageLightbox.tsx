@@ -29,7 +29,12 @@ export function ImageLightbox({ src, onClose }: { src: string; onClose: () => vo
     <div
       ref={containerRef}
       className="fixed inset-0 z-[300]"
-      onClick={onClose}
+      // React bubbles a portal's clicks to its owner's ancestors: an opener inside
+      // a button (the community banner in its menu header) must not see them.
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
       {...handlers}
       role="dialog"
       aria-modal="true"
