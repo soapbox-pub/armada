@@ -124,12 +124,15 @@ export function CommunitySettingsView({
   editorOps,
   onNewChannel,
   onOpenInvites,
-  tab: tabProp,
+  tab,
   onTabChange,
+  tabStrip = false,
 }: {
-  /** Controlled section (desktop, where the sidebar lists them); omit for the tab strip, which still calls `onTabChange`. */
-  tab?: SettingsTab;
-  onTabChange?: (tab: SettingsTab) => void;
+  /** The open section, held by the page so it survives a switch between layouts. */
+  tab: SettingsTab;
+  onTabChange: (tab: SettingsTab) => void;
+  /** List the sections in a strip here (phones); desktop lists them in the sidebar. */
+  tabStrip?: boolean;
   community: Community;
   metadata: CommunityMetadata | undefined;
   ownerHex: string | undefined;
@@ -237,14 +240,6 @@ export function CommunitySettingsView({
     }
   };
 
-  const [ownTab, setOwnTab] = useState<SettingsTab>("overview");
-  const tab = tabProp ?? ownTab;
-  // Uncontrolled (the phones' tab strip), the strip still reports a switch to the page.
-  const setTab = (next: SettingsTab) => {
-    if (tabProp === undefined) setOwnTab(next);
-    onTabChange?.(next);
-  };
-
   // Room for the channel editor beside its list.
   const touch = useIsTouch();
   const [roomy, attachPane] = useMinWidth(SPLIT_MIN_PX);
@@ -253,11 +248,10 @@ export function CommunitySettingsView({
   return (
     <div ref={attachPane}>
     <div className="w-full">
-      {/* Controlled, the sections are listed in the sidebar instead. */}
-      {tabProp === undefined && (
+      {tabStrip && (
         <div className="mb-4 flex">
           {/* Quiet: on a phone it sits under Manage community's own strip of sections. */}
-          <PillTabs tabs={settingsTabs} value={tab} onChange={(id) => setTab(id)} bare />
+          <PillTabs tabs={settingsTabs} value={tab} onChange={onTabChange} bare />
         </div>
       )}
 

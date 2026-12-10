@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { CommunitySettingsTab } from "@/concord/lib/moderationPanes";
 import type { Community } from "@/concord/lib/types";
 import { CommunitySettingsView } from "./CommunitySettingsView";
 
@@ -28,10 +30,12 @@ vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }))
 vi.mock("@/components/ImportFromDiscord", () => ({ DiscordBridgeSection: () => <p>Discord bridge</p> }));
 
 const community = { idHex: "community", name: "Test", relays: [] } as unknown as Community;
+const client = new QueryClient();
 
-function mount(props: Partial<React.ComponentProps<typeof CommunitySettingsView>> = {}) {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
+function Page({ tabStrip }: { tabStrip: boolean }) {
+  const [tab, setTab] = useState<CommunitySettingsTab>("overview");
+  return (
+    <QueryClientProvider client={client}>
       <CommunitySettingsView
         community={community}
         metadata={undefined}
@@ -39,28 +43,28 @@ function mount(props: Partial<React.ComponentProps<typeof CommunitySettingsView>
         memberCount={1}
         canManageMetadata={false}
         canManageChannels={false}
-        {...props}
+        tab={tab}
+        onTabChange={setTab}
+        tabStrip={tabStrip}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
 }
 
 describe("CommunitySettingsView's tab strip", () => {
-  it("switches section when the page listens for the change but leaves the tab to the strip", () => {
-    const onTabChange = vi.fn();
-    mount({ onTabChange });
+  it("switches section, and keeps it when the layout changes to the sidebar's and back", () => {
+    const { rerender } = render(<Page tabStrip />);
     expect(screen.queryByText("Discord bridge")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
-
     expect(screen.getByRole("button", { name: "Integrations" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("Discord bridge")).toBeInTheDocument();
-    expect(onTabChange).toHaveBeenCalledWith("integrations");
-  });
 
-  it("follows the page's tab when controlled, without a strip of its own", () => {
-    mount({ tab: "integrations", onTabChange: vi.fn() });
+    rerender(<Page tabStrip={false} />);
     expect(screen.queryByRole("button", { name: "Integrations" })).not.toBeInTheDocument();
     expect(screen.getByText("Discord bridge")).toBeInTheDocument();
+
+    rerender(<Page tabStrip />);
+    expect(screen.getByRole("button", { name: "Integrations" })).toHaveAttribute("aria-pressed", "true");
   });
 });

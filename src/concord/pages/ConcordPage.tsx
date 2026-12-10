@@ -4084,9 +4084,10 @@ function ConcordCommunityPage() {
                               editorOps={editorOps}
                               onNewChannel={canManageChannels ? () => setCreatingChannel(true) : undefined}
                               onOpenInvites={() => selectPane("invites")}
-                              // Desktop lists the sections in the sidebar (ModerationNav).
-                              tab={autoSelectChannel ? settingsTab : undefined}
+                              tab={settingsTab}
                               onTabChange={setSettingsTab}
+                              // Desktop lists the sections in the sidebar (ModerationNav).
+                              tabStrip={!autoSelectChannel}
                             />
                           </Suspense>
                         )

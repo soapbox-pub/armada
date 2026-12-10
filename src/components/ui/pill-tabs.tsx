@@ -69,6 +69,8 @@ export function PillTabs<T extends string>({
               // Fixed labels: nothing resizes, so only the colors change.
               fixed ? "transition-colors" : "transition-all duration-200 ease-out motion-reduce:transition-none",
               !fill && fixed && "flex-none px-3",
+              // A pill showing only its icon keeps a tappable width.
+              !fixed && (bare ? "min-w-8 touch:min-w-11" : "min-w-[2.375rem]"),
               isActive
                 ? cn(bare ? "bg-accent/50 font-medium text-foreground" : "bg-primary font-medium text-primary-foreground", !fixed && (iconsOnPhone || bare ? "flex-none" : "flex-1 sm:flex-none"))
                 : cn("text-muted-foreground hover:bg-foreground/5 hover:text-foreground", !fill && "flex-none"),
@@ -84,7 +86,10 @@ export function PillTabs<T extends string>({
                   isActive && !iconsOnPhone ? "grid-cols-[1fr]" : "grid-cols-[0fr] sm:grid-cols-[1fr]",
                 )}
               >
-                <span className="overflow-hidden whitespace-nowrap pl-1.5">{t.label}</span>
+                {/* The gap is padded inside the clip: on the clip itself it survives the collapse and pushes the icon off center. */}
+                <span className="overflow-hidden whitespace-nowrap">
+                  <span className="pl-1.5">{t.label}</span>
+                </span>
               </span>
             )}
           </button>
