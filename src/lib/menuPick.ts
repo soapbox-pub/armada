@@ -12,34 +12,37 @@ let releaseClickGuard: (() => void) | null = null;
 /**
  * Swallow the `click` that ends the press which picked. The pick closes the
  * menu, so the browser dispatches that click to whatever is now under the
- * pointer — an image in the timeline would open its lightbox. Keyboard clicks
+ * pointer — an image or a thread in the timeline would open. Keyboard clicks
  * (`detail` 0) pass, and a new press ends the guard.
+ *
+ * The click is judged by its `timeStamp` (when the press ended), not by when it
+ * arrives: a phone generates a tap's click only after the release's handlers
+ * return, so a slow re-render after the pick would outlast any timer.
  */
-function swallowTrailingClick(pressReleased: boolean) {
+function swallowTrailingClick(releasedAt: number | null) {
   releaseClickGuard?.();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const startGrace = () => {
-    clearTimeout(timer);
-    timer = setTimeout(release, MENU_PICK_CLICK_GRACE_MS);
+  let released = releasedAt;
+  const onPointerUp = (e: PointerEvent) => {
+    released ??= e.timeStamp;
   };
   const onClick = (e: MouseEvent) => {
     if (e.detail === 0) return;
-    e.preventDefault();
-    e.stopPropagation();
+    if (released === null || e.timeStamp - released <= MENU_PICK_CLICK_GRACE_MS) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     release();
   };
   const release = () => {
-    clearTimeout(timer);
     window.removeEventListener("click", onClick, true);
-    window.removeEventListener("pointerup", startGrace, true);
+    window.removeEventListener("pointerup", onPointerUp, true);
     window.removeEventListener("pointerdown", release, true);
     if (releaseClickGuard === release) releaseClickGuard = null;
   };
   window.addEventListener("click", onClick, true);
-  window.addEventListener("pointerup", startGrace, true);
+  window.addEventListener("pointerup", onPointerUp, true);
   window.addEventListener("pointerdown", release, true);
   releaseClickGuard = release;
-  if (pressReleased) startGrace();
 }
 
 /**
@@ -60,7 +63,7 @@ export function menuPickHandlers(onPick: () => void) {
         return;
       }
       if (e.button > 0) return; // secondary/middle press
-      swallowTrailingClick(false);
+      swallowTrailingClick(null);
       onPick();
     },
     onPointerUp: (e: React.PointerEvent) => {
@@ -68,7 +71,7 @@ export function menuPickHandlers(onPick: () => void) {
       if (!start || start.pointerId !== e.pointerId) return;
       pending = null;
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > MENU_TAP_SLOP_PX) return;
-      swallowTrailingClick(true);
+      swallowTrailingClick(e.timeStamp);
       onPick();
     },
     onPointerCancel: (e: React.PointerEvent) => {
