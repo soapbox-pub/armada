@@ -127,7 +127,7 @@ export function CommunitySettingsView({
   tab: tabProp,
   onTabChange,
 }: {
-  /** Controlled section (desktop, where the sidebar lists them); omit for the tab strip. */
+  /** Controlled section (desktop, where the sidebar lists them); omit for the tab strip, which still calls `onTabChange`. */
   tab?: SettingsTab;
   onTabChange?: (tab: SettingsTab) => void;
   community: Community;
@@ -239,7 +239,11 @@ export function CommunitySettingsView({
 
   const [ownTab, setOwnTab] = useState<SettingsTab>("overview");
   const tab = tabProp ?? ownTab;
-  const setTab = onTabChange ?? setOwnTab;
+  // Uncontrolled (the phones' tab strip), the strip still reports a switch to the page.
+  const setTab = (next: SettingsTab) => {
+    if (tabProp === undefined) setOwnTab(next);
+    onTabChange?.(next);
+  };
 
   // Room for the channel editor beside its list.
   const touch = useIsTouch();
