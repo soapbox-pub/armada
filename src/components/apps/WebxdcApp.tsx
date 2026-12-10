@@ -39,14 +39,17 @@ export function WebxdcApp({
   );
 
   return (
-    <div className="relative w-full overflow-hidden rounded-lg bg-white" style={{ height: "min(70vh, 600px)" }}>
+    <div
+      className="relative w-full overflow-hidden rounded-lg bg-white"
+      style={{ height: "min(70vh, 600px, var(--app-surface-max, 600px))" }}
+    >
       <Webxdc
         id={iframeId}
         xdc={url}
         encryption={encryption}
         webxdc={api}
         title={title}
-        className="w-full h-full border-0"
+        className="block w-full h-full border-0"
       />
       <noscript>
         <div className="flex items-center gap-2 p-4 text-sm">
