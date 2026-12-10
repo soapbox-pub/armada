@@ -8,6 +8,7 @@ import { INBOX_IDLE_MS, INBOX_SCAN_CAP_MS, queryDmRelay, useDm17Conversations } 
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
+import { useMutedWordFilter } from "@/hooks/useMutedWords";
 import { useDmRelaysFor } from "@/hooks/useDmRelayList";
 import { dmReadKey, useLastRead, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { useTimelineSnapshotWriter } from "@/hooks/useTimelineSnapshot";
@@ -777,7 +778,7 @@ export interface UnreadLegacyDmSource {
 export interface UnreadDm17Source {
   key: string;
   peers: string[];
-  latest: { author: string; createdAt: number };
+  latest: { author: string; createdAt: number; content?: string };
   mine: boolean;
 }
 
@@ -794,9 +795,11 @@ export function hasUnreadDmConversations(
     self: string;
     isKnown: (peer: string, mine: boolean) => boolean;
     getLastRead: (key: string) => number;
+    /** The muted-word filter; a NIP-17 latest it matches isn't unread (kind 4's is still ciphertext here). */
+    mutedWord?: ((message: { pubkey: string; content: string }) => boolean) | null;
   },
 ): boolean {
-  const { self, isKnown, getLastRead } = opts;
+  const { self, isKnown, getLastRead, mutedWord } = opts;
   if (
     legacy.some(
       (c) =>
@@ -812,8 +815,16 @@ export function hasUnreadDmConversations(
       // A group is in the inbox only when EVERY participant is known.
       c.peers.every((peer) => isKnown(peer, c.mine)) &&
       c.latest.author !== self &&
-      dmAt(c.latest) > getLastRead(dmReadKey(c.key)),
+      dmAt(c.latest) > getLastRead(dmReadKey(c.key)) &&
+      !dm17LatestMuted(c.latest, mutedWord),
   );
+}
+
+function dm17LatestMuted(
+  latest: { author: string; content?: string },
+  mutedWord: ((message: { pubkey: string; content: string }) => boolean) | null | undefined,
+): boolean {
+  return !!mutedWord && latest.content !== undefined && mutedWord({ pubkey: latest.author, content: latest.content });
 }
 
 export function useHasUnreadDMs(): boolean {
@@ -822,6 +833,7 @@ export function useHasUnreadDMs(): boolean {
   const { conversations: dm17Conversations } = useDm17Conversations();
   const { isKnown } = useKnownDmPeers();
   const { getLastRead } = useReadStateActions();
+  const mutedWord = useMutedWordFilter();
   const readKeys = useMemo(
     () => [...conversations.map((c) => dmReadKey(c.peer)), ...dm17Conversations.map((c) => dmReadKey(c.key))],
     [conversations, dm17Conversations],
@@ -835,8 +847,9 @@ export function useHasUnreadDMs(): boolean {
       self: user.pubkey,
       isKnown,
       getLastRead,
+      mutedWord,
     });
-  }, [user, conversations, dm17Conversations, isKnown, getLastRead, readSig]);
+  }, [user, conversations, dm17Conversations, isKnown, getLastRead, readSig, mutedWord]);
 }
 
 /**
@@ -849,6 +862,7 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
   const { conversations } = useDMConversations();
   const { conversations: dm17Conversations } = useDm17Conversations();
   const lastRead = useLastRead(peer ? dmReadKey(peer) : undefined);
+  const mutedWord = useMutedWordFilter();
 
   return useMemo(() => {
     if (!user || !peer) return false;
@@ -858,9 +872,10 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
     }
     const dm17 = dm17Conversations.find((c) => c.key === peer);
     return Boolean(
-      dm17 && dm17.latest.author !== user.pubkey && dmAt(dm17.latest) > lastRead,
+      dm17 && dm17.latest.author !== user.pubkey && dmAt(dm17.latest) > lastRead
+        && !dm17LatestMuted(dm17.latest, mutedWord),
     );
-  }, [user, peer, conversations, dm17Conversations, lastRead]);
+  }, [user, peer, conversations, dm17Conversations, lastRead, mutedWord]);
 }
 
 /** The decrypted kind-4 (NIP-04) thread with one peer, plus a `send` mutation. */

@@ -6,6 +6,7 @@ import { useDm17Conversations } from "@/hooks/useDm17";
 import { KIND_DM, useDMConversations } from "@/hooks/useDirectMessages";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
+import { useMutedWordFilter } from "@/hooks/useMutedWords";
 import { dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { countUnreadDm17Messages } from "@/lib/nip17/dm17Store";
 import { dmAt } from "@/lib/nip17/protocol";
@@ -34,7 +35,7 @@ export interface DmActivityLegacySource extends LegacyDmSwitcherSource {
 }
 
 export interface DmActivityNip17Source extends Dm17SwitcherSource {
-  latest: Dm17SwitcherSource["latest"] & { author: string };
+  latest: Dm17SwitcherSource["latest"] & { author: string; content?: string };
 }
 
 /**
@@ -49,6 +50,8 @@ export function buildDmActivityItems(
     isKnown: (peer: string, mine: boolean) => boolean;
     getLastRead: (key: string) => number;
     unreadCounts?: Readonly<Record<string, number>>;
+    /** A NIP-17 head it matches isn't unread, as the list shows it (kind 4's is ciphertext here). */
+    mutedWord?: ((message: { pubkey: string; content: string }) => boolean) | null;
   },
 ): DmActivityItem[] {
   const entries = buildDmSwitcherEntries(legacy, nip17, {
@@ -67,8 +70,10 @@ export function buildDmActivityItems(
     const eventId = modernWins ? modern!.latest.rumorId : old?.latest.id;
     const author = modernWins ? modern!.latest.author : old?.latest.pubkey;
     if (!createdAt || !eventId || !author) return [];
+    const mutedHead = modernWins && modern!.latest.content !== undefined
+      && !!opts.mutedWord?.({ pubkey: author, content: modern!.latest.content });
     const latestUnread =
-      author !== opts.self && createdAt > opts.getLastRead(dmReadKey(entry.key));
+      author !== opts.self && createdAt > opts.getLastRead(dmReadKey(entry.key)) && !mutedHead;
     // An incoming head proves at least one unread while the count loads.
     const unreadCount = latestUnread
       ? Math.max(1, opts.unreadCounts?.[entry.key] ?? 1)
@@ -99,6 +104,7 @@ export function useDmActivity(): {
   const { getLastRead } = useReadStateActions();
   const eventStore = useEventStore();
   const { isKnown, displayLoading: trustLoading } = useKnownDmPeers();
+  const mutedWord = useMutedWordFilter();
   const legacy = useDMConversations();
   const modern = useDm17Conversations();
   const readKeys = useMemo(
@@ -113,7 +119,7 @@ export function useDmActivity(): {
     return buildDmActivityItems(
       legacy.conversations,
       modern.conversations,
-      { self: user.pubkey, isKnown, getLastRead },
+      { self: user.pubkey, isKnown, getLastRead, mutedWord },
     );
   }, [
     user,
@@ -123,6 +129,7 @@ export function useDmActivity(): {
     isKnown,
     getLastRead,
     readSig,
+    mutedWord,
   ]);
 
   // Keyed by each unread head and read stamp so re-renders do no database work.

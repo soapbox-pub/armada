@@ -87,6 +87,7 @@ import { useCall } from "@/hooks/useCall";
 import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMuteToggle, useMuteUser, useMutedPubkeys } from "@/hooks/useMuteList";
+import { useMutedWordFilter } from "@/hooks/useMutedWords";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import {
   useDMConversations,
@@ -2151,6 +2152,21 @@ interface DmListRow {
   mine: boolean;
 }
 
+/**
+ * Whether a row's newest message trips the muted words, judged on its decrypted
+ * text: NIP-17's plaintext, else the kind-4 preview. Not yet decrypted is not muted.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function dmRowMutedWord(
+  row: Pick<DmListRow, "conversation" | "latest" | "plaintext">,
+  previews: Readonly<Record<string, string>>,
+  mutedWord: ((message: { pubkey: string; content: string }) => boolean) | null,
+): boolean {
+  if (!mutedWord || !row.latest) return false;
+  const text = row.plaintext ?? previews[row.conversation];
+  return text !== undefined && mutedWord({ pubkey: row.latest.pubkey, content: text });
+}
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function dmListRowLatestMarker(
   row: Pick<DmListRow, "latest" | "indexedLatest">,
@@ -2339,6 +2355,7 @@ export function ConversationList({
   useReadStampsSig(readKeys);
   const { registerCallBarSlot, activeCall } = useCall();
   const { config } = useAppContext();
+  const mutedWord = useMutedWordFilter();
   const muteUser = useMuteUser();
   const { toast } = useToast();
   const intl = useIntl();
@@ -2475,17 +2492,22 @@ export function ConversationList({
   }), []);
 
   // A filtered row never reads as unread: nothing about it should call for attention.
-  const renderRow = (c: DmListRow, index: number, request = false, filtered = false) => (
+  // A muted-word latest neither previews nor counts as unread, as the timeline hides it.
+  const renderRow = (c: DmListRow, index: number, request = false, filtered = false) => {
+    const muted = dmRowMutedWord(c, previews, mutedWord);
+    const showPreview = config.showDmPreviews && !muted;
+    return (
     <DeferredRow key={c.conversation} active={gateRows && index >= EAGER_ROWS} minHeight={ROW_MIN_H}>
     <ConversationRow
       peers={c.peers}
       // Hidden previews drop the whole line; a search hit still shows what was typed.
-      preview={config.showDmPreviews ? c.latest : undefined}
-      previewText={config.showDmPreviews ? c.plaintext ?? previews[c.conversation] : undefined}
+      preview={showPreview ? c.latest : undefined}
+      previewText={showPreview ? c.plaintext ?? previews[c.conversation] : undefined}
       query={search}
       messageMatch={messageMatches.get(c.conversation)?.text}
       unread={
         !filtered &&
+        !muted &&
         c.latest !== undefined &&
         c.latest.pubkey !== user?.pubkey &&
         c.latest.created_at > getLastRead(dmReadKey(c.conversation)) &&
@@ -2504,7 +2526,8 @@ export function ConversationList({
       actions={rowActions}
     />
     </DeferredRow>
-  );
+    );
+  };
 
   const renderEntry = (entry: ListEntry, offset: number) => {
     if (entry.kind === "row") return renderRow(entry.row, offset + entry.index);
@@ -3189,16 +3212,20 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
 
   // Strangers the filter screens out of the requests, listed only on demand at their foot.
   const filterPolicy = useStrangerFilterPolicy();
+  const mutedWord = useMutedWordFilter();
   const screens = useDmScreens(requestRows, filterPolicy !== undefined);
   const [screenedRequestRows, filteredRequestRows] = useMemo(() => {
     const screened: DmListRow[] = [];
     const filtered: DmListRow[] = [];
     for (const row of requestRows) {
-      if (strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
+      if (
+        dmRowMutedWord(row, previews, mutedWord)
+        || strangerDmFiltered(screens.get(row.conversation), filterPolicy)
+      ) filtered.push(row);
       else screened.push(row);
     }
     return [screened, filtered];
-  }, [requestRows, screens, filterPolicy]);
+  }, [requestRows, screens, filterPolicy, previews, mutedWord]);
 
   const visibleRows = useMemo(() => rows.filter((row) => !isHidden(row)), [rows, isHidden]);
   const visibleRequestRows = useMemo(() => screenedRequestRows.filter((row) => !isHidden(row)), [screenedRequestRows, isHidden]);

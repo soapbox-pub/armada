@@ -95,4 +95,23 @@ describe("buildDmActivityItems", () => {
       unread: false,
     });
   });
+
+  it("doesn't count a NIP-17 head tripping the muted words as unread", () => {
+    const items = buildDmActivityItems(
+      [],
+      [{
+        key: ALICE,
+        peers: [ALICE],
+        latest: { rumorId: "scam", createdAt: 30, author: ALICE, content: "claim at https://is.gd/x" },
+        mine: true,
+      }],
+      {
+        self: SELF,
+        isKnown: () => true,
+        getLastRead: () => 0,
+        mutedWord: (message) => message.content.includes("is.gd"),
+      },
+    );
+    expect(items[0]).toMatchObject({ key: ALICE, unreadCount: 0, unread: false });
+  });
 });
