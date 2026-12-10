@@ -55,6 +55,7 @@ const {
   powerMonitor,
   utilityProcess,
   Notification,
+  screen,
 } = require("electron");
 // electron-updater and its dependency tree are ~650 KB of source kept resident
 // once required; only the self-updating packages ever use it, and only once
@@ -123,6 +124,7 @@ const { installYouTubeEmbedIdentity } = require("./youtubeEmbedIdentity");
 const { allowPermissionCheck, allowPermissionRequest } = require("./permissionPolicy");
 const { configureLowMemory, readLowMemoryMode, writeLowMemoryMode } = require("./lowMemory");
 const { fetchImage } = require("./imageFetch");
+const { initialWindowBounds, readWindowState, trackWindowState, writeWindowState } = require("./windowState");
 const { createDesktopNotifications, createNotificationNavigation } = require("./desktopNotifications");
 
 // Encoder selection is process-wide in Chromium and must be installed before
@@ -576,9 +578,15 @@ function registerAppProtocol() {
 // ── Window ───────────────────────────────────────────────────────────────────
 
 function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
+  const userDataPath = app.getPath("userData");
+  const savedState = readWindowState({ userDataPath });
+  const bounds = initialWindowBounds(savedState, {
+    workAreas: screen.getAllDisplays().map((display) => display.workArea),
+    defaults: { width: 1280, height: 832 },
+    min: { width: 480, height: 600 },
+  });
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 832,
+    ...bounds,
     minWidth: 480,
     minHeight: 600,
     show,
@@ -599,6 +607,14 @@ function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
       backgroundThrottling: false,
     },
   });
+
+  if (savedState?.maximized) {
+    // Maximizing a hidden window shows it on some platforms, so a launch to the
+    // tray waits for the first show.
+    if (show) mainWindow.maximize();
+    else mainWindow.once("show", () => mainWindow?.maximize());
+  }
+  trackWindowState(mainWindow, { save: (state) => writeWindowState(state, { userDataPath }) });
 
   // Close → hide only when the tray is known to be visible. On Linux we
   // re-check at the moment of closing because a shell extension or tray host
