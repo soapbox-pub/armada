@@ -152,6 +152,9 @@
   "overrides": {
     "react": "$react",
     "react-dom": "$react-dom",
-    "postcss-selector-parser": "^7.1.6"
+    "postcss-selector-parser": "^7.1.6",
+    "@capacitor/cli": {
+      "tar": "^8.1.0"
+    }
   }
 }
