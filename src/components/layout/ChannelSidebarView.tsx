@@ -14,7 +14,7 @@ interface ChannelSidebarViewProps {
   subtitle?: ReactNode;
   titleIcon?: ReactNode;
   /**
-   * Inline panel below the header (Concord's community menu): a
+   * Inline panel below the header and banner (Concord's community menu): a
    * `CollapsibleContent` triggered by `title`, pushing the list down rather than floating.
    */
   titleExpansion?: ReactNode;
@@ -120,7 +120,7 @@ export function ChannelSidebarView({
             />
             {/* The title row's whole width opens the menu, so a tap near the chevron isn't
                 taken by a banner that opens on tap; the banner keeps the band above. */}
-            {titleMenu && <div aria-hidden className="sidebar:hidden absolute inset-x-0 bottom-0 h-[3.25rem]" />}
+            {titleMenu && !titleMenu.disabled && <div aria-hidden className="sidebar:hidden absolute inset-x-0 bottom-0 h-[3.25rem]" />}
           </>
         )}
         {titleIcon && <div className="relative shrink-0">{titleIcon}</div>}
@@ -146,9 +146,10 @@ export function ChannelSidebarView({
         )}
       </HeaderRow>
 
-      {titleExpansion}
-
+      {/* Above the menu, so opening it pushes the list down and leaves the banner in place. */}
       {banner && <div className="hidden sidebar:block h-[5.5rem] shrink-0 overflow-hidden">{banner}</div>}
+
+      {titleExpansion}
 
       {/* pan-y: a scroller re-allows every pan, letting the browser claim a drawer swipe. */}
       <div ref={listRef} className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome touch-pan-y px-2 pt-3 pb-2 flex flex-col">

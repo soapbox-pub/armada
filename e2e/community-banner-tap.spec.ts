@@ -5,7 +5,8 @@ import { loginAs, makePerson, profilesOf, settle } from "./screenshotWorld";
 // On a phone the community banner fills the header band, which is also the
 // community menu's button: a tap on the title row opens the menu, a tap higher
 // up on the banner opens it full size, and closing that viewer leaves the menu
-// as it was.
+// as it was. On desktop the banner is a block of its own under the title row, and
+// the menu opens below it without moving it.
 //
 //   ARMADA_E2E_SINGLE_PROCESS=1 npx playwright test e2e/community-banner-tap.spec.ts
 
@@ -32,10 +33,8 @@ async function offline(page: Page) {
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { defaultBrowserType, ...phone } = devices["Pixel 7"];
-test.use(phone);
 
-test("the banner and the community menu each answer their own taps", async ({ page }) => {
-  test.setTimeout(120_000);
+async function openCommunity(page: Page) {
   const me = makePerson("viewer", "", 286);
   await offline(page);
   await loginAs(page, me);
@@ -56,29 +55,54 @@ test("the banner and the community menu each answer their own taps", async ({ pa
   await page.goto(`/c/${seeded.communities[0].communityId}`);
 
   const menu = page.getByRole("button", { name: "Community menu" }).first();
-  const banner = page.getByRole("button", { name: "View banner" }).first();
+  // Each layout has its own banner, one of them hidden.
+  const banner = page.getByRole("button", { name: "View banner" }).filter({ visible: true });
   await settle(page, () => banner.isVisible().catch(() => false));
-  const lightbox = page.locator("[role='dialog'][aria-modal='true']");
+  return { menu, banner };
+}
 
-  // A near miss: on the title row, just above and left of the chevron.
-  const row = (await menu.boundingBox())!;
-  await page.touchscreen.tap(row.x + row.width - 40, row.y + row.height - 40);
-  await expect(menu).toHaveAttribute("aria-expanded", "true");
-  await expect(lightbox).toHaveCount(0);
+test.describe("phone", () => {
+  test.use(phone);
 
-  // The banner above the title row opens full size and leaves the menu alone.
-  await page.touchscreen.tap(row.x + row.width / 2, row.y + 12);
-  await expect(lightbox).toHaveCount(1);
-  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  test("the banner and the community menu each answer their own taps", async ({ page }) => {
+    test.setTimeout(120_000);
+    const { menu } = await openCommunity(page);
+    const lightbox = page.locator("[role='dialog'][aria-modal='true']");
 
-  await page.getByRole("button", { name: "Close" }).last().tap();
-  await expect(lightbox).toHaveCount(0);
-  await expect(menu).toHaveAttribute("aria-expanded", "true");
+    // A near miss: on the title row, just above and left of the chevron.
+    const row = (await menu.boundingBox())!;
+    await page.touchscreen.tap(row.x + row.width - 40, row.y + row.height - 40);
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(lightbox).toHaveCount(0);
 
-  // Tapping the backdrop closes it the same way.
-  await page.touchscreen.tap(row.x + row.width / 2, row.y + 12);
-  await expect(lightbox).toHaveCount(1);
-  await page.touchscreen.tap(20, page.viewportSize()!.height - 20);
-  await expect(lightbox).toHaveCount(0);
-  await expect(menu).toHaveAttribute("aria-expanded", "true");
+    // The banner above the title row opens full size and leaves the menu alone.
+    await page.touchscreen.tap(row.x + row.width / 2, row.y + 12);
+    await expect(lightbox).toHaveCount(1);
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+
+    await page.getByRole("button", { name: "Close" }).last().tap();
+    await expect(lightbox).toHaveCount(0);
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+
+    // Tapping the backdrop closes it the same way.
+    await page.touchscreen.tap(row.x + row.width / 2, row.y + 12);
+    await expect(lightbox).toHaveCount(1);
+    await page.touchscreen.tap(20, page.viewportSize()!.height - 20);
+    await expect(lightbox).toHaveCount(0);
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+test("opening the community menu on desktop leaves the banner in place", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { menu, banner } = await openCommunity(page);
+  const before = (await banner.boundingBox())!;
+
+  await menu.click();
+  const item = page.getByRole("button", { name: "Invite people" });
+  // A trial click waits out the unfolding animation.
+  await item.click({ trial: true });
+  expect(await banner.boundingBox()).toEqual(before);
+  expect((await item.boundingBox())!.y).toBeGreaterThanOrEqual(before.y + before.height);
 });

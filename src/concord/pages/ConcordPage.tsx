@@ -3418,7 +3418,7 @@ function ConcordCommunityPage() {
       }}
       titleExpansion={
         community ? (
-          <SidebarHeaderMenu open={communityMenuOpen} onOpenChange={setCommunityMenuOpen}>
+          <SidebarHeaderMenu open={communityMenuOpen} onOpenChange={setCommunityMenuOpen} underBanner={!!folded?.metadata?.banner}>
                 {[
                 {
                   show: Object.keys(unreadByChannel).length > 0,

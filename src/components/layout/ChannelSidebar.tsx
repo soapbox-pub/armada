@@ -345,7 +345,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
         label: intl.formatMessage({ id: "channelSidebar.serverMenu", defaultMessage: "Server menu" }),
       }}
       titleExpansion={
-        <SidebarHeaderMenu open={serverMenuOpen} onOpenChange={setServerMenuOpen}>
+        <SidebarHeaderMenu open={serverMenuOpen} onOpenChange={setServerMenuOpen} underBanner={!!relayBanner}>
               {([
                 {
                   show: !!user && hasUnread,

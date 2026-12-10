@@ -11,10 +11,13 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 export function SidebarHeaderMenu({
   open,
   onOpenChange,
+  underBanner,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The sidebar has a banner: on desktop it sits between the title row and this menu. */
+  underBanner?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -22,7 +25,7 @@ export function SidebarHeaderMenu({
       <CollapsibleContent className="overflow-hidden data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up">
         {/* No box of its own: the open header row's tint carries on down the panel's full
             width, so the menu reads as the header unfolding. */}
-        <div className="bg-foreground/[0.05] px-2 pb-2">{children}</div>
+        <div className={cn("bg-foreground/[0.05] px-2 pb-2", underBanner && "sidebar:pt-2")}>{children}</div>
       </CollapsibleContent>
     </LazyCollapsible>
   );
