@@ -32,6 +32,14 @@ function appHeader(app: AppKind): { label: React.ReactNode; icon: React.ReactNod
   };
 }
 
+/**
+ * Content height under the stage body's cap, less its `pb-3`, so an app that
+ * sizes itself to it fits without the body scrolling.
+ */
+const STAGE_BODY_STYLE = {
+  "--app-surface-max": "calc(min(80vh, var(--app-stage-max, 80vh)) - 0.75rem)",
+} as React.CSSProperties;
+
 function AppSurface({ scope, app, sessionId, sync }: { scope: AppScope; app: AppKind; sessionId: string; sync: AppSync }) {
   if (app.type === "youtube") {
     return <Watchalong sync={sync} />;
@@ -128,7 +136,7 @@ function RunningApp({
             </Button>
           </div>
           {stageOpen && (
-            <div className="px-3 pb-3 max-h-[min(80vh,var(--app-stage-max,80vh))] overflow-y-auto">
+            <div className="px-3 pb-3 max-h-[min(80vh,var(--app-stage-max,80vh))] overflow-y-auto" style={STAGE_BODY_STYLE}>
               <AppSurface scope={active.scope} app={active.app} sessionId={active.sessionId} sync={sync} />
             </div>
           )}

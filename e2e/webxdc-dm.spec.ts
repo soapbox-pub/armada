@@ -84,4 +84,17 @@ test("a Vector-sent webxdc in a DM opens", async ({ page }) => {
     return frame ? frame.locator("#hello").textContent().catch(() => null) : null;
   }).toBe("hello from vector");
   expect(errors).toEqual([]);
+
+  // The stage is capped to the chat column; the app shrinks to it rather than
+  // overflowing it, so neither the stage nor the frame scrolls.
+  const fit = await page.locator("[data-app-stage-slot] iframe").evaluate((frame) => {
+    const body = frame.parentElement!.parentElement!;
+    return {
+      bodyOverflow: body.scrollHeight - body.clientHeight,
+      frameBottom: frame.getBoundingClientRect().bottom,
+      bodyBottom: body.getBoundingClientRect().bottom,
+    };
+  });
+  expect(fit.bodyOverflow).toBeLessThanOrEqual(0);
+  expect(fit.frameBottom).toBeLessThanOrEqual(fit.bodyBottom);
 });
