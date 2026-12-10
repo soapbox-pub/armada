@@ -139,7 +139,7 @@ function InviteBody({ community, canCreateLink }: { community: Community | undef
     setPendingPubkey(profile.pubkey);
     const name = profile.metadata.name || profile.metadata.display_name;
     try {
-      await sendDirectInvite({ recipientPubkey: profile.pubkey });
+      await sendDirectInvite({ recipientPubkey: profile.pubkey, invitee: true });
       if (!mounted.current) return;
       setSentPubkey(profile.pubkey);
       toast({

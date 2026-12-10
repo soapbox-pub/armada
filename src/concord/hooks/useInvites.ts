@@ -40,7 +40,7 @@ import {
 } from "@/concord/lib/invite";
 import { KIND_INVITE_LIST } from "@/concord/lib/kinds";
 import { buildCommunityAnnouncement } from "@/concord/lib/inviteDiscovery";
-import { inviteDeliveryRelays, recipientInboxRelays } from "@/concord/lib/inviteRelays";
+import { inviteDeliveryRelays, inviteeInboxRelays, recipientInboxRelays } from "@/concord/lib/inviteRelays";
 import { publishToAnyRelay } from "@/concord/lib/relayPublish";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { toast } from "@/hooks/useToast";
@@ -760,9 +760,14 @@ export function useInviteActions(community: Community | undefined) {
       roster?: CommunityRoles;
       /** Also published here: a member's catch-up goes to the Community's relays, as Vector's does. */
       alsoRelays?: string[];
+      /**
+       * The user picked this person to invite, so look for their inbox beyond our relays
+       * ({@link inviteeInboxRelays}). Never for vends to members.
+       */
+      invitee?: boolean;
     }
   >({
-    mutationFn: async ({ recipientPubkey, expiresAtMs, onlyChannelIdHexes, entitlementOverlay, source, roster, alsoRelays }) => {
+    mutationFn: async ({ recipientPubkey, expiresAtMs, onlyChannelIdHexes, entitlementOverlay, source, roster, alsoRelays, invitee }) => {
       if (!user || !community) throw new Error(t({ id: "useInvites.notReady", defaultMessage: "Not ready." }));
       if (!user.signer.nip44) throw new Error(t({ id: "useInvites.signerCantSendDirect", defaultMessage: "This signer can't send direct invites (NIP-44 unsupported)." }));
 
@@ -783,7 +788,7 @@ export function useInviteActions(community: Community | undefined) {
 
       // Their 10050 DM relays, else NIP-65 reads, else stock — the set their own
       // scanner resolves (CORD-05 §6).
-      const inbox = await recipientInboxRelays(nostr, recipientPubkey);
+      const inbox = await (invitee ? inviteeInboxRelays : recipientInboxRelays)(nostr, recipientPubkey);
       // A FAILED lookup isn't "no list"; falling back to stock could misdeliver.
       if (inbox === null) throw new Error(t({ id: "useInvites.networkUnreachable", defaultMessage: "Couldn't reach the network to send the invite. Please try again." }));
       const relays = [...new Set([...inviteDeliveryRelays(inbox), ...(alsoRelays ?? [])])];

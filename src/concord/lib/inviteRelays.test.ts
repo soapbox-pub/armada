@@ -1,6 +1,33 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { inviteDeliveryRelays, recipientInboxRelays } from "@/concord/lib/inviteRelays";
+const h = vi.hoisted(() => ({
+  indexed: [] as unknown[],
+  indexerAsks: 0,
+  /** What each of the person's own relays serves without AUTH. */
+  outbox: new Map<string, unknown[]>(),
+  dialed: [] as string[],
+}));
+vi.mock("@/lib/indexerLookup", () => ({
+  queryIndexers: async () => {
+    h.indexerAsks += 1;
+    return { events: h.indexed, answered: ["wss://indexer.example"], failed: [] };
+  },
+}));
+vi.mock("@/lib/anonymousRelays", () => ({
+  anonymousRelays: () => ({
+    relay: (url: string) => ({
+      query: async () => {
+        h.dialed.push(url);
+        return h.outbox.get(url) ?? [];
+      },
+    }),
+    close: async () => undefined,
+  }),
+}));
+
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+
+import { inviteDeliveryRelays, inviteeInboxRelays, recipientInboxRelays } from "@/concord/lib/inviteRelays";
 import { STOCK_RELAYS } from "@/concord/lib/invite";
 import { normalizeRelayUrl } from "@/lib/platform";
 
@@ -104,5 +131,50 @@ describe("recipientInboxRelays", () => {
     const older = ev(10050, [["relay", "wss://old.example"]], 100);
     const newer = ev(10050, [["relay", "wss://new.example"]], 300);
     expect(await recipientInboxRelays(nostrOf([older, newer]), RECIPIENT)).toEqual([norm("wss://new.example")]);
+  });
+});
+
+describe("inviteeInboxRelays", () => {
+  const sk = generateSecretKey();
+  const invitee = getPublicKey(sk);
+  const signed = (kind: number, tags: string[][], created_at = 100) =>
+    finalizeEvent({ kind, tags, content: "", created_at }, sk);
+  const list = signed(10002, [["r", "wss://theirs.example"]]);
+  const inbox = signed(10050, [["relay", "wss://dm.example"]]);
+
+  beforeEach(() => {
+    h.indexed = [];
+    h.indexerAsks = 0;
+    h.outbox = new Map();
+    h.dialed = [];
+  });
+
+  it("finds an inbox only the indexers hold, where our relays have nothing", async () => {
+    h.indexed = [list, inbox];
+    expect(await inviteeInboxRelays(nostrOf([]), invitee)).toEqual([norm("wss://dm.example")]);
+    expect(h.dialed).toEqual([]);
+  });
+
+  it("finds an inbox published only to the person's own relays", async () => {
+    h.indexed = [list];
+    h.outbox.set(norm("wss://theirs.example"), [inbox]);
+    expect(await inviteeInboxRelays(nostrOf([]), invitee)).toEqual([norm("wss://dm.example")]);
+    expect(h.dialed).toEqual([norm("wss://theirs.example")]);
+  });
+
+  it("uses their NIP-65 read relays when they list no inbox anywhere", async () => {
+    h.indexed = [list];
+    expect(await inviteeInboxRelays(nostrOf([]), invitee)).toEqual(["wss://theirs.example"]);
+  });
+
+  it("works from the indexers when our relays fail, and is undetermined when both come up empty", async () => {
+    expect(await inviteeInboxRelays(failingNostr(), invitee)).toBeNull();
+    h.indexed = [inbox];
+    expect(await inviteeInboxRelays(failingNostr(), invitee)).toEqual([norm("wss://dm.example")]);
+  });
+
+  it("leaves the plain lookup, which serves members in bulk, off the indexers", async () => {
+    await recipientInboxRelays(nostrOf([]), invitee);
+    expect(h.indexerAsks).toBe(0);
   });
 });
