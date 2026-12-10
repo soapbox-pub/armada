@@ -581,9 +581,9 @@ describe("splitMarkdownBlocks single-line fence", () => {
 
 describe("orderedListIndent", () => {
   it("scales with the text and widens for the longest number", () => {
-    expect(orderedListIndent({ start: 1, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(1ch + 1.25em)" });
-    expect(orderedListIndent({ start: 9, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(2ch + 1.25em)" });
-    expect(orderedListIndent({ start: 100, items: ["a"] })).toEqual({ paddingInlineStart: "calc(3ch + 1.25em)" });
-    expect(orderedListIndent({ start: 3, items: [] })).toEqual({ paddingInlineStart: "calc(1ch + 1.25em)" });
+    expect(orderedListIndent({ start: 1, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(3ch + 0.25em)" });
+    expect(orderedListIndent({ start: 9, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(4ch + 0.25em)" });
+    expect(orderedListIndent({ start: 100, items: ["a"] })).toEqual({ paddingInlineStart: "calc(5ch + 0.25em)" });
+    expect(orderedListIndent({ start: 3, items: [] })).toEqual({ paddingInlineStart: "calc(3ch + 0.25em)" });
   });
 });

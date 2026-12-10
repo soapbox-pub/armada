@@ -30,15 +30,14 @@ export interface MdList {
 }
 
 /**
- * The indent an ordered list needs for its widest marker ("12."), in units of
- * the list's own text so it grows with the font scale. Outside markers sit in
- * this padding and the message body clips overflow, and WebKit's marker box is
- * wider than Chromium's: a fixed rem indent is too narrow for it on iOS.
+ * The indent an ordered list needs for its widest marker ("12. "). Outside
+ * markers sit in this padding and the message body clips overflow. `ch` is the
+ * digit width, and a monospace theme font gives the "." and the space one each.
  */
 export function orderedListIndent(list: { start: number; items: readonly unknown[] }): { paddingInlineStart: string } {
   const last = list.start + Math.max(list.items.length - 1, 0);
   const digits = Math.max(String(list.start).length, String(last).length);
-  return { paddingInlineStart: `calc(${digits}ch + 1.25em)` };
+  return { paddingInlineStart: `calc(${digits + 2}ch + 0.25em)` };
 }
 
 export type MdAlign = "left" | "center" | "right" | undefined;

@@ -1308,7 +1308,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             );
           });
           // whitespace-normal: pre-wrap would render markup line breaks between <li>s.
-          const className = cn("space-y-0.5 whitespace-normal ps-[1.25em]", depth === 0 ? "my-1" : "mt-0.5");
+          const className = cn("space-y-0.5 whitespace-normal ps-[1.5em]", depth === 0 ? "my-1" : "mt-0.5");
           return list.ordered
             ? <ol key={listKey} start={list.start} className={cn("list-decimal", className)} style={orderedListIndent(list)}>{items}</ol>
             : <ul key={listKey} className={cn(depth % 2 ? "list-[circle]" : "list-disc", className)}>{items}</ul>;

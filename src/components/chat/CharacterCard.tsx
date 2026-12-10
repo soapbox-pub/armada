@@ -104,7 +104,7 @@ function CardList({ list, keyPrefix, depth }: { list: MdList; keyPrefix: string;
       </li>
     );
   });
-  const className = cn("space-y-0.5 ps-[1.25em]", depth > 0 && "mt-0.5");
+  const className = cn("space-y-0.5 ps-[1.5em]", depth > 0 && "mt-0.5");
   return list.ordered
     ? <ol start={list.start} className={cn("list-decimal", className)} style={orderedListIndent(list)}>{items}</ol>
     : <ul className={cn(depth % 2 ? "list-[circle]" : "list-disc", className)}>{items}</ul>;
