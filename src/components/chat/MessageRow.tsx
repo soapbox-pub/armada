@@ -188,6 +188,19 @@ export const MessageRow = memo(function MessageRow({
     </Avatar>
   );
 
+  // Hidden, it overhangs the row above, so it must not take that row's pointer.
+  // Pointer only; touch uses the long-press sheet. Always one line.
+  const toolbar = actions && actionsArmed ? (
+    <div data-message-actions className={cn(
+      "absolute right-2.5 z-20 flex flex-nowrap items-center gap-0.5 vessel p-1 select-none opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto transition-opacity",
+      // Its bottom edge meets the top of the body (below the byline when there is
+      // one), so it covers the gap above the text rather than the text itself.
+      continuation ? "bottom-full" : "bottom-0",
+    )}>
+      {actions}
+    </div>
+  ) : null;
+
   return (
     <div
       {...containerProps}
@@ -299,7 +312,7 @@ export const MessageRow = memo(function MessageRow({
       )}
       <div className="flex-1 min-w-0">
         {!continuation && (
-          <div className="flex items-baseline gap-2">
+          <div className="relative flex items-baseline gap-2">
             {identityOverride ? (
               meshActions ? (
                 <MeshProfilePreviewCard
@@ -374,20 +387,10 @@ export const MessageRow = memo(function MessageRow({
               <EditedMark />
             )}
             {expiresAt !== undefined && <ExpirationClock createdAt={createdAt} expiresAt={expiresAt} />}
+            {toolbar}
           </div>
         )}
-        {actions && actionsArmed && (
-          // Straddles the row's top edge, as Discord's does, so it covers the gap
-          // between messages rather than this one's text; always one line.
-          // Pointer only; touch uses the long-press sheet. Hidden, it overhangs the
-          // row above, so it must not take that row's pointer.
-          <div data-message-actions className={cn(
-            "absolute right-2.5 z-20 flex flex-nowrap items-center gap-0.5 vessel p-1 select-none opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto transition-opacity",
-            continuation ? "-top-4" : "-top-5",
-          )}>
-            {actions}
-          </div>
-        )}
+        {continuation && toolbar}
         {children}
         {continuation && edited && (
           // Continuation rows have no header, so (edited) trails the body in normal flow.
