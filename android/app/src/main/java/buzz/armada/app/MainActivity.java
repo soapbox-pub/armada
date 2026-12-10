@@ -3,6 +3,7 @@ package buzz.armada.app;
 import android.content.Intent;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,7 +18,10 @@ import android.widget.ImageView;
 
 import androidx.activity.EdgeToEdge;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
 import androidx.core.splashscreen.SplashScreen;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -108,10 +112,12 @@ public class MainActivity extends BridgeActivity {
         // Enable edge-to-edge so the WebView draws under the status and
         // navigation bars. The @capacitor-community/safe-area plugin then
         // feeds the resulting insets to the web layer (env(safe-area-inset-*)
-        // on modern Chromium, padding fallback on older webviews), which the
-        // app's CSS consumes for top/bottom safe-area handling.
+        // on modern Chromium, padding fallback on older webviews and, below,
+        // older Android), which the app's CSS consumes for top/bottom safe-area
+        // handling.
         EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
+        padForSystemBarsBelowAndroid11();
 
         // A profiling or dev build is not debuggable (so ART compiles it as it does a release),
         // which leaves Capacitor's default of no WebView inspection; the harnesses need it.
@@ -193,6 +199,30 @@ public class MainActivity extends BridgeActivity {
      * deep link, or GATE_MAX_MS passes. Added before super.onNewIntent so it
      * is part of the first resumed frame this activity draws.
      */
+    /**
+     * Below Android 11 the WebView's env(safe-area-inset-*) carries only the display
+     * cutout, never the status or navigation bar, yet the safe-area plugin trusts env()
+     * on any WebView >= 140, so content drew under the 3-button bar. There, take the
+     * plugin's own fallback for older WebViews: pad the window by the bars (or the
+     * keyboard) and hand the WebView zero insets. Set after super.onCreate so it
+     * replaces the listener the plugin installed while loading.
+     */
+    private void padForSystemBarsBelowAndroid11() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return;
+        View decor = getWindow().getDecorView();
+        int bars = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
+        ViewCompat.setOnApplyWindowInsetsListener(decor, (v, insets) -> {
+            Insets barInsets = insets.getInsets(bars);
+            boolean keyboard = insets.isVisible(WindowInsetsCompat.Type.ime());
+            int bottom = keyboard ? insets.getInsets(WindowInsetsCompat.Type.ime()).bottom : barInsets.bottom;
+            v.setPadding(barInsets.left, barInsets.top, barInsets.right, bottom);
+            // Not CONSUMED, which stops later inset changes reaching the WebView
+            // (https://issues.chromium.org/issues/461332423).
+            return new WindowInsetsCompat.Builder(insets).setInsets(bars, Insets.NONE).build();
+        });
+        ViewCompat.requestApplyInsets(decor);
+    }
+
     private void showDeepLinkGate() {
         if (deepLinkGate == null) {
             FrameLayout gate = new FrameLayout(this);
