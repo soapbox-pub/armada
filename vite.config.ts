@@ -387,6 +387,10 @@ const TEST_WORKERS = Number(process.env.ARMADA_TEST_WORKERS) ||
 const SHARED_TEST_CONFIG = {
   globals: true,
   maxWorkers: TEST_WORKERS,
+  // Only a hang guard, as slowness is not a failure here: the default 5 s is
+  // what the heavier crypto suites take on a busy machine, and a test that
+  // times out runs on into the next one.
+  testTimeout: 30_000,
   setupFiles: "./src/test/setup.ts",
   onConsoleLog(log: string) {
     return !log.includes("React Router Future Flag Warning");

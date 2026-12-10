@@ -6,6 +6,10 @@ import { vi } from 'vitest';
 // is importable; the bare entry is a global type reference.
 if (typeof window !== 'undefined') {
   await import('@testing-library/jest-dom/vitest');
+  // The default 1 s fails a wait on a busy machine. Below `testTimeout`, so a
+  // wait that never resolves still reports what it was waiting for.
+  const { configure } = await import('@testing-library/dom');
+  configure({ asyncUtilTimeout: 10_000 });
 }
 
 // Node 22's built-in `localStorage` lacks the Web Storage methods without

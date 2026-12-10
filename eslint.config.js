@@ -11,7 +11,8 @@ export default tseslint.config(
   // directories that are root-owned when the Swift suites are run through a
   // container. The second makes the walk itself FAIL rather than merely waste
   // time on minified bundles.
-  { ignores: ["dist", "node_modules", "coverage", "android", "electron", "ios"] },
+  // `scratch` is local and git-ignored, which a flat config does not read either.
+  { ignores: ["dist", "node_modules", "coverage", "android", "electron", "ios", "scratch"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
