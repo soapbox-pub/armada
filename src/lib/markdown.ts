@@ -29,6 +29,17 @@ export interface MdList {
   children?: (MdList | undefined)[];
 }
 
+/**
+ * The indent an ordered list needs for its widest marker ("12. "). Outside
+ * markers sit in this padding and the message body clips overflow. `ch` is the
+ * digit width, and a monospace theme font gives the "." and the space one each.
+ */
+export function orderedListIndent(list: { start: number; items: readonly unknown[] }): { paddingInlineStart: string } {
+  const last = list.start + Math.max(list.items.length - 1, 0);
+  const digits = Math.max(String(list.start).length, String(last).length);
+  return { paddingInlineStart: `calc(${digits + 2}ch + 0.25em)` };
+}
+
 export type MdAlign = "left" | "center" | "right" | undefined;
 
 /** A GFM table; every row has exactly `header.length` cells. */

@@ -21,7 +21,7 @@ import {
   verifyPlaintextHash,
 } from "@/lib/encryptedMedia";
 import { safeFilename } from "@/lib/fileBytes";
-import { splitMarkdownBlocks, type MdBlock, type MdList, type MdTable } from "@/lib/markdown";
+import { orderedListIndent, splitMarkdownBlocks, type MdBlock, type MdList, type MdTable } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
 import type { ReactNode } from "react";
@@ -104,9 +104,9 @@ function CardList({ list, keyPrefix, depth }: { list: MdList; keyPrefix: string;
       </li>
     );
   });
-  const className = cn("space-y-0.5 pl-5", depth > 0 && "mt-0.5");
+  const className = cn("space-y-0.5 ps-[1.5em]", depth > 0 && "mt-0.5");
   return list.ordered
-    ? <ol start={list.start} className={cn("list-decimal", className)}>{items}</ol>
+    ? <ol start={list.start} className={cn("list-decimal", className)} style={orderedListIndent(list)}>{items}</ol>
     : <ul className={cn(depth % 2 ? "list-[circle]" : "list-disc", className)}>{items}</ul>;
 }
 

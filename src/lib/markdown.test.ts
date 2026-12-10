@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { linkLabelSpoofs, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "./markdown";
+import { linkLabelSpoofs, orderedListIndent, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "./markdown";
 
 describe("splitMarkdownBlocks", () => {
   it("passes plain text through as one block", () => {
@@ -576,5 +576,14 @@ describe("splitMarkdownBlocks single-line fence", () => {
     expect(splitMarkdownBlocks("```https://a.example/x```")).toEqual([
       { type: "code", lang: undefined, code: "https://a.example/x" },
     ]);
+  });
+});
+
+describe("orderedListIndent", () => {
+  it("scales with the text and widens for the longest number", () => {
+    expect(orderedListIndent({ start: 1, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(3ch + 0.25em)" });
+    expect(orderedListIndent({ start: 9, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(4ch + 0.25em)" });
+    expect(orderedListIndent({ start: 100, items: ["a"] })).toEqual({ paddingInlineStart: "calc(5ch + 0.25em)" });
+    expect(orderedListIndent({ start: 3, items: [] })).toEqual({ paddingInlineStart: "calc(3ch + 0.25em)" });
   });
 });
