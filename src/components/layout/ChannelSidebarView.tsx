@@ -118,6 +118,9 @@ export function ChannelSidebarView({
               aria-hidden
               className="sidebar:hidden absolute inset-x-0 bottom-0 h-2/3 pointer-events-none bg-gradient-to-t from-[hsl(var(--chrome))] via-[hsl(var(--chrome)/0.7)] to-transparent"
             />
+            {/* The title row's whole width opens the menu, so a tap near the chevron isn't
+                taken by a banner that opens on tap; the banner keeps the band above. */}
+            {titleMenu && <div aria-hidden className="sidebar:hidden absolute inset-x-0 bottom-0 h-[3.25rem]" />}
           </>
         )}
         {titleIcon && <div className="relative shrink-0">{titleIcon}</div>}
