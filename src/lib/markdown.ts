@@ -29,6 +29,18 @@ export interface MdList {
   children?: (MdList | undefined)[];
 }
 
+/**
+ * The indent an ordered list needs for its widest marker ("12."), in units of
+ * the list's own text so it grows with the font scale. Outside markers sit in
+ * this padding and the message body clips overflow, and WebKit's marker box is
+ * wider than Chromium's: a fixed rem indent is too narrow for it on iOS.
+ */
+export function orderedListIndent(list: { start: number; items: readonly unknown[] }): { paddingInlineStart: string } {
+  const last = list.start + Math.max(list.items.length - 1, 0);
+  const digits = Math.max(String(list.start).length, String(last).length);
+  return { paddingInlineStart: `calc(${digits}ch + 1.25em)` };
+}
+
 export type MdAlign = "left" | "center" | "right" | undefined;
 
 /** A GFM table; every row has exactly `header.length` cells. */

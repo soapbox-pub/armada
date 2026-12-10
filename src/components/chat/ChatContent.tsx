@@ -49,7 +49,7 @@ import { parseGiftUrl } from "@/lib/ultraGift";
 import { EVERYONE_MENTION_PATTERN } from "@/concord/lib/everyoneMention";
 import { parseFileMessageTags, parseImetaMap } from "@/lib/imeta";
 import { KIND_DM_FILE } from "@/lib/nip17/protocol";
-import { isIcannHost, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks } from "@/lib/markdown";
+import { isIcannHost, orderedListIndent, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks } from "@/lib/markdown";
 import { filenameFromUrl } from "@/lib/fileBytes";
 import { AUDIO_EXTS, EMBED_MEDIA_URL_REGEX, IMAGE_URL_REGEX, isGifLikeUrl, isTorrentAttachment, isUnplayableVideo, mimeFromExt } from "@/lib/mediaUrls";
 import { LINK_TOKEN_PATTERN } from "@/lib/linkPattern";
@@ -1308,9 +1308,9 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             );
           });
           // whitespace-normal: pre-wrap would render markup line breaks between <li>s.
-          const className = cn("space-y-0.5 whitespace-normal pl-5", depth === 0 ? "my-1" : "mt-0.5");
+          const className = cn("space-y-0.5 whitespace-normal ps-[1.25em]", depth === 0 ? "my-1" : "mt-0.5");
           return list.ordered
-            ? <ol key={listKey} start={list.start} className={cn("list-decimal", className)}>{items}</ol>
+            ? <ol key={listKey} start={list.start} className={cn("list-decimal", className)} style={orderedListIndent(list)}>{items}</ol>
             : <ul key={listKey} className={cn(depth % 2 ? "list-[circle]" : "list-disc", className)}>{items}</ul>;
         };
         return renderList(token, String(key), 0);
