@@ -683,7 +683,7 @@ function DmRequestNotice({
 
 /**
  * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list.
- * Only informs: sending is never held back. Dismissing it is for good, in every chat.
+ * Only informs: sending is never held back. Dismissing it is for good, for the people it named.
  * Not shown while the chat sends kind 4 (pinned to legacy encryption).
  */
 function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
@@ -693,8 +693,9 @@ function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
   group: boolean;
 }) {
   const intl = useIntl();
-  const [dismissed, setDismissed] = useLocalStorage(`armada:dm-no-inbox-notice-dismissed:${selfPubkey}`, false);
-  if (dismissed) return null;
+  const [dismissed, setDismissed] = useLocalStorage<string[]>(`armada:dm-no-inbox-dismissed-peers:${selfPubkey}`, []);
+  const shown = peers.filter((pk) => !dismissed.includes(pk));
+  if (shown.length === 0) return null;
   return (
     <div
       className="mx-gutter mb-2 flex items-center gap-2 pl-3 text-xs text-muted-foreground"
@@ -706,7 +707,7 @@ function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
           <FormattedMessage
             id="dmsPage.noInbox.group"
             defaultMessage="{count, plural, one {# member has} other {# members have}} no inbox set up and may not see your messages."
-            values={{ count: peers.length }}
+            values={{ count: shown.length }}
           />
         ) : (
           <FormattedMessage
@@ -715,7 +716,7 @@ function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
             values={{
               name: (
                 <span className="font-medium text-foreground">
-                  <DisplayName pubkey={peers[0]} name={name} />
+                  <DisplayName pubkey={shown[0]} name={name} />
                 </span>
               ),
             }}
@@ -727,7 +728,7 @@ function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
         size="icon"
         aria-label={intl.formatMessage({ id: "dmsPage.noInbox.dismiss", defaultMessage: "Dismiss" })}
         className="size-7 touch:size-11 shrink-0 text-muted-foreground"
-        onClick={() => setDismissed(true)}
+        onClick={() => setDismissed((prev) => [...new Set([...prev, ...shown])])}
       >
         <X className="size-4" />
       </Button>
