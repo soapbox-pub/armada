@@ -4,6 +4,42 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.19] - 2026-12-11
+
+Armada no longer locks up for minutes at a time in large or long-running
+communities, and it downloads and saves much less in the background. Posting
+unlocks sooner when you join a large community. Muted words now cover direct
+messages, text files preview right in the chat, and Armada can ask before you
+leave one call for another.
+
+### Added
+- Muted words apply to direct messages: previews, unread marks and message requests, with a setting to leave out people you follow
+- Text file attachments preview in the chat
+- Armada asks before joining a voice channel leaves the call you're in; turn it off in Settings › Voice
+- See who owns each community in Discover
+- Replace a saved community list that can't be decrypted with the communities on your device, in Settings › Sync
+- Invites your signer hasn't opened yet show in Messages, ready to open with a tap
+- The signed-out home page shows the app version and what's new
+
+### Changed
+- Posting unlocks sooner after joining a large community
+- Messages go to the recipient's own inbox, and a notice tells you when someone has none set up or a message didn't reach it
+- The desktop app reopens at the size and position you closed it with
+- Links show right away while their preview loads
+- Confirmations, such as dissolving a community, open inside the app instead of in a browser pop-up
+
+### Fixed
+- The app locking up for minutes at a time with large communities
+- The same channel keys being downloaded, saved and sent again and again in communities with a long history
+- Short freezes while a community with restricted channels loads
+- Spoilers showing through when blur effects are turned off
+- Clicking a direct message search result not jumping to the message
+- Picking an @mention or emoji also opening what was underneath it
+- Being shown as removed from a community when a key meant for you couldn't be opened
+- Community settings tabs not switching on phones, and near-miss taps on the community menu opening the banner
+- Numbers being cut off in long numbered lists
+- Mini Apps scrolling inside their frame
+
 ## [0.69.18] - 2026-12-07
 
 Typing keeps up on phones, and folders on the server rail open as a grid you can
