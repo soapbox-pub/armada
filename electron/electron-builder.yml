@@ -73,6 +73,8 @@ files:
   - autoLaunch.js
   # Low memory mode, read by main.js at startup; unlisted, the shell cannot boot.
   - lowMemory.js
+  # The window's remembered size and position, required by main.js at startup.
+  - windowState.js
   # Image bytes for hosts without CORS; required by main.js at startup.
   - imageFetch.js
   - preload.js
