@@ -125,6 +125,14 @@ const { allowPermissionCheck, allowPermissionRequest } = require("./permissionPo
 const { configureLowMemory, readLowMemoryMode, writeLowMemoryMode } = require("./lowMemory");
 const { fetchImage } = require("./imageFetch");
 const { initialWindowBounds, readWindowState, trackWindowState, writeWindowState } = require("./windowState");
+const {
+  customTitleBar,
+  overlayColors,
+  readSystemTitleBar,
+  titleBarLayout,
+  titleBarWindowOptions,
+  writeSystemTitleBar,
+} = require("./titleBar");
 const { createDesktopNotifications, createNotificationNavigation } = require("./desktopNotifications");
 
 // Encoder selection is process-wide in Chromium and must be installed before
@@ -142,6 +150,10 @@ configureLinuxVideoEncoding({
 // Process-wide V8 flags, so also before readiness (see lowMemory.js).
 const activeLowMemoryMode = readLowMemoryMode({ userDataPath: app.getPath("userData") });
 configureLowMemory({ commandLine: app.commandLine, on: activeLowMemoryMode });
+
+// The frame is chosen when the window is created, so this launch keeps the
+// choice it started with (see titleBar.js).
+const activeSystemTitleBar = readSystemTitleBar({ userDataPath: app.getPath("userData") });
 
 // Keep Linux's desktop-file identity stable in both the AppImage and Flatpak.
 // Electron must receive this before ready so notifications and tray hosts can
@@ -362,6 +374,8 @@ function dispatchInternalDeepLink(path) {
 
 // Dark background matching the app theme (index.html theme-color #100b15).
 const BACKGROUND = "#100b15";
+// The dark theme's text, for the window controls until the page sends its theme.
+const FOREGROUND = "#efe9dc";
 // The window icon. On Linux this is also the art a dock or panel draws for a
 // window it cannot match to an installed .desktop entry (the AppImage case —
 // see desktopIntegration.js), so it has to be the LAUNCHER tile — the crest on
@@ -592,6 +606,12 @@ function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
     show,
     backgroundColor: BACKGROUND,
     autoHideMenuBar: true,
+    ...titleBarWindowOptions({
+      platform: process.platform,
+      system: activeSystemTitleBar,
+      background: BACKGROUND,
+      foreground: FOREGROUND,
+    }),
     title: "Armada",
     icon: ICON,
     webPreferences: {
@@ -1977,6 +1997,35 @@ function installIpc() {
     return { active: activeLowMemoryMode, configured, restartRequired: configured !== activeLowMemoryMode };
   };
   ipcMain.handle("armada:low-memory-mode", lowMemoryState);
+  // Read synchronously by the preload, so the page lays out its bar before first paint.
+  ipcMain.on("armada:title-bar", (event) => {
+    const own = mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+    event.returnValue = own ? titleBarLayout({ platform: process.platform, system: activeSystemTitleBar }) : null;
+  });
+  // The page's theme, for the Window Controls Overlay (Windows and Linux only).
+  onFromMainWindow("armada:title-bar-colors", (_event, input) => {
+    if (process.platform === "darwin" || !customTitleBar({ platform: process.platform, system: activeSystemTitleBar })) return;
+    const colors = overlayColors(input);
+    if (colors) mainWindow.setTitleBarOverlay(colors);
+  });
+  const titleBarState = () => {
+    const configured = !readSystemTitleBar({ userDataPath: app.getPath("userData") });
+    const active = !activeSystemTitleBar;
+    return {
+      available: customTitleBar({ platform: process.platform, system: false }),
+      custom: configured,
+      restartRequired: configured !== active,
+    };
+  };
+  ipcMain.handle("armada:title-bar-mode", titleBarState);
+  handleFromMainWindow("armada:set-title-bar-mode", (_event, custom) => {
+    try {
+      writeSystemTitleBar(custom === false, { userDataPath: app.getPath("userData") });
+    } catch (error) {
+      console.warn("failed to save the title bar choice", error);
+    }
+    return titleBarState();
+  });
   // Bytes of an image whose host sends no CORS headers (see imageFetch.js).
   handleFromMainWindow("armada:fetch-image", (_event, url) =>
     fetchImage(typeof url === "string" ? url : "", {

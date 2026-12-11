@@ -70,6 +70,21 @@ export interface DesktopLowMemoryState {
   restartRequired: boolean;
 }
 
+/** The bar the page draws when the shell hid the OS frame (electron/titleBar.js). */
+export interface DesktopTitleBar {
+  /** CSS pixels, the height of the window controls beside it. */
+  height: number;
+  /** Which side the window controls are on. */
+  controls: "left" | "right";
+}
+
+/** Armada's title bar vs the system's, which applies from the next launch. */
+export interface DesktopTitleBarMode {
+  available: boolean;
+  custom: boolean;
+  restartRequired: boolean;
+}
+
 /** The shell's web track (electron/webUpdateChannel.js); see `WebUpdateChannel`. */
 export interface DesktopWebUpdateState {
   channel: WebUpdateChannel;
@@ -187,6 +202,10 @@ interface ArmadaDesktopBridge {
   getLowMemoryMode?: () => Promise<DesktopLowMemoryState>;
   setLowMemoryMode?: (on: boolean) => Promise<DesktopLowMemoryState>;
   relaunch?: () => Promise<void>;
+  titleBar?: DesktopTitleBar | null;
+  setTitleBarColors?: (colors: { background: string; foreground: string }) => void;
+  getTitleBarMode?: () => Promise<DesktopTitleBarMode>;
+  setTitleBarMode?: (custom: boolean) => Promise<DesktopTitleBarMode>;
   getWebUpdateChannel?: () => Promise<DesktopWebUpdateState | null>;
   setWebUpdateChannel?: (channel: WebUpdateChannel) => Promise<DesktopWebUpdateState | null>;
   getVideoEncoderMode?: () => Promise<DesktopVideoEncoderState>;
@@ -314,6 +333,36 @@ export async function fetchDesktopImage(url: string): Promise<Blob | null> {
   try {
     const out = await desktop()?.fetchImage?.(url);
     return out ? new Blob([out.data], { type: out.type }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The title bar to draw, or null on the web, an older shell, or the system frame. */
+export function desktopTitleBar(): DesktopTitleBar | null {
+  const bar = desktop()?.titleBar;
+  return bar && Number.isFinite(bar.height) && bar.height > 0 ? bar : null;
+}
+
+/** Paint the shell's window controls in the theme (`#rrggbb` each). No-op without them. */
+export function syncDesktopTitleBarColors(background: string, foreground: string): void {
+  if (!desktopTitleBar()) return;
+  try {
+    desktop()?.setTitleBarColors?.({ background, foreground });
+  } catch { /* the controls keep their colours */ }
+}
+
+export async function getDesktopTitleBarMode(): Promise<DesktopTitleBarMode | null> {
+  try {
+    return (await desktop()?.getTitleBarMode?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setDesktopTitleBarMode(custom: boolean): Promise<DesktopTitleBarMode | null> {
+  try {
+    return (await desktop()?.setTitleBarMode?.(custom)) ?? null;
   } catch {
     return null;
   }

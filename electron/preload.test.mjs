@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 import { describe, expect, it, vi } from "vitest";
 
-function loadPreload({ dbAvailable = true, platform = "linux" } = {}) {
+function loadPreload({ dbAvailable = true, platform = "linux", titleBar = undefined } = {}) {
   let api;
   const listeners = new Map();
   const windowObject = { postMessage: vi.fn() };
@@ -13,7 +13,9 @@ function loadPreload({ dbAvailable = true, platform = "linux" } = {}) {
     invoke: vi.fn(),
     send: vi.fn(),
     sendSync: vi.fn((channel) =>
-      channel === "armada:db-available" ? dbAvailable : undefined,
+      channel === "armada:db-available" ? dbAvailable
+        : channel === "armada:title-bar" ? titleBar
+        : undefined,
     ),
     on: vi.fn((channel, listener) => listeners.set(channel, listener)),
     removeListener: vi.fn((channel, listener) => {
@@ -64,6 +66,24 @@ describe("desktop database preload bridge", () => {
   it("keeps the renderer on IndexedDB when the main-process store is unavailable", () => {
     const { api } = loadPreload({ dbAvailable: false });
     expect(api.armadaDb.available).toBe(false);
+  });
+});
+
+describe("title bar preload bridge", () => {
+  it("hands the page the shell's title bar synchronously, or null for the system frame", () => {
+    expect(loadPreload().api.titleBar).toBeNull();
+    const layout = { height: 32, controls: "right" };
+    const { api, ipcRenderer } = loadPreload({ titleBar: layout });
+    expect(api.titleBar).toEqual(layout);
+    expect(ipcRenderer.sendSync).toHaveBeenCalledWith("armada:title-bar");
+  });
+
+  it("forwards theme colours as strings and the title bar choice as a boolean", () => {
+    const { api, ipcRenderer } = loadPreload();
+    api.setTitleBarColors({ background: "#100b15", foreground: { toString: () => "#efe9dc" } });
+    expect(ipcRenderer.send).toHaveBeenCalledWith("armada:title-bar-colors", { background: "#100b15", foreground: "#efe9dc" });
+    api.setTitleBarMode("yes");
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith("armada:set-title-bar-mode", false);
   });
 });
 
