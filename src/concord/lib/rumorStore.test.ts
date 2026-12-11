@@ -35,6 +35,7 @@ import {
   countPlane,
   queryDissolvedGraves,
   queryReplyParents,
+  clearRumorStoreMemory,
   queryRumorsByChannel,
   queryWebxdcRumors,
   readControlSnapshot,
@@ -1069,6 +1070,49 @@ describe("concord rumor store", () => {
     } finally {
       list.mockRestore();
     }
+  });
+
+  describe("recording a snapshot entry", () => {
+    const entry = async (fill: number) => {
+      const alice = signer();
+      const control = channelGroupKey(new Uint8Array(32).fill(fill), new Uint8Array(32).fill(fill), 1);
+      const rumor = buildRumor({ kind: 3308, content: "{}", tags: [["vsk", "0"], ["eid", "d1".repeat(32)], ["ev", "1"]], pubkey: alice.pubkey, ms: null });
+      const opened = openWrap(await wrapSeal(await sealRumor(rumor, KIND_SEAL_PLAINTEXT, control, alice), control), control);
+      return { control, opened, key: `c2snap:${CID}:${control.pk}:${rumor.id}`, id: rumor.id };
+    };
+
+    it("writes it once for every relay serving the edition, and not again after a relaunch", async () => {
+      const { control, opened, key, id } = await entry(17);
+      const set = vi.spyOn(getArmadaDB().kv, "set");
+      const writes = () => set.mock.calls.filter(([k]) => k === key).length;
+      try {
+        expect(await Promise.all(Array.from({ length: 5 }, () => writeOpened(CID, [opened], "control")))).toEqual(Array(5).fill(true));
+        expect(writes()).toBe(1);
+        clearRumorStoreMemory();
+        expect(await writeOpened(CID, [opened], "control")).toBe(true);
+        expect(writes()).toBe(1);
+        expect((await readControlSnapshot(CID, control.pk))?.has(id)).toBe(true);
+      } finally {
+        set.mockRestore();
+      }
+    });
+
+    it("tells every relay's write that it failed, and writes it when offered again", async () => {
+      const { control, opened, key, id } = await entry(18);
+      const kv = getArmadaDB().kv;
+      const real = kv.set.bind(kv);
+      let fail = true;
+      const set = vi.spyOn(kv, "set").mockImplementation((k, v) => (k === key && fail ? new Promise((_, no) => setTimeout(() => no(new Error("quota")), 5)) : real(k, v)));
+      try {
+        expect(await Promise.all([writeOpened(CID, [opened], "control"), writeOpened(CID, [opened], "control")])).toEqual([false, false]);
+        fail = false;
+        expect(await writeOpened(CID, [opened], "control")).toBe(true);
+      } finally {
+        set.mockRestore();
+      }
+      clearRumorStoreMemory();
+      expect((await readControlSnapshot(CID, control.pk))?.has(id)).toBe(true);
+    });
   });
 
   it("keeps no snapshot for a community that has never rotated its root", async () => {

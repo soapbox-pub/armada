@@ -4,7 +4,7 @@ import { clockNowMs } from "@/lib/relayClock";
 import { rolePings, type HeldRoleMention } from "@/concord/lib/roleMentions";
 import { KIND_MESSAGE, KIND_REACTION } from "@/concord/lib/kinds";
 import type { StreamKeyView } from "@/concord/lib/derive";
-import { notePlaneWrapsJunk, notePlaneWrapsSeen, openPlaneWrapsChunked, unseenPlaneWraps } from "@/concord/lib/planeSync";
+import { noteChatWrapsSeen, notePlaneWrapsJunk, notePlaneWrapsSeen, openPlaneWrapsChunked, unseenPlaneWraps } from "@/concord/lib/planeSync";
 import { hasFreshChatListener, parkPendingWraps, writeOpened, writeRumors } from "@/concord/lib/rumorStore";
 import { isRelayScoped } from "@/lib/db/relayScope";
 import { bufferLiveDmWraps } from "@/lib/nip17/dm17Store";
@@ -215,7 +215,7 @@ export async function ingestWireEvents(
     // epoch key). Not awaited: the open timeline is handed the rows at once, and
     // `writeRumors` rings `c2:` itself once they are readable.
     void writeRumors(communityIdHex, opened).then((stored) => {
-      if (stored) notePlaneWrapsSeen(opened.flatMap((o) => o.wrapId ?? []));
+      if (stored) noteChatWrapsSeen(opened.flatMap((o) => o.wrapId ?? []));
     });
     // Banned authors are stored (the timeline hides them) but never notify.
     const banned = communityIdHex ? spec?.concordBannedByCommunity.get(communityIdHex) : undefined;

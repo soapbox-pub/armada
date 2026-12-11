@@ -74,6 +74,7 @@ const partLabels: Record<string, MessageDescriptor> = defineMessages({
   decrypt: { id: "storageSettings.part.decrypted", defaultMessage: "Decrypted message cache" },
   "verified-ids": { id: "storageSettings.part.verified", defaultMessage: "Checked signatures" },
   "plane-seen-wraps": { id: "storageSettings.part.communitySync", defaultMessage: "Community sync progress" },
+  "chat-seen-wraps": { id: "storageSettings.part.communitySync", defaultMessage: "Community sync progress" },
   c2gkmemo: { id: "storageSettings.part.communityKeys", defaultMessage: "Community key cache" },
 });
 

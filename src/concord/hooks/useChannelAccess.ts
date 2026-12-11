@@ -97,6 +97,13 @@ const planeReads = new Map<string, PlaneRead>();
  */
 const PLANE_WRAP_KV = "c2pw:";
 const PLANE_READ_KV = "c2pr:";
+/**
+ * A read's times and floor, moved since its record was stored (`c2pt:<me>:<pk>:<url>`): the
+ * record names every wrap (~29 KB on a busy plane), and most reads find nothing new.
+ */
+const PLANE_TIMES_KV = "c2pt:";
+/** `n`: the length of the record's `ids`, so times kept for another record are never taken for this one's. */
+type ReadTimes = Pick<PersistedRead, "f" | "r" | "c"> & { n: number };
 /** A stored opening, and its wrap's `created_at` (absent in ones stored before it was kept). */
 interface StoredOpening {
   o: OpenedEvent | null;
@@ -528,11 +535,15 @@ async function loadPlanes(me: string, todo: readonly string[]): Promise<void> {
   await Promise.all(todo.map(async (pk) => {
     const wrapsAt = `${PLANE_WRAP_KV}${me}:${pk}:`;
     const readsAt = `${PLANE_READ_KV}${me}:${pk}:`;
-    const [wraps, reads] = await Promise.all([
+    const timesAt = `${PLANE_TIMES_KV}${me}:${pk}:`;
+    const [wraps, reads, times] = await Promise.all([
       kv.list<StoredOpening>({ prefix: wrapsAt }),
       kv.list<PersistedRead>({ prefix: readsAt }),
-    ]).catch(() => [[], []] as const);
+      kv.list<ReadTimes>({ prefix: timesAt }),
+    ]).catch(() => [[], [], []] as const);
     if (generation !== planeGeneration) return;
+    const movedTo = new Map<string, ReadTimes>();
+    for (const { key, value } of times) movedTo.set(key.slice(timesAt.length), value);
     const byPrefix = new Map<string, string>();
     for (const { key, value } of wraps) {
       const id = key.slice(wrapsAt.length);
@@ -544,9 +555,12 @@ async function loadPlanes(me: string, todo: readonly string[]): Promise<void> {
         hit.at ??= at;
       } else if (!hit) memoizeOpening(id, { pk, opened: value?.o ?? null, for: me, stored: true, ...(at !== undefined ? { at } : {}) });
     }
-    for (const { key, value } of reads) {
+    for (const { key, value: record } of reads) {
       const at = `${key.slice(readsAt.length)}|${pk}`;
-      if (planeReads.has(at) || typeof value?.ids !== "string") continue;
+      if (planeReads.has(at) || typeof record?.ids !== "string") continue;
+      // Only times later than the record's are of the same wraps: a record is stored with its own.
+      const moved = movedTo.get(key.slice(readsAt.length));
+      const value: PersistedRead = moved && record.u === undefined && moved.n === record.ids.length && moved.r > record.r ? { ...record, f: moved.f, r: moved.r, c: moved.c } : record;
       const held = new Map<string, HeldWrap>();
       for (let i = 0; i < value.ids.length; i += ID_PREFIX) {
         const id = byPrefix.get(value.ids.slice(i, i + ID_PREFIX));
@@ -600,7 +614,10 @@ function persistPlaneReads(me: string, keys: readonly string[]): void {
     }
     read.stored = record;
     const url = key.slice(0, key.lastIndexOf("|"));
-    void kv.set(`${PLANE_READ_KV}${me}:${pk}:${url}`, record).catch(() => {
+    const only: ReadTimes = { f: record.f, r: record.r, c: record.c, n: record.ids.length };
+    const sameWraps = prev?.ids === record.ids && record.r > prev.r;
+    const write = sameWraps ? kv.set(`${PLANE_TIMES_KV}${me}:${pk}:${url}`, only) : kv.set(`${PLANE_READ_KV}${me}:${pk}:${url}`, record);
+    void write.catch(() => {
       if (generation === planeGeneration && read.stored === record) read.stored = prev;
     });
   }
@@ -616,7 +633,13 @@ async function sweepStalePlanes(me: string, generation: number): Promise<void> {
   try {
     const at = `${PLANE_READ_KV}${me}:`;
     const reads = await kv.list<PersistedRead>({ prefix: at });
+    const timesAt = `${PLANE_TIMES_KV}${me}:`;
+    const times = await kv.list<ReadTimes>({ prefix: timesAt });
     const newest = new Map<string, number>();
+    for (const { key, value } of times) {
+      const pk = key.slice(timesAt.length, timesAt.length + 64);
+      newest.set(pk, Math.max(newest.get(pk) ?? 0, value?.r ?? 0));
+    }
     for (const { key, value } of reads) {
       const pk = key.slice(at.length, at.length + 64);
       newest.set(pk, Math.max(newest.get(pk) ?? 0, value?.r ?? 0));
@@ -626,6 +649,7 @@ async function sweepStalePlanes(me: string, generation: number): Promise<void> {
       if (r >= floor || generation !== planeGeneration) continue;
       const drop = [
         ...reads.filter(({ key }) => key.startsWith(`${at}${pk}:`)).map(({ key }) => key),
+        ...times.filter(({ key }) => key.startsWith(`${timesAt}${pk}:`)).map(({ key }) => key),
         ...(await kv.list({ prefix: `${PLANE_WRAP_KV}${me}:${pk}:` })).map(({ key }) => key),
       ];
       await Promise.all(drop.map((key) => kv.delete(key)));

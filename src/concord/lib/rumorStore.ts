@@ -122,6 +122,8 @@ export function clearRumorStoreMemory(): void {
   guestbookAddrsReady.clear();
   guestbookAddrsPending.clear();
   snapshotsNoted.clear();
+  snapshotsWriting.clear();
+  sealsWritten.clear();
   snapshotSets.clear();
   snapshotSetsReady.clear();
   pendingChat.clear();
@@ -205,20 +207,35 @@ export async function noteControlSnapshot(
   opened: Array<{ streamPk?: string; rumorId: string }>,
 ): Promise<void> {
   const kv = getArmadaDB().kv;
-  // Sweeps re-offer what they read: a key recorded this session isn't written again.
-  const fresh = opened.filter((o): o is { streamPk: string; rumorId: string } =>
-    Boolean(o.streamPk) && !snapshotsNoted.has(snapshotKey(communityIdHex, o.streamPk!, o.rumorId)),
-  );
+  const offered = opened.filter((o): o is { streamPk: string; rumorId: string } => Boolean(o.streamPk));
+  // Sweeps re-offer what they read, every relay its own copy at once and each launch again:
+  // only a key neither on disk nor being written is written. An unreadable set holds nothing.
+  const held = new Map<string, ReadonlySet<string>>();
+  await Promise.all([...new Set(offered.map((o) => o.streamPk))].map(async (pk) => {
+    held.set(pk, await loadSnapshotSet(communityIdHex, pk).catch(() => new Set<string>()));
+  }));
   await Promise.all(
-    fresh.map(async (o) => {
+    offered.map((o) => {
       const key = snapshotKey(communityIdHex, o.streamPk, o.rumorId);
-      await kv.set(key, 1);
-      snapshotsNoted.add(key);
-      snapshotSetsReady.get(`${communityIdHex}:${o.streamPk}`)?.add(o.rumorId);
+      if (snapshotsNoted.has(key) || held.get(o.streamPk)?.has(o.rumorId)) return undefined;
+      // Waited for, never assumed: the caller takes the wrap as stored once this settles.
+      let write = snapshotsWriting.get(key);
+      if (!write) {
+        write = kv.set(key, 1)
+          .then(() => {
+            snapshotsNoted.add(key);
+            snapshotSetsReady.get(`${communityIdHex}:${o.streamPk}`)?.add(o.rumorId);
+          })
+          .finally(() => snapshotsWriting.delete(key));
+        snapshotsWriting.set(key, write);
+      }
+      return write;
     }),
   );
 }
 
+/** Snapshot keys being written. */
+const snapshotsWriting = new Map<string, Promise<void>>();
 /** Snapshot keys written this session. */
 const snapshotsNoted = new Set<string>();
 

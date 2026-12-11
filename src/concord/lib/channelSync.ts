@@ -14,7 +14,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { openChatBatch } from "@/concord/lib/chat";
 import { SealWalk } from "@/concord/lib/sealWalk";
 import { KIND_WRAP } from "@/concord/lib/kinds";
-import { notePlaneWrapsSeen, processedPlaneWraps, unseenPlaneWraps, whenAuthSettled } from "@/concord/lib/planeSync";
+import { noteChatWrapsSeen, processedPlaneWraps, unseenPlaneWraps, whenAuthSettled } from "@/concord/lib/planeSync";
 import { authorsReadableOn } from "@/concord/lib/streamAuth";
 import {
   CHAT_ROW_KINDS,
@@ -684,7 +684,7 @@ export async function syncChannelRound(
       if (stored) {
         ring?.ring();
         // Only wraps that OPENED: a failed one may be readable with a later key.
-        notePlaneWrapsSeen(opened.flatMap((o) => o.wrapId ?? []));
+        noteChatWrapsSeen(opened.flatMap((o) => o.wrapId ?? []));
       } else writeFailed = true;
       synced += opened.length;
       tick();

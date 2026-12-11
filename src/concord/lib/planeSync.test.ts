@@ -27,12 +27,17 @@ import {
   controlSweepUnreadable,
   guestbookScope,
   markControlPlaneStale,
+  noteChatWrapsSeen,
+  notePlaneWrapsSeen,
+  clearPlaneSweepMemory,
+  unseenPlaneWraps,
   sweepControl,
   sweepGuestbook,
   sweepRelayScopes,
   whenAuthSettled,
 } from "@/concord/lib/planeSync";
 import { pruneControlSnapshots, readControlSnapshot, updateStreamCursor } from "@/concord/lib/rumorStore";
+import { getArmadaDB } from "@/lib/db/armadaDB";
 import { getSyncTasks, onSyncActivity } from "@/lib/syncActivity";
 import {
   _resetStreamAuthRegistry,
@@ -1382,5 +1387,26 @@ describe("guestbook read state — epoch-keyed scope", () => {
     const filter = relay.calls[2][0];
     expect(filter.since, "a cursor from another epoch's read scope must not gate this sweep").toBeUndefined();
     expect(filter.authors?.length, "the sweep must span every held epoch's group").toBe(2);
+  });
+});
+
+describe("the processed-wrap memos", () => {
+  const ids = (n: number, tag: string) => Array.from({ length: n }, (_, i) => tag + i.toString(16).padStart(64 - tag.length, "0"));
+  const asWraps = (list: string[]) => list.map((id) => ({ id })) as NostrEvent[];
+
+  it("keeps a plane's wraps however many chat wraps are noted, across a relaunch too", async () => {
+    _resetPlaneSweepMemoForTests();
+    const control = ids(600, "c0");
+    notePlaneWrapsSeen(control);
+    noteChatWrapsSeen(ids(40_000, "ca"));
+    expect(await unseenPlaneWraps(asWraps(control))).toEqual([]);
+    // Chat's newest are still skipped; its oldest have gone.
+    const chat = ids(40_000, "ca");
+    expect(await unseenPlaneWraps(asWraps(chat.slice(-500)))).toEqual([]);
+    expect(await unseenPlaneWraps(asWraps(chat.slice(0, 500)))).toHaveLength(500);
+    // Whole chunks are written as they fill: 512 of the 600.
+    await getArmadaDB().kv.get("settle");
+    clearPlaneSweepMemory();
+    expect(await unseenPlaneWraps(asWraps(control.slice(0, 512)))).toEqual([]);
   });
 });

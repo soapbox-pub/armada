@@ -386,7 +386,14 @@ function persistFloors(): void {
  * launch skips re-decrypting the plane. Wiped on logout.
  */
 const seenCompleteWraps = new Set<string>();
-const SEEN_WRAPS_CAP = 16_384;
+const SEEN_WRAPS_CAP = 32_768;
+/**
+ * Chat wraps processed, apart: a session's history walk notes tens of thousands, which in
+ * one memo pushed out every Control and Guestbook wrap, so each whole sweep opened and
+ * stored those planes again.
+ */
+const seenChatWraps = new Set<string>();
+const SEEN_CHAT_WRAPS_CAP = 16_384;
 const SEEN_WRAPS_KEY = "plane-seen-wraps";
 /** Debounce for the persisted-memo write, so a sweep burst is one write. */
 const SEEN_WRAPS_PERSIST_MS = 5_000;
@@ -409,6 +416,13 @@ const seenWrapsLog = new IdLog(() => getArmadaDB().kv, {
   keepChunks: SEEN_WRAPS_CAP / 256,
   flushMs: SEEN_WRAPS_PERSIST_MS,
 });
+const seenChatWrapsLog = new IdLog(() => getArmadaDB().kv, {
+  prefix: "chat-seen-wraps:",
+  idChars: 64,
+  chunkIds: 256,
+  keepChunks: SEEN_CHAT_WRAPS_CAP / 256,
+  flushMs: SEEN_WRAPS_PERSIST_MS,
+});
 const junkWrapsLog = new IdLog(() => getArmadaDB().kv, {
   prefix: "plane-junk-wraps:",
   idChars: 64,
@@ -424,11 +438,13 @@ function loadSeenWraps(): Promise<void> {
   seenWrapsLoaded ??= Promise.all([
     seenWrapsLog.load(),
     junkWrapsLog.load(),
+    seenChatWrapsLog.load(),
     // Legacy single-value form, carried over once and removed.
     readFolded<string[]>(SEEN_WRAPS_KEY),
     readFolded<string[]>(JUNK_WRAPS_KEY),
   ])
-    .then(([seen, junk, legacySeen, legacyJunk]) => {
+    .then(([seen, junk, chat, legacySeen, legacyJunk]) => {
+      for (const id of chat) seenChatWraps.add(id);
       for (const id of seen) seenCompleteWraps.add(id);
       for (const id of junk) junkWraps.add(id);
       if (legacySeen?.length) {
@@ -478,16 +494,32 @@ export function notePlaneWrapsSeen(ids: string[]): void {
   for (const id of ids) if (!seenCompleteWraps.has(id)) noteSeen(id);
 }
 
+/** As {@link notePlaneWrapsSeen}, for a Channel's chat wraps. */
+export function noteChatWrapsSeen(ids: string[]): void {
+  for (const id of ids) {
+    if (wrapSeen(id)) continue;
+    seenChatWraps.add(id);
+    seenChatWrapsLog.add(id);
+    if (seenChatWraps.size > SEEN_CHAT_WRAPS_CAP) {
+      const oldest = seenChatWraps.values().next();
+      if (!oldest.done) seenChatWraps.delete(oldest.value);
+    }
+  }
+}
+
+/** Whether a wrap is processed, whichever memo holds it: chat ids noted before the two were apart are in the planes'. */
+const wrapSeen = (id: string) => seenCompleteWraps.has(id) || seenChatWraps.has(id);
+
 /** A check for wraps already processed (their rumors stored), once the persisted memo is loaded. */
 export async function processedPlaneWraps(): Promise<(wrapId: string) => boolean> {
   await loadSeenWraps();
-  return (wrapId) => seenCompleteWraps.has(wrapId);
+  return wrapSeen;
 }
 
 /** The subset of `wraps` not yet processed (loads the persisted memo first). */
 export async function unseenPlaneWraps(wraps: NostrEvent[]): Promise<NostrEvent[]> {
   await loadSeenWraps();
-  return wraps.filter((w) => !seenCompleteWraps.has(w.id));
+  return wraps.filter((w) => !wrapSeen(w.id));
 }
 
 /**
@@ -497,6 +529,7 @@ export async function unseenPlaneWraps(wraps: NostrEvent[]): Promise<NostrEvent[
  */
 export function clearPlaneSweepMemory(): void {
   seenCompleteWraps.clear();
+  seenChatWraps.clear();
   junkWraps.clear();
   unreadableScopes.clear();
   scopeTruncated.clear();
@@ -508,6 +541,7 @@ export function clearPlaneSweepMemory(): void {
   floorsPersistTimer = undefined;
   seenWrapsLoaded = undefined;
   seenWrapsLog.forget();
+  seenChatWrapsLog.forget();
   junkWrapsLog.forget();
   bumpVerdicts();
 }
@@ -515,6 +549,7 @@ export function clearPlaneSweepMemory(): void {
 /** Test seam: forget which wraps have been processed (session + persisted). */
 export function _resetPlaneSweepMemoForTests(): void {
   seenCompleteWraps.clear();
+  seenChatWraps.clear();
   junkWraps.clear();
   unreadableScopes.clear();
   scopeTruncated.clear();
@@ -527,6 +562,7 @@ export function _resetPlaneSweepMemoForTests(): void {
   void writeFolded(FLOORS_KEY, {});
   seenWrapsLoaded = Promise.resolve();
   void seenWrapsLog.clear();
+  void seenChatWrapsLog.clear();
   void junkWrapsLog.clear();
   void writeFolded(SEEN_WRAPS_KEY, []);
   void writeFolded(JUNK_WRAPS_KEY, []);

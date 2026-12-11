@@ -55,6 +55,8 @@
   "src/concord/hooks/useChannelAccess.ts#planeWalks": "one entry per relay and plane whose whole read was cut off, deleted when it ends; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#historyHeld": "One locator per past-epoch delivery held to another member; dropped with its plane's openings, cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#negSlots": "One entry per relay reconciling now; deleted once idle",
+  "src/concord/lib/planeSync.ts#seenChatWraps": "Capped at 16,384 wrap ids, oldest first; cleared on logout",
+  "src/concord/lib/rumorStore.ts#snapshotsWriting": "Control snapshot keys being written; deleted as each write settles",
   "src/concord/hooks/useChannelAccess.ts#openedPlaneWraps": "Openings without the seal, whole planes dropped past 48M chars, and 131,072 at most; cleared on logout",
   "src/concord/hooks/useChannelAccess.ts#openingPlaneWraps": "openings under way only, each deleted when it settles",
   "src/concord/hooks/useChannelAccess.ts#planeReads": "expired planes dropped, 4096 wraps across all planes, a wrap slimmed to its id once opened; cleared on logout",

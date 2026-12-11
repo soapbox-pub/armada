@@ -316,6 +316,10 @@ reports.
   sent them (`historySentBy`). A device trusting only its own memory sent every
   past epoch at each launch, burying its earlier sends: 89% of one account's
   41,000 deliveries.
+- **A busy kind of data gets its own memo.** Chat wraps shared the processed-wrap
+  memo with the Control and Guestbook planes, and one session's history walk
+  noted more than it holds, so every whole sweep opened those planes again and
+  wrote back ~10,000 seals and snapshot entries already on disk.
 - **A store standing in for React Query keeps its contracts.** A caller
   re-renders only for the fields it reads (`isLoading`/`isFetching` tracked per
   field), `refetch` is stable, and logout drops the store's decrypted state and

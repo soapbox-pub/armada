@@ -89,7 +89,7 @@ const signal = new AbortController().signal;
 /** Every stored plane read and opening, gone: a fresh install. */
 async function wipeStore(): Promise<void> {
   const kv = getArmadaDB().kv;
-  for (const prefix of ["c2pw:", "c2pr:"]) await Promise.all((await kv.list({ prefix })).map(({ key }) => kv.delete(key)));
+  for (const prefix of ["c2pw:", "c2pr:", "c2pt:"]) await Promise.all((await kv.list({ prefix })).map(({ key }) => kv.delete(key)));
 }
 
 /** The store's keys under `prefix`, once the writes a read left behind have landed. */
@@ -694,6 +694,26 @@ describe("readAccessPlanes", () => {
         expect(d.blobs.find((b) => b.locator === myLocator(d.deliverer, me, channel, 1n))?.wrapped).toMatch(/^A/);
         expect(d.blobs.find((b) => b.locator === myLocator(d.deliverer, other, channel, 1n))?.wrapped).toBe("");
       }
+    });
+
+    it("stores only the times of a read that found nothing new, and goes on from them after a launch", async () => {
+      const start = Date.now();
+      const plane = await deliveries(3, Math.floor(start / 1000) - 7_200, me, other);
+      const nostr = { relay: askedBy().relay(plane) } as never;
+      await readAccessPlanes(nostr, community, [channel], signal, { me });
+      await storedKeys(`c2pr:${me}:`);
+      const set = vi.spyOn(getArmadaDB().kv, "set");
+      vi.spyOn(Date, "now").mockReturnValue(start + 2 * 3_600_000);
+      await readAccessPlanes(nostr, community, [channel], signal, { me });
+      const keys = set.mock.calls.map(([key]) => key.slice(0, 5));
+      expect([keys.filter((k) => k === "c2pr:").length, keys.filter((k) => k === "c2pt:").length]).toEqual([0, 3]);
+      await storedKeys("c2pt:");
+
+      clearAccessPlaneMemory();
+      const again = askedBy();
+      expect(await readAccessPlanes({ relay: again.relay(plane) } as never, community, [channel], signal, { me })).toHaveLength(3);
+      // From an hour before the second read, not the first.
+      for (const asks of again.asked.values()) expect(asks.every((f) => f.since! > Math.floor(start / 1000) + 3_000)).toBe(true);
     });
 
     it("places a stored wrap by the time stored with it, so junk that opens as nothing still buries a delivery after a launch", async () => {
