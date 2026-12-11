@@ -14,6 +14,7 @@ import {
   showPageOsNotification,
 } from "@/hooks/useForegroundNotifications";
 import { writePushState } from "@/lib/pushState";
+import { SCREEN_STATE_KEY } from "@/lib/screenLock";
 import { pushScope as realPushScope } from "@/sw/pushRuntime";
 import { installServiceWorker, type PushRuntime } from "@/sw/worker";
 
@@ -971,6 +972,40 @@ describe("Web Push inline presentation", () => {
       runtime: { preparePush: async () => result },
       ...extra,
     });
+
+  describe("DM text only while the screen is unlocked", () => {
+    const page = { url: "https://armada.buzz/", visibilityState: "hidden", focused: false };
+    const dmPreviewsSeen = async (
+      clients: WindowClientStub[],
+      report?: { state: string; at: number },
+    ) => {
+      const seen: unknown[] = [];
+      const worker = loadWorker({
+        pushConfig: { policy: "generic", self: "me", knownPeers: [], sk: "aa", dmPreviews: true },
+        runtime: {
+          preparePush: async (_data: unknown, config: unknown) => {
+            seen.push((config as { dmPreviews?: boolean }).dmPreviews);
+            return prepared();
+          },
+        },
+        clients,
+      });
+      if (report) await writePushState(SCREEN_STATE_KEY, report);
+      await worker.push({ scope: "dm", event_id: "w", event: wrapEvent });
+      return seen[0];
+    };
+
+    it("keeps the text on a fresh unlocked report from an open page", async () => {
+      expect(await dmPreviewsSeen([page], { state: "unlocked", at: Date.now() })).toBe(true);
+    });
+
+    it("hides it on a locked, stale or missing report, or with no page open", async () => {
+      expect(await dmPreviewsSeen([page], { state: "locked", at: Date.now() })).toBe(false);
+      expect(await dmPreviewsSeen([page], { state: "unlocked", at: Date.now() - 10 * 60_000 })).toBe(false);
+      expect(await dmPreviewsSeen([page])).toBe(false);
+      expect(await dmPreviewsSeen([], { state: "unlocked", at: Date.now() })).toBe(false);
+    });
+  });
 
   it("presents the bundle's answer instead of the gateway's static wake-up", async () => {
     const worker = withRuntime(prepared());

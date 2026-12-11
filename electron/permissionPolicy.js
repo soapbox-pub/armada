@@ -1,7 +1,8 @@
 "use strict";
 
 // Permissions our own renderer may use: media (mic/camera for LiveKit voice),
-// screen share, notifications, fullscreen, clipboard and pointer lock.
+// screen share, notifications, fullscreen, clipboard, pointer lock, and idle
+// detection (only whether the screen is locked, to keep DM text off it).
 const APP_PERMISSIONS = new Set([
   "media", // getUserMedia (microphone + camera)
   "display-capture", // getDisplayMedia (screen share)
@@ -10,6 +11,7 @@ const APP_PERMISSIONS = new Set([
   "clipboard-read",
   "clipboard-sanitized-write",
   "pointerLock",
+  "idle-detection",
 ]);
 
 // What a cross-origin subframe the app embeds (YouTube, Streamable, Spotify, a

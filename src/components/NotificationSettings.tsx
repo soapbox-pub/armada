@@ -24,6 +24,11 @@ import { isBrave } from "@/lib/bravePush";
 import { hasIosPush } from "@/lib/nativePush";
 import { hasNappPush } from "@/lib/nappPush";
 import { type DmRequestLevel, type PushPrefs } from "@/lib/pushPrefs";
+import {
+  requestScreenLockPermission,
+  screenLockPermission,
+  type ScreenLockPermission,
+} from "@/lib/screenLock";
 import type { WebPushUnavailableReason } from "@/lib/webPushSupport";
 import {
   isIgnoringBatteryOptimizations,
@@ -687,18 +692,12 @@ function NotificationToggles(props: {
             onChange={setPref("directMessages")}
           />
           {prefs.directMessages && !isNativeRuntime() && (
-            <SettingsRow
+            <DmPreviewsRow
               label={dmPreviews}
-              description={intl.formatMessage({ id: "notificationSettings.pref.dmPreviewsDescription", defaultMessage: "Include the message text in the notification. Off, it only says who wrote." })}
-              className="pl-8"
-            >
-              <Switch
-                checked={prefs.dmPreviews === true}
-                disabled={busy}
-                onCheckedChange={setPref("dmPreviews")}
-                aria-label={dmPreviews}
-              />
-            </SettingsRow>
+              checked={prefs.dmPreviews === true}
+              disabled={busy}
+              onChange={setPref("dmPreviews")}
+            />
           )}
           {prefs.directMessages && (
             <SettingsRow
@@ -734,6 +733,59 @@ function NotificationToggles(props: {
         </SettingsGroup>
       )}
     </>
+  );
+}
+
+/** Shown only while the screen is unlocked, which needs the Idle Detection API and its permission. */
+function DmPreviewsRow(props: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  const intl = useIntl();
+  const [permission, setPermission] = useState<ScreenLockPermission | undefined>();
+  useEffect(() => {
+    let live = true;
+    void screenLockPermission().then((state) => {
+      if (live) setPermission(state);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const onChange = (value: boolean) => {
+    // Asked inside the gesture: the browser refuses the prompt otherwise.
+    if (value && permission !== "granted") void requestScreenLockPermission().then(setPermission);
+    props.onChange(value);
+  };
+
+  let hint: string | undefined;
+  if (permission === "unsupported") {
+    hint = intl.formatMessage({ id: "notificationSettings.pref.dmPreviewsUnsupported", defaultMessage: "This browser can't tell when your screen is locked, so message text stays hidden." });
+  } else if (props.checked && permission === "denied") {
+    hint = intl.formatMessage({ id: "notificationSettings.pref.dmPreviewsDenied", defaultMessage: "Allow idle detection for Armada in your browser's site settings, or message text stays hidden." });
+  }
+
+  return (
+    <SettingsRow
+      label={props.label}
+      description={(
+        <>
+          {intl.formatMessage({ id: "notificationSettings.pref.dmPreviewsDescription", defaultMessage: "Include the message text in the notification while your screen is unlocked. Off, it only says who wrote." })}
+          {hint && <span className="block text-warning">{hint}</span>}
+        </>
+      )}
+      className="pl-8"
+    >
+      <Switch
+        checked={props.checked}
+        disabled={props.disabled || (permission === "unsupported" && !props.checked)}
+        onCheckedChange={onChange}
+        aria-label={props.label}
+      />
+    </SettingsRow>
   );
 }
 

@@ -28,6 +28,7 @@ import { desktop, isDesktop, requestDesktopAttention } from "@/lib/desktop";
 import { desktopNotificationTag } from "@/lib/desktopNotificationTag";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { mediaSrc } from "@/lib/mediaPolicy";
+import { screenUnlocked, watchScreenLock } from "@/lib/screenLock";
 import { backgroundPushActive } from "@/lib/nappPush";
 import { dm17IncomingAnyMuted, peekDm17Muted, peekDm17Screen, queryDm17Conversations, queryDm17Screen } from "@/lib/nip17/dm17Store";
 import { dmScreenOf, EMPTY_DM_SCREEN, mergeDmScreens, strangerDmFiltered } from "@/lib/dmStrangerFilter";
@@ -441,6 +442,12 @@ export function useForegroundNotifications(): void {
     blossomServers,
     joinedAtByCommunity,
   };
+
+  // DM text shows only while the screen is known to be unlocked.
+  const dmPreviews = config.pushPrefs.dmPreviews === true;
+  useEffect(() => {
+    if (dmPreviews && !isNativeRuntime()) void watchScreenLock();
+  }, [dmPreviews]);
 
   // Stranger DMs held for the filter's memberships, released once they're read.
   const strangerPolicyWaiters = useRef(new Set<() => void>());
@@ -1031,6 +1038,7 @@ export function useForegroundNotifications(): void {
           // generic text; with previews on, the page fills that notification in once it opens it.
           const fillWorkerNotification = cand.plane === "dm" && Boolean(cand.wrapId) && c.dmPreviews
             && !isDesktop() && workerOwnsCandidate(cand, roomKey);
+          // Checked again when the line is composed: the screen may lock meanwhile.
           if (workerOwnsCandidate(cand, roomKey) && !fillWorkerNotification) return;
           // Composing is deferred past the last active-room check so an unshown notification leaves no
           // line in the room body.
@@ -1067,7 +1075,7 @@ export function useForegroundNotifications(): void {
               threadReply: cand.threadReply,
               imetaMime: cand.imetaMime,
               mentionNames,
-              hideText: cand.plane === "dm" && !c.dmPreviews,
+              hideText: cand.plane === "dm" && !(c.dmPreviews && screenUnlocked()),
             };
           }
 
@@ -1078,7 +1086,7 @@ export function useForegroundNotifications(): void {
               return;
             }
             if (fillWorkerNotification) {
-              if (message) await fillWorkerDmNotification(cand.wrapId!, presentNotification(message), path);
+              if (message && !message.hideText) await fillWorkerDmNotification(cand.wrapId!, presentNotification(message), path);
               return;
             }
             // Accumulate lines so a busy room reads as a thread (like native MessagingStyle).
