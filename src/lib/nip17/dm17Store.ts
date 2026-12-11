@@ -210,6 +210,27 @@ export async function queryDm17Screen(
   return screen;
 }
 
+/**
+ * Whether no message others wrote in a conversation is clear of `muted`, read over
+ * the same window as the screen. Asked about a conversation whose newest message
+ * already trips it, so one not stored yet leaves the answer true.
+ */
+export async function dm17IncomingAllMuted(
+  self: string,
+  peers: readonly string[],
+  muted: (message: { pubkey: string; content: string }) => boolean,
+  opts: { signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const key = dmConvKey(peers);
+  const others = peers.filter((peer) => peer !== self);
+  if (others.length === 0) return false;
+  const incoming = (await dm17Store(self).query(
+    [{ kinds: [...DM_MESSAGE_KINDS], search: dmConvTerm(others), limit: DM_SCREEN_WINDOW }],
+    { signal: opts.signal },
+  )).filter((ev) => ev.pubkey !== self && dmConvKeyOf(ev, self) === key);
+  return incoming.every((ev) => muted(ev));
+}
+
 /** The screen {@link queryDm17Screen} last read for this conversation, without a store read. */
 export function peekDm17Screen(self: string, conversation: string): DmScreen | undefined {
   return screens.get(`${self}|${conversation}`)?.screen;

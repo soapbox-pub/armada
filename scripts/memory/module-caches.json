@@ -360,6 +360,7 @@
   "src/lib/nip17/ephemeralInbox.ts#opened": "unreviewed",
   "src/lib/nip17/ephemeralInbox.ts#seen": "unreviewed",
   "src/concord/lib/inviteInbox.ts#lockedListeners": "Subscribers to the locked-invite count: one per mounted LockedInvitesRow, removed on unmount.",
+  "src/pages/DMsPage.tsx#NO_CONVERSATIONS": "Always empty: a stable identity for no muted-only requests, never written to.",
   "src/sync/profileSync.ts#contacts": "DM peers on screen, refcounted by mounted rows and removed on unmount.",
   "src/sync/profileSync.ts#indexedContacts": "Capped by capFifo at SESSION_MAP_MAX, and cleared on logout.",
   "src/lib/nip17/inboxDelivery.ts#listeners": "Subscribers to the inbox-miss store: one per mounted DM thread, removed on unmount.",

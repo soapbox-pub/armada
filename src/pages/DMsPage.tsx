@@ -1,4 +1,5 @@
 import { AlertTriangle, AtSign, Bell, BellOff, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Headphones, Inbox, ListX, Loader2, Lock, MessageSquare, MoreVertical, PanelLeft, PanelLeftDashed, PenSquare, Phone, PhoneOff, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Timer, User, UserCheck, Users, UserX, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { nip19 } from "nostr-tools";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { useLocation, useNavigate, useParams, Navigate } from "react-router-dom";
@@ -88,6 +89,7 @@ import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMuteToggle, useMuteUser, useMutedPubkeys } from "@/hooks/useMuteList";
 import { useMutedWordFilter } from "@/hooks/useMutedWords";
+import { dm17IncomingAllMuted } from "@/lib/nip17/dm17Store";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import {
   useDMConversations,
@@ -2188,6 +2190,49 @@ function dmListRowCreatedAt(row: DmListRow): number {
   return Math.max(row.latest?.created_at ?? 0, row.indexedLatest?.createdAt ?? 0);
 }
 
+const NO_CONVERSATIONS: ReadonlySet<string> = new Set();
+
+/**
+ * Request-tier conversations in which a stranger sent nothing but muted words,
+ * left out of the list (requests and Filtered alike). One whose newest message is
+ * muted is held back until its history is read; a kind-4 one is judged by that
+ * message alone, since its history isn't decrypted here.
+ */
+function useMutedOnlyRequests(
+  rows: readonly DmListRow[],
+  previews: Readonly<Record<string, string>>,
+): ReadonlySet<string> {
+  const self = useCurrentUser().user?.pubkey;
+  const words = useAppContext().config.mutedWords;
+  const mutedWord = useMutedWordFilter();
+  const candidates = useMemo(
+    () => rows.filter((row) => dmRowMutedWord(row, previews, mutedWord)),
+    [rows, previews, mutedWord],
+  );
+  const signature = useMemo(
+    () => candidates.map((row) => `${row.conversation}:${row.latest!.id}`).sort().join("|"),
+    [candidates],
+  );
+  const { data } = useQuery<Record<string, boolean>>({
+    queryKey: ["dm-muted-only", self ?? "", words?.join("\n") ?? "", signature],
+    enabled: !!self && !!mutedWord && candidates.length > 0,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    queryFn: async ({ signal }) => {
+      const out: Record<string, boolean> = {};
+      await Promise.all(candidates.map(async (row) => {
+        out[row.conversation] = row.latest!.kind === 4
+          || await dm17IncomingAllMuted(self!, row.peers, mutedWord!, { signal }).catch(() => false);
+      }));
+      return out;
+    },
+  });
+  return useMemo(() => {
+    if (candidates.length === 0) return NO_CONVERSATIONS;
+    return new Set(candidates.filter((row) => data?.[row.conversation] !== false).map((row) => row.conversation));
+  }, [candidates, data]);
+}
+
 /**
  * One rumor per NIP-17 latest record: the row list is re-derived on every
  * switch, and a fresh object would re-render every memoized row as a new `preview`.
@@ -3212,20 +3257,18 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
 
   // Strangers the filter screens out of the requests, listed only on demand at their foot.
   const filterPolicy = useStrangerFilterPolicy();
-  const mutedWord = useMutedWordFilter();
+  const mutedOnlyRequests = useMutedOnlyRequests(requestRows, previews);
   const screens = useDmScreens(requestRows, filterPolicy !== undefined);
   const [screenedRequestRows, filteredRequestRows] = useMemo(() => {
     const screened: DmListRow[] = [];
     const filtered: DmListRow[] = [];
     for (const row of requestRows) {
-      if (
-        dmRowMutedWord(row, previews, mutedWord)
-        || strangerDmFiltered(screens.get(row.conversation), filterPolicy)
-      ) filtered.push(row);
+      if (mutedOnlyRequests.has(row.conversation)) continue;
+      if (strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
       else screened.push(row);
     }
     return [screened, filtered];
-  }, [requestRows, screens, filterPolicy, previews, mutedWord]);
+  }, [requestRows, screens, filterPolicy, mutedOnlyRequests]);
 
   const visibleRows = useMemo(() => rows.filter((row) => !isHidden(row)), [rows, isHidden]);
   const visibleRequestRows = useMemo(() => screenedRequestRows.filter((row) => !isHidden(row)), [screenedRequestRows, isHidden]);

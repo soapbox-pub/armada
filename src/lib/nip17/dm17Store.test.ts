@@ -7,6 +7,7 @@ import {
   conversationFilters,
   countUnreadDm17Messages,
   DM_ARRIVAL_PREFIX,
+  dm17IncomingAllMuted,
   dm17Store,
   dm17ToStored,
   forgetDm17Arrivals,
@@ -183,6 +184,26 @@ describe("dm17Store", () => {
     expect(await countUnreadDm17Messages(viewer, [friend], first.createdAt)).toBe(1);
     expect(await countUnreadDm17Messages(viewer, [friend], second.createdAt)).toBe(0);
     expect(await countUnreadDm17Messages(viewer, [viewer], 0)).toBe(0);
+  });
+
+  it("tells a conversation of nothing but muted words from one with anything else", async () => {
+    const viewer = getPublicKey(generateSecretKey());
+    const scammer = getPublicKey(generateSecretKey());
+    const stranger = getPublicKey(generateSecretKey());
+    const muted = (message: { pubkey: string; content: string }) => message.content.includes("is.gd");
+    const dm = (author: string, peer: string, content: string) =>
+      opened({ author, peer, content, tags: dmChatTags([author === viewer ? peer : viewer]) });
+    await writeDm17Rumors(viewer, [
+      dm(scammer, scammer, "is.gd/a"),
+      dm(scammer, scammer, "claim at is.gd/b"),
+      // The viewer's own words are never judged.
+      dm(viewer, scammer, "stop"),
+      dm(stranger, stranger, "hey, we met at the meetup"),
+      dm(stranger, stranger, "is.gd/c"),
+    ]);
+
+    expect(await dm17IncomingAllMuted(viewer, [scammer], muted)).toBe(true);
+    expect(await dm17IncomingAllMuted(viewer, [stranger], muted)).toBe(false);
   });
 
   it("filters conversation search before applying its result limit", async () => {
