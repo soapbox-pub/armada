@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
 const { initialWindowBounds, readWindowState, trackWindowState, writeWindowState } = require("./windowState.js");
@@ -85,47 +85,190 @@ describe("initialWindowBounds", () => {
 });
 
 describe("trackWindowState", () => {
-  function makeWindow() {
+  const normal = { x: 200, y: 150, width: 900, height: 650 };
+  const full = { x: 0, y: 0, width: 1920, height: 1050 };
+
+  /** A window as Linux reports one: unmaximized while hidden or minimized. */
+  function makeWindow({ visible = true } = {}) {
     const win = new EventEmitter();
-    win.bounds = { x: 10, y: 20, width: 1100, height: 750 };
-    win.maximized = false;
-    win.fullScreen = false;
+    Object.assign(win, { bounds: { ...normal }, normalBounds: null, maximized: false, minimized: false, fullScreen: false, visible });
     win.isDestroyed = () => false;
+    win.isVisible = () => win.visible;
     win.isFullScreen = () => win.fullScreen;
-    win.isMinimized = () => false;
-    win.isMaximized = () => win.maximized;
-    win.getNormalBounds = () => win.bounds;
+    win.isMinimized = () => win.minimized;
+    win.isMaximized = () => win.maximized && !win.minimized;
+    win.getBounds = () => win.bounds;
+    win.getNormalBounds = () => win.normalBounds ?? win.bounds;
+    win.maximize = vi.fn();
+    win.setSize = vi.fn((width, height) => win.resizeTo({ ...win.bounds, width, height }));
+    win.resizeTo = (bounds) => {
+      win.bounds = bounds;
+      win.emit("resize");
+    };
+    win.becomeMaximized = (normalBounds = win.bounds) => {
+      win.maximized = true;
+      win.normalBounds = normalBounds;
+      win.emit("maximize");
+      win.resizeTo(full);
+    };
+    win.becomeUnmaximized = (bounds) => {
+      win.maximized = false;
+      win.normalBounds = null;
+      win.emit("unmaximize");
+      win.resizeTo(bounds);
+    };
+    win.show = () => {
+      win.visible = true;
+      win.emit("show");
+    };
+    win.hide = () => {
+      win.visible = false;
+      win.emit("hide");
+    };
+    win.minimize = () => {
+      win.minimized = true;
+      if (win.maximized) win.emit("unmaximize");
+      win.emit("minimize");
+    };
     return win;
   }
+  function track(win, options) {
+    const save = vi.fn();
+    trackWindowState(win, { save, workAreaFor: () => laptop, ...options });
+    return save;
+  }
+  const settle = () => vi.advanceTimersByTime(3000);
 
-  it("saves the normal bounds after a move or resize settles, and on close", () => {
-    vi.useFakeTimers();
-    try {
-      const win = makeWindow();
-      const save = vi.fn();
-      trackWindowState(win, { save });
-      win.emit("move");
-      win.bounds = { x: 40, y: 60, width: 1200, height: 800 };
-      win.emit("resize");
-      expect(save).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(600);
-      expect(save).toHaveBeenCalledTimes(1);
-      expect(save).toHaveBeenLastCalledWith({ x: 40, y: 60, width: 1200, height: 800, maximized: false });
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
-      win.maximized = true;
-      win.emit("close");
-      expect(save).toHaveBeenLastCalledWith({ x: 40, y: 60, width: 1200, height: 800, maximized: true });
-    } finally {
-      vi.useRealTimers();
-    }
+  it("saves once a move or resize settles, and on close", () => {
+    const win = makeWindow();
+    const save = track(win);
+    win.emit("move");
+    win.resizeTo({ x: 40, y: 60, width: 1200, height: 800 });
+    expect(save).not.toHaveBeenCalled();
+    settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenLastCalledWith({ x: 40, y: 60, width: 1200, height: 800, maximized: false });
+
+    win.resizeTo({ x: 40, y: 60, width: 1000, height: 700 });
+    win.emit("close");
+    expect(save).toHaveBeenLastCalledWith({ x: 40, y: 60, width: 1000, height: 700, maximized: false });
   });
 
-  it("does not remember fullscreen", () => {
+  it("saves the bounds under a maximized window", () => {
     const win = makeWindow();
-    const save = vi.fn();
-    trackWindowState(win, { save });
+    const save = track(win);
+    win.resizeTo({ ...normal, width: 1000 });
+    win.becomeMaximized();
+    settle();
+    expect(save).toHaveBeenLastCalledWith({ ...normal, width: 1000, maximized: true });
+  });
+
+  it("keeps the state from before fullscreen", () => {
+    const win = makeWindow();
+    const save = track(win);
     win.fullScreen = true;
+    win.resizeTo(full);
     win.emit("close");
-    expect(save).not.toHaveBeenCalled();
+    expect(save).toHaveBeenLastCalledWith({ ...normal, maximized: false });
+  });
+
+  it("stays maximized when quit from the tray without ever being opened", () => {
+    const win = makeWindow({ visible: false });
+    const save = track(win, { maximized: true });
+    settle();
+    expect(win.maximize).not.toHaveBeenCalled();
+    win.emit("close");
+    expect(save).toHaveBeenLastCalledWith({ ...normal, maximized: true });
+  });
+
+  it("stays maximized when quit before the window manager has maximized it", () => {
+    const win = makeWindow();
+    const save = track(win, { maximized: true });
+    expect(win.maximize).toHaveBeenCalledTimes(1);
+    win.emit("show");
+    vi.advanceTimersByTime(600);
+    win.emit("close");
+    expect(save).toHaveBeenLastCalledWith({ ...normal, maximized: true });
+  });
+
+  it("goes by the window when the window manager never maximizes it", () => {
+    const win = makeWindow();
+    const save = track(win, { maximized: true });
+    settle();
+    expect(save).toHaveBeenLastCalledWith({ ...normal, maximized: false });
+  });
+
+  it("never takes the maximized size for the normal one after opening from the tray", () => {
+    const win = makeWindow({ visible: false });
+    const save = track(win, { maximized: true });
+    win.show();
+    expect(win.maximize).toHaveBeenCalledTimes(1);
+    win.becomeMaximized(full);
+    settle();
+    win.hide();
+    win.show();
+    settle();
+    expect(save).toHaveBeenLastCalledWith({ ...normal, maximized: true });
+  });
+
+  it.each([
+    ["most of the screen", { x: 240, y: 39, width: 1440, height: 1002 }],
+    ["its own size less a frame", { ...normal, height: 611 }],
+  ])("puts the normal size back when it unmaximizes to %s", (_name, lost) => {
+    const win = makeWindow();
+    const save = track(win, { maximized: true });
+    win.becomeMaximized(full);
+    settle();
+    win.becomeUnmaximized(lost);
+    settle();
+    expect(win.setSize).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenLastCalledWith({ ...lost, width: 900, height: 650, maximized: false });
+
+    // Only that once: the user's own resize afterwards stands.
+    win.resizeTo({ x: 0, y: 0, width: 1700, height: 1000 });
+    settle();
+    expect(win.setSize).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a window snapped to half the screen alone", () => {
+    const win = makeWindow();
+    const save = track(win, { maximized: true });
+    win.becomeMaximized(full);
+    settle();
+    win.becomeUnmaximized({ x: 0, y: 0, width: 960, height: 1050 });
+    settle();
+    expect(win.setSize).not.toHaveBeenCalled();
+    expect(save).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 960, height: 1050, maximized: false });
+  });
+
+  it("never resizes the window where no work area is given (Windows, macOS)", () => {
+    const win = makeWindow();
+    track(win, { maximized: true, workAreaFor: null });
+    win.becomeMaximized(full);
+    settle();
+    win.becomeUnmaximized({ x: 0, y: 0, width: 1440, height: 1002 });
+    settle();
+    expect(win.setSize).not.toHaveBeenCalled();
+  });
+
+  it("saves a resize or maximize made just before minimizing", () => {
+    const resized = makeWindow();
+    const saveResized = track(resized);
+    resized.resizeTo({ ...normal, width: 1000, height: 700 });
+    resized.minimize();
+    resized.emit("close");
+    expect(saveResized).toHaveBeenLastCalledWith({ ...normal, width: 1000, height: 700, maximized: false });
+
+    const maximized = makeWindow();
+    const saveMaximized = track(maximized);
+    maximized.becomeMaximized();
+    maximized.normalBounds = full;
+    maximized.minimize();
+    settle();
+    maximized.emit("close");
+    expect(saveMaximized).toHaveBeenLastCalledWith({ ...normal, maximized: true });
   });
 });

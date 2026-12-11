@@ -10,6 +10,10 @@ const FILE = "window-state.json";
 // How much of the title bar must land on a display for a saved position to count.
 const MIN_VISIBLE = 64;
 const SAVE_DELAY_MS = 500;
+// Sooner when the size may have to be put back, which the user sees happen.
+const SUSPECT_DELAY_MS = 120;
+const MAXIMIZE_TIMEOUT_MS = 2_000;
+const FRAME_SLACK = 64;
 
 function windowStatePath(userDataPath) {
   return path.join(userDataPath, FILE);
@@ -85,27 +89,121 @@ function initialWindowBounds(state, { workAreas = [], defaults, min = { width: 0
   return bounds;
 }
 
+const sameSize = (a, b) => a.width === b.width && a.height === b.height;
+
 /**
- * Saves the window's normal (unmaximized) bounds and maximized flag as it is
- * moved, resized, maximized or closed. Fullscreen is not remembered: the bounds
- * underneath it are kept instead.
+ * Whether an unmaximized window came out at a size the window manager made up
+ * rather than its own: most of the screen, or its own size less a frame. A
+ * window snapped to half the screen on its way out of maximized is neither.
  */
-function trackWindowState(win, { save, setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout }) {
+function lostNormalSize(actual, normal, workArea) {
+  if (sameSize(actual, normal)) return false;
+  const nearlyNormal =
+    Math.abs(actual.width - normal.width) <= FRAME_SLACK && Math.abs(actual.height - normal.height) <= FRAME_SLACK;
+  return nearlyNormal || (actual.width >= workArea.width * 0.6 && actual.height >= workArea.height * 0.6);
+}
+
+/**
+ * Saves the window's unmaximized bounds and maximized flag as they change, and
+ * maximizes it first when `maximized` says the last launch ended that way (a
+ * window opened hidden waits for its first show: maximizing would show it).
+ *
+ * The window is only believed when it is on screen and settled. Hidden,
+ * minimized or still being maximized it reports itself unmaximized, and once
+ * hidden or opened maximized, Linux window managers can report the maximized
+ * size as the normal one, or unmaximize to it. So the last good bounds are
+ * kept here, and `workAreaFor` (Linux) lets a lost size be put back.
+ */
+function trackWindowState(
+  win,
+  { save, maximized = false, workAreaFor = null, setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout },
+) {
+  const state = { normal: win.getNormalBounds(), maximized };
+  // Asked to maximize (or waiting to be shown for it), not yet seen to happen.
+  let restoring = maximized;
+  // Maximized, and the window's own idea of its normal bounds can't be trusted.
+  let boundsSuspect = maximized;
   let timer = null;
-  const flush = () => {
+
+  const cancel = () => {
     if (timer) clearTimeoutImpl(timer);
     timer = null;
-    if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
-    const { x, y, width, height } = win.getNormalBounds();
-    save({ x, y, width, height, maximized: win.isMaximized() });
+  };
+  const persist = () => {
+    const { x, y, width, height } = state.normal;
+    save({ x, y, width, height, maximized: state.maximized });
+  };
+  const readable = () => !restoring && win.isVisible() && !win.isMinimized() && !win.isFullScreen();
+
+  const sample = () => {
+    if (!readable()) return;
+    const normal = win.getNormalBounds();
+    if (win.isMaximized()) {
+      state.maximized = true;
+      if (!boundsSuspect && !sameSize(normal, win.getBounds())) state.normal = normal;
+      return;
+    }
+    const wasSuspect = boundsSuspect;
+    state.maximized = false;
+    boundsSuspect = false;
+    if (wasSuspect && workAreaFor) {
+      const actual = win.getBounds();
+      if (lostNormalSize(actual, state.normal, workAreaFor(actual))) {
+        // The resize this causes is sampled in turn, with the new position.
+        win.setSize(state.normal.width, state.normal.height);
+        return;
+      }
+    }
+    state.normal = normal;
+  };
+  const flush = () => {
+    cancel();
+    if (win.isDestroyed()) return;
+    sample();
+    persist();
   };
   const schedule = () => {
-    if (timer) clearTimeoutImpl(timer);
-    timer = setTimeoutImpl(flush, SAVE_DELAY_MS);
+    cancel();
+    timer = setTimeoutImpl(flush, boundsSuspect ? SUSPECT_DELAY_MS : SAVE_DELAY_MS);
   };
-  for (const event of ["resize", "move", "maximize", "unmaximize"]) win.on(event, schedule);
+
+  for (const event of ["resize", "move", "unmaximize", "show", "restore"]) win.on(event, schedule);
+  win.on("maximize", () => {
+    restoring = false;
+    state.maximized = true;
+    schedule();
+  });
+  win.on("hide", () => {
+    if (state.maximized) boundsSuspect = true;
+  });
+  win.on("minimize", () => {
+    // A resize made just before is still unsaved, and unmaximized bounds stay readable.
+    if (timer && !state.maximized) state.normal = win.getNormalBounds();
+    flush();
+  });
   win.on("close", flush);
+
+  if (maximized) {
+    const maximize = () => {
+      if (win.isDestroyed()) return;
+      win.maximize();
+      // A window manager that won't maximize: go by what the window says.
+      setTimeoutImpl(() => {
+        restoring = false;
+        if (!win.isDestroyed()) schedule();
+      }, MAXIMIZE_TIMEOUT_MS);
+    };
+    if (win.isVisible()) maximize();
+    else win.once("show", maximize);
+  }
   return flush;
 }
 
-module.exports = { initialWindowBounds, readWindowState, trackWindowState, windowStatePath, writeWindowState };
+module.exports = {
+  initialWindowBounds,
+  lostNormalSize,
+  readWindowState,
+  trackWindowState,
+  windowStatePath,
+  writeWindowState,
+};

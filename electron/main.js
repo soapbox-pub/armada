@@ -608,13 +608,11 @@ function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
     },
   });
 
-  if (savedState?.maximized) {
-    // Maximizing a hidden window shows it on some platforms, so a launch to the
-    // tray waits for the first show.
-    if (show) mainWindow.maximize();
-    else mainWindow.once("show", () => mainWindow?.maximize());
-  }
-  trackWindowState(mainWindow, { save: (state) => writeWindowState(state, { userDataPath }) });
+  trackWindowState(mainWindow, {
+    save: (state) => writeWindowState(state, { userDataPath }),
+    maximized: savedState?.maximized === true,
+    workAreaFor: process.platform === "linux" ? (rect) => screen.getDisplayMatching(rect).workArea : null,
+  });
 
   // Close → hide only when the tray is known to be visible. On Linux we
   // re-check at the moment of closing because a shell extension or tray host
