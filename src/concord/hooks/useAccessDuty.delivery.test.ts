@@ -76,4 +76,13 @@ describe("deliverKeysOnPlane", () => {
     await historyDeliveriesSettled();
     expect(published.map((p) => p.what)).toEqual(["access", "history"]);
   });
+
+  it("sends the key alone to a member whose past epochs may be out of sight", async () => {
+    const { community, ch, user } = setup(5);
+    const [seen, unseen] = [hexKey(), hexKey()];
+    expect(await deliverKeysOnPlane({} as never, community, ch, [unseen], user, new Set([unseen]))).toBe(0);
+    expect(published.map((p) => p.what)).toEqual(["access"]);
+    expect(await deliverKeysOnPlane({} as never, community, ch, [seen, unseen], user, new Set([unseen]))).toBe(5);
+    await historyDeliveriesSettled();
+  });
 });

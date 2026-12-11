@@ -12,8 +12,9 @@ vi.mock("@/concord/lib/stream", async (orig) => {
   };
 });
 
-import { _configureOpeningsBudgetForTests, _configurePartialSlotHoldForTests, clearAccessPlaneMemory, MEMBER_WALK_REACH, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes, type PlaneOpened } from "@/concord/hooks/useChannelAccess";
+import { _configureOpeningsBudgetForTests, _configurePartialSlotHoldForTests, clearAccessPlaneMemory, historySentBy, MEMBER_WALK_REACH, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes, type PlaneOpened } from "@/concord/hooks/useChannelAccess";
 import { accessPlane, parseDelivery } from "@/concord/lib/delivery";
+import { buildHistoryRumor, historyLocator, parseHistoryDelivery } from "@/concord/lib/history";
 import { myLocator } from "@/concord/lib/rekey";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { buildRumor, sealRumor, wrapSeal } from "@/concord/lib/stream";
@@ -152,6 +153,67 @@ describe("readAccessPlanes", () => {
     plane.push(...(await realWraps(1, now)));
     expect(await readAccessPlanes(nostr as never, community, [channel], signal)).toHaveLength(6);
     expect(opens.count).toBe(1);
+  });
+
+  describe("a sender's past epochs sent again and again", () => {
+    const sender = getPublicKey(sk);
+    const [me, other, third] = ["aa", "cc", "dd"].map((b) => b.repeat(32));
+    const at = Math.floor(Date.now() / 1000) - 7_200;
+    const history = async (to: string, epoch: bigint, i: number): Promise<NostrEvent> => {
+      const rumor = buildHistoryRumor(sender, channel, epoch, [{ locator: historyLocator(sender, to, channel, epoch), wrapped: `W${i}` }], at + i);
+      return wrapSeal(await sealRumor(rumor, KIND_SEAL_ENCRYPTED, plane, signer), plane, { createdAt: at + i });
+    };
+
+    it("holds one copy of each to others and every one to the reader, and goes on from the store", async () => {
+      const events = await Promise.all([0, 1, 2, 3, 4].flatMap((i) => [history(other, 1n, i), history(other, 2n, i), history(me, 1n, i)]));
+      let served = 0;
+      const nostr = { relay: () => ({ query: async (f: NostrFilter[]) => {
+        const got = await relayOver(events, []).query(f);
+        served += got.length;
+        return got;
+      } }) };
+      const check = (got: PlaneOpened[]) => {
+        const parsed = got.map((g) => parseHistoryDelivery(g.opened, channel)!);
+        const to = (who: string) => parsed.filter((d) => d.blobs[0].locator === historyLocator(sender, who, channel, d.epoch));
+        expect(to(other).map((d) => Number(d.epoch)).sort()).toEqual([1, 2]);
+        expect(to(me)).toHaveLength(5);
+      };
+      await readAccessPlanes(nostr as never, community, [channel], signal, { me });
+      check(await readAccessPlanes(nostr as never, community, [channel], signal, { me }));
+      await vi.waitFor(async () => expect(await storedKeys("c2pw:")).toHaveLength(15));
+      // A relaunch: every wrap is still known, so nothing is fetched or opened again.
+      clearAccessPlaneMemory();
+      served = 0;
+      opens.count = 0;
+      check(await readAccessPlanes(nostr as never, community, [channel], signal, { me }));
+      expect({ opened: opens.count, served }).toEqual({ opened: 0, served: 0 });
+    });
+
+    it("are known as sent after a relaunch, from this account only", async () => {
+      const events = await Promise.all([history(other, 1n, 0), history(other, 1n, 1)]);
+      const nostr = { relay: () => relayOver(events, []) };
+      await readAccessPlanes(nostr as never, community, [channel], signal, { me: sender });
+      await vi.waitFor(async () => expect(await storedKeys("c2pr:")).not.toHaveLength(0));
+      clearAccessPlaneMemory();
+      const sent = await historySentBy(community, channel, sender);
+      expect([sent(1n, other), sent(2n, other), sent(1n, third)]).toEqual([true, false, false]);
+      await readAccessPlanes(nostr as never, community, [channel], signal, { me });
+      expect((await historySentBy(community, channel, me))(1n, other)).toBe(false);
+    });
+  });
+
+  it("says how far down a read the page cap cut short goes, whatever a relay holding little of it answers", async () => {
+    const base = Math.floor(Date.now() / 1000) - 10_000;
+    const all = (await wraps(1_500, base)).map((w, i) => ({ ...w, created_at: base + i }));
+    const nostr = { relay: (url: string) => relayOver(url === "wss://a.test" ? all.slice(0, 5) : all, []) };
+    const got = await readAccessPlanes(nostr as never, community, [channel], signal);
+    const floor = got[0].floor!;
+    // Six pages of 200, sharing a wrap at each boundary.
+    expect(floor).toBeGreaterThan(base + 290);
+    expect(floor).toBeLessThan(base + 320);
+    clearAccessPlaneMemory();
+    const few = { relay: () => relayOver(all.slice(0, 300), []) };
+    expect((await readAccessPlanes(few as never, community, [channel], signal))[0].floor).toBeUndefined();
   });
 
   it("past its memory budget drops whole planes and loads them from the store, not the relays", async () => {
@@ -886,6 +948,28 @@ describe("reading a plane by NIP-77", () => {
     return { handed, owed };
   }
   const fetched = (asked: Map<string, NostrFilter[]>) => [...asked.values()].flat().flatMap((f) => f.ids ?? []);
+
+  it("asks a relay for two reconciliations at a time", async () => {
+    const ids = Array.from({ length: 9 }, () => bytesToHex(randomBytes(32)));
+    const open = new Map<string, number>();
+    let most = 0;
+    const nostr = {
+      relay: (url: string) => ({
+        query: async () => [],
+        negentropy: async () => {
+          open.set(url, (open.get(url) ?? 0) + 1);
+          most = Math.max(most, open.get(url)!);
+          if (open.get(url)! > 2) throw new Error("negentropy: blocked: too many open negentropy sessions");
+          await new Promise((r) => setTimeout(r, 2));
+          open.set(url, open.get(url)! - 1);
+          return { need: [], have: [] };
+        },
+      }),
+    };
+    clearAccessPlaneMemory();
+    await readAccessPlanes(nostr as never, community, ids, signal, { me: "aa".repeat(32), partial: true, wanted: () => true });
+    expect(most).toBe(2);
+  });
 
   it("finds a member's key below what a walk reaches, fetching each wrap once across relays", async () => {
     mode = "early";

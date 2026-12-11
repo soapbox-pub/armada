@@ -10,7 +10,7 @@ import { useNostr } from "@nostrify/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 
-import { ACCESS_QUORUM_GRACE_MS, queryRelayStrict, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
+import { ACCESS_QUORUM_GRACE_MS, historySentBy, queryRelayStrict, readAccessPlanes } from "@/concord/hooks/useChannelAccess";
 import { citationFor, foldStoredControl, publishEdition, useControlFold, useDissolved, withControlWrite } from "@/concord/hooks/useControlPlane";
 import { guestbookWalked, useGuestbook } from "@/concord/hooks/useGuestbook";
 import { runWriterDuty } from "@/concord/hooks/writerDutyRun";
@@ -19,7 +19,7 @@ import { useChannelRekey } from "@/concord/hooks/useRekey";
 import { onDutyNow } from "@/concord/lib/dutyNow";
 import { sweepControl, sweepGuestbook, whenAuthSettled } from "@/concord/lib/planeSync";
 import { registerStreamKeys } from "@/concord/lib/streamAuth";
-import { accessCandidates, authoritySig, dutyMayAct, mintingRotations, planChannelDuty, rotationRecipients, stillShutOut, type MintingRotation } from "@/concord/lib/accessDuty";
+import { accessCandidates, authoritySig, dutyMayAct, entitledSinceSecs, mintingRotations, planChannelDuty, rotationRecipients, stillShutOut, type MintingRotation } from "@/concord/lib/accessDuty";
 import { cachedCommunity } from "@/concord/hooks/useCommunityList";
 import { isEntitled } from "@/concord/lib/channelAccess";
 import { withKeySettle } from "@/concord/lib/keySettle";
@@ -446,7 +446,7 @@ type Rekey = (o: { channelIdHex: string; keepRecipients: string[]; removedTarget
  * Deliver `ch`'s key on its access plane to `recipients`, with every earlier epoch this
  * device can read as read-only history (CORD-03 §5, Vector `deliver_access` + `deliver_history`).
  */
-export async function deliverKeysOnPlane(nostr: NPool, community: Community, ch: PrivateChannelKey, recipients: readonly string[], user: DutyUser): Promise<number> {
+export async function deliverKeysOnPlane(nostr: NPool, community: Community, ch: PrivateChannelKey, recipients: readonly string[], user: DutyUser, noHistory?: ReadonlySet<string>): Promise<number> {
   const nip44 = user.signer.nip44;
   if (!nip44) throw new Error("this signer can't encrypt a delivery");
   await historyViewsReady();
@@ -476,8 +476,11 @@ export async function deliverKeysOnPlane(nostr: NPool, community: Community, ch:
 
   // Past epochs read-only, one event each, behind the key rather than ahead of it.
   const historyKey = (epoch: bigint, pk: string) => `${community.idHex}:${idHex}:${epoch}:${pk}`;
+  // What another session, or another device of this account, sent is on the plane: sent again at
+  // every launch, the past epochs of long-rotated Channels were most of what their planes hold.
+  const sent = views.length > 0 ? await historySentBy(community, idHex, user.pubkey).catch(() => undefined) : undefined;
   const byEpoch = views
-    .map((v) => ({ ...v, to: recipients.filter((pk) => !historyDelivered.has(historyKey(v.epoch, pk))) }))
+    .map((v) => ({ ...v, to: recipients.filter((pk) => !noHistory?.has(pk) && !historyDelivered.has(historyKey(v.epoch, pk)) && !sent?.(v.epoch, pk)) }))
     .filter((v) => v.to.length > 0);
   if (byEpoch.length > 0) {
     const generation = historyGeneration;
@@ -529,6 +532,11 @@ function prefetchDutyReads(nostr: NPool, community: Community, signal: AbortSign
 interface DutyNow {
   stored: () => Promise<FoldedControl | undefined>;
   community: () => Community | undefined;
+}
+
+/** When `pk` was last let into a Channel (secs): by the Roster, or by joining the Community. */
+function letInAtSecs(folded: FoldedControl, communityId: Uint8Array, members: Parameters<typeof accessCandidates>[1], pk: string, channelIdHex: string): number {
+  return Math.max(entitledSinceSecs(folded, communityId, pk, channelIdHex), Math.floor((members.get(pk)?.ms ?? 0) / 1000));
 }
 
 async function runAccessDuty(
@@ -606,7 +614,12 @@ async function runAccessDuty(
     plans
       .filter(({ duty }) => duty.cut.length === 0 && duty.deliver.length > 0)
       .map(async ({ ch, idHex, duty }) => {
-        const past = await deliverKeysOnPlane(nostr, community, ch, duty.deliver, user);
+        // Past a read cut short, a member let in before its floor may have been served below it:
+        // the key is one event either way, but every past epoch again would bury the plane further.
+        const floor = planes.find((p) => p.channelIdHex === idHex)?.floor ?? 0;
+        const unseen = new Set(duty.deliver.filter((pk) => floor > 0 && letInAtSecs(folded, community.id, members, pk, idHex) < floor));
+        if (unseen.size > 0) logSync("access", `${community.idHex.slice(0, 8)} #${idHex.slice(0, 8)}: no past epochs for ${unseen.size} member(s) let in before what was read of the plane`);
+        const past = await deliverKeysOnPlane(nostr, community, ch, duty.deliver, user, unseen);
         logSync("access", `${community.idHex.slice(0, 8)} #${idHex.slice(0, 8)}: delivered the key to ${duty.deliver.length} member(s); ${past} past epoch(s) following`);
       }),
   );

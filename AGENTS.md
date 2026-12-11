@@ -311,6 +311,11 @@ reports.
   next read loads them from the store: an account holding more openings than the
   cap lost one of every plane, so each was fetched whole and written back, over
   and over (12,000 KV writes in minutes).
+  Absence on a plane is evidence only down to a read's `floor`: past epochs are
+  not sent to someone let in before it, nor again to anyone this account already
+  sent them (`historySentBy`). A device trusting only its own memory sent every
+  past epoch at each launch, burying its earlier sends: 89% of one account's
+  41,000 deliveries.
 - **A store standing in for React Query keeps its contracts.** A caller
   re-renders only for the fields it reads (`isLoading`/`isFetching` tracked per
   field), `refetch` is stable, and logout drops the store's decrypted state and
