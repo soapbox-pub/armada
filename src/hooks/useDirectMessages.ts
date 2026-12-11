@@ -9,6 +9,8 @@ import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useMutedWordFilter } from "@/hooks/useMutedWords";
+import { useUnreadBehindMuted } from "@/hooks/useUnreadBehindMuted";
+import type { MutedWordFilter } from "@/lib/mutedWords";
 import { useDmRelaysFor } from "@/hooks/useDmRelayList";
 import { dmReadKey, useLastRead, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { useTimelineSnapshotWriter } from "@/hooks/useTimelineSnapshot";
@@ -795,11 +797,13 @@ export function hasUnreadDmConversations(
     self: string;
     isKnown: (peer: string, mine: boolean) => boolean;
     getLastRead: (key: string) => number;
-    /** The muted-word filter; a NIP-17 latest it matches isn't unread (kind 4's is still ciphertext here). */
-    mutedWord?: ((message: { pubkey: string; content: string }) => boolean) | null;
+    /** A NIP-17 latest it matches isn't itself unread (kind 4's is still ciphertext here). */
+    mutedWord?: MutedWordFilter | null;
+    /** Whether a conversation with such a latest has an unread message before it ({@link useUnreadBehindMuted}). */
+    unreadBehindMuted?: (conversation: string) => boolean;
   },
 ): boolean {
-  const { self, isKnown, getLastRead, mutedWord } = opts;
+  const { self, isKnown, getLastRead, mutedWord, unreadBehindMuted } = opts;
   if (
     legacy.some(
       (c) =>
@@ -816,13 +820,13 @@ export function hasUnreadDmConversations(
       c.peers.every((peer) => isKnown(peer, c.mine)) &&
       c.latest.author !== self &&
       dmAt(c.latest) > getLastRead(dmReadKey(c.key)) &&
-      !dm17LatestMuted(c.latest, mutedWord),
+      (!dm17LatestMuted(c.latest, mutedWord) || !!unreadBehindMuted?.(c.key)),
   );
 }
 
 function dm17LatestMuted(
   latest: { author: string; content?: string },
-  mutedWord: ((message: { pubkey: string; content: string }) => boolean) | null | undefined,
+  mutedWord: MutedWordFilter | null | undefined,
 ): boolean {
   return !!mutedWord && latest.content !== undefined && mutedWord({ pubkey: latest.author, content: latest.content });
 }
@@ -834,6 +838,7 @@ export function useHasUnreadDMs(): boolean {
   const { isKnown } = useKnownDmPeers();
   const { getLastRead } = useReadStateActions();
   const mutedWord = useMutedWordFilter();
+  const unreadBehindMuted = useUnreadBehindMuted(dm17Conversations, mutedWord);
   const readKeys = useMemo(
     () => [...conversations.map((c) => dmReadKey(c.peer)), ...dm17Conversations.map((c) => dmReadKey(c.key))],
     [conversations, dm17Conversations],
@@ -848,8 +853,9 @@ export function useHasUnreadDMs(): boolean {
       isKnown,
       getLastRead,
       mutedWord,
+      unreadBehindMuted,
     });
-  }, [user, conversations, dm17Conversations, isKnown, getLastRead, readSig, mutedWord]);
+  }, [user, conversations, dm17Conversations, isKnown, getLastRead, readSig, mutedWord, unreadBehindMuted]);
 }
 
 /**
@@ -863,6 +869,10 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
   const { conversations: dm17Conversations } = useDm17Conversations();
   const lastRead = useLastRead(peer ? dmReadKey(peer) : undefined);
   const mutedWord = useMutedWordFilter();
+  const unreadBehindMuted = useUnreadBehindMuted(
+    useMemo(() => dm17Conversations.filter((c) => c.key === peer), [dm17Conversations, peer]),
+    mutedWord,
+  );
 
   return useMemo(() => {
     if (!user || !peer) return false;
@@ -873,9 +883,9 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
     const dm17 = dm17Conversations.find((c) => c.key === peer);
     return Boolean(
       dm17 && dm17.latest.author !== user.pubkey && dmAt(dm17.latest) > lastRead
-        && !dm17LatestMuted(dm17.latest, mutedWord),
+        && (!dm17LatestMuted(dm17.latest, mutedWord) || unreadBehindMuted(dm17.key)),
     );
-  }, [user, peer, conversations, dm17Conversations, lastRead, mutedWord]);
+  }, [user, peer, conversations, dm17Conversations, lastRead, mutedWord, unreadBehindMuted]);
 }
 
 /** The decrypted kind-4 (NIP-04) thread with one peer, plus a `send` mutation. */

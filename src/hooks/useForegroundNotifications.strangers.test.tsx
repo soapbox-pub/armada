@@ -21,6 +21,9 @@ const h = vi.hoisted(() => ({
   policy: undefined as StrangerFilterPolicy | undefined,
   stored: new Map<string, DmScreen>(),
   dmRequests: "full" as "off" | "generic" | "full",
+  known: false,
+  mutedWord: null as ((message: { pubkey: string; content: string }) => boolean) | null,
+  mutedHistory: new Set<string>(),
 }));
 
 vi.mock("@nostrify/react", () => ({ useNostr: () => ({ nostr: {} }) }));
@@ -40,10 +43,11 @@ vi.mock("@/hooks/useReadState", async (orig) => ({
 vi.mock("@/hooks/useNotifLevels", () => ({
   useNotifLevels: () => ({ channelLevel: () => "all", concordChannelLevel: () => "all", dmLevel: () => "all" }),
 }));
-vi.mock("@/hooks/useKnownDmPeers", () => ({ useKnownDmPeers: () => ({ isKnown: () => false, knownConversationKeys: [] }) }));
+vi.mock("@/hooks/useKnownDmPeers", () => ({ useKnownDmPeers: () => ({ isKnown: () => h.known, knownConversationKeys: [] }) }));
 vi.mock("@/hooks/useDmStrangerFilter", () => ({ useStrangerFilterPolicy: () => h.policy }));
 vi.mock("@/hooks/useUserGroupList", () => ({ useUserGroupList: () => ({ data: undefined }) }));
 vi.mock("@/hooks/useMuteList", () => ({ useMutedPubkeys: () => ({ mutedPubkeys: new Set() }) }));
+vi.mock("@/hooks/useMutedWords", () => ({ useMutedWordFilter: () => h.mutedWord }));
 vi.mock("@/hooks/useMediaPolicy", () => ({ useMediaPolicy: () => ({}) }));
 vi.mock("@/hooks/useBlossomServers", () => ({ useBlossomServers: () => [] }));
 vi.mock("@/wire/useWireNip29Groups", () => ({ useWireNip29Groups: () => [] }));
@@ -58,6 +62,8 @@ vi.mock("@/lib/nip17/dm17Store", () => {
       read.set(peers.join(","), screen);
       return screen;
     },
+    dm17IncomingAnyMuted: async (_self: string, peers: string[]) => h.mutedHistory.has(peers.join(",")),
+    peekDm17Muted: (_self: string, conversation: string) => h.mutedHistory.has(conversation),
     peekDm17Screen: (_self: string, conversation: string) => read.get(conversation),
   };
 });
@@ -117,6 +123,9 @@ describe("useForegroundNotifications: the DM stranger filter", () => {
     h.policy = { communityPeers: new Set(["c".repeat(64)]), blockNonMembers: false };
     h.stored.clear();
     h.dmRequests = "full";
+    h.known = false;
+    h.mutedWord = null;
+    h.mutedHistory.clear();
   });
   afterEach(() => vi.useRealTimers());
 
@@ -144,6 +153,28 @@ describe("useForegroundNotifications: the DM stranger filter", () => {
     act(() => h.sink!([dm("c".repeat(64), "agenda: https://docs.example/a")]));
     await settle();
     expect(h.sounds).toBe(1);
+  });
+
+  it("raises nothing for a muted word, from a known contact too, and still rings for the rest", async () => {
+    h.known = true;
+    h.mutedWord = (message) => message.content.includes("is.gd");
+    renderHook(() => useForegroundNotifications(), { wrapper });
+    act(() => h.sink!([dm("c".repeat(64), "look: is.gd/x")]));
+    await settle();
+    expect(h.sounds).toBe(0);
+    act(() => h.sink!([dm("c".repeat(64), "call me")]));
+    await settle();
+    expect(h.sounds).toBe(1);
+  });
+
+  it("stays silent for a request that held a muted word before", async () => {
+    const stranger = "e".repeat(64);
+    h.mutedWord = (message) => message.content.includes("is.gd");
+    h.mutedHistory.add(stranger);
+    renderHook(() => useForegroundNotifications(), { wrapper });
+    act(() => h.sink!([dm(stranger, "hello?")]));
+    await settle();
+    expect(h.sounds).toBe(0);
   });
 
   it("waits for the memberships rather than notifying without them", async () => {

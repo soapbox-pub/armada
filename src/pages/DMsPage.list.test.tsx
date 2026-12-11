@@ -19,6 +19,7 @@ const spies = vi.hoisted(() => ({
   follows: [] as { pubkey: string; metadata: { name: string }; event: { tags: string[][] } }[],
   mutedWord: null as ((message: { pubkey: string; content: string }) => boolean) | null,
   showDmPreviews: false,
+  unreadBehind: new Set<string>(),
 }));
 
 vi.mock("@/components/DmInboxNotice", () => ({ DmInboxNotice: () => null }));
@@ -45,6 +46,7 @@ vi.mock("@/hooks/useAppContext", () => ({
     config: {
       showDmRequests: true,
       showDmPreviews: spies.showDmPreviews,
+      mutedWords: [],
       appRelays: [],
       dmRelays: [],
     },
@@ -55,6 +57,9 @@ vi.mock("@/hooks/useMuteList", () => ({
   useMuteToggle: () => ({ muted: false, canMute: false, pending: false, label: "Mute", toggle: async () => {} }),
 }));
 vi.mock("@/hooks/useMutedWords", () => ({ useMutedWordFilter: () => spies.mutedWord }));
+vi.mock("@/hooks/useUnreadBehindMuted", () => ({
+  useUnreadBehindMuted: () => (conversation: string) => spies.unreadBehind.has(conversation),
+}));
 vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ toast: () => {} }) }));
 vi.mock("@/hooks/useOpenProfile", () => ({ useOpenProfile: () => () => {} }));
 vi.mock("@/hooks/useSharedCommunities", () => ({ useSharedCommunities: () => new Map() }));
@@ -95,7 +100,8 @@ vi.mock("@/components/DisplayName", () => ({
 vi.mock("@/components/BotPill", () => ({ BotPill: () => null }));
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ConversationList, dmListRowLatestMarker, dmRowMutedWord } from "@/pages/DMsPage";
+import { dmRowMutedWord } from "@/hooks/useMutedRequests";
+import { ConversationList, dmListRowLatestMarker } from "@/pages/DMsPage";
 
 type DmListRow = Parameters<typeof ConversationList>[0]["rows"][number];
 
@@ -206,6 +212,7 @@ afterEach(() => {
   spies.follows = [];
   spies.mutedWord = null;
   spies.showDmPreviews = false;
+  spies.unreadBehind.clear();
 });
 
 describe("ConversationList viewport gating", () => {
@@ -339,6 +346,18 @@ describe("muted words in the DM list", () => {
 
     expect(view.queryByText(/is\.gd/)).toBeNull();
     expect(view.getByText("message 1")).toBeInTheDocument();
+    expect(view.getAllByLabelText("Unread messages")).toHaveLength(1);
+  });
+
+  it("keeps the unread mark, without the preview, when an unread message came before it", () => {
+    spies.mutedWord = scam;
+    spies.showDmPreviews = true;
+    const [muted] = conversations(1);
+    muted.plaintext = "claim your prize at https://is.gd/x";
+    spies.unreadBehind.add(muted.conversation);
+    const view = render(list([muted]));
+
+    expect(view.queryByText(/is\.gd/)).toBeNull();
     expect(view.getAllByLabelText("Unread messages")).toHaveLength(1);
   });
 

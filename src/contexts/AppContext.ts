@@ -214,6 +214,11 @@ export interface AppConfig {
    */
   mutedWords: string[];
   /**
+   * Whether muted words pass over people the user follows (default off). Blocked
+   * people stay hidden either way. Synced.
+   */
+  exemptFollowsFromMutedWords: boolean;
+  /**
    * Whether the rail shows the recent-unread DM strip (capped at
    * {@link MAX_RAIL_RECENT_DMS}; default on). Display only. Synced.
    */
@@ -387,6 +392,7 @@ export const METADATA_CONFIG_KEYS = [
   "blockNonMemberDms",
   "showDmPreviews",
   "mutedWords",
+  "exemptFollowsFromMutedWords",
   "showRecentRailDms",
   "discoverCuration",
   "discoverVectorHub",
@@ -500,6 +506,7 @@ export const defaultConfig: AppConfig = {
   blockNonMemberDms: false,
   showDmPreviews: true,
   mutedWords: [],
+  exemptFollowsFromMutedWords: false,
   showRecentRailDms: true,
   discoverCuration: "",
   discoverUnfiltered: false,

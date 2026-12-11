@@ -23,14 +23,14 @@ export interface FollowListData {
  * The user's follow list (kind 3) for display reads, ported from Ditto. `fetchContactList`
  * falls back to the event store on a relay miss; seeded cache-first for first render.
  */
-export function useFollowList() {
+export function useFollowList(enabled = true) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const eventStore = useEventStore();
 
   useCacheFirstSeed<FollowListData>({
-    queryKey: user ? ["follow-list", user.pubkey] : undefined,
+    queryKey: user && enabled ? ["follow-list", user.pubkey] : undefined,
     filter: { kinds: [3], authors: user ? [user.pubkey] : [] },
     toData: (event) => ({ event, pubkeys: contactListPubkeys(event) }),
     getEvent: (data) => data.event ?? undefined,
@@ -67,7 +67,7 @@ export function useFollowList() {
           && relays.every((relay) => answered.has(relay)),
       };
     },
-    enabled: !!user,
+    enabled: !!user && enabled,
     staleTime: 5 * 60 * 1000,
   });
 }

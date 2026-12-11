@@ -1,5 +1,4 @@
 import { AlertTriangle, AtSign, Bell, BellOff, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Headphones, Inbox, ListX, Loader2, Lock, MessageSquare, MoreVertical, PanelLeft, PanelLeftDashed, PenSquare, Phone, PhoneOff, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Timer, User, UserCheck, Users, UserX, X } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
 import { nip19 } from "nostr-tools";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { useLocation, useNavigate, useParams, Navigate } from "react-router-dom";
@@ -89,7 +88,8 @@ import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMuteToggle, useMuteUser, useMutedPubkeys } from "@/hooks/useMuteList";
 import { useMutedWordFilter } from "@/hooks/useMutedWords";
-import { dm17IncomingAnyMuted } from "@/lib/nip17/dm17Store";
+import { dmRowMutedWord, useMutedRequests } from "@/hooks/useMutedRequests";
+import { useUnreadBehindMuted } from "@/hooks/useUnreadBehindMuted";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import {
   useDMConversations,
@@ -2154,21 +2154,6 @@ interface DmListRow {
   mine: boolean;
 }
 
-/**
- * Whether a row's newest message trips the muted words, judged on its decrypted
- * text: NIP-17's plaintext, else the kind-4 preview. Not yet decrypted is not muted.
- */
-// eslint-disable-next-line react-refresh/only-export-components
-export function dmRowMutedWord(
-  row: Pick<DmListRow, "conversation" | "latest" | "plaintext">,
-  previews: Readonly<Record<string, string>>,
-  mutedWord: ((message: { pubkey: string; content: string }) => boolean) | null,
-): boolean {
-  if (!mutedWord || !row.latest) return false;
-  const text = row.plaintext ?? previews[row.conversation];
-  return text !== undefined && mutedWord({ pubkey: row.latest.pubkey, content: text });
-}
-
 // eslint-disable-next-line react-refresh/only-export-components
 export function dmListRowLatestMarker(
   row: Pick<DmListRow, "latest" | "indexedLatest">,
@@ -2188,56 +2173,6 @@ export function dmListRowLatestMarker(
 
 function dmListRowCreatedAt(row: DmListRow): number {
   return Math.max(row.latest?.created_at ?? 0, row.indexedLatest?.createdAt ?? 0);
-}
-
-const NO_CONVERSATIONS: ReadonlySet<string> = new Set();
-
-/**
- * Request-tier conversations in which a stranger sent anything tripping the muted
- * words, left out of the list (requests and Filtered alike). One whose newest
- * message trips them is out at once; the rest wait on a read of their stored
- * history. A kind-4 one is judged by its newest message alone, since its history
- * isn't decrypted here.
- */
-function useMutedRequests(
-  rows: readonly DmListRow[],
-  previews: Readonly<Record<string, string>>,
-): ReadonlySet<string> {
-  const self = useCurrentUser().user?.pubkey;
-  const words = useAppContext().config.mutedWords;
-  const mutedWord = useMutedWordFilter();
-  const headMuted = useMemo(
-    () => new Set(rows.filter((row) => dmRowMutedWord(row, previews, mutedWord)).map((row) => row.conversation)),
-    [rows, previews, mutedWord],
-  );
-  const toRead = useMemo(
-    () => rows.filter((row) => row.latest && row.latest.kind !== 4 && !headMuted.has(row.conversation)),
-    [rows, headMuted],
-  );
-  const signature = useMemo(
-    () => toRead.map((row) => `${row.conversation}:${row.latest!.id}`).sort().join("|"),
-    [toRead],
-  );
-  const { data } = useQuery<Record<string, boolean>>({
-    queryKey: ["dm-muted-requests", self ?? "", words?.join("\n") ?? "", signature],
-    enabled: !!self && !!mutedWord && toRead.length > 0,
-    staleTime: Infinity,
-    gcTime: 60_000,
-    placeholderData: (previous) => previous,
-    queryFn: async ({ signal }) => {
-      const out: Record<string, boolean> = {};
-      await Promise.all(toRead.map(async (row) => {
-        out[row.conversation] = await dm17IncomingAnyMuted(self!, row.peers, mutedWord!, { signal }).catch(() => false);
-      }));
-      return out;
-    },
-  });
-  return useMemo(() => {
-    if (!mutedWord) return NO_CONVERSATIONS;
-    const out = new Set(headMuted);
-    for (const row of toRead) if (data?.[row.conversation]) out.add(row.conversation);
-    return out.size === 0 ? NO_CONVERSATIONS : out;
-  }, [mutedWord, headMuted, toRead, data]);
 }
 
 /**
@@ -2369,7 +2304,7 @@ export function ConversationList({
 }: {
   rows: DmListRow[];
   requestRows: DmListRow[];
-  /** Strangers screened out of the requests (`dmStrangerFilter.ts`), listed only on demand. */
+  /** Requests screened out by `dmStrangerFilter.ts` or the muted words, listed only on demand. */
   filteredRows?: DmListRow[];
   view: DmListView;
   onViewChange: (view: DmListView) => void;
@@ -2408,6 +2343,14 @@ export function ConversationList({
   const { registerCallBarSlot, activeCall } = useCall();
   const { config } = useAppContext();
   const mutedWord = useMutedWordFilter();
+  // Kind 4 is left out: what came before its newest message isn't decrypted here.
+  const unreadBehindMuted = useUnreadBehindMuted(
+    useMemo(() => [...rows, ...requestRows].flatMap(({ conversation, peers, latest, plaintext }) =>
+      (latest && latest.kind !== 4 && plaintext !== undefined
+        ? [{ key: conversation, peers, latest: { rumorId: latest.id, author: latest.pubkey, createdAt: latest.created_at, content: plaintext } }]
+        : [])), [rows, requestRows]),
+    mutedWord,
+  );
   const muteUser = useMuteUser();
   const { toast } = useToast();
   const intl = useIntl();
@@ -2544,40 +2487,40 @@ export function ConversationList({
   }), []);
 
   // A filtered row never reads as unread: nothing about it should call for attention.
-  // A muted-word latest neither previews nor counts as unread, as the timeline hides it.
+  // A muted-word latest isn't previewed, and is unread only for what came before it.
   const renderRow = (c: DmListRow, index: number, request = false, filtered = false) => {
     const muted = dmRowMutedWord(c, previews, mutedWord);
     const showPreview = config.showDmPreviews && !muted;
     return (
-    <DeferredRow key={c.conversation} active={gateRows && index >= EAGER_ROWS} minHeight={ROW_MIN_H}>
-    <ConversationRow
-      peers={c.peers}
-      // Hidden previews drop the whole line; a search hit still shows what was typed.
-      preview={showPreview ? c.latest : undefined}
-      previewText={showPreview ? c.plaintext ?? previews[c.conversation] : undefined}
-      query={search}
-      messageMatch={messageMatches.get(c.conversation)?.text}
-      unread={
-        !filtered &&
-        !muted &&
-        c.latest !== undefined &&
-        c.latest.pubkey !== user?.pubkey &&
-        c.latest.created_at > getLastRead(dmReadKey(c.conversation)) &&
-        c.conversation !== activePeer
-      }
-      active={c.conversation === activePeer}
-      pinned={isPinned(c.conversation)}
-      onRail={isOnRail(c.conversation)}
-      request={request}
-      sharedCommunity={request ? sharedCommunities.get(c.conversation) : undefined}
-      inCall={Boolean(activeCall?.dmPeer) && activeCall?.dmPeer === c.conversation}
-      selfPubkey={user?.pubkey}
-      conversation={c.conversation}
-      // Note to Self is always re-added (withNoteToSelf), so it can't close.
-      closable={c.conversation !== user?.pubkey}
-      actions={rowActions}
-    />
-    </DeferredRow>
+      <DeferredRow key={c.conversation} active={gateRows && index >= EAGER_ROWS} minHeight={ROW_MIN_H}>
+      <ConversationRow
+        peers={c.peers}
+        // Hidden previews drop the whole line; a search hit still shows what was typed.
+        preview={showPreview ? c.latest : undefined}
+        previewText={showPreview ? c.plaintext ?? previews[c.conversation] : undefined}
+        query={search}
+        messageMatch={messageMatches.get(c.conversation)?.text}
+        unread={
+          !filtered &&
+          (!muted || unreadBehindMuted(c.conversation)) &&
+          c.latest !== undefined &&
+          c.latest.pubkey !== user?.pubkey &&
+          c.latest.created_at > getLastRead(dmReadKey(c.conversation)) &&
+          c.conversation !== activePeer
+        }
+        active={c.conversation === activePeer}
+        pinned={isPinned(c.conversation)}
+        onRail={isOnRail(c.conversation)}
+        request={request}
+        sharedCommunity={request ? sharedCommunities.get(c.conversation) : undefined}
+        inCall={Boolean(activeCall?.dmPeer) && activeCall?.dmPeer === c.conversation}
+        selfPubkey={user?.pubkey}
+        conversation={c.conversation}
+        // Note to Self is always re-added (withNoteToSelf), so it can't close.
+        closable={c.conversation !== user?.pubkey}
+        actions={rowActions}
+      />
+      </DeferredRow>
     );
   };
 
@@ -2847,6 +2790,15 @@ export function ConversationList({
                           id="dmsPage.requests.filteredLinkHint"
                           defaultMessage="Links from people who aren't in any of your communities. You weren't notified about these."
                         />
+                      )}
+                      {config.mutedWords.length > 0 && (
+                        <>
+                          {" "}
+                          <FormattedMessage
+                            id="dmsPage.requests.filteredWordsHint"
+                            defaultMessage="Requests containing a word you muted are here too."
+                          />
+                        </>
                       )}
                     </p>
                     {filteredRows.map((c, i) => renderRow(c, requestRows.length + i, true, true))}
@@ -3262,7 +3214,7 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
     [self, isDmClosed],
   );
 
-  // Strangers the filter screens out of the requests, listed only on demand at their foot.
+  // Requests the stranger filter or the muted words screen out, listed only on demand at their foot.
   const filterPolicy = useStrangerFilterPolicy();
   const mutedRequests = useMutedRequests(requestRows, previews);
   const screens = useDmScreens(requestRows, filterPolicy !== undefined);
@@ -3270,8 +3222,8 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
     const screened: DmListRow[] = [];
     const filtered: DmListRow[] = [];
     for (const row of requestRows) {
-      if (mutedRequests.has(row.conversation)) continue;
-      if (strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
+      if (mutedRequests.has(row.conversation)
+        || strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
       else screened.push(row);
     }
     return [screened, filtered];
