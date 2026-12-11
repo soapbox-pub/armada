@@ -21,6 +21,7 @@ import { resetKvCaches } from "@/lib/db/kvCache";
 import { resetDecryptConsent } from "@/lib/decryptConsent";
 import { clearEvictedMediaMemory } from "@/lib/evictMessageMedia";
 import { FONT_SCALE_KEY } from "@/lib/fontScale";
+import { NSEC_MEMORY_ONLY_KEY } from "@/lib/memoryOnlyNsec";
 import { TERMS_ACCEPTED_KEY } from "@/lib/platform";
 import { EFFECT_KEYS } from "@/lib/reducedMotion";
 import { closeDmEphemeralSubs } from "@/lib/nip17/ephemeralInbox";
@@ -96,6 +97,8 @@ const PRESERVE_LOCAL_STORAGE_KEYS = new Set<string>([
   ...EFFECT_KEYS,
   // A device's agreement to the Terms, not an account's.
   TERMS_ACCEPTED_KEY,
+  // Whether nsecs are kept off disk is the device's choice, made before any login.
+  NSEC_MEMORY_ONLY_KEY,
 ]);
 
 /**

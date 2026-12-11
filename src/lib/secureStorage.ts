@@ -6,6 +6,7 @@ import {
   desktopEncryptSecret,
   isDesktop,
 } from "@/lib/desktop";
+import { persistableLogins } from "@/lib/memoryOnlyNsec";
 import { perfMark } from "@/lib/perf";
 
 import type { NLoginStorage } from "@nostrify/react/login";
@@ -119,6 +120,20 @@ async function desktopSetItem(key: string, value: string): Promise<void> {
   localStorage.setItem(key, JSON.stringify(envelope));
 }
 
+async function removeItem(key: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) {
+    localStorage.removeItem(key);
+    return;
+  }
+  try {
+    await SecureStoragePlugin.remove({ key });
+  } catch {
+    // Absent already.
+  }
+  // A legacy copy there would be migrated back in on the next read.
+  localStorage.removeItem(key);
+}
+
 export const secureStorage: NLoginStorage = {
   async getItem(key: string): Promise<string | null> {
     // NostrLoginProvider renders nothing until this resolves, so it's on the boot critical path.
@@ -149,6 +164,11 @@ export const secureStorage: NLoginStorage = {
   },
 
   async setItem(key: string, value: string): Promise<void> {
+    // Every write of the login list passes here (the provider rewrites it on each change),
+    // so memory-only nsecs are filtered at the one choke point rather than deleted once.
+    const persisted = persistableLogins(value);
+    if (persisted === null) return removeItem(key);
+    value = persisted;
     if (!Capacitor.isNativePlatform()) {
       if (isDesktop()) return desktopSetItem(key, value);
       localStorage.setItem(key, value);

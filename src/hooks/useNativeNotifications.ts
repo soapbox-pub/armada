@@ -51,6 +51,7 @@ import {
 } from "@/lib/nativeNotificationConfig";
 import { getLanguage, useIntl, languageOf } from "@/i18n";
 import { nowSecs } from "@/lib/relayClock";
+import { useNsecMemoryOnly } from "@/lib/memoryOnlyNsec";
 
 const NATIVE_INTENT_KEY = "armada:native-notif-intent";
 
@@ -326,13 +327,15 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
   // NativeSigner.java.
   const { logins } = useNostrLogin();
   const login = logins[0];
+  // A memory-only nsec is not handed to the service, which keeps its signer on disk.
+  const nsecMemoryOnly = useNsecMemoryOnly();
   const signerCfg = useMemo(():
     | { type: "key"; sk: string }
     | { type: "amber"; packageName: string }
     | { type: "nip46"; clientSk: string; bunkerPk: string; relays: string[] }
     | undefined => {
     try {
-      if (login?.type === "nsec") {
+      if (login?.type === "nsec" && !nsecMemoryOnly) {
         const decoded = nip19.decode(login.data.nsec);
         if (decoded.type === "nsec") return { type: "key", sk: bytesToHex(decoded.data) };
       }
@@ -355,7 +358,7 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
       // Malformed login data — the service just gets no signer.
     }
     return undefined;
-  }, [login]);
+  }, [login, nsecMemoryOnly]);
 
   const prefsRecord = useMemo<Record<string, boolean>>(
     () => ({

@@ -5,6 +5,7 @@ import { useMemo } from "react";
 
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useNsecMemoryOnly } from "@/lib/memoryOnlyNsec";
 import { useDmRelayList } from "@/hooks/useDmRelayList";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useStrangerFilterConfig } from "@/hooks/useDmStrangerFilter";
@@ -214,10 +215,12 @@ export function usePushWatchSet(prefs: PushPrefs, onDevice: TimedMutesOnDevice):
   // `dmFollows` is the historical field name; it carries the full established-peer roster.
   const dmFollows = dmKnownPeers;
 
+  // A memory-only nsec never goes into a config the worker or gateway stores.
+  const nsecMemoryOnly = useNsecMemoryOnly();
   const dmSk = useMemo(() => {
     const login = logins[0];
     try {
-      if (login?.type === "nsec") {
+      if (login?.type === "nsec" && !nsecMemoryOnly) {
         const decoded = nip19.decode(login.data.nsec);
         if (decoded.type === "nsec") return bytesToHex(decoded.data);
       }
@@ -225,7 +228,7 @@ export function usePushWatchSet(prefs: PushPrefs, onDevice: TimedMutesOnDevice):
       // Malformed login data — no key, and DM push stays generic.
     }
     return undefined;
-  }, [logins]);
+  }, [logins, nsecMemoryOnly]);
 
   const dmBunker = useMemo(() => {
     const login = logins[0];

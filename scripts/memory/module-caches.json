@@ -341,6 +341,7 @@
   "src/lib/mediaCache.ts#hashOfUrl": "unreviewed",
   "src/lib/mediaCache.ts#objectUrls": "unreviewed",
   "src/lib/mediaGallery.ts#thumbs": "unreviewed",
+  "src/lib/memoryOnlyNsec.ts#listeners": "one per mounted settings toggle or push hook subscriber",
   "src/lib/memoryProbes.ts#probes": "one per registered probe name",
   "src/lib/meshSlashCommands.ts#MESH_SLASH_NAMES": "unreviewed",
   "src/lib/meteredNetwork.ts#METERED_TYPES": "unreviewed",
