@@ -89,7 +89,7 @@ const signal = new AbortController().signal;
 /** Every stored plane read and opening, gone: a fresh install. */
 async function wipeStore(): Promise<void> {
   const kv = getArmadaDB().kv;
-  for (const prefix of ["c2pw:", "c2pr:"]) for (const { key } of await kv.list({ prefix })) await kv.delete(key);
+  for (const prefix of ["c2pw:", "c2pr:"]) await Promise.all((await kv.list({ prefix })).map(({ key }) => kv.delete(key)));
 }
 
 /** The store's keys under `prefix`, once the writes a read left behind have landed. */
@@ -948,6 +948,90 @@ describe("reading a plane by NIP-77", () => {
     return { handed, owed };
   }
   const fetched = (asked: Map<string, NostrFilter[]>) => [...asked.values()].flat().flatMap((f) => f.ids ?? []);
+
+  /** A relay reconciling over `events`, its by-id answers (`query`) as given. */
+  const reconciling = (events: NostrEvent[], query: (f: NostrFilter) => NostrEvent[], fail?: () => string | undefined) => ({
+    query: async ([f]: NostrFilter[]) => query(f),
+    negentropy: async (_f: NostrFilter, items: Iterable<{ id: string; at: number }>) => {
+      const reason = fail?.();
+      if (reason) throw new Error(`negentropy: ${reason}`);
+      const storage = new nip77.NegentropyStorageVector();
+      for (const { id, at } of items) storage.insert(at, id);
+      storage.seal();
+      const neg = new nip77.Negentropy(storage, 60_000);
+      const [need, have]: [string[], string[]] = [[], []];
+      const relay = negentropyRelay(events);
+      for (let q: string | null = neg.initiate(); q !== null; ) q = neg.reconcile(relay.reconcile(q), (h) => void have.push(h), (n) => void need.push(n));
+      return { need, have };
+    },
+  });
+  const byId = (events: NostrEvent[], f: NostrFilter) => events.filter((e) => f.ids?.includes(e.id));
+  const solo = { ...community, relays: ["wss://solo.test"] } as unknown as Community;
+  const dutyOpts = { me: "aa".repeat(32) };
+
+  it("asks again for what a relay named and didn't hand over, however few it answers at a time", async () => {
+    clearAccessPlaneMemory();
+    await wipeStore();
+    const at = Math.floor(Date.now() / 1000) - 50_000;
+    const events = await realWraps(450, (i) => at + i);
+    const relay = reconciling(events, (f) => byId(events, f).slice(0, 100));
+    const got = await readAccessPlanes({ relay: () => relay } as never, solo, [channel], signal, dutyOpts);
+    expect(got).toHaveLength(450);
+    expect(got[0].floor).toBeUndefined();
+  }, 60_000);
+
+  it("reads as complete only down to the newest wrap a relay named and won't hand over", async () => {
+    clearAccessPlaneMemory();
+    await wipeStore();
+    const at = Math.floor(Date.now() / 1000) - 50_000;
+    const events = await realWraps(30, (i) => at + i * 10);
+    let withheld: string | undefined = events[20].id;
+    const relay = reconciling(events, (f) => byId(events, f).filter((e) => e.id !== withheld));
+    const nostr = { relay: () => relay } as never;
+    const got = await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
+    expect(got).toHaveLength(29);
+    expect(got[0].floor).toBe(at + 210 + 1);
+    withheld = undefined;
+    const after = await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
+    expect(after).toHaveLength(30);
+    expect(after[0].floor).toBeUndefined();
+  }, 60_000);
+
+  it("takes the newest of a plane past one pass's budget, and the rest the next time", async () => {
+    clearAccessPlaneMemory();
+    await wipeStore();
+    const at = Math.floor(Date.now() / 1000) - 50_000;
+    const events = junk(16_300, (i) => at + i);
+    const index = new Map(events.map((e) => [e.id, e]));
+    let paged = 0;
+    const relay = reconciling(events, (f) => {
+      if (!f.ids) paged++;
+      return (f.ids ?? []).flatMap((id) => index.get(id) ?? []);
+    });
+    const nostr = { relay: () => relay } as never;
+    await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
+    expect(planeReadsHeld().wraps).toBe(16_000);
+    await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
+    expect(planeReadsHeld().wraps).toBe(16_300);
+    expect(paged).toBe(0);
+  }, 120_000);
+
+  it("asks a relay that only failed to answer again soon, and one that has it disabled not for an hour", async () => {
+    for (const [reason, seconds, again] of [["no answer", 45, true], ["connection lost", 45, true], ["blocked", 45, false], ["notice: ERROR: bad msg: negentropy disabled", 30 * 60, false]] as const) {
+      vi.restoreAllMocks();
+      clearAccessPlaneMemory();
+      await wipeStore();
+      let tries = 0;
+      const relay = reconciling([], () => [], () => (tries++ === 0 ? reason : undefined));
+      const nostr = { relay: () => relay } as never;
+      await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
+      const then = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(then + seconds * 1000);
+      await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
+      expect([reason, tries > 1]).toEqual([reason, again]);
+    }
+    vi.restoreAllMocks();
+  });
 
   it("asks a relay for two reconciliations at a time", async () => {
     const ids = Array.from({ length: 9 }, () => bytesToHex(randomBytes(32)));

@@ -159,6 +159,19 @@ describe("VerifiedRelay.negentropy (NIP-77)", () => {
     await expect(relay.negentropy(filter, [])).rejects.toThrow(/unknown message type/);
   });
 
+  it("rejects soon after its connection is lost, rather than waiting out the answer", async () => {
+    const result = relay.negentropy(filter, [], { idleMs: 60_000 });
+    const failed = expect(result).rejects.toThrow(/connection lost/);
+    await vi.waitFor(() => expect(NegSocket.all.length).toBe(1));
+    const sock = NegSocket.all[0];
+    sock.send = (data: string) => {
+      sock.sent.push((JSON.parse(data) as string[])[0]);
+      vi.spyOn(relay, "connected").mockReturnValue(false);
+    };
+    sock.open();
+    await failed;
+  });
+
   it("rejects when the relay never answers", async () => {
     vi.useFakeTimers();
     try {

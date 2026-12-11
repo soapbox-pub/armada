@@ -28,7 +28,7 @@ import { peekPendingWraps } from "@/concord/lib/rumorStore";
 import { openWrap, openWrapsBatched, type OpenedEvent, type OpenedWireEvent } from "@/concord/lib/stream";
 import { idIsHash, verifyEventsOnce } from "@/lib/verifyCache";
 import { getArmadaDB } from "@/lib/db/armadaDB";
-import { relayListsNip } from "@/hooks/useRelayInfo";
+import { fetchRelayInfoDoc, relayInfoCache, relayListsNip } from "@/hooks/useRelayInfo";
 import { relayFrameAt } from "@/lib/relayActivity";
 import { isHotAuthor } from "@/lib/hotAuthors";
 import { ecDecryptBatch, ecVerifyBatch } from "@/lib/verifyPool";
@@ -1310,6 +1310,15 @@ export function planeSyncMode(): PlaneSyncMode {
 const unreconciling = new Map<string, { until: number; wait: number }>();
 const NEG_RETRY_MS = 5 * 60_000;
 const NEG_RETRY_MAX_MS = 60 * 60_000;
+/** After no answer or a lost connection, which says nothing of NIP-77; doubling too, for a relay that never answers. */
+const NEG_BLIP_MS = 30_000;
+
+/** How long a relay that failed to reconcile is left alone, `prior` being its last rest with no success since. */
+function negRest(reason: string, prior: number | undefined): number {
+  if (/disabled|unknown|unsupported|not supported|unrecogni[sz]ed/i.test(reason)) return NEG_RETRY_MAX_MS;
+  if (prior !== undefined) return Math.min(prior * 2, NEG_RETRY_MAX_MS);
+  return /no answer|didn't open|connection lost/i.test(reason) ? NEG_BLIP_MS : NEG_RETRY_MS;
+}
 /** A reconciliation refused for a rate limit is asked again this much later, once. */
 const NEG_RATE_RETRY_MS = 2_000;
 /** Reconciliations one relay is asked for at once: relays cap a connection's open sessions, refusing the rest. */
@@ -1357,7 +1366,7 @@ interface PlaneSyncPass {
   syncing: number;
 }
 const planeFetches = new Map<string, PlaneSyncPass>();
-/** What one pass may fetch of a plane before it is read by pages instead (Vector `BUDGET`). */
+/** The most one pass fetches of a plane, newest first (Vector `BUDGET`, which reads by pages past it). */
 const SYNC_BUDGET = 16_000;
 /** Wraps one fetch by id asks for (Vector `FETCH_BATCH`); the open Channel's stay hot. */
 const SYNC_FETCH_BATCH = 200;
@@ -1385,7 +1394,8 @@ function deviceCopy(pk: string, me: string | undefined): Map<string, { at: numbe
 /**
  * `pk`'s plane off `url` by NIP-77 (Vector `sync_plane`): what the relay holds that this device
  * lacks, fetched by id newest first, each wrap once across relays. `undefined` when the relay
- * can't reconcile or names more than a pass fetches: the caller reads it by pages.
+ * can't reconcile: the caller reads it by pages. What it named and didn't hand over, or a pass
+ * had no room for, is the read's floor ({@link PlaneRead}).
  */
 async function syncPlaneFrom(
   nostr: NPool,
@@ -1402,7 +1412,10 @@ async function syncPlaneFrom(
     const r = unreconciling.get(url);
     return r !== undefined && Date.now() < r.until;
   };
-  if (resting() || typeof relay.negentropy !== "function" || relayListsNip(url, 77) === false) return undefined;
+  if (resting() || typeof relay.negentropy !== "function") return undefined;
+  // Its stored NIP-11 document says, once loaded; without one it is asked, and the document kept for next time.
+  await relayInfoCache.ready();
+  if (relayListsNip(url, 77) === false) return undefined;
   const release = await negSlot(url, isHotAuthor(pk, 0));
   // One that waited may find the relay has refused since.
   if (resting()) {
@@ -1433,9 +1446,11 @@ async function syncPlaneFrom(
       return reconcile();
     });
   } catch (err) {
-    const wait = refused ? Math.min(refused.wait * 2, NEG_RETRY_MAX_MS) : NEG_RETRY_MS;
+    const reason = err instanceof Error ? err.message : String(err);
+    const wait = negRest(reason, refused?.wait);
     unreconciling.set(url, { until: Date.now() + wait, wait });
-    logSync("access", `${url}: no NIP-77 (${err instanceof Error ? err.message : String(err)}); planes read by pages for ${Math.round(wait / 60_000)} min`);
+    logSync("access", `${url}: no NIP-77 (${reason}); planes read by pages for ${Math.round(wait / 1000)} s`);
+    if (relayListsNip(url, 77) === undefined) void fetchRelayInfoDoc(url).catch(() => undefined);
     return undefined;
   } finally {
     release();
@@ -1445,8 +1460,9 @@ async function syncPlaneFrom(
   // one another relay's sync read since `copy` was taken, which isn't fetched again.
   const held = deviceCopy(pk, me);
   const named = new Set(diff.need);
-  const need = diff.need.filter((id) => !copy.has(id) && !held.has(id)).reverse();
-  if (need.length > SYNC_BUDGET) return undefined;
+  const lacked = diff.need.filter((id) => !copy.has(id) && !held.has(id)).reverse();
+  // The newest first; the next read goes on from what this one holds.
+  const need = lacked.slice(0, SYNC_BUDGET);
   let pass = planeFetches.get(pk);
   if (!pass) planeFetches.set(pk, (pass = { claims: new Map(), adopting: new Set(), taking: new Map(), syncing: 0 }));
   const { claims, adopting, taking } = pass;
@@ -1573,6 +1589,19 @@ async function syncPlaneFrom(
           else missed.push(id);
         }
         if (missed.length > 0) for (const e of await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: missed, limit: missed.length }, never)) if (e.pubkey === pk) fresh.set(e.id, e);
+        // A relay may answer fewer ids than it was asked: the rest are asked for while any come.
+        for (let absent = need.filter((id) => !fresh.has(id)); absent.length > 0; ) {
+          const before = absent.length;
+          for (let i = 0; i < before; i += batch) {
+            if (!hot) await afterHotWalks();
+            const ids = absent.slice(i, i + batch);
+            const got = (await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids, limit: ids.length }, never)).filter((e) => e.pubkey === pk && !fresh.has(e.id));
+            for (const e of got) fresh.set(e.id, e);
+            if (early && got.length > 0) await onPage?.(got).catch(() => undefined);
+          }
+          absent = absent.filter((id) => !fresh.has(id));
+          if (absent.length === before) break;
+        }
       }
     } finally {
       if (holding) hotWalkEnded();
@@ -1595,7 +1624,18 @@ async function syncPlaneFrom(
       if (other && !wraps.has(id) && !fresh.has(id)) wraps.set(id, other.wrap);
     }
     memberWalks.delete(key);
-    const whole = [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps, floor: 0 }, fresh, now, startAt, me).values()];
+    // Named newest first, so the newest one missing is no newer than the last in hand before it.
+    let floor = 0;
+    let last = startAt;
+    for (const id of lacked) {
+      const e = fresh.get(id);
+      if (!e) {
+        floor = last + 1;
+        break;
+      }
+      last = Math.min(last, e.created_at);
+    }
+    const whole = [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps, floor: 0 }, fresh, now, startAt, me, floor).values()];
     // Stored as it ends, as a read by pages is, not when its round does.
     if (me && plane) void settlePlaneRead(key, plane, me);
     return whole;

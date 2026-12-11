@@ -119,6 +119,9 @@ const LANE_REST_MAX_MS = 5 * 60_000;
 const NEG_FRAME_LIMIT = 40_000;
 
 /** What a NIP-77 reconciliation found: what the relay holds that we lack, and what we hold that it lacks. */
+/** How often a reconciliation under way checks that its connection still stands. */
+const NEG_ALIVE_MS = 500;
+
 export interface NegResult {
   /** In the order the relay's ranges named them: oldest first. */
   need: string[];
@@ -171,8 +174,13 @@ export class VerifiedRelay extends NRelay1 {
     return new Promise<NegResult>((resolve, reject) => {
       const result: NegResult = { need: [], have: [] };
       let timer: ReturnType<typeof setTimeout> | undefined;
+      // A session dies with its connection, and nothing answers it on the next.
+      const alive = setInterval(() => {
+        if (!this.connected()) finish(new Error("negentropy: connection lost"));
+      }, NEG_ALIVE_MS);
       const finish = (error?: unknown) => {
         clearTimeout(timer);
+        clearInterval(alive);
         this.negs.delete(id);
         signal?.removeEventListener("abort", onAbort);
         if (error === undefined) resolve(result);
