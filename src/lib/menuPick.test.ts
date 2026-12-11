@@ -2,9 +2,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type React from "react";
 
-import { MENU_PICK_CLICK_GRACE_MS, MENU_TAP_SLOP_PX, menuPickHandlers } from "./menuPick";
+import { MENU_TAP_SLOP_PX, menuPickHandlers } from "./menuPick";
 
-/** When the test presses end; a trailing click carries the same `timeStamp`. */
+/** When the test presses end. */
 const RELEASE_AT = 1000;
 
 function ev(init: Partial<React.PointerEvent>): React.PointerEvent {
@@ -76,24 +76,17 @@ describe("menuPickHandlers", () => {
       return opened.mock.calls.length > 0;
     }
 
-    function releaseMouse(timeStamp = RELEASE_AT) {
-      const up = new Event("pointerup");
-      Object.defineProperty(up, "timeStamp", { value: timeStamp });
-      window.dispatchEvent(up);
-    }
-
     it("is swallowed after a mouse pick, and only that one", () => {
       menuPickHandlers(vi.fn()).onPointerDown(ev({ pointerType: "mouse" }));
-      releaseMouse();
+      window.dispatchEvent(new Event("pointerup"));
       expect(clickBeneath()).toBe(false);
       expect(clickBeneath()).toBe(true);
     });
 
     it("is swallowed however long the mouse button is held", () => {
-      menuPickHandlers(vi.fn()).onPointerDown(ev({ pointerType: "mouse", timeStamp: RELEASE_AT }));
-      const up = RELEASE_AT + MENU_PICK_CLICK_GRACE_MS * 5;
-      releaseMouse(up);
-      expect(clickBeneath(1, up)).toBe(false);
+      menuPickHandlers(vi.fn()).onPointerDown(ev({ pointerType: "mouse" }));
+      window.dispatchEvent(new Event("pointerup"));
+      expect(clickBeneath(1, RELEASE_AT + 2000)).toBe(false);
     });
 
     it("is swallowed after a tap pick", () => {
@@ -103,26 +96,31 @@ describe("menuPickHandlers", () => {
       expect(clickBeneath()).toBe(false);
     });
 
-    it("is swallowed when a busy page dispatches it long after the release", () => {
-      vi.useFakeTimers();
-      try {
-        const h = menuPickHandlers(vi.fn());
-        h.onPointerDown(ev({ pointerId: 6 }));
-        h.onPointerUp(ev({ pointerId: 6 }));
-        vi.advanceTimersByTime(MENU_PICK_CLICK_GRACE_MS * 5);
-        expect(clickBeneath()).toBe(false);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+    // Chromium stamps a tap's click with the release, WebKit and Gecko with its dispatch.
+    it.each([["the release", RELEASE_AT], ["its dispatch", RELEASE_AT + 2000]])(
+      "is swallowed when a busy page dispatches it late, stamped with %s",
+      (_, timeStamp) => {
+        vi.useFakeTimers();
+        try {
+          const h = menuPickHandlers(vi.fn());
+          h.onPointerDown(ev({ pointerId: 6 }));
+          h.onPointerUp(ev({ pointerId: 6 }));
+          vi.advanceTimersByTime(2000);
+          expect(clickBeneath(1, timeStamp)).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
-    it("lets a later click through when the trailing one never came", () => {
+    it("lets a later tap's click through when the trailing one never came", () => {
       const h = menuPickHandlers(vi.fn());
       h.onPointerDown(ev({ pointerId: 4 }));
       h.onPointerUp(ev({ pointerId: 4 }));
-      expect(clickBeneath(1, RELEASE_AT + MENU_PICK_CLICK_GRACE_MS + 1)).toBe(true);
+      window.dispatchEvent(new Event("pointerdown"));
       expect(clickBeneath()).toBe(true);
     });
+
     it("ends at the next press", () => {
       menuPickHandlers(vi.fn()).onPointerDown(ev({ pointerType: "mouse" }));
       window.dispatchEvent(new Event("pointerdown"));
