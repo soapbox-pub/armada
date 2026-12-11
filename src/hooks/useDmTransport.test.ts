@@ -21,7 +21,7 @@ describe("shouldShowDmTimelineLoading", () => {
     expect(shouldShowDmTimelineLoading(42, true, false, true)).toBe(false);
   });
 
-  it("paints a legacy thread without waiting on the NIP-17 plane", () => {
+  it("paints a legacy thread once NIP-17's first paint has resolved, even with a focused row still looked up", () => {
     expect(shouldShowDmTimelineLoading(42, false, true, true)).toBe(false);
   });
 

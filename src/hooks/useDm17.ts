@@ -1457,8 +1457,9 @@ export interface Dm17Thread {
   setTimer: (seconds: number) => void;
   isLoading: boolean;
   /**
-   * Whether NIP-17's first local paint has resolved (snapshot prewarm settled). The merged
-   * timeline holds its skeleton until then so the kind-4 half doesn't paint a frame ahead.
+   * Whether NIP-17's first local paint has resolved: the snapshot's rows, or without one the
+   * store read. The merged timeline holds its skeleton until then so the kind-4 half doesn't
+   * paint ahead.
    */
   firstPaintReady: boolean;
   /**
@@ -1589,8 +1590,6 @@ export function useDm17Thread(
     };
   }, [queryClient, self, conversation, queryEnabled, queryKey, prewarmKey]);
 
-  const firstPaintReady = !queryEnabled || prewarmSettledKey === prewarmKey;
-
   const query = useQuery<OpenedDm[]>({
     queryKey,
     // Keyed: older pages shift every index (see shareRows).
@@ -1627,6 +1626,9 @@ export function useDm17Thread(
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
   });
+
+  // A snapshot that found nothing settles with no rows, so the store read still has to land.
+  const firstPaintReady = !queryEnabled || (prewarmSettledKey === prewarmKey && !query.isLoading);
 
   // Focused row is merged only into the render fold, so refetches can't drop it and it
   // can't drag the history cursor past the gap.

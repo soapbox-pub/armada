@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   relayQueries: 0,
   cursor: undefined as { relayExhaustedAt?: Record<string, number> } | undefined,
   scope: 0,
+  storeGate: undefined as Promise<void> | undefined,
 }));
 
 vi.mock("@nostrify/react", () => ({
@@ -119,6 +120,7 @@ vi.mock("@/lib/nip17/dm17Store", async (importOriginal) => {
     ...actual,
     queryDm17Thread: async (_self: string, peers: readonly string[], opts: { limit: number }) => {
       h.queryLimits.push(opts.limit);
+      await h.storeGate;
       const conversation = peers.join(",");
       return h.rows
         .filter((row) => row.peers.join(",") === conversation)
@@ -176,6 +178,28 @@ beforeEach(() => {
   h.queryLimits = [];
   h.relayQueries = 0;
   h.cursor = undefined;
+  h.storeGate = undefined;
+});
+
+describe("useDm17Thread first paint", () => {
+  it("isn't ready while the store read runs after an empty snapshot", async () => {
+    h.rows = [row(1, 1_700_000_000)];
+    let release!: () => void;
+    h.storeGate = new Promise((resolve) => (release = resolve));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+    });
+    const { result } = renderHook(() => useDm17Thread(h.peer), { wrapper: wrapperFor(client) });
+
+    // Long enough for the (empty) snapshot lookup to settle.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(h.queryLimits).toHaveLength(1);
+    expect(result.current.firstPaintReady).toBe(false);
+
+    await act(async () => release());
+    await waitFor(() => expect(result.current.firstPaintReady).toBe(true));
+    expect(result.current.messages).toHaveLength(1);
+  });
 });
 
 describe("useDm17Thread history window", () => {
