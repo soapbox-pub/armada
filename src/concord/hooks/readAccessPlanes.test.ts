@@ -12,7 +12,7 @@ vi.mock("@/concord/lib/stream", async (orig) => {
   };
 });
 
-import { _configurePartialSlotHoldForTests, clearAccessPlaneMemory, MEMBER_WALK_REACH, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes, type PlaneOpened } from "@/concord/hooks/useChannelAccess";
+import { _configureOpeningsBudgetForTests, _configurePartialSlotHoldForTests, clearAccessPlaneMemory, MEMBER_WALK_REACH, PLANE_READS_MAX_WRAPS, planeReadsHeld, readAccessPlanes, type PlaneOpened } from "@/concord/hooks/useChannelAccess";
 import { accessPlane, parseDelivery } from "@/concord/lib/delivery";
 import { myLocator } from "@/concord/lib/rekey";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
@@ -152,6 +152,43 @@ describe("readAccessPlanes", () => {
     plane.push(...(await realWraps(1, now)));
     expect(await readAccessPlanes(nostr as never, community, [channel], signal)).toHaveLength(6);
     expect(opens.count).toBe(1);
+  });
+
+  it("past its memory budget drops whole planes and loads them from the store, not the relays", async () => {
+    const me = "aa".repeat(32);
+    const now = Math.floor(Date.now() / 1000);
+    const ids = Array.from({ length: 4 }, () => bytesToHex(randomBytes(32)));
+    const events = (await Promise.all(ids.map((id) => realWraps(40, now - 7_200, accessPlane(community, Buffer.from(id, "hex")))))).flat();
+    let served = 0;
+    const nostr = {
+      relay: () => ({
+        query: async (f: NostrFilter[]) => {
+          const got = await relayOver(events, []).query(f);
+          served += got.length;
+          return got;
+        },
+      }),
+    };
+    // Room for about two of the four planes.
+    _configureOpeningsBudgetForTests(40_000);
+    try {
+      for (const id of ids) expect(await readAccessPlanes(nostr as never, community, [id], signal, { me })).toHaveLength(40);
+      await vi.waitFor(async () => expect(await storedKeys("c2pw:")).toHaveLength(160));
+      const set = vi.spyOn(getArmadaDB().kv, "set");
+      served = 0;
+      opens.count = 0;
+      for (let round = 0; round < 3; round++) {
+        for (const id of ids) expect(await readAccessPlanes(nostr as never, community, [id], signal, { me })).toHaveLength(40);
+      }
+      expect({ served, opened: opens.count, written: set.mock.calls.filter(([key]) => key.startsWith("c2pw:")).length }).toEqual({ served: 0, opened: 0, written: 0 });
+      // A delivery made since still arrives.
+      events.push(...(await realWraps(1, now, accessPlane(community, Buffer.from(ids[0], "hex")))));
+      expect(await readAccessPlanes(nostr as never, community, [ids[0]], signal, { me })).toHaveLength(41);
+      // Planes read together are held together, however far past the budget.
+      expect(await readAccessPlanes(nostr as never, community, ids, signal, { me })).toHaveLength(161);
+    } finally {
+      _configureOpeningsBudgetForTests();
+    }
   });
 
   it("doesn't reopen a wrap a relay serves as a fresh copy", async () => {

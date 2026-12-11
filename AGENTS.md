@@ -307,6 +307,10 @@ reports.
   what the store holds before any relay is asked, and Channel keys are taken per
   page by a member's walk like writer keys: handed over only once every relay's
   read had ended, a key already on disk waited minutes for the network.
+  Memory past its budget lets go of whole planes, never single openings, and the
+  next read loads them from the store: an account holding more openings than the
+  cap lost one of every plane, so each was fetched whole and written back, over
+  and over (12,000 KV writes in minutes).
 - **A store standing in for React Query keeps its contracts.** A caller
   re-renders only for the fields it reads (`isLoading`/`isFetching` tracked per
   field), `refetch` is stable, and logout drops the store's decrypted state and

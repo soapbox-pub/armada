@@ -26,6 +26,7 @@ import { sweepControl, whenAuthSettled } from "@/concord/lib/planeSync";
 import { registerStreamKeys } from "@/concord/lib/streamAuth";
 import { peekPendingWraps } from "@/concord/lib/rumorStore";
 import { openWrap, openWrapsBatched, type OpenedEvent, type OpenedWireEvent } from "@/concord/lib/stream";
+import { isNativeRuntime } from "@/lib/platform";
 import { idIsHash, verifyEventsOnce } from "@/lib/verifyCache";
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { relayListsNip } from "@/hooks/useRelayInfo";
@@ -176,10 +177,15 @@ function slimRead(key: string, me: string | undefined): void {
 async function settlePlaneRead(key: string, plane: GroupKey, me: string): Promise<void> {
   const read = planeReads.get(key);
   if (!read) return;
-  const whole = [...read.wraps.values()].filter((w): w is NostrEvent => !isSlim(w));
-  if (whole.length > 0) await openPlaneWraps(whole.map((wrap) => ({ wrap, at: { plane } })), me).catch(() => undefined);
-  slimRead(key, me);
-  persistPlaneReads(me, [key]);
+  const release = holdPlanes([planeOf(key)]);
+  try {
+    const whole = [...read.wraps.values()].filter((w): w is NostrEvent => !isSlim(w));
+    if (whole.length > 0) await openPlaneWraps(whole.map((wrap) => ({ wrap, at: { plane } })), me).catch(() => undefined);
+    slimRead(key, me);
+    persistPlaneReads(me, [key]);
+  } finally {
+    release();
+  }
 }
 /**
  * Whole wraps {@link planeReads} holds across every plane (ciphertext, up to ~28 KB
@@ -187,9 +193,9 @@ async function settlePlaneRead(key: string, plane: GroupKey, me: string): Promis
  */
 export const PLANE_READS_MAX_WRAPS = 4096;
 /**
- * Entries held in all, slim ones included (~150 B each). A plane dropped here is read
- * WHOLE again, every page off every relay, on each hook's next refetch: a cap a busy
- * community passes turns every minute's re-read into a full download.
+ * Entries held in all, slim ones included (~150 B each). A read dropped here is loaded
+ * from the store again by the plane's next read; one never stored is read WHOLE, every
+ * page, so the cap stays above what a busy account holds.
  */
 export const PLANE_READS_MAX_HELD = 131_072;
 
@@ -197,6 +203,13 @@ function wholeIn(read: { wraps: Map<string, HeldWrap> }): number {
   let whole = 0;
   for (const wrap of read.wraps.values()) if (!isSlim(wrap)) whole++;
   return whole;
+}
+
+/** Drop a read from memory; the plane's next read takes it from the store again ({@link hydratePlanes}). */
+function dropPlaneRead(key: string): void {
+  planeReads.delete(key);
+  const pk = planeOf(key);
+  for (const at of hydratedPlanes.keys()) if (planeOf(at) === pk) hydratedPlanes.delete(at);
 }
 
 /**
@@ -208,7 +221,7 @@ function prunePlaneReads(now: number, keep: ReadonlySet<string>): void {
   let held = 0;
   let whole = 0;
   for (const [key, read] of planeReads) {
-    if (!keep.has(key) && now - read.fullAt >= ACCESS_FULL_READ_MS) planeReads.delete(key);
+    if (!keep.has(key) && now - read.fullAt >= ACCESS_FULL_READ_MS) dropPlaneRead(key);
     else {
       held += read.wraps.size;
       whole += wholeIn(read);
@@ -221,7 +234,7 @@ function prunePlaneReads(now: number, keep: ReadonlySet<string>): void {
   for (const [key, read] of planeReads) {
     if (held <= PLANE_READS_MAX_HELD && whole <= PLANE_READS_MAX_WRAPS) break;
     if (key === last || (keep.has(key) && whole <= PLANE_READS_MAX_WRAPS)) continue;
-    planeReads.delete(key);
+    dropPlaneRead(key);
     held -= read.wraps.size;
     whole -= wholeIn(read);
   }
@@ -247,7 +260,70 @@ export function planeReadsHeld(): { planes: number; wraps: number; whole: number
  * plane uses and which is most of an opening. Holds plaintext: cleared on logout.
  */
 const openedPlaneWraps = new Map<string, PlaneOpening>();
-const OPENED_PLANE_WRAPS_MAX = 32_768;
+/**
+ * Chars of openings held once no read uses them (~1.6 KB each on a busy account). Past it
+ * whole planes go, least recently read first, and come back from the store: dropping single
+ * openings left every plane missing one to be fetched whole again and written back, which
+ * pushed out the next plane's, for as long as the app ran.
+ */
+let openingsBudget = isNativeRuntime() ? 48_000_000 : 96_000_000;
+/** Openings held in all, in-use planes included: only a flood reaches it. */
+const OPENED_PLANE_WRAPS_MAX = 131_072;
+let openedChars = 0;
+/** Planes being read, by how many reads: their openings stay. */
+const planesInUse = new Map<string, number>();
+/** Planes with openings held, least recently read first. */
+const planesByUse = new Set<string>();
+
+/** Test seam: the chars of openings held past their reads. */
+export function _configureOpeningsBudgetForTests(chars = 96_000_000): void {
+  openingsBudget = chars;
+}
+
+/** Keep `pks`' openings until the returned release. */
+function holdPlanes(pks: readonly string[]): () => void {
+  for (const pk of pks) {
+    planesInUse.set(pk, (planesInUse.get(pk) ?? 0) + 1);
+    planesByUse.delete(pk);
+    planesByUse.add(pk);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const pk of pks) {
+      const left = (planesInUse.get(pk) ?? 1) - 1;
+      if (left > 0) planesInUse.set(pk, left);
+      else planesInUse.delete(pk);
+    }
+    trimOpenings();
+  };
+}
+
+/**
+ * Drop the least recently read planes past the budget, openings and reads together, so
+ * the next read of one loads both from the store ({@link hydratePlanes}) and asks the
+ * relays only for what arrived since.
+ */
+function trimOpenings(): void {
+  if (openedChars <= openingsBudget) return;
+  const held = new Map<string, number>();
+  for (const hit of openedPlaneWraps.values()) held.set(hit.pk, (held.get(hit.pk) ?? 0) + hit.size);
+  const drop = new Set<string>();
+  let chars = openedChars;
+  for (const pk of planesByUse) {
+    if (chars <= openingsBudget) break;
+    if (planesInUse.has(pk)) continue;
+    drop.add(pk);
+    chars -= held.get(pk) ?? 0;
+  }
+  if (drop.size === 0) return;
+  for (const [id, hit] of openedPlaneWraps) if (drop.has(hit.pk)) forgetOpening(id, hit);
+  for (const map of [planeReads, planeWalks, memberWalks, hydratedPlanes]) {
+    for (const key of map.keys()) if (drop.has(planeOf(key))) map.delete(key);
+  }
+  for (const pk of drop) planesByUse.delete(pk);
+}
 
 /** A memoized opening; `at` is its wrap's `created_at`, which places a slim wrap on its plane ({@link PlaneOpened}'s `deep`). */
 interface PlaneOpening {
@@ -256,15 +332,37 @@ interface PlaneOpening {
   for?: string;
   stored?: boolean;
   at?: number;
+  /** Its chars, as {@link openingsBudget} counts them. */
+  size: number;
+}
+
+function openingSize(opened: OpenedEvent | null): number {
+  if (!opened) return 200;
+  let size = 400 + opened.content.length;
+  for (const tag of opened.tags) for (const part of tag) size += part.length;
+  return size;
 }
 
 function storedOpening(hit: PlaneOpening): StoredOpening {
   return { o: hit.opened, ...(hit.at !== undefined ? { a: hit.at } : {}) };
 }
 
-function memoizeOpening(id: string, entry: PlaneOpening): void {
-  if (!openedPlaneWraps.has(id) && openedPlaneWraps.size >= OPENED_PLANE_WRAPS_MAX) openedPlaneWraps.delete(openedPlaneWraps.keys().next().value!);
-  openedPlaneWraps.set(id, entry);
+function forgetOpening(id: string, hit: PlaneOpening): void {
+  openedPlaneWraps.delete(id);
+  openedChars -= hit.size;
+}
+
+function memoizeOpening(id: string, opening: Omit<PlaneOpening, "size">): void {
+  const prior = openedPlaneWraps.get(id);
+  if (prior) openedChars -= prior.size;
+  else if (openedPlaneWraps.size >= OPENED_PLANE_WRAPS_MAX) {
+    const [oldest] = openedPlaneWraps;
+    forgetOpening(...oldest);
+  }
+  const size = openingSize(opening.opened);
+  openedPlaneWraps.set(id, { ...opening, size });
+  openedChars += size;
+  planesByUse.add(opening.pk);
 }
 /** Openings under way, by wrap id: a copy arriving meanwhile waits for it. Settled ones are deleted. */
 const openingPlaneWraps = new Map<string, { pk: string; opened: Promise<OpenedEvent | null>; for?: string }>();
@@ -344,6 +442,8 @@ const OPEN_SLICE_MS = 5;
 export function clearAccessPlaneMemory(): void {
   planeReads.clear();
   openedPlaneWraps.clear();
+  openedChars = 0;
+  planesByUse.clear();
   openingPlaneWraps.clear();
   planeReadsInFlight.clear();
   hydratedPlanes.clear();
@@ -1454,21 +1554,39 @@ export async function readAccessPlanes(
   community: Community,
   channelIds: readonly string[],
   signal: AbortSignal,
-  opts?: {
-    partial?: boolean;
-    /** Awaited when it returns a promise, before a `wanted` read asks for the next page. */
-    onOpened?: (opened: Array<{ channelIdHex: string; opened: OpenedEvent }>) => unknown;
-    /**
-     * With `partial`: whether anything on this Channel's plane is still owed. Planes are
-     * then read a page at a time, the first relay first, and left once nothing is.
-     */
-    wanted?: (channelIdHex: string) => boolean;
-    /**
-     * The account reading: openings are held compacted for it ({@link compactDeliveryFor}),
-     * with only its own ciphertext. Without one they are held whole.
-     */
-    me?: string;
-  },
+  opts?: ReadAccessPlanesOpts,
+): Promise<PlaneOpened[]> {
+  const release = holdPlanes(channelIds.map((id) => accessPlane(community, hex32(id)).pk));
+  try {
+    return await readPlanesHeld(nostr, community, channelIds, signal, opts);
+  } finally {
+    release();
+  }
+}
+
+interface ReadAccessPlanesOpts {
+  partial?: boolean;
+  /** Awaited when it returns a promise, before a `wanted` read asks for the next page. */
+  onOpened?: (opened: Array<{ channelIdHex: string; opened: OpenedEvent }>) => unknown;
+  /**
+   * With `partial`: whether anything on this Channel's plane is still owed. Planes are
+   * then read a page at a time, the first relay first, and left once nothing is.
+   */
+  wanted?: (channelIdHex: string) => boolean;
+  /**
+   * The account reading: openings are held compacted for it ({@link compactDeliveryFor}),
+   * with only its own ciphertext. Without one they are held whole.
+   */
+  me?: string;
+}
+
+/** {@link readAccessPlanes}, its planes' openings held for it. */
+async function readPlanesHeld(
+  nostr: NPool,
+  community: Community,
+  channelIds: readonly string[],
+  signal: AbortSignal,
+  opts?: ReadAccessPlanesOpts,
 ): Promise<PlaneOpened[]> {
   const planes = new Map(channelIds.map((id) => [accessPlane(community, hex32(id)).pk, { id, plane: accessPlane(community, hex32(id)) }]));
   const groups = [...planes.values()].map((p) => p.plane);
@@ -1502,8 +1620,14 @@ export async function readAccessPlanes(
   const wanted = opts?.partial ? opts.wanted : undefined;
   const results = await quorum(
     community.relays.map(async (url, rank) => {
-      await whenAuthSettled(url, () => groups);
-      return readPlanesFrom(nostr, url, [...planes.keys()], signal, onPage, wanted && { rank, wanted: (pk) => wanted(planes.get(pk)!.id) }, me, (pk) => planes.get(pk)?.plane);
+      // Held for this relay too: the round may end on a majority with it still reading.
+      const release = holdPlanes([...planes.keys()]);
+      try {
+        await whenAuthSettled(url, () => groups);
+        return await readPlanesFrom(nostr, url, [...planes.keys()], signal, onPage, wanted && { rank, wanted: (pk) => wanted(planes.get(pk)!.id) }, me, (pk) => planes.get(pk)?.plane);
+      } finally {
+        release();
+      }
     }),
     ACCESS_QUORUM_GRACE_MS,
   );
