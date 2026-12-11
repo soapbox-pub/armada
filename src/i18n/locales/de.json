@@ -3322,6 +3322,8 @@
   "notificationSettings.openServiceSettings": "Diensteinstellungen öffnen",
   "notificationSettings.pref.allChannel": "Alle Kanalnachrichten",
   "notificationSettings.pref.allChannelDescription": "Jede Nachricht in deinen Kanälen, nicht nur Erwähnungen. Laut in aktiven Servern.",
+  "notificationSettings.pref.dmPreviews": "Nachrichtentext anzeigen",
+  "notificationSettings.pref.dmPreviewsDescription": "Den Nachrichtentext in die Benachrichtigung aufnehmen. Ausgeschaltet steht dort nur, wer geschrieben hat.",
   "notificationSettings.pref.dms": "Direktnachrichten",
   "notificationSettings.pref.dmsDescription": "Wenn du eine DM erhältst.",
   "notificationSettings.pref.dontNotify": "Nicht benachrichtigen",

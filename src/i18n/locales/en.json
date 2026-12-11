@@ -3322,6 +3322,8 @@
   "notificationSettings.openServiceSettings": "Open service settings",
   "notificationSettings.pref.allChannel": "All channel messages",
   "notificationSettings.pref.allChannelDescription": "Every message in your channels, not just mentions. Noisy in busy servers.",
+  "notificationSettings.pref.dmPreviews": "Show message text",
+  "notificationSettings.pref.dmPreviewsDescription": "Include the message text in the notification. Off, it only says who wrote.",
   "notificationSettings.pref.dms": "Direct messages",
   "notificationSettings.pref.dmsDescription": "When you receive a DM.",
   "notificationSettings.pref.dontNotify": "Don't notify",

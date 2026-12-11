@@ -177,6 +177,8 @@ export interface NotificationMessage {
   threadReply?: boolean;
   imetaMime?: string;
   mentionNames?: Map<string, string>;
+  /** Say only that a DM arrived, not what it says (`PushPrefs.dmPreviews` off). */
+  hideText?: boolean;
 }
 
 /**
@@ -222,6 +224,7 @@ export const notificationMessages = defineMessages({
 
 /** Body text for one message; thread replies get Signal-style "Replied in thread: …". */
 export function messageLine(msg: NotificationMessage): string {
+  if (msg.hideText && msg.plane === "dm") return t(notificationMessages.sentDirectMessage);
   if (msg.reaction) return t(notificationMessages.reacted, { emoji: reactionEmoji(msg.content) });
 
   const cleaned = truncate(cleanContent(msg.content, msg.mentionNames));
@@ -265,7 +268,9 @@ export function presentNotification(
 
   // Room lines are attributed to their sender; DM lines aren't (the title is the sender).
   const attributed = isDm ? line : attribute(msg.authorName, line);
-  const body = lines && lines.length > 0 ? lines.join("\n") : attributed;
+  // Identical content-blind lines would only repeat themselves.
+  const hidden = isDm && msg.hideText;
+  const body = lines && lines.length > 0 && !hidden ? lines.join("\n") : attributed;
 
   return {
     title: isDm ? msg.authorName : (msg.roomTitle || t(notificationMessages.chat)),

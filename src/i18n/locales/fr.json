@@ -3322,6 +3322,8 @@
   "notificationSettings.openServiceSettings": "Ouvrir les paramètres du service",
   "notificationSettings.pref.allChannel": "Tous les messages des salons",
   "notificationSettings.pref.allChannelDescription": "Chaque message de vos salons, pas seulement les mentions. Bruyant dans les serveurs actifs.",
+  "notificationSettings.pref.dmPreviews": "Afficher le texte du message",
+  "notificationSettings.pref.dmPreviewsDescription": "Inclure le texte du message dans la notification. Désactivé, elle indique seulement qui a écrit.",
   "notificationSettings.pref.dms": "Messages privés",
   "notificationSettings.pref.dmsDescription": "Quand vous recevez un MP.",
   "notificationSettings.pref.dontNotify": "Ne pas notifier",

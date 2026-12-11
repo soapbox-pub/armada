@@ -210,6 +210,31 @@ export async function showPageOsNotification(
   return new Notification(title, options);
 }
 
+/**
+ * Put a DM's text into the generic notification the worker showed for its wrap (tagged by the
+ * wrap id), silently. Only while that notification is still shown: a dismissed one stays gone.
+ */
+export async function fillWorkerDmNotification(
+  wrapId: string,
+  presented: PresentedNotification,
+  path: string,
+): Promise<boolean> {
+  const registration = await navigator.serviceWorker?.getRegistration();
+  if (!registration || typeof registration.getNotifications !== "function") return false;
+  const [shown] = await registration.getNotifications({ tag: wrapId });
+  if (!shown) return false;
+  await registration.showNotification(presented.title, {
+    body: presented.body,
+    icon: presented.icon,
+    badge: presented.badge,
+    tag: wrapId,
+    silent: true,
+    renotify: false,
+    data: { ...(shown.data ?? {}), url: path || "/" },
+  } as NotificationOptions);
+  return true;
+}
+
 function rasterizeFirstFrame(url: string, size = 128): Promise<string | undefined> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -391,6 +416,7 @@ export function useForegroundNotifications(): void {
     eventStore,
     nostr,
     dmRequestPolicy: config.pushPrefs.dmRequests,
+    dmPreviews: config.pushPrefs.dmPreviews === true,
     strangerFilter,
     mediaPolicy,
     blossomServers,
@@ -409,6 +435,7 @@ export function useForegroundNotifications(): void {
     eventStore,
     nostr,
     dmRequestPolicy: config.pushPrefs.dmRequests,
+    dmPreviews: config.pushPrefs.dmPreviews === true,
     strangerFilter,
     mediaPolicy,
     blossomServers,
@@ -1000,7 +1027,11 @@ export function useForegroundNotifications(): void {
         void (async () => {
           // A visible page may cover a missing PushEvent only for exact events the worker can arbitrate.
           if (!handed && !canCoordinateExactEvent() && !(await pageOwnsPresentation())) return;
-          if (workerOwnsCandidate(cand, roomKey)) return;
+          // A wrap the worker couldn't open and claimed after the page ran out of time shows its
+          // generic text; with previews on, the page fills that notification in once it opens it.
+          const fillWorkerNotification = cand.plane === "dm" && Boolean(cand.wrapId) && c.dmPreviews
+            && !isDesktop() && workerOwnsCandidate(cand, roomKey);
+          if (workerOwnsCandidate(cand, roomKey) && !fillWorkerNotification) return;
           // Composing is deferred past the last active-room check so an unshown notification leaves no
           // line in the room body.
           let presented: PresentedNotification | undefined;
@@ -1036,6 +1067,7 @@ export function useForegroundNotifications(): void {
               threadReply: cand.threadReply,
               imetaMime: cand.imetaMime,
               mentionNames,
+              hideText: cand.plane === "dm" && !c.dmPreviews,
             };
           }
 
@@ -1043,6 +1075,10 @@ export function useForegroundNotifications(): void {
             // Re-check: the user may have focused the conversation during profile resolution.
             if (cand.author === user.pubkey || isRoomActive(roomKey)) {
               suppress(roomKey);
+              return;
+            }
+            if (fillWorkerNotification) {
+              if (message) await fillWorkerDmNotification(cand.wrapId!, presentNotification(message), path);
               return;
             }
             // Accumulate lines so a busy room reads as a thread (like native MessagingStyle).

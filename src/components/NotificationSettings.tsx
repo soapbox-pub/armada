@@ -628,6 +628,7 @@ function NotificationToggles(props: {
   };
 
   const messageRequests = intl.formatMessage({ id: "notificationSettings.pref.requests", defaultMessage: "Message requests" });
+  const dmPreviews = intl.formatMessage({ id: "notificationSettings.pref.dmPreviews", defaultMessage: "Show message text" });
 
   const setDmRequests = (value: DmRequestLevel) => {
     props.onSetPrefs({ ...prefs, dmRequests: value });
@@ -685,6 +686,20 @@ function NotificationToggles(props: {
             disabled={busy}
             onChange={setPref("directMessages")}
           />
+          {prefs.directMessages && !isNativeRuntime() && (
+            <SettingsRow
+              label={dmPreviews}
+              description={intl.formatMessage({ id: "notificationSettings.pref.dmPreviewsDescription", defaultMessage: "Include the message text in the notification. Off, it only says who wrote." })}
+              className="pl-8"
+            >
+              <Switch
+                checked={prefs.dmPreviews === true}
+                disabled={busy}
+                onCheckedChange={setPref("dmPreviews")}
+                aria-label={dmPreviews}
+              />
+            </SettingsRow>
+          )}
           {prefs.directMessages && (
             <SettingsRow
               stack

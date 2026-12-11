@@ -31,6 +31,8 @@ export interface PushPrefs {
   allGroupMessages: boolean;
   /** Default `generic`. */
   dmRequests: DmRequestLevel;
+  /** Show a DM's text in web and desktop notifications. Default off: the sender's name only. */
+  dmPreviews?: boolean;
 }
 
 export const DEFAULT_PUSH_PREFS: PushPrefs = {
@@ -40,6 +42,7 @@ export const DEFAULT_PUSH_PREFS: PushPrefs = {
   directMessages: true,
   allGroupMessages: true,
   dmRequests: "generic",
+  dmPreviews: false,
 };
 
 /** Read the account-global per-type prefs from localStorage, defaults merged. */

@@ -3322,6 +3322,8 @@
   "notificationSettings.openServiceSettings": "Abrir configurações do serviço",
   "notificationSettings.pref.allChannel": "Todas as mensagens de canais",
   "notificationSettings.pref.allChannelDescription": "Todas as mensagens dos seus canais, não só menções. Barulhento em servidores movimentados.",
+  "notificationSettings.pref.dmPreviews": "Mostrar o texto da mensagem",
+  "notificationSettings.pref.dmPreviewsDescription": "Inclui o texto da mensagem na notificação. Desativado, mostra apenas quem escreveu.",
   "notificationSettings.pref.dms": "Mensagens diretas",
   "notificationSettings.pref.dmsDescription": "Quando você recebe uma DM.",
   "notificationSettings.pref.dontNotify": "Não notificar",

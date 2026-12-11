@@ -3322,6 +3322,8 @@
   "notificationSettings.openServiceSettings": "Dienstinstellingen openen",
   "notificationSettings.pref.allChannel": "Alle kanaalberichten",
   "notificationSettings.pref.allChannelDescription": "Elk bericht in je kanalen, niet alleen vermeldingen. Druk in drukke servers.",
+  "notificationSettings.pref.dmPreviews": "Berichttekst tonen",
+  "notificationSettings.pref.dmPreviewsDescription": "Neem de tekst van het bericht op in de melding. Uit, staat er alleen wie schreef.",
   "notificationSettings.pref.dms": "Privéberichten",
   "notificationSettings.pref.dmsDescription": "Wanneer je een DM ontvangt.",
   "notificationSettings.pref.dontNotify": "Niet melden",

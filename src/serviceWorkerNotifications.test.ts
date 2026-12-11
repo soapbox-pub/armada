@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   callsForTabAttention,
   desktopSafeNotificationIcon,
+  fillWorkerDmNotification,
   foregroundPushRoomKey,
   futureHold,
   pageMayShowOsNotification,
@@ -469,6 +470,40 @@ describe("page / service-worker presentation ownership", () => {
       data: { url: "/dm/alice" },
     });
     expect(pageConstructor).not.toHaveBeenCalled();
+  });
+
+  it("fills a DM's text into the worker's still-shown fallback, silently and under its tag", async () => {
+    const showNotification = vi.fn(async () => undefined);
+    const getNotifications = vi.fn(async () => [{ data: { event_id: "w".repeat(64), url: "/dm" } }]);
+    vi.stubGlobal("navigator", {
+      serviceWorker: { getRegistration: vi.fn(async () => ({ showNotification, getNotifications })) },
+    });
+    const presented = { title: "Alice", body: "meet at 8", icon: "/a.png", badge: "/b.png" };
+
+    await expect(fillWorkerDmNotification("w".repeat(64), presented, "/dm/alice")).resolves.toBe(true);
+    expect(getNotifications).toHaveBeenCalledWith({ tag: "w".repeat(64) });
+    expect(showNotification).toHaveBeenCalledWith("Alice", {
+      body: "meet at 8",
+      icon: "/a.png",
+      badge: "/b.png",
+      tag: "w".repeat(64),
+      silent: true,
+      renotify: false,
+      data: { event_id: "w".repeat(64), url: "/dm/alice" },
+    });
+  });
+
+  it("doesn't bring back a fallback the user already dismissed", async () => {
+    const showNotification = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", {
+      serviceWorker: {
+        getRegistration: vi.fn(async () => ({ showNotification, getNotifications: vi.fn(async () => []) })),
+      },
+    });
+    const presented = { title: "Alice", body: "meet at 8", icon: "/a.png", badge: "/b.png" };
+
+    await expect(fillWorkerDmNotification("w".repeat(64), presented, "/dm/alice")).resolves.toBe(false);
+    expect(showNotification).not.toHaveBeenCalled();
   });
 
   it("uses the page constructor on desktop even though a service worker is registered", async () => {
