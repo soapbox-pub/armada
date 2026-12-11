@@ -1368,6 +1368,12 @@ interface PlaneClaim {
   got: Promise<Map<string, NostrEvent>>;
   settled: boolean;
   /**
+   * Its relay refused the batch or dropped: its wraps are any relay's to take at once. A
+   * member's probe is the newest few, where its key is; left claimed, every other relay
+   * read the rest of the plane before coming back for them.
+   */
+  failed: boolean;
+  /**
    * Let go of: none of it in while its relay's socket was silent past {@link WALK_FIRST_MS},
    * a stalled socket (one answering others ahead of it is queued, not stalled). Until it
    * settles, its wraps are any relay's to take.
@@ -1502,7 +1508,7 @@ async function syncPlaneFrom(
   const elsewhere = new Set<string>();
   const free = (id: string) => {
     const claim = claims.get(id);
-    return !claim || (claim.released && !claim.settled);
+    return !claim || claim.failed || (claim.released && !claim.settled);
   };
   const never = new AbortController().signal;
   let stopped = false;
@@ -1564,10 +1570,11 @@ async function syncPlaneFrom(
           got: queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: mine, limit: mine.length }, never, () => void (heard = true))
             .then((events) => new Map(events.filter((e) => e.pubkey === pk).map((e) => [e.id, e]))),
           settled: false,
+          failed: false,
           released: false,
           letGo: new Promise<void>((done) => (release = done)),
         };
-        void claim.got.then(() => void (claim.settled = true), () => void (claim.settled = true));
+        void claim.got.then(() => void (claim.settled = true), () => void (claim.settled = claim.failed = true));
         for (const id of mine) claims.set(id, claim);
         const asked = Date.now();
         const stalled = () => {

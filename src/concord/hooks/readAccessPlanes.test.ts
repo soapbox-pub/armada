@@ -1053,6 +1053,39 @@ describe("reading a plane by NIP-77", () => {
     vi.restoreAllMocks();
   });
 
+  it("takes the newest wraps itself when the relay that claimed them is refused, rather than the rest of the plane first", async () => {
+    clearAccessPlaneMemory();
+    await wipeStore();
+    const me = "aa".repeat(32);
+    const now = Math.floor(Date.now() / 1000);
+    const [key] = await deliveries(1, now, me, "cc".repeat(32));
+    const events = [key, ...junk(1_000, (i) => now - 100_000 + i)];
+    let owed = true;
+    let fetched = 0;
+    const asks: string[][] = [];
+    const good = reconciling(events, (f) => {
+      asks.push(f.ids ?? []);
+      const got = byId(events, f);
+      fetched += got.length;
+      return got;
+    });
+    // Claims the newest wraps before the other names any, then has its fetch refused.
+    const flaky = { ...good, query: async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      throw new Error("closed: rate-limited: slow down");
+    } };
+    const slow = { ...good, negentropy: async (...a: Parameters<typeof good.negentropy>) => (await new Promise((r) => setTimeout(r, 10)), good.negentropy(...a)) };
+    const two = { ...community, relays: ["wss://flaky.test", "wss://good.test"] } as unknown as Community;
+    await readAccessPlanes({ relay: (url: string) => (url === "wss://flaky.test" ? flaky : slow) } as never, two, [channel], signal, {
+      me,
+      partial: true,
+      wanted: () => owed,
+      onOpened: (got) => void (owed &&= !got.some((g) => g.opened.wrapId === key.id)),
+    });
+    expect(owed).toBe(false);
+    expect(fetched).toBeLessThan(100);
+  }, 60_000);
+
   it("asks a relay for two reconciliations at a time", async () => {
     const ids = Array.from({ length: 9 }, () => bytesToHex(randomBytes(32)));
     const open = new Map<string, number>();
