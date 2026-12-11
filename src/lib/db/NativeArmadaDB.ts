@@ -28,7 +28,7 @@ import type {
   NRumorStore,
 } from "./types";
 
-import { matchesKvRange, resolveKvRange, tenantClass } from "./types";
+import { matchesKvRange, resolveKvRange, tenantClass, type KvRange } from "./types";
 import { WrittenIds } from "./writtenIds";
 
 /** The native surface, as `ArmadaDbPlugin.kt` exposes it. */
@@ -485,7 +485,7 @@ class NativeRumorStore implements NRumorStore {
   [Symbol.toStringTag] = "NativeRumorStore";
 }
 
-type PendingKvOp =
+export type PendingKvOp =
   | { op: "get"; key: string; resolve: (value: unknown) => void; urgent?: boolean }
   | { op: "set"; key: string; value: string; resolve: () => void; reject: (error: unknown) => void }
   | { op: "delete"; key: string; resolve: () => void; reject: (error: unknown) => void }
@@ -525,14 +525,34 @@ const HEAVY_KEYS = ["folded:concord2-fold:", "folded:concord2-list:"];
 const isHeavyRead = (op: PendingKvOp) =>
   op.op === "get" && !op.urgent && HEAVY_KEYS.some((prefix) => op.key.startsWith(prefix));
 
-/** Whether running `later` before `earlier` could change either's outcome. */
-function kvConflict(earlier: PendingKvOp, later: PendingKvOp): boolean {
-  const writes = (op: PendingKvOp) => op.op === "set" || op.op === "delete";
-  if (!writes(earlier) && !writes(later)) return false;
-  const touches = (op: PendingKvOp, key: string) =>
-    op.op === "list" ? matchesKvRange(key, resolveKvRange(op)) : op.key === key;
-  if (earlier.op !== "list") return touches(later, earlier.key);
-  return later.op !== "list" && touches(earlier, later.key);
+/**
+ * What the ops held for a later crossing touch, so whether running an op before them
+ * could change an outcome is a lookup. Compared with each held op instead, a queue of
+ * tens of thousands cost seconds of this thread per crossing.
+ */
+class HeldKvOps {
+  private readonly reads = new Set<string>();
+  private readonly writes = new Set<string>();
+  private readonly lists: KvRange[] = [];
+
+  add(op: PendingKvOp): void {
+    if (op.op === "get") this.reads.add(op.key);
+    else if (op.op === "list") this.lists.push(resolveKvRange(op));
+    else this.writes.add(op.key);
+  }
+
+  writesKey(key: string): boolean {
+    return this.writes.has(key);
+  }
+
+  conflicts(op: PendingKvOp): boolean {
+    if (op.op === "get") return this.writes.has(op.key);
+    if (op.op !== "list") return this.writes.has(op.key) || this.reads.has(op.key) || this.lists.some((range) => matchesKvRange(op.key, range));
+    if (this.writes.size === 0) return false;
+    const range = resolveKvRange(op);
+    for (const key of this.writes) if (matchesKvRange(key, range)) return true;
+    return false;
+  }
 }
 
 /**
@@ -550,16 +570,20 @@ export function takeKvCrossing(ops: readonly PendingKvOp[]): { take: PendingKvOp
   let distinct = 0;
   let chars = 0;
   let heavy = 0;
+  const held = new HeldKvOps();
+  const hold = (op: PendingKvOp) => {
+    rest.push(op);
+    held.add(op);
+  };
   let full = false;
   for (const op of ops) {
-    const behindHeld = rest.some((held) => kvConflict(held, op));
     // A repeated read shares the earlier one's answer, unless a held write sits between them.
-    const repeat = !behindHeld && op.op === "get" && read.has(op.key);
-    const weighs = !repeat && isHeavyRead(op);
+    const repeat = op.op === "get" && read.has(op.key) && !held.writesKey(op.key);
     if (!full && !repeat && take.length > 0 && (distinct >= KV_CROSSING_OPS || chars >= KV_CROSSING_CHARS)) full = true;
-    const hold = behindHeld || (!repeat && (full || (weighs && heavy >= KV_CROSSING_HEAVY_READS && take.length > 0)));
-    if (hold) {
-      rest.push(op);
+    const weighs = !repeat && isHeavyRead(op);
+    // Past a full crossing only a repeat is taken, so nothing else there is checked against the held ops.
+    if (!repeat && (full || (weighs && heavy >= KV_CROSSING_HEAVY_READS && take.length > 0) || held.conflicts(op))) {
+      hold(op);
       continue;
     }
     take.push(op);
