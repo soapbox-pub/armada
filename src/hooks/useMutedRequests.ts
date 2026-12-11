@@ -33,8 +33,8 @@ export function dmRowMutedWord(
 const NO_REQUESTS: readonly string[] = [];
 
 /**
- * Request-tier conversations in which someone else sent anything tripping the muted words, for
- * the requests' Filtered section. One whose newest message trips them is in at once; the rest
+ * Request-tier conversations in which someone else sent anything tripping the muted words, left
+ * out of the list (requests and Filtered alike). One whose newest message trips them is in at once; the rest
  * wait on a read of their stored NIP-17 history. Kind-4 history isn't decrypted here, so of it
  * only the newest message is judged.
  */
@@ -61,7 +61,7 @@ export function useMutedRequests(
     enabled: !!self && toRead.length > 0,
     staleTime: Infinity,
     gcTime: 60_000,
-    // The last answer stands while a new message is read for, so a filtered request doesn't flash back.
+    // The last answer stands while a new message is read for, so a hidden request doesn't flash back.
     placeholderData: (previous, query) =>
       (query?.queryKey[1] === (self ?? "") && query.queryKey[2] === filterId ? previous : undefined),
     queryFn: async ({ signal }) => {

@@ -38,7 +38,7 @@ export function MutedWordsSettings() {
         <p className="pb-1 text-xs text-muted-foreground leading-snug">
           <FormattedMessage id="mutedWordsSettings.description" defaultMessage="Hide messages that contain any of these words or phrases." />
           <InfoTip label={intl.formatMessage({ id: "mutedWordsSettings.about", defaultMessage: "About muted words" })} className="-my-1 ml-1">
-            <FormattedMessage id="mutedWordsSettings.info" defaultMessage="Matching ignores case and only counts whole words. Your own messages are never hidden." />
+            <FormattedMessage id="mutedWordsSettings.info" defaultMessage="Matching ignores case and only counts whole words. Your own messages are never hidden. A message request containing one of these words doesn't appear at all." />
           </InfoTip>
         </p>
         {words.map((word) => (

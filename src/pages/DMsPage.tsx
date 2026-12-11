@@ -2304,7 +2304,7 @@ export function ConversationList({
 }: {
   rows: DmListRow[];
   requestRows: DmListRow[];
-  /** Requests screened out by `dmStrangerFilter.ts` or the muted words, listed only on demand. */
+  /** Strangers screened out of the requests (`dmStrangerFilter.ts`), listed only on demand. */
   filteredRows?: DmListRow[];
   view: DmListView;
   onViewChange: (view: DmListView) => void;
@@ -2791,15 +2791,6 @@ export function ConversationList({
                           defaultMessage="Links from people who aren't in any of your communities. You weren't notified about these."
                         />
                       )}
-                      {config.mutedWords.length > 0 && (
-                        <>
-                          {" "}
-                          <FormattedMessage
-                            id="dmsPage.requests.filteredWordsHint"
-                            defaultMessage="Requests containing a word you muted are here too."
-                          />
-                        </>
-                      )}
                     </p>
                     {filteredRows.map((c, i) => renderRow(c, requestRows.length + i, true, true))}
                   </>
@@ -3214,7 +3205,7 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
     [self, isDmClosed],
   );
 
-  // Requests the stranger filter or the muted words screen out, listed only on demand at their foot.
+  // Strangers the filter screens out of the requests, listed only on demand at their foot.
   const filterPolicy = useStrangerFilterPolicy();
   const mutedRequests = useMutedRequests(requestRows, previews);
   const screens = useDmScreens(requestRows, filterPolicy !== undefined);
@@ -3222,8 +3213,9 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
     const screened: DmListRow[] = [];
     const filtered: DmListRow[] = [];
     for (const row of requestRows) {
-      if (mutedRequests.has(row.conversation)
-        || strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
+      // Muted words leave a request out altogether, Filtered included.
+      if (mutedRequests.has(row.conversation)) continue;
+      if (strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
       else screened.push(row);
     }
     return [screened, filtered];
@@ -3246,8 +3238,10 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
 
   // Opening a request switches the list INTO the request view (never out of it mid-thread).
   useEffect(() => {
-    if (activePeer && requestRows.some((c) => c.conversation === activePeer)) setListView("requests");
-  }, [activePeer, requestRows]);
+    // One left out for a muted word (opened by link or notification) has no row there to show.
+    if (activePeer && !mutedRequests.has(activePeer)
+      && requestRows.some((c) => c.conversation === activePeer)) setListView("requests");
+  }, [activePeer, requestRows, mutedRequests]);
   useEffect(() => {
     if (activeInviteIsRequest) setListView("requests");
   }, [activeInviteIsRequest]);
