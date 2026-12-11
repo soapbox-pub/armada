@@ -18,6 +18,7 @@ import { BootSplash } from "@/components/brand/BootSplash";
 import { DeepLinkWarmup } from "@/components/DeepLinkWarmup";
 import { MeshProvider } from "@/components/MeshProvider";
 import { MutedPubkeysProvider } from "@/components/MutedPubkeysProvider";
+import { MutedWordExemptProvider } from "@/components/MutedWordExemptProvider";
 import NostrProvider from "@/components/NostrProvider";
 import { ReadStateProvider } from "@/components/ReadStateProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -110,6 +111,7 @@ export function App() {
                 <TooltipProvider>
                   <ReadStateProvider>
                     <MutedPubkeysProvider>
+                    <MutedWordExemptProvider>
                     <SignedInServicesGate variant="core" />
                     {/* Eager: overlaps a cold deep link's first REQ with React mounting the route. */}
                     <DeepLinkWarmup />
@@ -119,6 +121,7 @@ export function App() {
                         <AppRouter />
                       </MeshProvider>
                     </WebPushNotifications>
+                    </MutedWordExemptProvider>
                     </MutedPubkeysProvider>
                   </ReadStateProvider>
                 </TooltipProvider>

@@ -6,6 +6,9 @@ import { useDm17Conversations } from "@/hooks/useDm17";
 import { KIND_DM, useDMConversations } from "@/hooks/useDirectMessages";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
+import { useMutedWordFilter } from "@/hooks/useMutedWords";
+import { useUnreadBehindMuted } from "@/hooks/useUnreadBehindMuted";
+import { mutedWordFilterId, type MutedWordFilter } from "@/lib/mutedWords";
 import { dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { countUnreadDm17Messages } from "@/lib/nip17/dm17Store";
 import { dmAt } from "@/lib/nip17/protocol";
@@ -34,7 +37,7 @@ export interface DmActivityLegacySource extends LegacyDmSwitcherSource {
 }
 
 export interface DmActivityNip17Source extends Dm17SwitcherSource {
-  latest: Dm17SwitcherSource["latest"] & { author: string };
+  latest: Dm17SwitcherSource["latest"] & { author: string; content?: string };
 }
 
 /**
@@ -49,6 +52,10 @@ export function buildDmActivityItems(
     isKnown: (peer: string, mine: boolean) => boolean;
     getLastRead: (key: string) => number;
     unreadCounts?: Readonly<Record<string, number>>;
+    /** A NIP-17 head it matches isn't itself unread (kind 4's is ciphertext here). */
+    mutedWord?: MutedWordFilter | null;
+    /** Whether a conversation with such a head has an unread message before it. */
+    unreadBehindMuted?: (conversation: string) => boolean;
   },
 ): DmActivityItem[] {
   const entries = buildDmSwitcherEntries(legacy, nip17, {
@@ -67,8 +74,14 @@ export function buildDmActivityItems(
     const eventId = modernWins ? modern!.latest.rumorId : old?.latest.id;
     const author = modernWins ? modern!.latest.author : old?.latest.pubkey;
     if (!createdAt || !eventId || !author) return [];
-    const latestUnread =
-      author !== opts.self && createdAt > opts.getLastRead(dmReadKey(entry.key));
+    const mutedHead = modernWins && modern!.latest.content !== undefined
+      && !!opts.mutedWord?.({ pubkey: author, content: modern!.latest.content });
+    const lastRead = opts.getLastRead(dmReadKey(entry.key));
+    const latestUnread = author !== opts.self && createdAt > lastRead && (
+      !mutedHead
+      || !!opts.unreadBehindMuted?.(entry.key)
+      || (!!old && old.latest.pubkey !== opts.self && old.latest.created_at > lastRead)
+    );
     // An incoming head proves at least one unread while the count loads.
     const unreadCount = latestUnread
       ? Math.max(1, opts.unreadCounts?.[entry.key] ?? 1)
@@ -99,8 +112,10 @@ export function useDmActivity(): {
   const { getLastRead } = useReadStateActions();
   const eventStore = useEventStore();
   const { isKnown, displayLoading: trustLoading } = useKnownDmPeers();
+  const mutedWord = useMutedWordFilter();
   const legacy = useDMConversations();
   const modern = useDm17Conversations();
+  const unreadBehindMuted = useUnreadBehindMuted(modern.conversations, mutedWord);
   const readKeys = useMemo(
     () => [...legacy.conversations.map((c) => dmReadKey(c.peer)), ...modern.conversations.map((c) => dmReadKey(c.key))],
     [legacy.conversations, modern.conversations],
@@ -113,7 +128,7 @@ export function useDmActivity(): {
     return buildDmActivityItems(
       legacy.conversations,
       modern.conversations,
-      { self: user.pubkey, isKnown, getLastRead },
+      { self: user.pubkey, isKnown, getLastRead, mutedWord, unreadBehindMuted },
     );
   }, [
     user,
@@ -123,6 +138,8 @@ export function useDmActivity(): {
     isKnown,
     getLastRead,
     readSig,
+    mutedWord,
+    unreadBehindMuted,
   ]);
 
   // Keyed by each unread head and read stamp so re-renders do no database work.
@@ -131,7 +148,7 @@ export function useDmActivity(): {
     .map((item) => `${item.key}:${item.eventId}:${getLastRead(dmReadKey(item.key))}`)
     .join("|");
   const counts = useQuery<Record<string, number>>({
-    queryKey: ["dm", "activity-unread-counts", user?.pubkey, unreadSignature],
+    queryKey: ["dm", "activity-unread-counts", user?.pubkey, mutedWordFilterId(mutedWord), unreadSignature],
     enabled: Boolean(user && unreadSignature),
     staleTime: 10_000,
     queryFn: async ({ signal }) => {
@@ -151,7 +168,7 @@ export function useDmActivity(): {
           self,
           item.peers,
           lastRead,
-          { signal },
+          { signal, muted: mutedWord },
         ).catch(() => 0);
         const [oldCount, newCount] = await Promise.all([legacyCount, modernCount]);
         return [item.key, oldCount + newCount] as const;

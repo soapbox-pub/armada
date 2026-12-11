@@ -4,6 +4,7 @@ import { useState } from "react";
 import { InfoTip, SettingsRow } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { useAppContext } from "@/hooks/useAppContext";
 import { common, FormattedMessage, useIntl } from "@/i18n";
 import { normalizeMutedWord } from "@/lib/mutedWords";
@@ -31,12 +32,13 @@ export function MutedWordsSettings() {
   };
 
   return (
+    <>
     <SettingsRow>
       <div className="space-y-1.5">
         <p className="pb-1 text-xs text-muted-foreground leading-snug">
           <FormattedMessage id="mutedWordsSettings.description" defaultMessage="Hide messages that contain any of these words or phrases." />
           <InfoTip label={intl.formatMessage({ id: "mutedWordsSettings.about", defaultMessage: "About muted words" })} className="-my-1 ml-1">
-            <FormattedMessage id="mutedWordsSettings.info" defaultMessage="Matching ignores case and only counts whole words. Your own messages are never hidden." />
+            <FormattedMessage id="mutedWordsSettings.info" defaultMessage="Matching ignores case and only counts whole words. Your own messages are never hidden. A message request containing one of these words doesn't appear at all." />
           </InfoTip>
         </p>
         {words.map((word) => (
@@ -77,5 +79,16 @@ export function MutedWordsSettings() {
         </form>
       </div>
     </SettingsRow>
+    <SettingsRow
+      label={intl.formatMessage({ id: "mutedWordsSettings.exemptFollows", defaultMessage: "Don't filter people you follow" })}
+      description={intl.formatMessage({ id: "mutedWordsSettings.exemptFollowsDescription", defaultMessage: "Muted words won't hide messages from people you follow. Blocked people stay hidden." })}
+    >
+      <Switch
+        checked={config.exemptFollowsFromMutedWords}
+        onCheckedChange={(exemptFollowsFromMutedWords) =>
+          updateConfig((current) => ({ ...current, exemptFollowsFromMutedWords }))}
+      />
+    </SettingsRow>
+    </>
   );
 }

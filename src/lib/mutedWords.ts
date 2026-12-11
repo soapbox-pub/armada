@@ -24,3 +24,17 @@ export function compileMutedWords(words: readonly string[]): ((text: string) => 
   const pattern = new RegExp(alternatives.join("|"), "iu");
   return (text) => pattern.test(text.normalize("NFKC"));
 }
+
+/** Whether a message trips the user's muted words, its author considered. */
+export type MutedWordFilter = (message: { pubkey: string; content: string }) => boolean;
+
+const filterIds = new WeakMap<MutedWordFilter, number>();
+let nextFilterId = 1;
+
+/** A filter's identity as a query key: a new one for any change of words, account or exemption. */
+export function mutedWordFilterId(filter: MutedWordFilter | null): number {
+  if (!filter) return 0;
+  let id = filterIds.get(filter);
+  if (id === undefined) filterIds.set(filter, (id = nextFilterId++));
+  return id;
+}

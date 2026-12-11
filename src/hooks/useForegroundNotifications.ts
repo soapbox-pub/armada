@@ -12,6 +12,7 @@ import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useStrangerFilterPolicy } from "@/hooks/useDmStrangerFilter";
 import { useMediaPolicy } from "@/hooks/useMediaPolicy";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
+import { useMutedWordFilter } from "@/hooks/useMutedWords";
 import { useNotifLevels, type NotifLevel } from "@/hooks/useNotifLevels";
 import { channelReadKey, useReadState } from "@/hooks/useReadState";
 import { useUserGroupList } from "@/hooks/useUserGroupList";
@@ -28,7 +29,7 @@ import { desktopNotificationTag } from "@/lib/desktopNotificationTag";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { mediaSrc } from "@/lib/mediaPolicy";
 import { backgroundPushActive } from "@/lib/nappPush";
-import { peekDm17Screen, queryDm17Conversations, queryDm17Screen } from "@/lib/nip17/dm17Store";
+import { dm17IncomingAnyMuted, peekDm17Muted, peekDm17Screen, queryDm17Conversations, queryDm17Screen } from "@/lib/nip17/dm17Store";
 import { dmScreenOf, EMPTY_DM_SCREEN, mergeDmScreens, strangerDmFiltered } from "@/lib/dmStrangerFilter";
 import { dmConvPeers } from "@/lib/nip17/conversation";
 import {
@@ -340,6 +341,9 @@ export function useForegroundNotifications(): void {
   // Own ref so the sink sees a fresh mute without re-registering.
   const mutedRef = useRef(mutedPubkeys);
   mutedRef.current = mutedPubkeys;
+  const mutedWord = useMutedWordFilter();
+  const mutedWordRef = useRef(mutedWord);
+  mutedWordRef.current = mutedWord;
 
   // Fallback for legacy candidates without ingest's exact source relay. Duplicate ids across
   // relays are removed rather than guessed.
@@ -828,6 +832,13 @@ export function useForegroundNotifications(): void {
           continue;
         }
 
+        // Nor a message the timeline hides for a muted word (a kind-4 DM is still ciphertext here).
+        const mutedWords = mutedWordRef.current;
+        if (cand.author && cand.content !== undefined && mutedWords?.({ pubkey: cand.author, content: cand.content })) {
+          suppress(initialRoomKey);
+          continue;
+        }
+
         let roomKey = initialRoomKey;
         let readKey = cand.readKey;
         let path = cand.path;
@@ -876,17 +887,23 @@ export function useForegroundNotifications(): void {
               const peer = cand.peer;
               void (async () => {
                 await strangerPolicyReady();
-                await queryDm17Screen(user.pubkey, dmConvPeers(peer), cand.eventId).catch(() => undefined);
+                const peers = dmConvPeers(peer);
+                await Promise.all([
+                  queryDm17Screen(user.pubkey, peers, cand.eventId).catch(() => undefined),
+                  mutedWordRef.current
+                    && dm17IncomingAnyMuted(user.pubkey, peers, mutedWordRef.current, { head: cand.eventId }).catch(() => undefined),
+                ]);
                 if (mounted) onCandidates([cand]);
               })();
               continue;
             }
-            // A filtered stranger raises nothing at all.
+            // A filtered stranger raises nothing at all, whichever filter it was.
             const screen = mergeDmScreens(
               peekDm17Screen(user.pubkey, cand.peer) ?? EMPTY_DM_SCREEN,
               dmScreenOf([{ author: cand.author, kind: cand.kind, content: cand.content ?? "" }], user.pubkey),
             );
-            if (strangerDmFiltered(screen, c.strangerFilter)) {
+            if (strangerDmFiltered(screen, c.strangerFilter)
+              || (mutedWords && peekDm17Muted(user.pubkey, cand.peer, mutedWords))) {
               suppress(roomKey);
               continue;
             }

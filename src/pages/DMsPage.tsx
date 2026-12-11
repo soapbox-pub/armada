@@ -87,6 +87,9 @@ import { useCall } from "@/hooks/useCall";
 import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMuteToggle, useMuteUser, useMutedPubkeys } from "@/hooks/useMuteList";
+import { useMutedWordFilter } from "@/hooks/useMutedWords";
+import { dmRowMutedWord, useMutedRequests } from "@/hooks/useMutedRequests";
+import { useUnreadBehindMuted } from "@/hooks/useUnreadBehindMuted";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import {
   useDMConversations,
@@ -2339,6 +2342,15 @@ export function ConversationList({
   useReadStampsSig(readKeys);
   const { registerCallBarSlot, activeCall } = useCall();
   const { config } = useAppContext();
+  const mutedWord = useMutedWordFilter();
+  // Kind 4 is left out: what came before its newest message isn't decrypted here.
+  const unreadBehindMuted = useUnreadBehindMuted(
+    useMemo(() => [...rows, ...requestRows].flatMap(({ conversation, peers, latest, plaintext }) =>
+      (latest && latest.kind !== 4 && plaintext !== undefined
+        ? [{ key: conversation, peers, latest: { rumorId: latest.id, author: latest.pubkey, createdAt: latest.created_at, content: plaintext } }]
+        : [])), [rows, requestRows]),
+    mutedWord,
+  );
   const muteUser = useMuteUser();
   const { toast } = useToast();
   const intl = useIntl();
@@ -2475,36 +2487,42 @@ export function ConversationList({
   }), []);
 
   // A filtered row never reads as unread: nothing about it should call for attention.
-  const renderRow = (c: DmListRow, index: number, request = false, filtered = false) => (
-    <DeferredRow key={c.conversation} active={gateRows && index >= EAGER_ROWS} minHeight={ROW_MIN_H}>
-    <ConversationRow
-      peers={c.peers}
-      // Hidden previews drop the whole line; a search hit still shows what was typed.
-      preview={config.showDmPreviews ? c.latest : undefined}
-      previewText={config.showDmPreviews ? c.plaintext ?? previews[c.conversation] : undefined}
-      query={search}
-      messageMatch={messageMatches.get(c.conversation)?.text}
-      unread={
-        !filtered &&
-        c.latest !== undefined &&
-        c.latest.pubkey !== user?.pubkey &&
-        c.latest.created_at > getLastRead(dmReadKey(c.conversation)) &&
-        c.conversation !== activePeer
-      }
-      active={c.conversation === activePeer}
-      pinned={isPinned(c.conversation)}
-      onRail={isOnRail(c.conversation)}
-      request={request}
-      sharedCommunity={request ? sharedCommunities.get(c.conversation) : undefined}
-      inCall={Boolean(activeCall?.dmPeer) && activeCall?.dmPeer === c.conversation}
-      selfPubkey={user?.pubkey}
-      conversation={c.conversation}
-      // Note to Self is always re-added (withNoteToSelf), so it can't close.
-      closable={c.conversation !== user?.pubkey}
-      actions={rowActions}
-    />
-    </DeferredRow>
-  );
+  // A muted-word latest isn't previewed, and is unread only for what came before it.
+  const renderRow = (c: DmListRow, index: number, request = false, filtered = false) => {
+    const muted = dmRowMutedWord(c, previews, mutedWord);
+    const showPreview = config.showDmPreviews && !muted;
+    return (
+      <DeferredRow key={c.conversation} active={gateRows && index >= EAGER_ROWS} minHeight={ROW_MIN_H}>
+      <ConversationRow
+        peers={c.peers}
+        // Hidden previews drop the whole line; a search hit still shows what was typed.
+        preview={showPreview ? c.latest : undefined}
+        previewText={showPreview ? c.plaintext ?? previews[c.conversation] : undefined}
+        query={search}
+        messageMatch={messageMatches.get(c.conversation)?.text}
+        unread={
+          !filtered &&
+          (!muted || unreadBehindMuted(c.conversation)) &&
+          c.latest !== undefined &&
+          c.latest.pubkey !== user?.pubkey &&
+          c.latest.created_at > getLastRead(dmReadKey(c.conversation)) &&
+          c.conversation !== activePeer
+        }
+        active={c.conversation === activePeer}
+        pinned={isPinned(c.conversation)}
+        onRail={isOnRail(c.conversation)}
+        request={request}
+        sharedCommunity={request ? sharedCommunities.get(c.conversation) : undefined}
+        inCall={Boolean(activeCall?.dmPeer) && activeCall?.dmPeer === c.conversation}
+        selfPubkey={user?.pubkey}
+        conversation={c.conversation}
+        // Note to Self is always re-added (withNoteToSelf), so it can't close.
+        closable={c.conversation !== user?.pubkey}
+        actions={rowActions}
+      />
+      </DeferredRow>
+    );
+  };
 
   const renderEntry = (entry: ListEntry, offset: number) => {
     if (entry.kind === "row") return renderRow(entry.row, offset + entry.index);
@@ -3189,16 +3207,19 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
 
   // Strangers the filter screens out of the requests, listed only on demand at their foot.
   const filterPolicy = useStrangerFilterPolicy();
+  const mutedRequests = useMutedRequests(requestRows, previews);
   const screens = useDmScreens(requestRows, filterPolicy !== undefined);
   const [screenedRequestRows, filteredRequestRows] = useMemo(() => {
     const screened: DmListRow[] = [];
     const filtered: DmListRow[] = [];
     for (const row of requestRows) {
+      // Muted words leave a request out altogether, Filtered included.
+      if (mutedRequests.has(row.conversation)) continue;
       if (strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
       else screened.push(row);
     }
     return [screened, filtered];
-  }, [requestRows, screens, filterPolicy]);
+  }, [requestRows, screens, filterPolicy, mutedRequests]);
 
   const visibleRows = useMemo(() => rows.filter((row) => !isHidden(row)), [rows, isHidden]);
   const visibleRequestRows = useMemo(() => screenedRequestRows.filter((row) => !isHidden(row)), [screenedRequestRows, isHidden]);
@@ -3217,8 +3238,10 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
 
   // Opening a request switches the list INTO the request view (never out of it mid-thread).
   useEffect(() => {
-    if (activePeer && requestRows.some((c) => c.conversation === activePeer)) setListView("requests");
-  }, [activePeer, requestRows]);
+    // One left out for a muted word (opened by link or notification) has no row there to show.
+    if (activePeer && !mutedRequests.has(activePeer)
+      && requestRows.some((c) => c.conversation === activePeer)) setListView("requests");
+  }, [activePeer, requestRows, mutedRequests]);
   useEffect(() => {
     if (activeInviteIsRequest) setListView("requests");
   }, [activeInviteIsRequest]);

@@ -7,10 +7,12 @@ import {
   conversationFilters,
   countUnreadDm17Messages,
   DM_ARRIVAL_PREFIX,
+  dm17IncomingAnyMuted,
   dm17Store,
   dm17ToStored,
   forgetDm17Arrivals,
   onFreshDm17,
+  peekDm17Muted,
   queryDm17Conversations,
   queryDm17Messages,
   queryDm17Rumor,
@@ -183,6 +185,76 @@ describe("dm17Store", () => {
     expect(await countUnreadDm17Messages(viewer, [friend], first.createdAt)).toBe(1);
     expect(await countUnreadDm17Messages(viewer, [friend], second.createdAt)).toBe(0);
     expect(await countUnreadDm17Messages(viewer, [viewer], 0)).toBe(0);
+  });
+
+  it("finds a muted word anywhere in what the other side sent, never in the viewer's own", async () => {
+    const viewer = getPublicKey(generateSecretKey());
+    const scammer = getPublicKey(generateSecretKey());
+    const stranger = getPublicKey(generateSecretKey());
+    const friend = getPublicKey(generateSecretKey());
+    const muted = (message: { pubkey: string; content: string }) => message.content.includes("is.gd");
+    const dm = (author: string, peer: string, content: string) =>
+      opened({ author, peer, content, tags: dmChatTags([author === viewer ? peer : viewer]) });
+    await writeDm17Rumors(viewer, [
+      dm(scammer, scammer, "is.gd/a"),
+      dm(scammer, scammer, "claim at is.gd/b"),
+      dm(stranger, stranger, "hey, we met at the meetup"),
+      dm(stranger, stranger, "is.gd/c"),
+      dm(stranger, stranger, "anyway, see you saturday"),
+      dm(friend, friend, "hi"),
+      dm(viewer, friend, "is.gd/mine"),
+    ]);
+
+    expect(await dm17IncomingAnyMuted(viewer, [scammer], muted)).toBe(true);
+    expect(await dm17IncomingAnyMuted(viewer, [stranger], muted)).toBe(true);
+    expect(await dm17IncomingAnyMuted(viewer, [friend], muted)).toBe(false);
+  });
+
+  it("leaves muted messages out of the unread count", async () => {
+    const viewer = getPublicKey(generateSecretKey());
+    const friend = getPublicKey(generateSecretKey());
+    const muted = (message: { content: string }) => message.content.includes("is.gd");
+    const dm = (content: string) => opened({ author: friend, peer: friend, content, tags: dmChatTags([viewer]) });
+    const urgent = dm("call me, it's urgent");
+    await writeDm17Rumors(viewer, [urgent, dm("is.gd/a"), dm("is.gd/b")]);
+
+    expect(await countUnreadDm17Messages(viewer, [friend], 0)).toBe(3);
+    expect(await countUnreadDm17Messages(viewer, [friend], 0, { muted })).toBe(1);
+    expect(await countUnreadDm17Messages(viewer, [friend], urgent.createdAt, { muted })).toBe(0);
+  });
+
+  it("reads a conversation for muted words once per head, and again when older history lands under it", async () => {
+    const viewer = getPublicKey(generateSecretKey());
+    const stranger = getPublicKey(generateSecretKey());
+    const muted = (message: { content: string }) => message.content.includes("is.gd");
+    const dm = (content: string) => opened({ author: stranger, peer: stranger, content, tags: dmChatTags([viewer]) });
+    const older = dm("is.gd/old");
+    const head = dm("hello?");
+    await writeDm17Rumors(viewer, [head]);
+    const rang = () => vi.waitFor(() => expect(scopes.has(dmThreadScope(stranger))).toBe(true));
+    const scopes = new Set<string>();
+    const off = onWireScopes((s) => s.forEach((scope) => scopes.add(scope)));
+    await rang();
+
+    const query = vi.spyOn(dm17Store(viewer), "query");
+    const ask = (filter = muted, at = head.rumorId) => dm17IncomingAnyMuted(viewer, [stranger], filter, { head: at });
+    expect(await ask()).toBe(false);
+    expect(await ask()).toBe(false);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(peekDm17Muted(viewer, stranger, muted)).toBe(false);
+
+    scopes.clear();
+    await writeDm17Rumors(viewer, [older]);
+    await rang();
+    off();
+    query.mockClear();
+    expect(await ask()).toBe(true);
+    expect(peekDm17Muted(viewer, stranger, muted)).toBe(true);
+    // A match stands under a new head, and for its own filter only.
+    expect(await ask(muted, "f".repeat(64))).toBe(true);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(await ask(() => false)).toBe(false);
+    query.mockRestore();
   });
 
   it("filters conversation search before applying its result limit", async () => {

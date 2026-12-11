@@ -18,6 +18,8 @@ import { tenantOptsFor } from "@/lib/db/termPolicies";
 import type { NRumorStore } from "@/lib/db/types";
 import { readFolded, writeFolded } from "@/lib/foldedCache";
 import { isUserBannedNow, tombstoned } from "@/lib/bannedUsers";
+import { BoundedMap } from "@/lib/boundedMap";
+import type { MutedWordFilter } from "@/lib/mutedWords";
 import { isRemovedMessageId } from "@/lib/removedMessages";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import {
@@ -210,6 +212,52 @@ export async function queryDm17Screen(
   return screen;
 }
 
+/**
+ * Muted-word verdicts by conversation, each for one account and filter. Without a `verdict`
+ * the read is still out; a write to the conversation drops the entry, so that read isn't kept.
+ */
+interface MutedVerdict {
+  self: string;
+  muted: MutedWordFilter;
+  head: string | undefined;
+  verdict?: boolean;
+}
+const mutedVerdicts = new BoundedMap<string, MutedVerdict>({ name: "dm:mutedVerdicts", max: 2048 });
+
+/**
+ * Whether any message others wrote in a conversation trips `muted`, read over the same window
+ * as the screen. Memoized like it by `head`, and dropped when older history lands under that
+ * head; a match stands, since messages are only ever added.
+ */
+export async function dm17IncomingAnyMuted(
+  self: string,
+  peers: readonly string[],
+  muted: MutedWordFilter,
+  opts: { head?: string; signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const key = dmConvKey(peers);
+  const others = peers.filter((peer) => peer !== self);
+  if (others.length === 0) return false;
+  const held = mutedVerdicts.get(key);
+  if (held?.self === self && held.muted === muted && held.verdict !== undefined
+    && (held.verdict || (opts.head !== undefined && held.head === opts.head))) return held.verdict;
+  const entry: MutedVerdict = { self, muted, head: opts.head };
+  mutedVerdicts.set(key, entry);
+  const events = await dm17Store(self).query(
+    [{ kinds: [...DM_MESSAGE_KINDS], search: dmConvTerm(others), limit: DM_SCREEN_WINDOW }],
+    { signal: opts.signal },
+  );
+  const verdict = events.some((ev) => ev.pubkey !== self && dmConvKeyOf(ev, self) === key && muted(ev));
+  if (mutedVerdicts.peek(key) === entry) entry.verdict = verdict;
+  return verdict;
+}
+
+/** Whether {@link dm17IncomingAnyMuted} last found a match in this conversation, without a store read. */
+export function peekDm17Muted(self: string, conversation: string, muted: MutedWordFilter): boolean {
+  const held = mutedVerdicts.peek(conversation);
+  return held?.self === self && held.muted === muted && held.verdict === true;
+}
+
 /** The screen {@link queryDm17Screen} last read for this conversation, without a store read. */
 export function peekDm17Screen(self: string, conversation: string): DmScreen | undefined {
   return screens.get(`${self}|${conversation}`)?.screen;
@@ -217,14 +265,16 @@ export function peekDm17Screen(self: string, conversation: string): DmScreen | u
 
 /**
  * Count incoming chat/file rumors after the read stamp (`dmAt > lastRead`).
- * Note to Self never has unread.
+ * Note to Self never has unread. With `muted`, messages it matches don't count, judged over
+ * the newest {@link DM_SCREEN_WINDOW} unread.
  */
 export async function countUnreadDm17Messages(
   self: string,
   peers: readonly string[],
   lastRead: number,
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; muted?: MutedWordFilter | null } = {},
 ): Promise<number> {
+  const { signal, muted } = opts;
   const incomingAuthors = peers.filter((peer) => peer !== self);
   if (incomingAuthors.length === 0) return 0;
   const filters = conversationFilters(self, peers).map((filter) => ({
@@ -234,14 +284,25 @@ export async function countUnreadDm17Messages(
     since: Math.max(0, Math.floor(lastRead) + 1),
   }));
   const store = dm17Store(self);
-  const { count } = await store.count(filters, opts);
+  const { count } = await store.count(filters, { signal });
   // The index counts by `created_at`; a recorded arrival on the other side of the stamp moves it.
   const key = dmConvKey(peers);
-  const moved = [...(await readDm17Arrivals(self))].filter(([, f]) => f.in && f.conv === key && (f.sent > lastRead) !== (f.at > lastRead));
-  if (moved.length === 0) return count;
-  const stored = new Set((await store.query([{ ids: moved.map(([id]) => id), kinds: [...DM_MESSAGE_KINDS] }], opts)).map((ev) => ev.id));
+  const facts = await readDm17Arrivals(self);
+  const moved = [...facts].filter(([, f]) => f.in && f.conv === key && (f.sent > lastRead) !== (f.at > lastRead));
+  const movedRows = moved.length === 0 ? [] : await store.query(
+    [{ ids: moved.map(([id]) => id), kinds: [...DM_MESSAGE_KINDS] }],
+    { signal },
+  );
+  const stored = new Set(movedRows.map((ev) => ev.id));
   let adjusted = count;
   for (const [id, f] of moved) if (stored.has(id)) adjusted += f.at > lastRead ? 1 : -1;
+  if (muted && adjusted > 0) {
+    const rows = await store.query(filters.map((filter) => ({ ...filter, limit: DM_SCREEN_WINDOW })), { signal });
+    for (const ev of new Map([...rows, ...movedRows].map((row) => [row.id, row])).values()) {
+      const fact = facts.get(ev.id);
+      if ((fact?.in ? fact.at : ev.created_at) > lastRead && muted(ev)) adjusted -= 1;
+    }
+  }
   return Math.max(0, adjusted);
 }
 
@@ -543,6 +604,9 @@ export function mergeFreshDm17(rows: Dm17ConversationRow[], fresh: readonly Open
 // Writes from another context (the service worker, another tab) arrive as a `dm` ring.
 onWireScopes((scopes) => {
   if (scopes.has("dm")) retireConversationReads();
+  for (const [key, held] of mutedVerdicts) {
+    if (!held.verdict && scopes.has(dmThreadScope(key))) mutedVerdicts.delete(key);
+  }
 });
 
 async function readDm17Conversations(

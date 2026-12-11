@@ -139,6 +139,31 @@ describe("hasUnreadDmConversations (request tier never lights the dot)", () => {
   });
 });
 
+describe("hasUnreadDmConversations (muted words)", () => {
+  const mutedWord = (message: { pubkey: string; content: string }) =>
+    message.pubkey !== SELF && message.content.includes("is.gd");
+  const opts = { self: SELF, isKnown: () => true, getLastRead: () => 0, mutedWord };
+  const modern = (content: string) => ({
+    key: PEER1,
+    peers: [PEER1],
+    latest: { author: PEER1, createdAt: 500, content },
+    mine: false,
+  });
+
+  it("a NIP-17 latest tripping the muted words is not unread", () => {
+    expect(hasUnreadDmConversations([], [modern("claim it at https://is.gd/x")], opts)).toBe(false);
+  });
+
+  it("is unread all the same with an unread message before the muted one", () => {
+    const behind = { ...opts, unreadBehindMuted: (key: string) => key === PEER1 };
+    expect(hasUnreadDmConversations([], [modern("claim it at https://is.gd/x")], behind)).toBe(true);
+  });
+
+  it("any other NIP-17 latest still is", () => {
+    expect(hasUnreadDmConversations([], [modern("hello")], opts)).toBe(true);
+  });
+});
+
 describe("keepPreviousDmPreviews", () => {
   const previews = { [PEER1]: "hello" };
 
