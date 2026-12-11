@@ -211,11 +211,10 @@ export async function queryDm17Screen(
 }
 
 /**
- * Whether no message others wrote in a conversation is clear of `muted`, read over
- * the same window as the screen. Asked about a conversation whose newest message
- * already trips it, so one not stored yet leaves the answer true.
+ * Whether any message others wrote in a conversation trips `muted`, read over the
+ * same window as the screen.
  */
-export async function dm17IncomingAllMuted(
+export async function dm17IncomingAnyMuted(
   self: string,
   peers: readonly string[],
   muted: (message: { pubkey: string; content: string }) => boolean,
@@ -228,7 +227,7 @@ export async function dm17IncomingAllMuted(
     [{ kinds: [...DM_MESSAGE_KINDS], search: dmConvTerm(others), limit: DM_SCREEN_WINDOW }],
     { signal: opts.signal },
   )).filter((ev) => ev.pubkey !== self && dmConvKeyOf(ev, self) === key);
-  return incoming.every((ev) => muted(ev));
+  return incoming.some((ev) => muted(ev));
 }
 
 /** The screen {@link queryDm17Screen} last read for this conversation, without a store read. */

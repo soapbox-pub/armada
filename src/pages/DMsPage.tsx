@@ -89,7 +89,7 @@ import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMuteToggle, useMuteUser, useMutedPubkeys } from "@/hooks/useMuteList";
 import { useMutedWordFilter } from "@/hooks/useMutedWords";
-import { dm17IncomingAllMuted } from "@/lib/nip17/dm17Store";
+import { dm17IncomingAnyMuted } from "@/lib/nip17/dm17Store";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import {
   useDMConversations,
@@ -2193,44 +2193,51 @@ function dmListRowCreatedAt(row: DmListRow): number {
 const NO_CONVERSATIONS: ReadonlySet<string> = new Set();
 
 /**
- * Request-tier conversations in which a stranger sent nothing but muted words,
- * left out of the list (requests and Filtered alike). One whose newest message is
- * muted is held back until its history is read; a kind-4 one is judged by that
- * message alone, since its history isn't decrypted here.
+ * Request-tier conversations in which a stranger sent anything tripping the muted
+ * words, left out of the list (requests and Filtered alike). One whose newest
+ * message trips them is out at once; the rest wait on a read of their stored
+ * history. A kind-4 one is judged by its newest message alone, since its history
+ * isn't decrypted here.
  */
-function useMutedOnlyRequests(
+function useMutedRequests(
   rows: readonly DmListRow[],
   previews: Readonly<Record<string, string>>,
 ): ReadonlySet<string> {
   const self = useCurrentUser().user?.pubkey;
   const words = useAppContext().config.mutedWords;
   const mutedWord = useMutedWordFilter();
-  const candidates = useMemo(
-    () => rows.filter((row) => dmRowMutedWord(row, previews, mutedWord)),
+  const headMuted = useMemo(
+    () => new Set(rows.filter((row) => dmRowMutedWord(row, previews, mutedWord)).map((row) => row.conversation)),
     [rows, previews, mutedWord],
   );
+  const toRead = useMemo(
+    () => rows.filter((row) => row.latest && row.latest.kind !== 4 && !headMuted.has(row.conversation)),
+    [rows, headMuted],
+  );
   const signature = useMemo(
-    () => candidates.map((row) => `${row.conversation}:${row.latest!.id}`).sort().join("|"),
-    [candidates],
+    () => toRead.map((row) => `${row.conversation}:${row.latest!.id}`).sort().join("|"),
+    [toRead],
   );
   const { data } = useQuery<Record<string, boolean>>({
-    queryKey: ["dm-muted-only", self ?? "", words?.join("\n") ?? "", signature],
-    enabled: !!self && !!mutedWord && candidates.length > 0,
+    queryKey: ["dm-muted-requests", self ?? "", words?.join("\n") ?? "", signature],
+    enabled: !!self && !!mutedWord && toRead.length > 0,
     staleTime: Infinity,
     gcTime: 60_000,
+    placeholderData: (previous) => previous,
     queryFn: async ({ signal }) => {
       const out: Record<string, boolean> = {};
-      await Promise.all(candidates.map(async (row) => {
-        out[row.conversation] = row.latest!.kind === 4
-          || await dm17IncomingAllMuted(self!, row.peers, mutedWord!, { signal }).catch(() => false);
+      await Promise.all(toRead.map(async (row) => {
+        out[row.conversation] = await dm17IncomingAnyMuted(self!, row.peers, mutedWord!, { signal }).catch(() => false);
       }));
       return out;
     },
   });
   return useMemo(() => {
-    if (candidates.length === 0) return NO_CONVERSATIONS;
-    return new Set(candidates.filter((row) => data?.[row.conversation] !== false).map((row) => row.conversation));
-  }, [candidates, data]);
+    if (!mutedWord) return NO_CONVERSATIONS;
+    const out = new Set(headMuted);
+    for (const row of toRead) if (data?.[row.conversation]) out.add(row.conversation);
+    return out.size === 0 ? NO_CONVERSATIONS : out;
+  }, [mutedWord, headMuted, toRead, data]);
 }
 
 /**
@@ -3257,18 +3264,18 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
 
   // Strangers the filter screens out of the requests, listed only on demand at their foot.
   const filterPolicy = useStrangerFilterPolicy();
-  const mutedOnlyRequests = useMutedOnlyRequests(requestRows, previews);
+  const mutedRequests = useMutedRequests(requestRows, previews);
   const screens = useDmScreens(requestRows, filterPolicy !== undefined);
   const [screenedRequestRows, filteredRequestRows] = useMemo(() => {
     const screened: DmListRow[] = [];
     const filtered: DmListRow[] = [];
     for (const row of requestRows) {
-      if (mutedOnlyRequests.has(row.conversation)) continue;
+      if (mutedRequests.has(row.conversation)) continue;
       if (strangerDmFiltered(screens.get(row.conversation), filterPolicy)) filtered.push(row);
       else screened.push(row);
     }
     return [screened, filtered];
-  }, [requestRows, screens, filterPolicy, mutedOnlyRequests]);
+  }, [requestRows, screens, filterPolicy, mutedRequests]);
 
   const visibleRows = useMemo(() => rows.filter((row) => !isHidden(row)), [rows, isHidden]);
   const visibleRequestRows = useMemo(() => screenedRequestRows.filter((row) => !isHidden(row)), [screenedRequestRows, isHidden]);
