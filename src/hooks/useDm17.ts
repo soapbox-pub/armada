@@ -1430,8 +1430,8 @@ function knownWithoutInbox(found: ReadonlyMap<string, PeerInbox> | undefined, pu
 
 /**
  * Where a message to someone with no inbox goes: the relays they say they read, and ours,
- * which theirs may come to be if they join. NIP-17 advises not sending at all, so the chat
- * asks first (`withoutInbox`).
+ * which theirs may come to be if they join. NIP-17 advises not sending at all; we
+ * send, and the chat says it may not be seen (`withoutInbox`).
  */
 function relaysWithoutInbox(inbox: PeerInbox | undefined, ours: readonly string[]): string[] {
   return inbox && inbox.relays.length > 0 ? [] : [...new Set([...(inbox?.fallback ?? []), ...ours])];

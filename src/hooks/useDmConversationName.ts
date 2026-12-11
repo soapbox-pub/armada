@@ -31,6 +31,8 @@ export interface DmConversationName {
   metadata: NostrMetadata | undefined;
   /** Kind-0 tags for NIP-30 emoji in the name; returned here so each profile resolves once per row. */
   emojiTags: string[][] | undefined;
+  /** Participants whose profile marks them a bot. */
+  bots: string[];
 }
 
 export function useDmConversationName(
@@ -82,6 +84,7 @@ export function useDmConversationName(
         names: [noteToSelf],
         metadata: undefined,
         emojiTags: undefined,
+        bots: [],
       };
     }
     const names = dmParticipantNames(targets, (peer) => metadataByPeer.get(peer));
@@ -92,6 +95,7 @@ export function useDmConversationName(
       names,
       metadata: single ? metadataByPeer.get(single) : undefined,
       emojiTags: single ? eventTagsByPeer.get(single) : undefined,
+      bots: targets.filter((peer) => metadataByPeer.get(peer)?.bot === true),
     };
   }, [targets, selfPubkey, metadataByPeer, eventTagsByPeer, intl]);
 }

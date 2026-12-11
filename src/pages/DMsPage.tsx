@@ -1,4 +1,4 @@
-import { AlertTriangle, AtSign, Bell, BellOff, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Headphones, Inbox, ListX, Loader2, Lock, MessageSquare, MoreVertical, PanelLeft, PanelLeftDashed, PenSquare, Phone, PhoneOff, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Timer, User, UserCheck, Users, UserX, X } from "lucide-react";
+import { AtSign, Bell, BellOff, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Copy, Flag, Headphones, Inbox, ListX, Loader2, Lock, MessageSquare, MoreVertical, PanelLeft, PanelLeftDashed, PenSquare, Phone, PhoneOff, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Timer, User, UserCheck, Users, UserX, X } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { useLocation, useNavigate, useParams, Navigate } from "react-router-dom";
@@ -74,12 +74,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ChromeDialogContent, Dialog } from "@/components/ui/dialog";
-import { ProfileShareDialog } from "@/components/dialogs/ProfileShareDialog";
 import { MountWhenOpened } from "@/components/MountWhenOpened";
 import { useProfileContacts } from "@/hooks/useProfileContacts";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
+import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { PaneCoveredContext, useListShowing } from "@/contexts/PaneCoveredContext";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useAuthor } from "@/hooks/useAuthor";
@@ -683,63 +683,54 @@ function DmRequestNotice({
 
 /**
  * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list.
- * Before the first message to them, `onMessageAnyway` is the go-ahead the composer waits for.
+ * Only informs: sending is never held back. Dismissing it is for good, in every chat.
  * Not shown while the chat sends kind 4 (pinned to legacy encryption).
  */
-function DmNoInboxNotice({ peers, name, group, onMessageAnyway }: {
+function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
+  selfPubkey: string;
   peers: string[];
   name: string;
   group: boolean;
-  onMessageAnyway?: () => void;
 }) {
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const intl = useIntl();
+  const [dismissed, setDismissed] = useLocalStorage(`armada:dm-no-inbox-notice-dismissed:${selfPubkey}`, false);
+  if (dismissed) return null;
   return (
-    <div className="mx-gutter mb-3 clip-hairline-lg [--fill:var(--muted)/0.4] [--fill-hover:var(--muted)/0.4] px-4 py-2.5 text-sm" role="status">
-      <div className="flex items-center gap-3">
-        <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-muted-foreground break-words">
-            {group ? (
-              <FormattedMessage
-                id="dmsPage.noInbox.group"
-                defaultMessage="{count, plural, one {# member hasn't} other {# members haven't}} published a messaging inbox"
-                values={{ count: peers.length }}
-              />
-            ) : (
-              <FormattedMessage
-                id="dmsPage.noInbox.single"
-                defaultMessage="{name} hasn't published a messaging inbox"
-                values={{
-                  name: (
-                    <span className="font-medium text-foreground">
-                      <DisplayName pubkey={peers[0]} name={name} />
-                    </span>
-                  ),
-                }}
-              />
-            )}
-          </p>
-          <p className="text-xs text-muted-foreground/80">
-            <FormattedMessage
-              id="dmsPage.noInbox.detail"
-              defaultMessage="Their app may never show your messages. Armada can set up an inbox for them."
-            />
-          </p>
-        </div>
-      </div>
-      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-        {onMessageAnyway && (
-          <Button size="sm" variant="ghost" className="touch:h-11" onClick={onMessageAnyway}>
-            <FormattedMessage id="dmsPage.noInbox.messageAnyway" defaultMessage="Message anyway" />
-          </Button>
+    <div
+      className="mx-gutter mb-2 flex items-center gap-2 pl-3 text-xs text-muted-foreground"
+      role="status"
+    >
+      <Inbox className="size-3.5 shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1 break-words">
+        {group ? (
+          <FormattedMessage
+            id="dmsPage.noInbox.group"
+            defaultMessage="{count, plural, one {# member has} other {# members have}} no inbox set up and may not see your messages."
+            values={{ count: peers.length }}
+          />
+        ) : (
+          <FormattedMessage
+            id="dmsPage.noInbox.single"
+            defaultMessage="{name} has no inbox set up and may not see your messages."
+            values={{
+              name: (
+                <span className="font-medium text-foreground">
+                  <DisplayName pubkey={peers[0]} name={name} />
+                </span>
+              ),
+            }}
+          />
         )}
-        <Button size="sm" variant="secondary" className="touch:h-11" onClick={() => setInviteOpen(true)}>
-          <FormattedMessage id="dmsPage.noInbox.invite" defaultMessage="Invite to Armada" />
-        </Button>
-      </div>
-      <MountWhenOpened open={inviteOpen}>
-        <ProfileShareDialog open={inviteOpen} onOpenChange={setInviteOpen} />
-      </MountWhenOpened>
+      </p>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={intl.formatMessage({ id: "dmsPage.noInbox.dismiss", defaultMessage: "Dismiss" })}
+        className="size-7 touch:size-11 shrink-0 text-muted-foreground"
+        onClick={() => setDismissed(true)}
+      >
+        <X className="size-4" />
+      </Button>
     </div>
   );
 }
@@ -769,7 +760,7 @@ const Conversation = memo(function Conversation({
   const peer = peers[0] ?? "";
   // Note to Self throughout (see ConversationRow).
   const noteToSelf = !group && peer === user?.pubkey;
-  const { name, metadata: peerMetadata } = useDmConversationName(peers, user?.pubkey);
+  const { name, metadata: peerMetadata, bots } = useDmConversationName(peers, user?.pubkey);
   const dittoProfileHref = group ? undefined : dittoProfileUrl(peer);
   const composerBoundsRef = useRef<HTMLElement | null>(null);
   const focusedRumorId = useMemo(() => {
@@ -855,20 +846,11 @@ const Conversation = memo(function Conversation({
   // legacy-pinned threads send kind 4 directly.
   const legacyBlocked = !legacyPinned && !dm17Enabled && !transport.isLoading && !legacyAllowed;
 
-  // NIP-17 says not to message someone with no inbox, so the first message to them waits for
-  // an explicit go-ahead. Having written here before is one.
-  const [noInboxAllowed, setNoInboxAllowed] = useState(false);
-  useEffect(() => setNoInboxAllowed(false), [conversation]);
-  const wroteHere = useMemo(
-    () => messages.some((m) => m.pubkey === user?.pubkey),
-    [messages, user?.pubkey],
+  // A bot reads its messages wherever it was set up to, so a missing inbox list says nothing.
+  const noInboxPeers = useMemo(
+    () => withoutInbox.filter((pk) => !bots.includes(pk)),
+    [withoutInbox, bots],
   );
-  const noInboxBlocked = dm17Enabled && !noInboxAllowed && !wroteHere
-    && withoutInbox.length > 0 && withoutInbox.length === peers.filter((pk) => pk !== user?.pubkey).length;
-  // Checked before the composer clears, so the draft stays.
-  const refuseSend = useStableCallback(() => noInboxBlocked
-    ? t({ id: "dmsPage.noInbox.refused", defaultMessage: "They have no messaging inbox. Choose \"Message anyway\" to send it regardless." })
-    : null);
   const handleTyping = useStableCallback(() => {
     if (dm17Enabled) lookUpInboxes();
     publishTyping();
@@ -1573,13 +1555,8 @@ const Conversation = memo(function Conversation({
         />
       )}
 
-      {dm17Enabled && withoutInbox.length > 0 && (
-        <DmNoInboxNotice
-          peers={withoutInbox}
-          name={name}
-          group={group}
-          onMessageAnyway={noInboxBlocked ? () => setNoInboxAllowed(true) : undefined}
-        />
+      {dm17Enabled && user && noInboxPeers.length > 0 && (
+        <DmNoInboxNotice selfPubkey={user.pubkey} peers={noInboxPeers} name={name} group={group} />
       )}
 
       {legacyBlocked && !group ? (
@@ -1606,7 +1583,6 @@ const Conversation = memo(function Conversation({
           // Not on touch: the keyboard would spring up mid slide-in.
           autoFocus={!isTouch}
           onTyping={handleTyping}
-          canSend={refuseSend}
           sendOverride={handleSubmit}
           onEditLast={editLast}
         />
