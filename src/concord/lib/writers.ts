@@ -12,6 +12,7 @@ import { getEventHash } from "nostr-tools/pure";
 import { bytesToHex, hex32 } from "@/concord/lib/derive";
 import { KIND_DELETE, KIND_REACTION, KIND_VOICE_DIRECTIVE, KIND_VOICE_PRESENCE } from "@/concord/lib/kinds";
 import { Permissions } from "@/concord/lib/roles";
+import type { EcVerifyBatch, VerifyTriple } from "@/lib/verifyCache";
 
 /** At most this many entries, and retired windows (CORD-03 §1). */
 export const MAX_LEDGER = 64;
@@ -558,10 +559,23 @@ const certVerdicts = new Map<string, boolean>();
  */
 const CERT_VERDICTS_MAX = 32_768;
 const encoder = new TextEncoder();
+const CERT_HEX = /^[0-9a-fA-F]{128}$/;
+
+/** Judges one certificate: {@link verifyWriterCert}, or a stand-in with the same answer. */
+export type CertCheck = (certifier: string, digest: Uint8Array, certHex: string) => boolean;
+
+function certKey(certifier: string, digest: Uint8Array, certHex: string): string {
+  return bytesToHex(sha256(encoder.encode(`${certifier}:${bytesToHex(digest)}:${certHex.toLowerCase()}`)).subarray(0, 16));
+}
+
+function rememberVerdict(key: string, ok: boolean): void {
+  if (certVerdicts.size >= CERT_VERDICTS_MAX && !certVerdicts.has(key)) certVerdicts.delete(certVerdicts.keys().next().value!);
+  certVerdicts.set(key, ok);
+}
 
 export function verifyWriterCert(certifier: string, digest: Uint8Array, certHex: string): boolean {
-  if (!/^[0-9a-fA-F]{128}$/.test(certHex)) return false;
-  const key = bytesToHex(sha256(encoder.encode(`${certifier}:${bytesToHex(digest)}:${certHex.toLowerCase()}`)).subarray(0, 16));
+  if (!CERT_HEX.test(certHex)) return false;
+  const key = certKey(certifier, digest, certHex);
   const known = certVerdicts.get(key);
   if (known !== undefined) return known;
   let ok: boolean;
@@ -570,9 +584,43 @@ export function verifyWriterCert(certifier: string, digest: Uint8Array, certHex:
   } catch {
     ok = false;
   }
-  if (certVerdicts.size >= CERT_VERDICTS_MAX) certVerdicts.delete(certVerdicts.keys().next().value!);
-  certVerdicts.set(key, ok);
+  rememberVerdict(key, ok);
   return ok;
+}
+
+/**
+ * `judge`'s answer with its certificates verified by `verify` (the worker pool) instead of
+ * one at a time on this thread, where a large Channel's held the UI for over a second.
+ * `judge` must be pure: it runs taking each unknown certificate as valid, and again on the
+ * real verdicts if any was not. An answer is returned only once every verdict it rests on is real.
+ */
+export async function withCertsVerified<T>(judge: (check: CertCheck) => T, verify: EcVerifyBatch): Promise<T> {
+  // Held for the whole call, so verdicts the shared cache evicts meanwhile aren't asked for again.
+  const verdicts = new Map<string, boolean>();
+  for (;;) {
+    const unknown = new Map<string, VerifyTriple>();
+    const answer = judge((certifier, digest, certHex) => {
+      if (!CERT_HEX.test(certHex)) return false;
+      const key = certKey(certifier, digest, certHex);
+      const known = verdicts.get(key) ?? certVerdicts.get(key);
+      if (known !== undefined) {
+        verdicts.set(key, known);
+        return known;
+      }
+      if (!unknown.has(key)) unknown.set(key, { id: certEventId(certifier, digest), pubkey: certifier, sig: certHex });
+      return true;
+    });
+    if (unknown.size === 0) return answer;
+    const oks = await verify([...unknown.values()]);
+    let allValid = true;
+    [...unknown.keys()].forEach((key, i) => {
+      const ok = oks[i] === true;
+      allValid &&= ok;
+      verdicts.set(key, ok);
+      rememberVerdict(key, ok);
+    });
+    if (allValid) return answer;
+  }
 }
 
 export function signWriterCert(certifierSecret: Uint8Array, digest: Uint8Array): string {

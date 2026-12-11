@@ -34,15 +34,17 @@ import {
   writerDutyMayAct,
   type Act,
   type Lane,
+  type WriterDutyInput,
 } from "@/concord/lib/writerDuty";
 import { locksChannel, rightsCover, rightsOf, type Rights } from "@/concord/lib/writerRights";
 import { buildMint, certify, entryTime, ledgerEdition, stopFits } from "@/concord/lib/writerMint";
-import { certifierOf, currentWriterOf, ledgerRestricted, ledgerToJson, sealTarget, stopped, writerStart, type Ledger } from "@/concord/lib/writers";
+import { certifierOf, currentWriterOf, ledgerRestricted, ledgerToJson, sealTarget, stopped, writerStart, withCertsVerified, type Ledger } from "@/concord/lib/writers";
 import { channelsView } from "@/concord/lib/community";
 import { sealHistory } from "@/concord/hooks/sealHistory";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { clockNowMs } from "@/lib/relayClock";
 import { logSync } from "@/lib/syncLog";
+import { ecVerifyBatch } from "@/lib/verifyPool";
 import { syncHalted } from "@/sync/syncManager";
 
 type DutyUser = { pubkey: string; signer: Parameters<typeof sealRumor>[3] & { nip44?: { encrypt(pk: string, plain: string): Promise<string> } } };
@@ -204,7 +206,7 @@ async function dutyFor(
   };
   const sentKey = (set: Set<string>, epoch: number) => (p: string) => set.has(`${community.idHex}:${ch}:${epoch}:${p}`);
   const epoch = current?.epoch ?? 0;
-  const plan = planWriterDuty({
+  const input: WriterDutyInput = {
     control: folded,
     communityId: community.id,
     rootEpoch: Number(community.rootEpoch),
@@ -223,7 +225,9 @@ async function dutyFor(
     due,
     sentWriter: new Set(candidates.filter(sentKey(sentWriter, epoch))),
     sentCertifier: new Set(candidates.filter(sentKey(sentCertifier, epoch))),
-  });
+  };
+  const plan = await withCertsVerified((check) => planWriterDuty(input, check), ecVerifyBatch);
+  if (mustStop(env)) return;
   const encrypt = (pk: string, plain: string) => env.user.signer.nip44!.encrypt(pk, plain);
   const handOver = async (h: { epoch: number; recipients: string[] }) => {
     if (!certifying || !ledger) return;
