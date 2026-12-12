@@ -10,6 +10,7 @@ import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentio
 import { MessageTimeline } from "@/components/chat/MessageTimeline";
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
 import { ThreadPanelSlot } from "@/components/chat/ThreadPanelSlot";
+import { UndividedRowsContext } from "@/components/chat/undividedRows";
 import LoginScreen from "@/components/auth/LoginScreen";
 import SignupDialog from "@/components/auth/SignupDialog";
 import { Button } from "@/components/ui/button";
@@ -573,6 +574,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
       <ComposerBoundsProvider value={composerBoundsRef}>
       <div className={cn("relative flex flex-col flex-1 min-h-0 min-w-0", chatColumnClass)}>
         {searching ? (
+          <UndividedRowsContext.Provider value>
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-contain scrollbar-stable px-3 py-4">
             {searchLoading ? (
               <div className="flex justify-center py-10">
@@ -617,6 +619,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
               </>
             )}
           </div>
+          </UndividedRowsContext.Provider>
         ) : (
           <MessageTimeline
             transport={transport}

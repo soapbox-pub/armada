@@ -1,6 +1,7 @@
 import { memo, useCallback, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { ChatMessage } from "@/components/chat/ChatMessage";
+import { UndividedRowsContext } from "@/components/chat/undividedRows";
 import { useIntl } from "@/i18n";
 
 import type { ChatMsg, SendStatus } from "@/components/chat/transport";
@@ -52,17 +53,19 @@ export const DmSearchResult = memo(function DmSearchResult({
       aria-label={intl.formatMessage({ id: "search.jumpToMessage", defaultMessage: "Jump to this message" })}
       className="relative isolate cursor-pointer before:absolute before:inset-0 before:-z-10 before:clip-corner-lg before:transition-colors before:content-[''] hover:before:bg-foreground/5"
     >
-      <ChatMessage
-        event={event}
-        canWrite={canWrite}
-        canModerate={canModerate}
-        highlight={highlight}
-        sendStatus={sendStatus}
-        mentionHighlight={false}
-        nameBadge={nameBadge}
-        continuation={false}
-        onJump={jump}
-      />
+      <UndividedRowsContext.Provider value>
+        <ChatMessage
+          event={event}
+          canWrite={canWrite}
+          canModerate={canModerate}
+          highlight={highlight}
+          sendStatus={sendStatus}
+          mentionHighlight={false}
+          nameBadge={nameBadge}
+          continuation={false}
+          onJump={jump}
+        />
+      </UndividedRowsContext.Provider>
     </div>
   );
 });

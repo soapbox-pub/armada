@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode, type R
 
 import { DisplayName } from "@/components/DisplayName";
 import { ChatMessage } from "@/components/chat/ChatMessage";
+import { UndividedRowsContext } from "@/components/chat/undividedRows";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -745,14 +746,16 @@ const SearchRow = memo(function SearchRow({
       )}
       aria-label={onJump ? intl.formatMessage({ id: "search.jumpToMessage", defaultMessage: "Jump to this message" }) : undefined}
     >
-      <ChatMessage
-        event={event}
-        rumor={rumor}
-        canWrite={false}
-        canModerate={false}
-        highlight={highlight}
-        onJump={onJump}
-      />
+      <UndividedRowsContext.Provider value>
+        <ChatMessage
+          event={event}
+          rumor={rumor}
+          canWrite={false}
+          canModerate={false}
+          highlight={highlight}
+          onJump={onJump}
+        />
+      </UndividedRowsContext.Provider>
     </div>
   );
 });

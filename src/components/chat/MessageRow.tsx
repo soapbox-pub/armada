@@ -14,10 +14,11 @@ import { AppContext } from "@/contexts/AppContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedIdentity } from "@/hooks/useScopedDisplayName";
 import { getAvatarShape } from "@/lib/avatarShape";
-import { isoDateTime, shortClockTime, shortTimeAgo } from "@/lib/formatTime";
+import { fullDateTime, isoDateTime, shortClockTime, shortTimeAgo } from "@/lib/formatTime";
 import { formatTimeLeft } from "@/lib/nip17/disappearing";
 import { cn } from "@/lib/utils";
 import { sentLabel } from "@/components/chat/sentLabel";
+import { UndividedRowsContext } from "@/components/chat/undividedRows";
 import { FormattedMessage, useIntl } from "@/i18n";
 import { useDoubleTap } from "@/hooks/useDoubleTap";
 import { useLongPress } from "@/hooks/useLongPress";
@@ -157,6 +158,7 @@ export const MessageRow = memo(function MessageRow({
   const longPress = useLongPress(onLongPress);
   const doubleTap = useDoubleTap(onDoubleTapReply);
   const absoluteTime = useContext(AppContext)?.config.absoluteTimestamps ?? false;
+  const undivided = useContext(UndividedRowsContext);
   const intl = useIntl();
   const timeTitle = sentLabel(intl, createdAt, client);
   // The toolbar is built only once hovered/focused (it's heavy per row), then latched.
@@ -361,8 +363,10 @@ export const MessageRow = memo(function MessageRow({
               title={timeTitle}
               className="text-2xs text-muted-foreground/70 shrink-0 tabular-nums"
             >
-              {/* The day dividers carry the date, so the clock time is exact. */}
-              {absoluteTime ? shortClockTime(createdAt) : shortTimeAgo(createdAt)}
+              {/* In a timeline the day dividers carry the date, so the clock time is exact. */}
+              {absoluteTime
+                ? (undivided ? fullDateTime(createdAt) : shortClockTime(createdAt))
+                : shortTimeAgo(createdAt)}
             </time>
             {client && (
               // Sender-controlled text: it shrinks and truncates before the name does.
