@@ -38,6 +38,11 @@ interface SwipeRevealProps {
   onClose: () => void;
   /** Whether `onClose` has a pane to return to; false where it would show nothing. */
   canClose?: boolean;
+  /**
+   * Android back from the revealed list goes here before it leaves the app (a
+   * community's list → Messages). Unset on a root screen.
+   */
+  onBackFromList?: () => void;
 }
 
 /**
@@ -65,7 +70,7 @@ export function useSwipeLayout(): boolean {
  * committed gesture settles optimistically (`pendingOpen`) with navigation
  * deferred until the settle is on the compositor (`deferCommit`), so release doesn't hitch.
  */
-export function SwipeReveal({ underlay, children, open, onReveal, onClose, canClose = true }: SwipeRevealProps) {
+export function SwipeReveal({ underlay, children, open, onReveal, onClose, canClose = true, onBackFromList }: SwipeRevealProps) {
   const swipeEnabled = useSwipeLayout();
 
   // Optimistic resting state; `null` whenever the `open` prop is authoritative.
@@ -159,11 +164,13 @@ export function SwipeReveal({ underlay, children, open, onReveal, onClose, canCl
   }, [deferCommit]);
 
   // Android back reveals the list when the chat is showing (the OS eats in-WebView
-  // edge swipes). From the revealed list, back leaves the app by default (it is a
-  // root screen); `androidBackLeavesApp` off returns to the chat behind the list,
-  // so back toggles the two and never walks history out of the app.
+  // edge swipes). From the revealed list, back goes to `onBackFromList` where there
+  // is one (Messages), else leaves the app; `androidBackLeavesApp` off returns to the
+  // chat behind the list, so back toggles the two and never walks history out of the app.
   const backLeavesApp =
     useContext(AppContext)?.config.androidBackLeavesApp ?? defaultConfig.androidBackLeavesApp;
+  const onBackFromListRef = useRef(onBackFromList);
+  onBackFromListRef.current = onBackFromList;
   useAndroidBack(() => {
     settleMs.current = null;
     if (!effectiveOpen) {
@@ -172,6 +179,10 @@ export function SwipeReveal({ underlay, children, open, onReveal, onClose, canCl
     }
     if (!backLeavesApp && canClose) {
       commitClose();
+      return true;
+    }
+    if (onBackFromListRef.current) {
+      onBackFromListRef.current();
       return true;
     }
     leaveApp();

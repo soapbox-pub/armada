@@ -60,6 +60,7 @@ import { ThreadPanelSlot } from "@/components/chat/ThreadPanelSlot";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useKeyedMemo } from "@/hooks/useKeyedMemo";
 import { useTimelineFocus } from "@/hooks/useTimelineFocus";
+import { useBackToMessages } from "@/hooks/useBackToMessages";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { CalendarEventsBar } from "@/components/chat/CalendarEventsBar";
 import { PinnedBar } from "@/concord/components/PinnedBar";
@@ -1338,6 +1339,7 @@ function ConcordCommunityPage() {
   // Stable across navigations: it's passed to every message row, and
   // `useNavigate` changes identity per location.
   const navigateTo = useStableNavigate();
+  const backToMessages = useBackToMessages();
   const isTouchDevice = useIsTouch();
   // Covered by Settings: read stamps below wait until it closes.
   const covered = usePageCovered();
@@ -2316,11 +2318,13 @@ function ConcordCommunityPage() {
   // A permalink must show the chat pane, even within the already-open community.
   // Keyed per NAVIGATION (like `useMessagePermalink`), so tapping one notification
   // twice lands twice; the mount seeds rather than fires. Back/forward onto a
-  // channel shows its chat too, or walking history from the list moves nothing on screen.
+  // channel shows its chat too, or walking history from the list moves nothing on screen;
+  // back onto the community root shows its list, as the chat there has no channel.
   const [focusNavKey, setFocusNavKey] = useState(location.key);
   if (focusNavKey !== location.key) {
     setFocusNavKey(location.key);
     if (route?.messageId || (navigationType === "POP" && (routeChannelId || routePane))) setChannelsOpen(false);
+    else if (navigationType === "POP") setChannelsOpen(true);
   }
   // The open channel's route (thread panel, message links, legacy query redirects).
   const channelRoute = useMemo(
@@ -3808,6 +3812,7 @@ function ConcordCommunityPage() {
           },
           // A pane (All messages, Mentions, …) is content of its own.
           canClose: !!closeTarget || !!routePane,
+          onBackFromList: backToMessages,
           underlay: (
             <>
               {/* No onNavigate: closing this list would flash this community's chat
