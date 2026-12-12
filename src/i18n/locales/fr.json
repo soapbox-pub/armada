@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "Nouveau message",
   "dmsPage.noInbox.dismiss": "Ignorer",
   "dmsPage.noInbox.group": "{count, plural, one {# membre n’a pas configuré de boîte de réception et ne verra} other {# membres n’ont pas configuré de boîte de réception et ne verront}} peut-être pas vos messages.",
+  "dmsPage.noInbox.others": "{count, plural, one {# autre} other {# autres}}",
   "dmsPage.noInbox.single": "{name} n’a pas configuré de boîte de réception et ne verra peut-être pas vos messages.",
   "dmsPage.notSent": "Message non envoyé",
   "dmsPage.notSentDescription": "Impossible de signer le message.",

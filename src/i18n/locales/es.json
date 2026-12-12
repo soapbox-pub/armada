@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "Nuevo mensaje",
   "dmsPage.noInbox.dismiss": "Descartar",
   "dmsPage.noInbox.group": "{count, plural, one {# miembro no tiene un buzón configurado y puede que no vea} other {# miembros no tienen un buzón configurado y puede que no vean}} tus mensajes.",
+  "dmsPage.noInbox.others": "{count, plural, one {# más} other {# más}}",
   "dmsPage.noInbox.single": "{name} no tiene un buzón configurado y puede que no vea tus mensajes.",
   "dmsPage.notSent": "Mensaje no enviado",
   "dmsPage.notSentDescription": "No se pudo firmar el mensaje.",

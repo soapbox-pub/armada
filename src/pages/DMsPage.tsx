@@ -33,6 +33,7 @@ import { BotPill } from "@/components/BotPill";
 import { UltraPill } from "@/components/UltraPill";
 import { DeferredRow } from "@/components/DeferredRow";
 import { DisplayName, NameSkeleton } from "@/components/DisplayName";
+import { DmNoInboxNotice } from "@/components/DmNoInboxNotice";
 import { DmAvatar } from "@/components/DmAvatar";
 import { DmSearchResult } from "@/components/DmSearchResult";
 import { NoteToSelfAvatar, NoteToSelfIcon, NOTE_TO_SELF_NAME } from "@/components/NoteToSelfAvatar";
@@ -79,7 +80,6 @@ import { useProfileContacts } from "@/hooks/useProfileContacts";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
-import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { PaneCoveredContext, useListShowing } from "@/contexts/PaneCoveredContext";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useAuthor } from "@/hooks/useAuthor";
@@ -677,61 +677,6 @@ function DmRequestNotice({
           </Button>
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list.
- * Only informs: sending is never held back. Dismissing it is for good, for the people it named.
- * Not shown while the chat sends kind 4 (pinned to legacy encryption).
- */
-function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
-  selfPubkey: string;
-  peers: string[];
-  name: string;
-  group: boolean;
-}) {
-  const intl = useIntl();
-  const [dismissed, setDismissed] = useLocalStorage<string[]>(`armada:dm-no-inbox-dismissed-peers:${selfPubkey}`, []);
-  const shown = peers.filter((pk) => !dismissed.includes(pk));
-  if (shown.length === 0) return null;
-  return (
-    <div
-      className="mx-gutter mb-2 flex items-center gap-2 pl-3 text-xs text-muted-foreground"
-      role="status"
-    >
-      <Inbox className="size-3.5 shrink-0" aria-hidden />
-      <p className="min-w-0 flex-1 break-words">
-        {group ? (
-          <FormattedMessage
-            id="dmsPage.noInbox.group"
-            defaultMessage="{count, plural, one {# member has} other {# members have}} no inbox set up and may not see your messages."
-            values={{ count: shown.length }}
-          />
-        ) : (
-          <FormattedMessage
-            id="dmsPage.noInbox.single"
-            defaultMessage="{name} has no inbox set up and may not see your messages."
-            values={{
-              name: (
-                <span className="font-medium text-foreground">
-                  <DisplayName pubkey={shown[0]} name={name} />
-                </span>
-              ),
-            }}
-          />
-        )}
-      </p>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={intl.formatMessage({ id: "dmsPage.noInbox.dismiss", defaultMessage: "Dismiss" })}
-        className="size-7 touch:size-11 shrink-0 text-muted-foreground"
-        onClick={() => setDismissed((prev) => [...new Set([...prev, ...shown])])}
-      >
-        <X className="size-4" />
-      </Button>
     </div>
   );
 }

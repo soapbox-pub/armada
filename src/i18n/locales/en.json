@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "New message",
   "dmsPage.noInbox.dismiss": "Dismiss",
   "dmsPage.noInbox.group": "{count, plural, one {# member has} other {# members have}} no inbox set up and may not see your messages.",
+  "dmsPage.noInbox.others": "{count, plural, one {# other} other {# others}}",
   "dmsPage.noInbox.single": "{name} has no inbox set up and may not see your messages.",
   "dmsPage.notSent": "Message not sent",
   "dmsPage.notSentDescription": "Could not sign the message.",

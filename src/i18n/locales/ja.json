@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "新しいメッセージ",
   "dmsPage.noInbox.dismiss": "閉じる",
   "dmsPage.noInbox.group": "{count, plural, other {# 人のメンバー}}が受信箱を設定していないため、メッセージが表示されない可能性があります。",
+  "dmsPage.noInbox.others": "{count, plural, other {他 # 人}}",
   "dmsPage.noInbox.single": "{name} は受信箱を設定していないため、メッセージが表示されない可能性があります。",
   "dmsPage.notSent": "メッセージを送信できませんでした",
   "dmsPage.notSentDescription": "メッセージに署名できませんでした。",

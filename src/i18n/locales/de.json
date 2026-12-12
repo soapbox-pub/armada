@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "Neue Nachricht",
   "dmsPage.noInbox.dismiss": "Schließen",
   "dmsPage.noInbox.group": "{count, plural, one {# Mitglied hat kein Postfach eingerichtet und sieht} other {# Mitglieder haben kein Postfach eingerichtet und sehen}} deine Nachrichten vielleicht nicht.",
+  "dmsPage.noInbox.others": "{count, plural, one {# weiteres Mitglied} other {# weitere}}",
   "dmsPage.noInbox.single": "{name} hat kein Postfach eingerichtet und sieht deine Nachrichten vielleicht nicht.",
   "dmsPage.notSent": "Nachricht nicht gesendet",
   "dmsPage.notSentDescription": "Die Nachricht konnte nicht signiert werden.",

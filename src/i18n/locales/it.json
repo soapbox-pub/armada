@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "Nuovo messaggio",
   "dmsPage.noInbox.dismiss": "Ignora",
   "dmsPage.noInbox.group": "{count, plural, one {# membro non ha configurato una casella e potrebbe} other {# membri non hanno configurato una casella e potrebbero}} non vedere i tuoi messaggi.",
+  "dmsPage.noInbox.others": "{count, plural, one {# altro} other {altri #}}",
   "dmsPage.noInbox.single": "{name} non ha configurato una casella e potrebbe non vedere i tuoi messaggi.",
   "dmsPage.notSent": "Messaggio non inviato",
   "dmsPage.notSentDescription": "Impossibile firmare il messaggio.",

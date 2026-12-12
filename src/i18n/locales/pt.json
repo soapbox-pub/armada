@@ -1820,6 +1820,7 @@
   "dmsPage.newMessage": "Nova mensagem",
   "dmsPage.noInbox.dismiss": "Dispensar",
   "dmsPage.noInbox.group": "{count, plural, one {# membro não configurou uma caixa de entrada e pode} other {# membros não configuraram uma caixa de entrada e podem}} não ver suas mensagens.",
+  "dmsPage.noInbox.others": "{count, plural, one {mais #} other {mais #}}",
   "dmsPage.noInbox.single": "{name} não configurou uma caixa de entrada e pode não ver suas mensagens.",
   "dmsPage.notSent": "Mensagem não enviada",
   "dmsPage.notSentDescription": "Não foi possível assinar a mensagem.",
