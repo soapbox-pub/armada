@@ -56,6 +56,7 @@ import {
 import { useChannelDrag, type ChannelDrop, type ChannelDropSlot } from "@/concord/hooks/useChannelDrag";
 import { isSameDay } from "@/components/chat/dayLabel";
 import { DateSeparator, MessageTimeline, type MessageTimelineHandle } from "@/components/chat/MessageTimeline";
+import { UndividedRowsContext } from "@/components/chat/undividedRows";
 import { ThreadPanelSlot } from "@/components/chat/ThreadPanelSlot";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useKeyedMemo } from "@/hooks/useKeyedMemo";
@@ -913,6 +914,7 @@ function MentionsView({
   }
 
   return (
+    <UndividedRowsContext.Provider value>
     <div className="flex flex-col py-2 px-2">
       {mentions.map((msg) => {
         const channelIdHex = msg.tags.find((t) => t[0] === "channel")?.[1] ?? "";
@@ -932,6 +934,7 @@ function MentionsView({
         );
       })}
     </div>
+    </UndividedRowsContext.Provider>
   );
 }
 
@@ -1126,6 +1129,7 @@ function ThreadsView({
   }
 
   return (
+    <UndividedRowsContext.Provider value>
     <div className="flex flex-col py-2 px-2">
       {threads.map((t) => {
         const ch = nameByChannel.get(t.channelIdHex);
@@ -1172,6 +1176,7 @@ function ThreadsView({
         );
       })}
     </div>
+    </UndividedRowsContext.Provider>
   );
 }
 

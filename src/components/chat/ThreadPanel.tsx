@@ -428,7 +428,10 @@ export function ThreadMessage({
               </span>
             ) : (
               <span className="text-2xs text-muted-foreground/70 shrink-0" title={when.toLocaleString(intl.locale)}>
-                {when.toLocaleTimeString(intl.locale, { hour: "numeric", minute: "2-digit" })}
+                {/* A thread has no day dividers, so message times carry the date. */}
+                {config.absoluteTimestamps
+                  ? fullDateTime(event.created_at)
+                  : when.toLocaleTimeString(intl.locale, { hour: "numeric", minute: "2-digit" })}
               </span>
             )}
           </div>
