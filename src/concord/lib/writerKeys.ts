@@ -6,7 +6,7 @@
  * `send_group`, `as_writer`).
  */
 
-import { noteRefused, refusedBefore } from "@/concord/lib/blobOnce";
+import { forgetRefused, noteRefused, refusedBefore } from "@/concord/lib/blobOnce";
 import type { FoldedControl } from "@/concord/lib/control";
 import { bytesToHex, certifierScope, channelWriterGroupKey, hex32, writerScope, type GroupKey } from "@/concord/lib/derive";
 import type { ParsedDelivery } from "@/concord/lib/delivery";
@@ -18,6 +18,7 @@ import { maySendKind, rightsCover, rightsOf } from "@/concord/lib/writerRights";
 import { certDigest, certifierOf, ledgerLocked, ledgerRestricted, ridesWriterAddress, scopeCovers, scopedCertDigest, stopped, verifyWriterCert, writerWindows, type Ledger } from "@/concord/lib/writers";
 import { schnorr } from "@noble/curves/secp256k1.js";
 
+import { BoundedMap } from "@/lib/boundedMap";
 import { KvPrefixCache } from "@/lib/db/kvCache";
 
 /**
@@ -365,14 +366,24 @@ export async function adoptWriterDeliveries(
     }
   }
   if (need.key) {
+    const unopened: ParsedDelivery[] = [];
+    let tried = false;
     outer: for (const d of named) {
       const locator = myLocator(d.deliverer, me, scopeHex, BigInt(need.epoch));
       for (const blob of d.blobs.filter((b) => b.locator.toLowerCase() === locator)) {
         const purpose = `writer:${channelIdHex}:${need.epoch}:${need.pk}`;
         if (refusedBefore(purpose, d.deliverer, blob.wrapped)) continue;
+        tried = true;
+        let plain: string | undefined;
         try {
-          const secret = decodeWrappedKey(base64ToBytes(await decrypt(d.deliverer, blob.wrapped)), hex32(scopeHex), BigInt(need.epoch));
-          if (channelWriterGroupKey(secret, hex32(channelIdHex), need.epoch).pk === need.pk) {
+          plain = await decrypt(d.deliverer, blob.wrapped);
+        } catch {
+          // The signer gave nothing back (unreachable, declined, another account): said on the composer.
+          unopened.push(mineOnly(d, me, blob));
+        }
+        try {
+          const secret = plain === undefined ? undefined : decodeWrappedKey(base64ToBytes(plain), hex32(scopeHex), BigInt(need.epoch));
+          if (secret && channelWriterGroupKey(secret, hex32(channelIdHex), need.epoch).pk === need.pk) {
             next = { ...next, secret: bytesToHex(secret) };
             break outer;
           }
@@ -381,6 +392,13 @@ export async function adoptWriterDeliveries(
         }
         noteRefused(purpose, d.deliverer, blob.wrapped);
       }
+    }
+    const failedId = `${bytesToHex(communityId)}:${channelIdHex}`;
+    if (next.secret || (tried && unopened.length === 0)) {
+      if (undecrypted.delete(failedId)) notifyUndecrypted();
+    } else if (unopened.length > 0) {
+      undecrypted.set(failedId, { epoch: need.epoch, deliveries: unopened });
+      notifyUndecrypted();
     }
   }
   if (need.certifier) {
@@ -408,4 +426,56 @@ export async function adoptWriterDeliveries(
   if (Object.keys(next).length === 0) return false;
   held.set(id, { ...(held.get(id) ?? {}), ...next });
   return true;
+}
+
+/**
+ * Writer key deliveries naming this member that the signer gave no plaintext for, per
+ * Channel: the key has arrived, so the composer says the signer is what holds it, and a
+ * click can ask again at once (Din prompts only right after a press) rather than in an hour.
+ */
+const undecrypted = new BoundedMap<string, { epoch: number; deliveries: ParsedDelivery[] }>({ name: "concord-writer-undecrypted", max: 64 });
+const undecryptedListeners = new Set<() => void>();
+let undecryptedSig = 0;
+
+function notifyUndecrypted(): void {
+  undecryptedSig++;
+  for (const l of undecryptedListeners) l();
+}
+
+/** Of a delivery, only what this member's retry reads: its own blob and certificates. */
+function mineOnly(d: ParsedDelivery, me: string, blob: ParsedDelivery["blobs"][number]): ParsedDelivery {
+  return { ...d, blobs: [blob], certs: d.certs.filter(([w]) => w === me), scoped: d.scoped.filter(([w]) => w === me) };
+}
+
+export function subscribeUndecryptedWriterKeys(listener: () => void): () => void {
+  undecryptedListeners.add(listener);
+  return () => undecryptedListeners.delete(listener);
+}
+
+export function undecryptedWriterKeysSig(): number {
+  return undecryptedSig;
+}
+
+/** Whether this member's key for the Channel's live writer epoch arrived and the signer didn't open it. */
+export function writerKeyUndecrypted(control: FoldedControl | undefined, communityIdHex: string, channelIdHex: string): boolean {
+  const live = currentWriter(control?.writers?.get(channelIdHex));
+  return live !== undefined && undecrypted.get(`${communityIdHex}:${channelIdHex}`)?.epoch === live.epoch;
+}
+
+/** Put the deliveries the signer didn't open to it again, now. True once the key is held. */
+export async function retryUndecryptedWriterKey(
+  control: FoldedControl,
+  communityId: Uint8Array,
+  channelIdHex: string,
+  me: string,
+  decrypt: (deliverer: string, wrapped: string) => Promise<string>,
+): Promise<boolean> {
+  const entry = undecrypted.get(`${bytesToHex(communityId)}:${channelIdHex}`);
+  const live = currentWriter(control.writers?.get(channelIdHex));
+  if (!entry || !live || entry.epoch !== live.epoch) return false;
+  for (const d of entry.deliveries) {
+    for (const blob of d.blobs) forgetRefused(`writer:${channelIdHex}:${live.epoch}:${live.pk}`, d.deliverer, blob.wrapped);
+  }
+  await adoptWriterDeliveries(entry.deliveries, control, communityId, channelIdHex, me, decrypt);
+  return heldSecret(bytesToHex(communityId), channelIdHex, live.epoch, live.pk) !== undefined;
 }

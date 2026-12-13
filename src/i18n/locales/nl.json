@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "Community niet meer dempen",
   "concordPage.communityMenu.upgradeSecurity": "Beveiliging upgraden",
   "concordPage.composer.keyPending": "Je sleutel om hier te posten is onderweg.",
+  "concordPage.composer.keyUndecrypted": "Je sleutel om hier te posten is aangekomen, maar je signer heeft hem niet ontsleuteld. Controleer of je signer verbonden is, bij dit account hoort en ontsleutelen toestaat, en probeer het dan opnieuw.",
+  "concordPage.composer.keyUndecryptedFailed": "Je signer heeft je sleutel nog steeds niet ontsleuteld",
   "concordPage.composer.paused": "Deze community is gepauzeerd",
   "concordPage.composer.placeholder": "Bericht in #{channel}",
   "concordPage.composer.placeholderPrivate": "Bericht in #{channel} · Privé",

@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "コミュニティのミュートを解除",
   "concordPage.communityMenu.upgradeSecurity": "セキュリティをアップグレード",
   "concordPage.composer.keyPending": "ここに投稿するための鍵が届くのを待っています。",
+  "concordPage.composer.keyUndecrypted": "ここに投稿するための鍵は届きましたが、署名アプリが復号しませんでした。署名アプリが接続されていて、このアカウントのもので、復号を許可しているか確認してから、もう一度お試しください。",
+  "concordPage.composer.keyUndecryptedFailed": "署名アプリがまだ鍵を復号していません",
   "concordPage.composer.paused": "このコミュニティは一時停止中です",
   "concordPage.composer.placeholder": "#{channel} へメッセージ",
   "concordPage.composer.placeholderPrivate": "#{channel} へメッセージ · 非公開",

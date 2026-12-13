@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "Stummschaltung der Community aufheben",
   "concordPage.communityMenu.upgradeSecurity": "Sicherheit aktualisieren",
   "concordPage.composer.keyPending": "Dein Schlüssel zum Posten hier ist unterwegs.",
+  "concordPage.composer.keyUndecrypted": "Dein Schlüssel zum Posten hier ist angekommen, aber dein Signer hat ihn nicht entschlüsselt. Prüfe, ob dein Signer verbunden ist, zu diesem Konto gehört und Entschlüsselung erlaubt, und versuch es dann erneut.",
+  "concordPage.composer.keyUndecryptedFailed": "Dein Signer hat deinen Schlüssel immer noch nicht entschlüsselt",
   "concordPage.composer.paused": "Diese Community ist pausiert",
   "concordPage.composer.placeholder": "Nachricht an #{channel}",
   "concordPage.composer.placeholderPrivate": "Nachricht an #{channel} · Privat",

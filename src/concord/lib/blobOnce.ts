@@ -26,3 +26,8 @@ export function noteRefused(purpose: string, deliverer: string, wrapped: string,
 export function clearRefusedBlobs(): void {
   refused.clear();
 }
+
+/** Ask about a blob again: a retry the member asked for, once the signer may be back. */
+export function forgetRefused(purpose: string, deliverer: string, wrapped: string): void {
+  refused.delete(keyOf(purpose, deliverer, wrapped));
+}

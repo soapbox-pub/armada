@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "Dejar de silenciar comunidad",
   "concordPage.communityMenu.upgradeSecurity": "Mejorar seguridad",
   "concordPage.composer.keyPending": "Tu clave para publicar aquí está en camino.",
+  "concordPage.composer.keyUndecrypted": "Tu clave para publicar aquí ha llegado, pero tu firmante no la descifró. Comprueba que tu firmante esté conectado, en esta cuenta y permita descifrar, y vuelve a intentarlo.",
+  "concordPage.composer.keyUndecryptedFailed": "Tu firmante sigue sin descifrar tu clave",
   "concordPage.composer.paused": "Esta comunidad está en pausa",
   "concordPage.composer.placeholder": "Mensaje en #{channel}",
   "concordPage.composer.placeholderPrivate": "Mensaje en #{channel} · Privado",

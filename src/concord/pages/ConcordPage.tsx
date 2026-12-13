@@ -186,7 +186,7 @@ import { usePageCovered } from "@/lib/settingsOverlay";
 import { MuteDropdownItem, MutePanelItems } from "@/components/MuteMenu";
 import { NotifLevelMenu } from "@/components/NotifLevelMenu";
 import { toast } from "@/hooks/useToast";
-import { common, FormattedMessage, t, useIntl } from "@/i18n";
+import { common, defineMessage, FormattedMessage, t, useIntl } from "@/i18n";
 import { CommunityNoAccess } from "@/concord/components/CommunityNoAccess";
 import { useCommunity, useCommunityList, useIsExcluded, useIsPreviewOnly } from "@/concord/hooks/useCommunityList";
 import { holdCommunityPreview } from "@/concord/lib/communityPreview";
@@ -214,7 +214,7 @@ import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
 import { useCarryMyNickname, useGuestbook, useGuestbookWalked, useHealBanDepartures, useMemberStanding, useRestoreJoin } from "@/concord/hooks/useGuestbook";
 import { useModeration, useReadCutRetry } from "@/concord/hooks/useModeration";
 import { useChannelRekey, useChannelRekeyWatch, useLinkRefreshWatch, useRefoundResume, useRekeyWatch, type RefoundProgress } from "@/concord/hooks/useRekey";
-import { useCanPost, useCanReact } from "@/concord/hooks/useWriterAccess";
+import { useCanPost, useCanReact, useUndecryptedWriterKey } from "@/concord/hooks/useWriterAccess";
 import { clockNowMs, nowSecs } from "@/lib/relayClock";
 import { CommunityNicknamesContext } from "@/contexts/CommunityNicknamesContext";
 import { isEntitled } from "@/concord/lib/channelAccess";
@@ -277,6 +277,10 @@ const LAST_CHANNEL_SETTLE_MS = 1500;
 
 /** Stable empty replies array so a thread-less row keeps a constant prop. */
 const EMPTY_REPLIES: ChatMsg[] = [];
+const keyUndecryptedMessage = defineMessage({
+  id: "concordPage.composer.keyUndecrypted",
+  defaultMessage: "Your key to post here arrived, but your signer didn't decrypt it. Check that your signer is connected, on this account and allows decryption, then try again.",
+});
 /** What a hosted hook shows before its host first runs (see useHostedHook). */
 const NO_UNREAD: { byChannel: Record<string, ConcordUnread> } = { byChannel: {} };
 const noop = () => undefined;
@@ -1836,6 +1840,18 @@ function ConcordCommunityPage() {
   const canWrite = Boolean(user && channel && !dissolved && !excluded && !stranded && !timedOut);
   // A restricted Channel takes posts from its writers alone (CORD-03 §1); reactions still go.
   const canPost = useCanPost(community, channel?.idHex);
+  const writerKey = useUndecryptedWriterKey(community, channel?.idHex);
+  const retryWriterKey = writerKey.retry;
+  const retryWriterKeyClick = useCallback(() => {
+    void retryWriterKey().then((took) => {
+      if (!took) {
+        toast({
+          title: t({ id: "concordPage.composer.keyUndecryptedFailed", defaultMessage: "Your signer still didn't decrypt your key" }),
+          variant: "destructive",
+        });
+      }
+    });
+  }, [retryWriterKey]);
   const sendDenied = Boolean(user && channel && !sendsIn(folded, channel.idHex, user.pubkey));
   const reachesReaders = useCanReact(community, channel?.idHex);
   const canReact = Boolean(user && channel && reactsIn(folded, channel.idHex, user.pubkey) && reachesReaders);
@@ -2805,10 +2821,12 @@ function ConcordCommunityPage() {
     if (!canPost) {
       return sendDenied
         ? t({ id: "useChannel.cantSend", defaultMessage: "You can't send messages in this channel." })
-        : t({ id: "concordPage.composer.keyPending", defaultMessage: "Your key to post here is on its way." });
+        : writerKey.undecrypted
+          ? t(keyUndecryptedMessage)
+          : t({ id: "concordPage.composer.keyPending", defaultMessage: "Your key to post here is on its way." });
     }
     return transportRef.current.canSend?.() ?? null;
-  }, [communityPaused, timedOut, canPost, sendDenied]);
+  }, [communityPaused, timedOut, canPost, sendDenied, writerKey.undecrypted]);
 
   // What stands in for a composer this member can't post through: the Channel's, a thread's, a post's.
   const postNotice = !user || !channel
@@ -2819,7 +2837,9 @@ function ConcordCommunityPage() {
         ? undefined
         : sendDenied
           ? intl.formatMessage({ id: "useChannel.cantSend", defaultMessage: "You can't send messages in this channel." })
-          : intl.formatMessage({ id: "concordPage.composer.keyPending", defaultMessage: "Your key to post here is on its way." });
+          : writerKey.undecrypted
+            ? intl.formatMessage(keyUndecryptedMessage)
+            : intl.formatMessage({ id: "concordPage.composer.keyPending", defaultMessage: "Your key to post here is on its way." });
 
   const [forumSort, setForumSort] = useLocalStorage<ForumSort>("armada:concord-forum-sort", "active");
   const [newPostOpen, setNewPostOpen] = useState(false);
@@ -4365,6 +4385,17 @@ function ConcordCommunityPage() {
                     <div className="mx-gutter mb-[max(0.75rem,var(--bottom-chrome-pad))] sidebar:mb-3 mt-1 px-3 py-3 clip-corner-lg bg-muted/60 flex items-center gap-3">
                       <Lock className="size-5 shrink-0 text-muted-foreground" />
                       <p className="min-w-0 flex-1 text-sm text-muted-foreground">{postNotice}</p>
+                      {!sendDenied && writerKey.undecrypted && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="shrink-0 clip-corner-lg"
+                          disabled={writerKey.retrying}
+                          onClick={retryWriterKeyClick}
+                        >
+                          {writerKey.retrying ? <Loader2 className="size-4 animate-spin" /> : <FormattedMessage {...common.tryAgain} />}
+                        </Button>
+                      )}
                     </div>
                   ) : stranded ? (
                     <div className="mx-gutter mb-[max(0.75rem,var(--bottom-chrome-pad))] sidebar:mb-3 mt-1 px-3 py-3 clip-corner-lg bg-muted/60 flex items-center gap-3">

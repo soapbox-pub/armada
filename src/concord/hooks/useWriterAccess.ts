@@ -6,7 +6,7 @@
 
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { readAccessPlanes } from "@/concord/hooks/useChannelAccess";
 import { useCoalescedRefetch } from "@/concord/hooks/useCoalescedRefetch";
@@ -18,7 +18,18 @@ import { hex32 } from "@/concord/lib/derive";
 import type { OpenedEvent } from "@/concord/lib/stream";
 import { rereadOnBackoff } from "@/concord/lib/quorum";
 import type { Community } from "@/concord/lib/types";
-import { adoptWriterDeliveries, canPostIn, canReactIn, subscribeWriterKeys, writerKeysReady, writerNeeds } from "@/concord/lib/writerKeys";
+import {
+  adoptWriterDeliveries,
+  canPostIn,
+  canReactIn,
+  retryUndecryptedWriterKey,
+  subscribeUndecryptedWriterKeys,
+  subscribeWriterKeys,
+  undecryptedWriterKeysSig,
+  writerKeyUndecrypted,
+  writerKeysReady,
+  writerNeeds,
+} from "@/concord/lib/writerKeys";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { logSync } from "@/lib/syncLog";
 
@@ -157,4 +168,33 @@ export function useCanReact(community: Community | undefined, channelIdHex: stri
   const { history } = useGuestbook(folded?.rankedRoster ? community : undefined);
   useSyncExternalStore(bumpOnWarm, () => warmedSig);
   return canReactIn(folded, community?.id, channelIdHex, user?.pubkey, history);
+}
+
+/**
+ * Whether this member's writer key for the Channel arrived but the signer gave no
+ * plaintext for it, and a retry that asks the signer again from the click.
+ */
+export function useUndecryptedWriterKey(community: Community | undefined, channelIdHex: string | undefined): {
+  undecrypted: boolean;
+  retrying: boolean;
+  retry: () => Promise<boolean>;
+} {
+  const { user } = useCurrentUser();
+  const { data: folded } = useControlFold(community);
+  useSyncExternalStore(subscribeUndecryptedWriterKeys, undecryptedWriterKeysSig);
+  const [retrying, setRetrying] = useState(false);
+  const undecrypted = Boolean(community && channelIdHex && writerKeyUndecrypted(folded, community.idHex, channelIdHex));
+  const retry = useCallback(async () => {
+    const nip44 = user?.signer.nip44;
+    if (!community || !channelIdHex || !folded || !user || !nip44) return false;
+    setRetrying(true);
+    try {
+      return await retryUndecryptedWriterKey(folded, community.id, channelIdHex, user.pubkey, (pk, wrapped) => nip44.decrypt(pk, wrapped));
+    } catch {
+      return false;
+    } finally {
+      setRetrying(false);
+    }
+  }, [community, channelIdHex, folded, user]);
+  return { undecrypted, retrying, retry };
 }

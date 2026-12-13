@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "Riattiva community",
   "concordPage.communityMenu.upgradeSecurity": "Aggiorna sicurezza",
   "concordPage.composer.keyPending": "La tua chiave per scrivere qui è in arrivo.",
+  "concordPage.composer.keyUndecrypted": "La tua chiave per pubblicare qui è arrivata, ma il tuo firmatario non l’ha decrittografata. Controlla che sia connesso, su questo account e consenta la decrittografia, poi riprova.",
+  "concordPage.composer.keyUndecryptedFailed": "Il tuo firmatario non ha ancora decrittografato la tua chiave",
   "concordPage.composer.paused": "Questa community è in pausa",
   "concordPage.composer.placeholder": "Scrivi in #{channel}",
   "concordPage.composer.placeholderPrivate": "Scrivi in #{channel} · Privato",

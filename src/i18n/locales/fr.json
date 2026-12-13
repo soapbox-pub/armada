@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "Réactiver les notifications de la communauté",
   "concordPage.communityMenu.upgradeSecurity": "Mettre à niveau la sécurité",
   "concordPage.composer.keyPending": "Votre clé pour publier ici est en route.",
+  "concordPage.composer.keyUndecrypted": "Votre clé pour publier ici est arrivée, mais votre signataire ne l’a pas déchiffrée. Vérifiez qu’il est connecté, sur ce compte et autorise le déchiffrement, puis réessayez.",
+  "concordPage.composer.keyUndecryptedFailed": "Votre signataire n’a toujours pas déchiffré votre clé",
   "concordPage.composer.paused": "Cette communauté est en pause",
   "concordPage.composer.placeholder": "Envoyer un message dans #{channel}",
   "concordPage.composer.placeholderPrivate": "Envoyer un message dans #{channel} · Privé",

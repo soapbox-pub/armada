@@ -12,10 +12,10 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAccessDuty } from "@/concord/hooks/useAccessDuty";
 import { useChannelAccess, useHistoryAccess } from "@/concord/hooks/useChannelAccess";
-import { useJoinedCommunities } from "@/concord/hooks/useCommunityList";
+import { useJoinedCommunities, useLiveCommunities } from "@/concord/hooks/useCommunityList";
 import { useRosterSettler } from "@/concord/hooks/useRosterSettler";
 import { useWriterAccess } from "@/concord/hooks/useWriterAccess";
-import { rehydrateCommunity } from "@/concord/lib/communityList";
+import { rehydrateCommunity, type CommunityListEntry } from "@/concord/lib/communityList";
 import { controlFoldKey, readControlFold } from "@/concord/lib/control";
 import { hasPermission, Permissions } from "@/concord/lib/roles";
 import type { Community } from "@/concord/lib/types";
@@ -30,6 +30,16 @@ function Duties({ community }: { community: Community }) {
   useAccessDuty(community);
   // What a Roster write this member makes moves, settled with the write (`settledWrite`).
   useRosterSettler(community);
+  return null;
+}
+
+/**
+ * A join the Community List doesn't hold yet (a pending join, kept while the list
+ * refuses writes, as when it won't decrypt): only this member's own writer keys,
+ * which live in KV and need nothing from the list, so the member can still post.
+ */
+function PendingJoinWriterAccess({ community }: { community: Community }) {
+  useWriterAccess(community);
   return null;
 }
 
@@ -62,13 +72,10 @@ const MaybeDuties = memo(function MaybeDuties({ community, me }: { community: Co
   return owed ? <Duties community={community} /> : null;
 });
 
-function CommunityDutiesInner() {
-  const entries = useJoinedCommunities();
-  const me = useCurrentUser().user?.pubkey;
-  // The same entry keeps its Community: a list refetch handed every duty a new object,
-  // re-rendering all of them and re-arming each one's effects.
+/** The same entry keeps its Community: a list refetch handed every duty a new object, re-rendering all of them and re-arming each one's effects. */
+function useStableCommunities(entries: CommunityListEntry[]): Community[] {
   const byEntry = useRef(new Map<string, Community | null>());
-  const communities = useMemo(() => {
+  return useMemo(() => {
     const next = new Map<string, Community | null>();
     const out: Community[] = [];
     for (const e of entries) {
@@ -80,11 +87,26 @@ function CommunityDutiesInner() {
     byEntry.current = next;
     return out;
   }, [entries]);
+}
+
+function CommunityDutiesInner() {
+  const entries = useJoinedCommunities();
+  const live = useLiveCommunities();
+  const me = useCurrentUser().user?.pubkey;
+  const communities = useStableCommunities(entries);
+  const pendingEntries = useMemo(() => {
+    const joined = new Set(entries.map((e) => e.community_id));
+    return live.filter((e) => !joined.has(e.community_id));
+  }, [entries, live]);
+  const pending = useStableCommunities(pendingEntries);
   if (!me) return null;
   return (
     <>
       {communities.map((c) => (
         <MaybeDuties key={c.idHex} community={c} me={me} />
+      ))}
+      {pending.map((c) => (
+        <PendingJoinWriterAccess key={`pending:${c.idHex}`} community={c} />
       ))}
     </>
   );

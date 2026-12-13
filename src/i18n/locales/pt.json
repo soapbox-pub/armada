@@ -1238,6 +1238,8 @@
   "concordPage.communityMenu.unmute": "Reativar som da comunidade",
   "concordPage.communityMenu.upgradeSecurity": "Atualizar segurança",
   "concordPage.composer.keyPending": "Sua chave para postar aqui está a caminho.",
+  "concordPage.composer.keyUndecrypted": "Sua chave para postar aqui chegou, mas seu assinador não a descriptografou. Verifique se o assinador está conectado, nesta conta e permite descriptografia, e tente novamente.",
+  "concordPage.composer.keyUndecryptedFailed": "Seu assinador ainda não descriptografou sua chave",
   "concordPage.composer.paused": "Esta comunidade está pausada",
   "concordPage.composer.placeholder": "Mensagem em #{channel}",
   "concordPage.composer.placeholderPrivate": "Mensagem em #{channel} · Privado",
