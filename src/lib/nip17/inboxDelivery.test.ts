@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   claimInboxRetry,
   deliverWrap,
+  dropInboxMissRecipient,
   inboxMissesVersion,
   MAX_INBOX_POW,
   missedInboxes,
@@ -77,6 +78,43 @@ describe("deliverWrap", () => {
 
     await expect(delivery.inbox).resolves.toBeUndefined();
     expect(deadline.signal.aborted).toBe(false);
+  });
+
+  it("reports a relay silent past the deadline, then counts the inbox reached when it answers by the ceiling", async () => {
+    // A socket opening on a phone's link, or a NIP-42 signer prompt, can hold the OK that long.
+    const deadline = new AbortController();
+    let answer!: () => void;
+    const publish: PublishWrap = () => new Promise<void>((resolve) => (answer = resolve));
+    const delivery = deliverWrap(publish, WRAP, RECIPIENT, [INBOX_A], [], deadline.signal, new AbortController().signal);
+
+    deadline.abort(new DOMException("signal timed out", "TimeoutError"));
+    await expect(delivery.inbox).resolves.toEqual({ pubkey: RECIPIENT, cause: "refused", refusals: [{ url: INBOX_A }] });
+    answer();
+    await expect(delivery.reached).resolves.toBe(true);
+  });
+
+  it("counts the inbox not reached once the ceiling passes without an answer", async () => {
+    const deadline = new AbortController();
+    const ceiling = new AbortController();
+    const publish = relays({ [INBOX_A]: "silent" });
+    const delivery = deliverWrap(publish, WRAP, RECIPIENT, [INBOX_A], [OWN], deadline.signal, ceiling.signal);
+
+    deadline.abort(new DOMException("signal timed out", "TimeoutError"));
+    await expect(delivery.inbox).resolves.toMatchObject({ cause: "refused" });
+    ceiling.abort(new DOMException("signal timed out", "TimeoutError"));
+    await expect(delivery.reached).resolves.toBe(false);
+  });
+
+  it("keeps a refusal before the deadline a refusal", async () => {
+    const publish = relays({ [INBOX_A]: "blocked: not on the list" });
+    const delivery = deliverWrap(publish, WRAP, RECIPIENT, [INBOX_A], [], new AbortController().signal, new AbortController().signal);
+
+    await expect(delivery.inbox).resolves.toEqual({
+      pubkey: RECIPIENT,
+      cause: "refused",
+      refusals: [{ url: INBOX_A, reason: "blocked: not on the list" }],
+    });
+    await expect(delivery.reached).resolves.toBe(false);
   });
 
   it("counts a relay that already holds the wrap as having taken it", async () => {
@@ -269,6 +307,25 @@ describe("inbox misses", () => {
     expect(listener).toHaveBeenCalledTimes(2);
     expect(inboxMissesVersion()).toBe(before + 2);
     unsubscribe();
+  });
+
+  it("drops a recipient whose inbox took the message late, and the miss with its last one", () => {
+    const other = "a".repeat(64);
+    noteInboxMiss(self, "rumor-3", {
+      ...miss,
+      rumorIds: ["rumor-3"],
+      group: true,
+      recipients: [{ pubkey: RECIPIENT, cause: "refused", refusals: [{ url: INBOX_A }] }, { pubkey: other, cause: "no-inbox" }],
+    });
+
+    dropInboxMissRecipient(self, "rumor-3", RECIPIENT);
+    expect(readInboxMiss(self, "rumor-3")?.recipients).toEqual([{ pubkey: other, cause: "no-inbox" }]);
+    dropInboxMissRecipient(self, "rumor-3", other);
+    expect(readInboxMiss(self, "rumor-3")).toBeUndefined();
+    // Nothing to drop is no change.
+    const before = inboxMissesVersion();
+    dropInboxMissRecipient(self, "rumor-3", other);
+    expect(inboxMissesVersion()).toBe(before);
   });
 
   it("lets one retry out at a time", () => {

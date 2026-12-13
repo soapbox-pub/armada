@@ -42,6 +42,11 @@ export interface WrapDelivery {
   stored: Promise<void>;
   /** The miss once the inbox relays have answered, or undefined when one of them took it. */
   inbox: Promise<RecipientMiss | undefined>;
+  /**
+   * Whether an inbox relay took the wrap by the ceiling, answering past the deadline
+   * included: a relay's OK can queue behind a socket opening or a NIP-42 signer that long.
+   */
+  reached: Promise<boolean>;
 }
 
 export type PublishWrap = (url: string, wrap: NostrEvent, signal: AbortSignal) => Promise<void>;
@@ -55,22 +60,45 @@ interface Attempt {
 /** Longest relay message kept: it is shown, and the relay chooses its length. */
 const MAX_REASON_CHARS = 200;
 
-async function attempt(publish: PublishWrap, url: string, wrap: NostrEvent, signal: AbortSignal): Promise<Attempt> {
-  try {
-    await publish(url, wrap, signal);
-    return { url, accepted: true };
-  } catch (error) {
-    if (isDuplicateRefusal(error)) return { url, accepted: true };
-    // Past the deadline it is silence (a socket that never opened included), not a refusal.
-    if (signal.aborted) return { url, accepted: false };
-    const reason = error instanceof Error ? error.message.trim() : "";
-    return { url, accepted: false, reason: reason ? reason.slice(0, MAX_REASON_CHARS) : undefined };
-  }
+interface Sent {
+  /** The relay's answer by the deadline. */
+  answer: Promise<Attempt>;
+  /** Whether it took the wrap by the ceiling. */
+  taken: Promise<boolean>;
+}
+
+function attempt(
+  publish: PublishWrap,
+  url: string,
+  wrap: NostrEvent,
+  deadline: AbortSignal,
+  ceiling: AbortSignal,
+): Sent {
+  const settled = publish(url, wrap, ceiling).then(
+    (): Attempt => ({ url, accepted: true }),
+    (error: unknown): Attempt => {
+      if (isDuplicateRefusal(error)) return { url, accepted: true };
+      const reason = error instanceof Error ? error.message.trim() : "";
+      return { url, accepted: false, reason: reason ? reason.slice(0, MAX_REASON_CHARS) : undefined };
+    },
+  );
+  // Past the deadline it is silence (a socket that never opened included), not a refusal.
+  const silence = new Promise<Attempt>((resolve) => {
+    const onAbort = () => resolve({ url, accepted: false });
+    if (deadline.aborted) return onAbort();
+    deadline.addEventListener("abort", onAbort, { once: true });
+    void settled.then(() => deadline.removeEventListener("abort", onAbort));
+  });
+  return {
+    answer: Promise.race([settled.then((result) => (deadline.aborted ? { url, accepted: false } : result)), silence]),
+    taken: settled.then(({ accepted }) => accepted),
+  };
 }
 
 /**
  * Publish one recipient's wrap to their inbox relays and to `elsewhere` (for someone with no
  * inbox), answering apart whether it was stored anywhere and whether it reached the inbox.
+ * Answers count by `signal`; a relay still silent then is listened to until `ceiling`.
  */
 export function deliverWrap(
   publish: PublishWrap,
@@ -79,13 +107,15 @@ export function deliverWrap(
   inbox: readonly string[],
   elsewhere: readonly string[],
   signal: AbortSignal,
+  ceiling: AbortSignal = signal,
 ): WrapDelivery {
-  const attempts = new Map<string, Promise<Attempt>>();
+  const sent = new Map<string, Sent>();
   for (const url of [...inbox, ...elsewhere]) {
-    if (!attempts.has(url)) attempts.set(url, attempt(publish, url, wrap, signal));
+    if (!sent.has(url)) sent.set(url, attempt(publish, url, wrap, signal, ceiling));
   }
-  const inboxAttempts = [...new Set(inbox)].map((url) => attempts.get(url)!);
-  const stored = anyAccepted([...attempts.values()]);
+  const inboxSent = [...new Set(inbox)].map((url) => sent.get(url)!);
+  const inboxAttempts = inboxSent.map(({ answer }) => answer);
+  const stored = anyAccepted([...sent.values()].map(({ answer }) => answer));
   // A caller after the inbox alone (a retry) leaves it unread.
   stored.catch(() => undefined);
   return {
@@ -93,6 +123,7 @@ export function deliverWrap(
     inbox: inboxAttempts.length === 0
       ? Promise.resolve({ pubkey: recipient, cause: "no-inbox" })
       : inboxOutcome(recipient, inboxAttempts),
+    reached: anyTrue(inboxSent.map(({ taken }) => taken)),
   };
 }
 
@@ -204,6 +235,19 @@ function anyAccepted(attempts: Promise<Attempt>[]): Promise<void> {
   });
 }
 
+function anyTrue(answers: Promise<boolean>[]): Promise<boolean> {
+  if (answers.length === 0) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let left = answers.length;
+    for (const pending of answers) {
+      void pending.then((yes) => {
+        if (yes) resolve(true);
+        else if (--left === 0) resolve(false);
+      });
+    }
+  });
+}
+
 function inboxOutcome(pubkey: string, attempts: Promise<Attempt>[]): Promise<RecipientMiss | undefined> {
   return new Promise((resolve) => {
     let left = attempts.length;
@@ -253,6 +297,14 @@ export function noteInboxMiss(self: string, rumorId: string, miss: InboxMiss | u
   if (miss) misses.set(key, miss);
   else if (!misses.delete(key)) return;
   changed();
+}
+
+/** An inbox relay took the message after all: `recipient` is no longer missed. */
+export function dropInboxMissRecipient(self: string, rumorId: string, recipient: string): void {
+  const miss = readInboxMiss(self, rumorId);
+  if (!miss || !miss.recipients.some(({ pubkey }) => pubkey === recipient)) return;
+  const recipients = miss.recipients.filter(({ pubkey }) => pubkey !== recipient);
+  noteInboxMiss(self, rumorId, recipients.length > 0 ? { ...miss, recipients } : undefined);
 }
 
 /** Marks a miss as being retried and returns it; undefined when there is none or a retry is already out. */
