@@ -64,7 +64,6 @@ import { EBOOK_KIND, MAGAZINE_ISSUE_KIND, MAGAZINE_KIND } from "@/lib/publicatio
 import { scryfallImageUrl, type CardRef } from "@/lib/scryfall";
 import { tryNaddrEncode, tryNeventEncode } from "@/lib/safeNip19";
 import { displayHost, externalUrl, sanitizeImageSrc } from "@/lib/sanitizeUrl";
-import { openUrl } from "@/lib/share";
 import { THEME_DEFINITION_KIND, parseDittoTheme } from "@/lib/themeEvent";
 import { cn } from "@/lib/utils";
 import { formatSats, receiptAmountSats, receiptZapRequest } from "@/lib/zaps";
@@ -1293,13 +1292,13 @@ function SourceLink({ url }: { url: string | undefined }) {
   const favicon = faviconUrl(safe);
 
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void openUrl(safe);
-      }}
+    // A link, not `openUrl`: on native that opens the share sheet, while a
+    // `_blank` anchor is handed to the system browser like DittoLink's.
+    <a
+      href={safe}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
       className="inline-flex items-center gap-1.5 min-w-0 text-xs text-muted-foreground hover:text-primary transition-colors"
     >
       {favicon
@@ -1313,7 +1312,7 @@ function SourceLink({ url }: { url: string | undefined }) {
         />
       </span>
       <ExternalLink className="size-3 shrink-0" />
-    </button>
+    </a>
   );
 }
 
