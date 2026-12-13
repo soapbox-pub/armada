@@ -2774,6 +2774,7 @@ function ConcordCommunityPage() {
     timelineRef,
     jumpToMessage: jumpWithinChannel,
     clearMessageFocus,
+    pinToPresent,
     activeId,
     toggleActive,
   } = useTimelineFocus({
@@ -3245,10 +3246,11 @@ function ConcordCommunityPage() {
     const extraTags = tags.filter(([name]) =>
       name !== "h" && name !== "e" && (isReply || name !== "q"),
     );
+    // Sending means "I'm at the present": follow the newest message, leaving a detached
+    // run or scrolled-up history, before the seal (a bunker's can take seconds).
+    pinToPresent();
     await send({ content, extraTags });
     setReplyTo(undefined);
-    // Sending means "I'm at the present": drop any parked message location.
-    clearMessageFocus();
   };
   handleSendRef.current = handleSend;
 
