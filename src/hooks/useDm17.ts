@@ -90,6 +90,7 @@ import {
 import {
   claimInboxRetry,
   deliverWrap,
+  dropInboxMissRecipient,
   inboxMissesVersion,
   missedInboxes,
   noteInboxMiss,
@@ -1440,6 +1441,21 @@ function relaysWithoutInbox(inbox: PeerInbox | undefined, ours: readonly string[
 /** How long a relay has to answer a wrap. */
 const WRAP_PUBLISH_MS = 8000;
 
+/** How long a wrap's late OK is listened for: a socket opening on a phone's link can take most of it. */
+const WRAP_LATE_OK_MS = 120_000;
+
+/**
+ * Clears a recipient from a noted miss once one of their inbox relays takes the wrap late.
+ * Chained after the miss is noted, so an OK that already arrived still clears it.
+ */
+function clearLateArrivals(self: string, rumorId: string, missed: RecipientMiss[], reached: ReadonlyMap<string, Promise<boolean>>): void {
+  for (const { pubkey } of missed) {
+    void reached.get(pubkey)?.then((yes) => {
+      if (yes) dropInboxMissRecipient(self, rumorId, pubkey);
+    });
+  }
+}
+
 /** How long an inbox relay's NIP-42 handshake is waited for: a signer prompt the user answers. */
 const AUTH_WAIT_MS = 60_000;
 
@@ -1809,7 +1825,10 @@ export function useDm17Thread(
     ): Promise<WrapDelivery> => {
       const pow = upfrontPow(await Promise.all(inbox.map(relayPowFloor)), powDifficulty());
       const wrap = await wrapDmSeal(seal, recipient, { ...wrapOpts, pow });
-      const first = deliverWrap(publishWrap, wrap, recipient, inbox, elsewhere, AbortSignal.timeout(WRAP_PUBLISH_MS));
+      const first = deliverWrap(
+        publishWrap, wrap, recipient, inbox, elsewhere,
+        AbortSignal.timeout(WRAP_PUBLISH_MS), AbortSignal.timeout(WRAP_LATE_OK_MS),
+      );
       const retry: PowRetry = {
         floorOf: askRelayPowFloor,
         rewrap: (difficulty) => wrapDmSeal(seal, recipient, { ...wrapOpts, pow: difficulty }),
@@ -1817,6 +1836,7 @@ export function useDm17Thread(
       };
       return {
         stored: first.stored,
+        reached: first.reached,
         inbox: first.inbox.then(async (miss) => {
           if (!miss) return undefined;
           try {
@@ -1839,7 +1859,7 @@ export function useDm17Thread(
    * `inbox` settles after, with the recipients whose inbox has no copy.
    */
   const publishRumor = useCallback(
-    async (rumor: NostrRumor): Promise<{ inbox: Promise<RecipientMiss[]> }> => {
+    async (rumor: NostrRumor): Promise<{ inbox: Promise<RecipientMiss[]>; reached: ReadonlyMap<string, Promise<boolean>> }> => {
       if (!user?.signer.nip44 || !self || peers.length === 0) {
         throw new Error("NIP-17 not available");
       }
@@ -1869,7 +1889,7 @@ export function useDm17Thread(
       selfPublish.catch(() => undefined);
       if (recipients.length === 0) {
         await selfPublish;
-        return { inbox: Promise.resolve([]) };
+        return { inbox: Promise.resolve([]), reached: new Map() };
       }
 
       const deliveries = await Promise.all(
@@ -1885,6 +1905,7 @@ export function useDm17Thread(
         inbox: missedInboxes(deliveries).then((missed) =>
           missed.filter((miss) => !knownWithoutInbox(inboxesFound, miss.pubkey)),
         ),
+        reached: new Map(sealed.map(({ recipient }, index) => [recipient, deliveries[index].reached])),
       };
     },
     [nostr, user, self, peers, recipients, resolveInboxes, deliverSeal, myRelays, eventStore],
@@ -1911,10 +1932,11 @@ export function useDm17Thread(
       void (async () => {
         try {
           let inbox: Promise<RecipientMiss[]> | undefined;
+          let reached: ReadonlyMap<string, Promise<boolean>> = new Map();
           // Sequential: an edit must not race its own tombstone.
           for (const item of items) {
             const sent = await publishRumor(item.rumor);
-            if (item.rumor.id === visibleId) inbox = sent.inbox;
+            if (item.rumor.id === visibleId) ({ inbox, reached } = sent);
           }
           // Keep the optimistic row until the query reads it back (see the prune effect).
           if (self) await writeDm17Rumors(self, items.map((item) => item.opened));
@@ -1923,13 +1945,14 @@ export function useDm17Thread(
           const visible = items.find((item) => item.rumor.id === visibleId);
           if (self && inbox && visible && hasRow(visible.rumor.kind)) {
             const rumorIds = items.map((item) => item.rumor.id);
-            void inbox.then((missed) =>
+            void inbox.then((missed) => {
               noteInboxMiss(
                 self,
                 visibleId,
                 missed.length > 0 ? { rumorIds, recipients: missed, group, retrying: false } : undefined,
-              ),
-            );
+              );
+              clearLateArrivals(self, visibleId, missed, reached);
+            });
           }
         } catch {
           setStatus(visibleId, "failed");
@@ -2160,6 +2183,7 @@ export function useDm17Thread(
       for (const entry of loadedRef.current.pending.values()) loaded.set(entry.opened.rumorId, entry.opened);
       void (async () => {
         let recipients = miss.recipients;
+        const reached = new Map<string, Promise<boolean>>();
         try {
           const found = await resolveInboxes({ fresh: true, forSend: true });
           const resend = miss.recipients.filter(({ pubkey }) => !knownWithoutInbox(found, pubkey));
@@ -2175,12 +2199,16 @@ export function useDm17Thread(
               deliveries.push(await deliverSeal(seal, pubkey, inbox?.relays ?? [], relaysWithoutInbox(inbox, []), wrapOpts));
             }
             const missed = await missedInboxes(deliveries);
-            if (rumorId === id) recipients = missed;
+            if (rumorId === id) {
+              recipients = missed;
+              resend.forEach(({ pubkey }, index) => reached.set(pubkey, deliveries[index].reached));
+            }
           }
         } catch {
           // The misses stand as they were.
         }
         noteInboxMiss(self, id, recipients.length > 0 ? { ...miss, recipients, retrying: false } : undefined);
+        clearLateArrivals(self, id, recipients, reached);
       })();
     },
     [self, user, resolveInboxes, deliverSeal],
