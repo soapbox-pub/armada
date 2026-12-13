@@ -4716,6 +4716,7 @@
   "termsGate.continue": "Continuar",
   "termsGate.title": "antes de começar",
   "termsPage.title": "Termos de Serviço",
+  "textAttachment.hidePreview": "Ocultar prévia",
   "textAttachment.showAll": "Mostrar {count, plural, one {# linha} other {todas as # linhas}}",
   "textAttachment.showLess": "Mostrar menos",
   "textAttachment.showPreview": "Mostrar prévia",

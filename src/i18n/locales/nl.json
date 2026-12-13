@@ -4716,6 +4716,7 @@
   "termsGate.continue": "Doorgaan",
   "termsGate.title": "voordat je begint",
   "termsPage.title": "Servicevoorwaarden",
+  "textAttachment.hidePreview": "Voorbeeld verbergen",
   "textAttachment.showAll": "{count, plural, one {# regel} other {Alle # regels}} tonen",
   "textAttachment.showLess": "Minder tonen",
   "textAttachment.showPreview": "Voorbeeld tonen",

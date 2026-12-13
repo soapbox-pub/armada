@@ -4716,6 +4716,7 @@
   "termsGate.continue": "Weiter",
   "termsGate.title": "bevor du loslegst",
   "termsPage.title": "Nutzungsbedingungen",
+  "textAttachment.hidePreview": "Vorschau ausblenden",
   "textAttachment.showAll": "{count, plural, one {# Zeile} other {Alle # Zeilen}} anzeigen",
   "textAttachment.showLess": "Weniger anzeigen",
   "textAttachment.showPreview": "Vorschau anzeigen",
