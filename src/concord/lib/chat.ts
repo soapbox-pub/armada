@@ -644,7 +644,8 @@ export function foldTimeline(
     collapse?: (message: OpenedChat) => boolean;
     /**
      * Posts a restricted Channel's Writers ledger doesn't stand behind (CORD-03 §1):
-     * kept out of the history, and judged again on every fold.
+     * kept out of the history, and judged again on every fold. Never the reader's own,
+     * whose send this device made and which would otherwise vanish as it is sent.
      */
     hold?: (message: OpenedChat) => boolean;
     /** Reactions not counted, by author (CORD-04 §8: ADD_REACTIONS by the Roster as it stands). */
@@ -674,6 +675,7 @@ export function foldTimeline(
   // sees that something was hidden rather than a silent gap.
   const bannedPosts = new Map<string, OpenedChat>();
   const bannedSelfDeletes = new Set<string>();
+  const held = (ev: OpenedChat) => ev.author !== opts?.self && Boolean(opts?.hold?.(ev));
 
   for (const ev of opened) {
     if (moderation?.banned.has(ev.author)) {
@@ -697,7 +699,7 @@ export function foldTimeline(
     }
     if (ev.kind === KIND_DELETE) {
       // In a Locked window a deletion is judged like any write (CORD-03 §1).
-      if (opts?.hold?.(ev)) continue;
+      if (held(ev)) continue;
       for (const t of ev.tags) {
         if (t[0] !== "e" || !t[1]) continue;
         const target = t[1];
@@ -719,7 +721,7 @@ export function foldTimeline(
     }
     if (ev.kind === KIND_EDIT) {
       // An edit the Writers ledger doesn't stand behind is undone (CORD-03 §1 Take-backs).
-      if (opts?.hold?.(ev)) continue;
+      if (held(ev)) continue;
       const target = eTargetOf(ev);
       if (!target) continue;
       let list = edits.get(target);
@@ -731,7 +733,7 @@ export function foldTimeline(
       const target = eTargetOf(ev);
       if (!target || !ev.content || !isRenderableReaction(ev.content)) continue;
       if (deletedReactionIds.has(ev.rumorId)) continue;
-      if (opts?.ignoreReaction?.(ev.author) || opts?.hold?.(ev)) continue;
+      if (opts?.ignoreReaction?.(ev.author) || held(ev)) continue;
       const key = reactionContentKey(ev.content);
       // NIP-30: only the tag naming this reaction's own `:shortcode:` is its image (Vector `parse_chat_rumor`).
       const code = /^:(.+):$/.exec(ev.content)?.[1];
@@ -901,7 +903,7 @@ export function foldTimeline(
   let nextRevealMs: number | undefined;
   const visible: OpenedChat[] = [];
   for (const ev of byId.values()) {
-    if (opts?.hold?.(ev)) continue;
+    if (held(ev)) continue;
     if (HELD_KINDS.has(ev.kind) && ev.ms > holdCeilingMs) {
       // Past the hour's horizon it isn't held: a later fold meets it as its date nears.
       if (ev.ms <= holdCeilingMs - FUTURE_HOLD_MS + FUTURE_HORIZON_MS && (nextRevealMs === undefined || ev.ms < nextRevealMs)) nextRevealMs = ev.ms;

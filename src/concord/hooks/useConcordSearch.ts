@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useChatModeration } from "@/concord/hooks/useChannel";
@@ -158,6 +159,7 @@ export function useConcordSearch(
   // here — notably the Banlist: a mod delete never removes the row (NIP-09), and
   // CORD-04 §4 requires dropping every event from a banned npub.
   const { mutedPubkeys } = useMutedPubkeys();
+  const self = useCurrentUser().user?.pubkey;
   const moderation = useChatModeration(community);
   const rulesFor = useChannelRules(community, channels, active);
   // A flood the fold quarantined must not be reachable through search.
@@ -167,7 +169,7 @@ export function useConcordSearch(
     void memoryRev;
     if (!moderation.ready) return NO_RESULTS;
     const rows = (search.data?.rows ?? []).filter(
-      (r) => !mutedPubkeys.has(r.author) && !moderation.banned.has(r.author) && !ruledOut(rulesFor(r.channelIdHex), r),
+      (r) => !mutedPubkeys.has(r.author) && !moderation.banned.has(r.author) && !ruledOut(rulesFor(r.channelIdHex), r, self),
     );
     if (rows.length === 0) return NO_RESULTS;
     let list = rows.map(openedToChatMsg);
@@ -183,7 +185,7 @@ export function useConcordSearch(
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.data, mutedPubkeys, moderation, communityIdHex, channelsSig, memoryRev, rulesFor]);
+  }, [search.data, mutedPubkeys, moderation, communityIdHex, channelsSig, memoryRev, rulesFor, self]);
 
   return {
     results,

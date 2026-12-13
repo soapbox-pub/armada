@@ -13,6 +13,7 @@ import {
   subscribeQuarantineMemory,
 } from "@/concord/lib/quarantineMemory";
 import { queryReplyParents } from "@/concord/lib/rumorStore";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { STORE_READ } from "@/lib/storeQuery";
 
@@ -63,6 +64,7 @@ export function useConcordReplyParents(
   });
 
   const moderation = useChatModeration(community);
+  const self = useCurrentUser().user?.pubkey;
   const { mutedPubkeys } = useMutedPubkeys();
   const memoryRev = useSyncExternalStore(subscribeQuarantineMemory, quarantineMemoryRevision);
 
@@ -72,11 +74,11 @@ export function useConcordReplyParents(
     if (!opened || opened.length === 0 || !communityIdHex || !channelIdHex || !moderation.ready) return EMPTY;
     const quarantined = recallQuarantined(communityIdHex, channelIdHex);
     const out = new Map<string, ChatMsg>();
-    const folded = foldTimeline(opened, moderation, rulesFor(channelIdHex));
+    const folded = foldTimeline(opened, moderation, { ...(self !== undefined ? { self } : {}), ...rulesFor(channelIdHex) });
     for (const m of folded.messages) {
       if (mutedPubkeys.has(m.author) || quarantined?.has(m.rumorId) || folded.ruled.has(m.rumorId)) continue;
       out.set(m.rumorId, openedToChatMsg(m));
     }
     return out;
-  }, [query.data, moderation, mutedPubkeys, communityIdHex, channelIdHex, memoryRev, rulesFor]);
+  }, [query.data, moderation, mutedPubkeys, communityIdHex, channelIdHex, memoryRev, rulesFor, self]);
 }

@@ -16,9 +16,10 @@ const COMMUNITY = "f".repeat(64);
 const STRAY = "9".repeat(64);
 const MEMBER = "b".repeat(64);
 
-const h = vi.hoisted(() => ({ rows: [] as OpenedChat[] }));
+const h = vi.hoisted(() => ({ rows: [] as OpenedChat[], self: undefined as string | undefined }));
 
 vi.mock("@/hooks/useMuteList", () => ({ useMutedPubkeys: () => ({ mutedPubkeys: new Set<string>() }) }));
+vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: h.self ? { pubkey: h.self } : undefined }) }));
 vi.mock("@/hooks/useDebounce", () => ({ useDebounce: (v: unknown) => v }));
 vi.mock("@/concord/hooks/useChannel", () => ({
   useChatModeration: () => ({ ready: true, banned: new Set<string>() }),
@@ -55,5 +56,21 @@ describe("useConcordSearch", () => {
     );
     await waitFor(() => expect(result.current.results.length).toBeGreaterThan(0));
     expect(result.current.results.map((m) => m.id)).toEqual(["kept"]);
+  });
+
+  it("keeps the reader's own post its channel holds back from others", async () => {
+    h.rows = [row("mine", STRAY, 300), row("kept", MEMBER, 200)];
+    h.self = STRAY;
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result } = renderHook(
+        () =>
+          useConcordSearch({ idHex: COMMUNITY } as never, [{ idHex: CH, streams: [] }] as never, { ...EMPTY_SEARCH_FILTERS, query: "hello" }),
+        { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> },
+      );
+      await waitFor(() => expect(result.current.results.length).toBe(2));
+    } finally {
+      h.self = undefined;
+    }
   });
 });
