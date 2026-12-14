@@ -480,16 +480,17 @@ export function useMembers(
 export const GUESTBOOK_LEAVE_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Publish one guestbook rumor to the community relays. */
-export function useGuestbookPublisher(community: Community | undefined) {
+export function useGuestbookPublisher(hookCommunity: Community | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { data: dissolvedNow } = useDissolved(community);
+  const { data: dissolvedNow } = useDissolved(hookCommunity);
 
   return useMutation({
     mutationFn: async (
       action:
         | { type: "join"; attribution?: { creator: string; label?: string } }
-        | { type: "leave" }
+        /** Names its community: the leave's own tombstone takes it off the list the caller may read it from. */
+        | { type: "leave"; community: Community }
         /** `ms` dates a Ban's departure at the Ban (CORD-04 §6); now otherwise. */
         | { type: "kick"; target: string; vac?: { eid: string; version: bigint; hash: string }; ms?: number }
         /** A Nickname (CORD-04 §10), dated `ms`; another member's cites the Grant it acts under. */
@@ -497,6 +498,7 @@ export function useGuestbookPublisher(community: Community | undefined) {
         /** A Timeout (CORD-04 §8) running to `until` (unix seconds); a past one lifts. */
         | { type: "timeout"; target: string; until: number; ms?: number; authority?: AuthorityCitation },
     ) => {
+      const community = action.type === "leave" ? action.community : hookCommunity;
       if (!user || !community) throw new Error(t({ id: "useGuestbook.notReady", defaultMessage: "Not ready." }));
       // A dissolved community honors no new authority action (CORD-02 §9); a Leave
       // is self-signed housekeeping and stays allowed.
@@ -546,7 +548,8 @@ export function useGuestbookPublisher(community: Community | undefined) {
       const opened = openPlaneWraps([wrap], [group]);
       if (opened.length > 0) await writeOpened(community.idHex, opened, "guestbook");
     },
-    onSuccess: () => {
+    onSuccess: (_, action) => {
+      const community = action.type === "leave" ? action.community : hookCommunity;
       // Store-only re-read, NOT an invalidate (which awaits the network sweep).
       if (community) emitWireScopes([`c2gb:${community.idHex}`]);
     },

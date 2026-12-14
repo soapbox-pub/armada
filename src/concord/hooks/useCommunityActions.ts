@@ -1031,7 +1031,7 @@ export function useCommunityManagement(community: Community | undefined) {
       removeRailKey(`c2:${communityId}`);
       // Guestbook Leave and vault write run in the background (either can take a
       // long time); the outbox and next sync's reconcile retry them.
-      void publisher.mutateAsync({ type: "leave" }).catch(() => undefined);
+      void publisher.mutateAsync({ type: "leave", community }).catch(() => undefined);
       void updateList({ type: "remove", communityId, removedAt }).catch((e) => {
         logSync(
           "list2",

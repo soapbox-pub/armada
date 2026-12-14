@@ -208,6 +208,24 @@ describe("Leave community, background halves", () => {
     expect(railKeys()).toContain("wss://nip29.test/");
   });
 
+  // The community page reads its community off the live list, which the leave's
+  // own tombstone empties before the background publish starts.
+  it("publishes the Guestbook Leave when the caller's community comes off the list it tombstones", { timeout: 20_000 }, async () => {
+    const p = pool();
+    const { client, community, wrapper } = setup();
+    const { useCommunityManagement } = await import("./useCommunityActions");
+    const { useCommunity } = await import("./useCommunityList");
+    const { result } = renderHook(() => {
+      const live = useCommunity(community.idHex);
+      return { live, manage: useCommunityManagement(live) };
+    }, { wrapper });
+    await waitFor(() => expect(result.current.live?.idHex, "sanity: the page holds the community").toBe(community.idHex));
+    await act(() => result.current.manage.leave());
+    await vaultWriteSettled(client, "success");
+    expect(result.current.live, "sanity: the page's community is gone").toBeUndefined();
+    await waitFor(() => expect(guestbookLeaves(p, community).length).toBeGreaterThan(0));
+  });
+
   it(
     "a Guestbook Leave every community relay refused is published on the next launch",
     { timeout: 20_000 },
