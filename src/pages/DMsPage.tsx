@@ -682,7 +682,8 @@ function DmRequestNotice({
 }
 
 /**
- * Above the composer when the lookup confirmed a recipient publishes no NIP-17 inbox list.
+ * Above the composer when the lookup confirmed a recipient has no NIP-17 inbox list and they
+ * haven't answered one of our messages. Not a failed delivery, so never on the message rows.
  * Only informs: sending is never held back. Dismissing it is for good, for the people it named.
  * Not shown while the chat sends kind 4 (pinned to legacy encryption).
  */
@@ -706,13 +707,13 @@ function DmNoInboxNotice({ selfPubkey, peers, name, group }: {
         {group ? (
           <FormattedMessage
             id="dmsPage.noInbox.group"
-            defaultMessage="{count, plural, one {# member has} other {# members have}} no inbox set up and may not see your messages."
+            defaultMessage="No messaging inbox found for {count, plural, one {# member} other {# members}}, so your messages go to their other relays and yours. They may not see them."
             values={{ count: shown.length }}
           />
         ) : (
           <FormattedMessage
             id="dmsPage.noInbox.single"
-            defaultMessage="{name} has no inbox set up and may not see your messages."
+            defaultMessage="No messaging inbox found for {name}, so your messages go to their other relays and yours. They may not see them."
             values={{
               name: (
                 <span className="font-medium text-foreground">

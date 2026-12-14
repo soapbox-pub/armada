@@ -4,13 +4,13 @@ import { DisplayName } from "@/components/DisplayName";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { common, FormattedMessage } from "@/i18n";
 
-import type { InboxMiss, RecipientMiss } from "@/lib/nip17/inboxDelivery";
+import type { InboxMiss, RefusedMiss } from "@/lib/nip17/inboxDelivery";
 
 function hostOf(url: string): string {
   return url.replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "");
 }
 
-function RecipientDetail({ miss, named }: { miss: RecipientMiss; named: boolean }) {
+function RecipientDetail({ miss, named }: { miss: RefusedMiss; named: boolean }) {
   return (
     <div className="space-y-1.5">
       {named && (
@@ -18,29 +18,23 @@ function RecipientDetail({ miss, named }: { miss: RecipientMiss; named: boolean 
           <DisplayName pubkey={miss.pubkey} ultra={false} />
         </p>
       )}
-      {miss.cause === "no-inbox" ? (
-        <p>
-          <FormattedMessage id="inboxMissNotice.noInbox" defaultMessage="No messaging inbox found." />
-        </p>
-      ) : (
-        <ul className="space-y-1.5">
-          {miss.refusals.map(({ url, reason }) => (
-            <li key={url} className="min-w-0">
-              <span className="block font-mono break-all">{hostOf(url)}</span>
-              <span className="block text-muted-foreground break-words">
-                {reason ?? <FormattedMessage id="inboxMissNotice.noAnswer" defaultMessage="No answer" />}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="space-y-1.5">
+        {miss.refusals.map(({ url, reason }) => (
+          <li key={url} className="min-w-0">
+            <span className="block font-mono break-all">{hostOf(url)}</span>
+            <span className="block text-muted-foreground break-words">
+              {reason ?? <FormattedMessage id="inboxMissNotice.noAnswer" defaultMessage="No answer" />}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 /**
- * Under a sent NIP-17 message that some recipient's inbox (their kind-10050 relays) has no
- * copy of: it is on the sender's relays, which their app doesn't read.
+ * Under a sent NIP-17 message that some recipient's inbox (their kind-10050 relays) refused
+ * or never answered: it is on the sender's relays, which their app doesn't read.
  */
 export function InboxMissNotice({ miss, onRetry }: { miss: InboxMiss; onRetry?: () => void }) {
   return (

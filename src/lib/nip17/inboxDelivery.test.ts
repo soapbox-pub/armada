@@ -11,6 +11,7 @@ import {
   readInboxMiss,
   retryAfterAuth,
   retryForPow,
+  splitMisses,
   subscribeInboxMisses,
   upfrontPow,
   type InboxMiss,
@@ -149,6 +150,14 @@ describe("deliverWrap", () => {
     expect(publish.calls).toEqual([INBOX_A, OWN]);
   });
 
+  it("tells inboxes that refused apart from recipients no inbox was found for", () => {
+    const refused = { pubkey: "a".repeat(64), cause: "refused" as const, refusals: [{ url: INBOX_A }] };
+    expect(splitMisses([refused, { pubkey: "b".repeat(64), cause: "no-inbox" }])).toEqual({
+      refused: [refused],
+      noInbox: ["b".repeat(64)],
+    });
+  });
+
   it("lists only the recipients whose inbox missed", async () => {
     const publish = relays({ [INBOX_A]: "blocked: no" });
     const signal = new AbortController().signal;
@@ -285,7 +294,7 @@ describe("inbox misses", () => {
   const self = "f".repeat(64);
   const miss: InboxMiss = {
     rumorIds: ["rumor-1"],
-    recipients: [{ pubkey: RECIPIENT, cause: "no-inbox" }],
+    recipients: [{ pubkey: RECIPIENT, cause: "refused", refusals: [{ url: INBOX_A }] }],
     group: false,
     retrying: false,
   };
@@ -315,11 +324,11 @@ describe("inbox misses", () => {
       ...miss,
       rumorIds: ["rumor-3"],
       group: true,
-      recipients: [{ pubkey: RECIPIENT, cause: "refused", refusals: [{ url: INBOX_A }] }, { pubkey: other, cause: "no-inbox" }],
+      recipients: [{ pubkey: RECIPIENT, cause: "refused", refusals: [{ url: INBOX_A }] }, { pubkey: other, cause: "refused", refusals: [{ url: INBOX_B }] }],
     });
 
     dropInboxMissRecipient(self, "rumor-3", RECIPIENT);
-    expect(readInboxMiss(self, "rumor-3")?.recipients).toEqual([{ pubkey: other, cause: "no-inbox" }]);
+    expect(readInboxMiss(self, "rumor-3")?.recipients).toEqual([{ pubkey: other, cause: "refused", refusals: [{ url: INBOX_B }] }]);
     dropInboxMissRecipient(self, "rumor-3", other);
     expect(readInboxMiss(self, "rumor-3")).toBeUndefined();
     // Nothing to drop is no change.
