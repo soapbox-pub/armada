@@ -97,6 +97,17 @@
   }
 }
 
+/* The system's color emoji font, claimed only for emoji that default to emoji
+ * presentation. Text stacks list it ahead of system-ui, whose fonts can draw
+ * these as monochrome outlines (DejaVu Sans covers 😀-🙏, ⚡ and ☕). Flags
+ * stay with "Armada Twemoji Flags"; local() only, so a platform whose emoji
+ * font isn't found here keeps the stacks' own fallback. */
+@font-face {
+  font-family: "Armada Emoji";
+  src: local("Apple Color Emoji"), local("AppleColorEmoji"), local("Segoe UI Emoji"), local("SegoeUIEmoji"), local("Noto Color Emoji"), local("NotoColorEmoji");
+  unicode-range: U+200D, U+231A-231B, U+23E9-23EC, U+23F0, U+23F3, U+25FD-25FE, U+2614-2615, U+2648-2653, U+267F, U+2693, U+26A1, U+26AA-26AB, U+26BD-26BE, U+26C4-26C5, U+26CE, U+26D4, U+26EA, U+26F2-26F3, U+26F5, U+26FA, U+26FD, U+2705, U+270A-270B, U+2728, U+274C, U+274E, U+2753-2755, U+2757, U+2795-2797, U+27B0, U+27BF, U+2B1B-2B1C, U+2B50, U+2B55, U+FE0F, U+1F004, U+1F0CF, U+1F18E, U+1F191-1F19A, U+1F201, U+1F21A, U+1F22F, U+1F232-1F236, U+1F238-1F23A, U+1F250-1F251, U+1F300-1FAFF, U+E0020-E007F;
+}
+
 /* Fallback for systems with no (or an outdated) emoji font. The unicode-range
  * keeps it from downloading for anything but emoji; ASCII and ©®™ are left
  * out so keycap bases and text symbols never trigger it. */

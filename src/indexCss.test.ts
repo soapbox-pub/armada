@@ -61,6 +61,32 @@ describe("index.css", () => {
     expect(stripped.filter((prop) => !prop.endsWith("backdrop-filter"))).toEqual([]);
   });
 
+  it("claims the system emoji font for emoji-presentation code points only", () => {
+    let range: string | undefined;
+    css.walkAtRules("font-face", (at) => {
+      let family: string | undefined;
+      at.walkDecls("font-family", (d) => void (family = d.value));
+      if (family === '"Armada Emoji"') at.walkDecls("unicode-range", (d) => void (range = d.value));
+    });
+    const spans = (range ?? "").split(",").map((part) => {
+      const [lo, hi = lo] = part.trim().replace(/^U\+/i, "").split("-");
+      return [parseInt(lo, 16), parseInt(hi, 16)];
+    });
+    const claimed = (cp: number) => spans.some(([lo, hi]) => cp >= lo && cp <= hi);
+    const missed: string[] = [];
+    const stolen: string[] = [];
+    for (let cp = 0x20; cp < 0x1fb00; cp++) {
+      const ch = String.fromCodePoint(cp);
+      const flag = cp >= 0x1f1e6 && cp <= 0x1f1ff;
+      const emoji = /\p{Emoji_Presentation}/u.test(ch) && !flag;
+      if (emoji && !claimed(cp)) missed.push(cp.toString(16));
+      // Below the pictograph blocks, text-default symbols (↔ ▶ ❤ #) stay with the text font.
+      if (!emoji && claimed(cp) && (cp < 0x1f300 || flag) && cp !== 0x200d && cp !== 0xfe0f) stolen.push(cp.toString(16));
+    }
+    expect(missed).toEqual([]);
+    expect(stolen).toEqual([]);
+  });
+
   it("recognizes the shapes the first rule exists to catch", () => {
     expect(descendFromBodyAttribute(':where(body:not([style*="pointer-events: none"])) .timeline-row > *')).toBe(true);
     expect(descendFromBodyAttribute("body[data-scroll-locked] .row")).toBe(true);
