@@ -95,6 +95,7 @@ import {
   missedInboxes,
   noteInboxMiss,
   readInboxMiss,
+  splitMisses,
   retryAfterAuth,
   retryForPow,
   subscribeInboxMisses,
@@ -103,6 +104,7 @@ import {
   type PowRetry,
   type PublishWrap,
   type RecipientMiss,
+  type RefusedMiss,
   type WrapDelivery,
 } from "@/lib/nip17/inboxDelivery";
 import { powDifficulty } from "@/lib/pow";
@@ -1448,7 +1450,7 @@ const WRAP_LATE_OK_MS = 120_000;
  * Clears a recipient from a noted miss once one of their inbox relays takes the wrap late.
  * Chained after the miss is noted, so an OK that already arrived still clears it.
  */
-function clearLateArrivals(self: string, rumorId: string, missed: RecipientMiss[], reached: ReadonlyMap<string, Promise<boolean>>): void {
+function clearLateArrivals(self: string, rumorId: string, missed: readonly RefusedMiss[], reached: ReadonlyMap<string, Promise<boolean>>): void {
   for (const { pubkey } of missed) {
     void reached.get(pubkey)?.then((yes) => {
       if (yes) dropInboxMissRecipient(self, rumorId, pubkey);
@@ -1501,7 +1503,7 @@ export interface Dm17Thread {
   inboxMissFor: (id: string) => InboxMiss | undefined;
   /** Send it again to just those recipients' inboxes, after looking them up again. */
   retryInbox: (id: string) => void;
-  /** Recipients the lookup confirmed publish no inbox list, so their app may not find these messages. */
+  /** Recipients with no inbox list (confirmed, or none found by a send), so their app may not find these messages. */
   withoutInbox: string[];
   /**
    * Finish looking up the recipients' inboxes, as a send does, when the user starts writing:
@@ -1551,9 +1553,19 @@ export function useDm17Thread(
   // readiness signal: older clients never published 10050.
   const hasPeerInbox = recipients.some((peer) => (inboxes.byPeer.get(peer)?.relays.length ?? 0) > 0);
   const canSend = support && peers.length > 0 && (hasPeerInbox || myRelays.length > 0);
+  // Recipients a send found no inbox for, though the lookup couldn't confirm there is none:
+  // told above the composer like a confirmed absence, not as a failed delivery on the row.
+  const [foundNoInbox, setFoundNoInbox] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => setFoundNoInbox(new Set()), [self]);
+  const noteFoundNoInbox = useCallback((pubkeys: readonly string[]) => {
+    if (pubkeys.length === 0) return;
+    setFoundNoInbox((old) => (pubkeys.every((pk) => old.has(pk)) ? old : new Set([...old, ...pubkeys])));
+  }, []);
   const withoutInbox = useMemo(
-    () => recipients.filter((peer) => knownWithoutInbox(inboxes.byPeer, peer)),
-    [recipients, inboxes.byPeer],
+    () => recipients.filter((peer) =>
+      knownWithoutInbox(inboxes.byPeer, peer)
+      || (foundNoInbox.has(peer) && (inboxes.byPeer.get(peer)?.relays.length ?? 0) === 0)),
+    [recipients, inboxes.byPeer, foundNoInbox],
   );
 
   const lookedUpFor = useRef<string | undefined>(undefined);
@@ -1856,7 +1868,7 @@ export function useDm17Thread(
    * Seal + wrap + publish: one copy per recipient to their 10050 relays, and ours to our own.
    * Seals are SEQUENTIAL (NIP-07 rejects concurrent signEvent). Resolves once any copy is
    * stored, ours included, and fails only when none is; re-delivery dedupes on rumor id.
-   * `inbox` settles after, with the recipients whose inbox has no copy.
+   * `inbox` settles after, with the recipients whose inbox has no copy or who have none.
    */
   const publishRumor = useCallback(
     async (rumor: NostrRumor): Promise<{ inbox: Promise<RecipientMiss[]>; reached: ReadonlyMap<string, Promise<boolean>> }> => {
@@ -1902,9 +1914,7 @@ export function useDm17Thread(
       // one that never takes it is reported as a miss.
       await Promise.any([selfPublish, ...deliveries.map((delivery) => delivery.stored)]);
       return {
-        inbox: missedInboxes(deliveries).then((missed) =>
-          missed.filter((miss) => !knownWithoutInbox(inboxesFound, miss.pubkey)),
-        ),
+        inbox: missedInboxes(deliveries),
         reached: new Map(sealed.map(({ recipient }, index) => [recipient, deliveries[index].reached])),
       };
     },
@@ -1946,12 +1956,14 @@ export function useDm17Thread(
           if (self && inbox && visible && hasRow(visible.rumor.kind)) {
             const rumorIds = items.map((item) => item.rumor.id);
             void inbox.then((missed) => {
+              const { refused, noInbox } = splitMisses(missed);
+              noteFoundNoInbox(noInbox);
               noteInboxMiss(
                 self,
                 visibleId,
-                missed.length > 0 ? { rumorIds, recipients: missed, group, retrying: false } : undefined,
+                refused.length > 0 ? { rumorIds, recipients: refused, group, retrying: false } : undefined,
               );
-              clearLateArrivals(self, visibleId, missed, reached);
+              clearLateArrivals(self, visibleId, refused, reached);
             });
           }
         } catch {
@@ -1959,7 +1971,7 @@ export function useDm17Thread(
         }
       })();
     },
-    [publishRumor, setStatus, self, group],
+    [publishRumor, setStatus, self, group, noteFoundNoInbox],
   );
 
   const dispatchRumor = useCallback(
@@ -2198,9 +2210,10 @@ export function useDm17Thread(
               const inbox = found.get(pubkey);
               deliveries.push(await deliverSeal(seal, pubkey, inbox?.relays ?? [], relaysWithoutInbox(inbox, []), wrapOpts));
             }
-            const missed = await missedInboxes(deliveries);
+            const { refused, noInbox } = splitMisses(await missedInboxes(deliveries));
             if (rumorId === id) {
-              recipients = missed;
+              recipients = refused;
+              noteFoundNoInbox(noInbox);
               resend.forEach(({ pubkey }, index) => reached.set(pubkey, deliveries[index].reached));
             }
           }
@@ -2211,7 +2224,7 @@ export function useDm17Thread(
         clearLateArrivals(self, id, recipients, reached);
       })();
     },
-    [self, user, resolveInboxes, deliverSeal],
+    [self, user, resolveInboxes, deliverSeal, noteFoundNoInbox],
   );
 
   /**

@@ -24,13 +24,19 @@ export interface InboxRefusal {
  */
 export type RecipientMiss =
   | { pubkey: string; cause: "no-inbox" }
-  | { pubkey: string; cause: "refused"; refusals: InboxRefusal[] };
+  | RefusedMiss;
 
-/** A sent message that some recipient's inbox has no copy of. */
+/** An inbox that was found and refused the wrap or stayed silent: the one failed delivery. */
+export type RefusedMiss = { pubkey: string; cause: "refused"; refusals: InboxRefusal[] };
+
+/**
+ * A sent message that some recipient's inbox refused. No inbox found is not a failed
+ * delivery (the wrap went to the relays they read) and is told above the composer instead.
+ */
 export interface InboxMiss {
   /** What a retry sends again, in order: an edit's replacement travels with its tombstone. */
   rumorIds: string[];
-  recipients: RecipientMiss[];
+  recipients: RefusedMiss[];
   /** Sent in a group, where "their inbox" names nobody. */
   group: boolean;
   /** A retry is out. */
@@ -211,6 +217,17 @@ export async function retryAfterAuth(
   if (!after) return undefined;
   const again = new Map(after.cause === "refused" ? after.refusals.map((refusal) => [refusal.url, refusal]) : []);
   return { ...miss, refusals: miss.refusals.map((refusal) => again.get(refusal.url) ?? refusal) };
+}
+
+/** Splits misses into the inboxes that refused and the recipients no inbox was found for. */
+export function splitMisses(missed: readonly RecipientMiss[]): { refused: RefusedMiss[]; noInbox: string[] } {
+  const refused: RefusedMiss[] = [];
+  const noInbox: string[] = [];
+  for (const miss of missed) {
+    if (miss.cause === "refused") refused.push(miss);
+    else noInbox.push(miss.pubkey);
+  }
+  return { refused, noInbox };
 }
 
 /** The recipients whose inbox missed, once every delivery's inbox has answered. */

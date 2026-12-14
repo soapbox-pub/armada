@@ -318,9 +318,10 @@ describe("NIP-17 inbox delivery", () => {
     expect(lookups).toEqual([{ forSend: true }]);
   });
 
-  it("marks a message when no inbox list could be found for sure", async () => {
-    // A relay asked didn't answer: the list may be there, so this one is told per message.
-    h.lookup = async () => new Map([[h.peer, { relays: [], confirmed: false }]]);
+  it("tells of no inbox found at send above the composer, not as a failed delivery on the message", async () => {
+    // A relay asked didn't answer, so absence isn't confirmed; the send still goes where they read.
+    const THEIRS = "wss://they-read.test";
+    h.lookup = async () => new Map([[h.peer, { relays: [], confirmed: false, fallback: [THEIRS] }]]);
     const { result } = await renderThread();
     expect(result.current.withoutInbox).toEqual([]);
 
@@ -329,10 +330,9 @@ describe("NIP-17 inbox delivery", () => {
     });
     const id = await sentMessageId();
 
-    await waitFor(() => expect(result.current.inboxMissFor(id)?.recipients).toEqual([
-      { pubkey: h.peer, cause: "no-inbox" },
-    ]));
-    expect(h.published.map(({ url }) => url)).toEqual([OWN]);
+    await waitFor(() => expect(result.current.withoutInbox).toEqual([h.peer]));
+    expect(result.current.inboxMissFor(id)).toBeUndefined();
+    expect(h.published.map(({ url }) => url).sort()).toEqual([OWN, THEIRS].sort());
   });
 
   it("mines the wrap again to what the inbox relay asks after it refuses for work", async () => {
