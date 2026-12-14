@@ -15,7 +15,7 @@ import {
 import { anonymousRelays } from "@/lib/anonymousRelays";
 import { queryIndexers, type IndexerQuery } from "@/lib/indexerLookup";
 import { normalizeRelayUrl } from "@/lib/platform";
-import type { PeerInbox } from "@/lib/nip17/peerInbox";
+import { keepFoundInbox, unansweredInbox, type PeerInbox } from "@/lib/nip17/peerInbox";
 
 export { confirmedWithoutInbox, type PeerInbox } from "@/lib/nip17/peerInbox";
 import {
@@ -340,6 +340,9 @@ const EMPTY_RELAYS: string[] = [];
 const INBOX_STALE_MS = 5 * 60 * 1000;
 const UNCONFIRMED_INBOX_STALE_MS = 30_000;
 
+/** A lookup this recent that got no answer is routed on as it is, rather than asked again. */
+const UNANSWERED_RETRY_AFTER_MS = 5000;
+
 const UNKNOWN_INBOX: PeerInbox = { relays: [], confirmed: false };
 const EMPTY_INBOXES: ReadonlyMap<string, PeerInbox> = new Map();
 
@@ -389,9 +392,10 @@ export function usePeerInboxes(peers: readonly string[]): PeerInboxes {
   );
   const knownKey = targets.map((peer) => (isKnown(peer, false) ? "1" : "0")).join("");
 
-  const options = useMemo(
-    () => queryOptions({
-      queryKey: ["dm-relay-list", "peers", targets.join(","), relayKey, knownKey] as const,
+  const options = useMemo(() => {
+    const queryKey = ["dm-relay-list", "peers", targets.join(","), relayKey, knownKey] as const;
+    return queryOptions({
+      queryKey,
       staleTime: (query) =>
         Object.values(query.state.data ?? {}).every((inbox) => inbox.confirmed)
           ? INBOX_STALE_MS
@@ -400,20 +404,20 @@ export function usePeerInboxes(peers: readonly string[]): PeerInboxes {
       // discards the result. Rounds are already bounded by DISCOVERY_ROUND_MS.
       queryFn: async (): Promise<Record<string, PeerInbox>> => {
         const signal = new AbortController().signal;
+        const previous = queryClient.getQueryData<Record<string, PeerInbox>>(queryKey);
         const settled = await Promise.all(
           targets.map(async (peer, index) => {
             const inbox = await discoverDmRelaysFor(nostr, peer, discoveryRelays, signal, {
               followPeerRelays: knownKey[index] === "1",
               indexers: queryIndexers,
             }).catch(() => UNKNOWN_INBOX);
-            return [peer, inbox] as const;
+            return [peer, keepFoundInbox(previous?.[peer], inbox)] as const;
           }),
         );
         return Object.fromEntries(settled);
       },
-    }),
-    [nostr, targets, discoveryRelays, relayKey, knownKey],
-  );
+    });
+  }, [nostr, queryClient, targets, discoveryRelays, relayKey, knownKey]);
 
   const query = useQuery({ ...options, enabled: targets.length > 0 });
 
@@ -425,9 +429,15 @@ export function usePeerInboxes(peers: readonly string[]): PeerInboxes {
     async ({ fresh = false, forSend = false }: { fresh?: boolean; forSend?: boolean } = {}) => {
       const { options: current, empty } = lookupRef.current;
       if (empty) return EMPTY_INBOXES;
-      const data = fresh
+      const answeredAt = queryClient.getQueryState(current.queryKey)?.dataUpdatedAt ?? 0;
+      const stored = answeredAt > 0 && Date.now() - answeredAt > UNANSWERED_RETRY_AFTER_MS;
+      let data = fresh
         ? await queryClient.fetchQuery({ ...current, staleTime: 0 })
         : await queryClient.ensureQueryData({ ...current, revalidateIfStale: true });
+      // A send doesn't route on an older lookup that got no answer: it asks again, once, first.
+      if (forSend && !fresh && stored && Object.values(data).some((inbox) => unansweredInbox(inbox) && !inbox.unasked?.length)) {
+        data = await queryClient.fetchQuery({ ...current, staleTime: 0 });
+      }
       const strangers = Object.entries(data).filter(
         ([, inbox]) => inbox.relays.length === 0 && (inbox.unasked?.length ?? 0) > 0,
       );

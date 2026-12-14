@@ -28,6 +28,8 @@ const h = vi.hoisted(() => {
     peer: "",
     signer: undefined as unknown,
     written: [] as OpenedDm[],
+    /** The thread as the store holds it. */
+    rows: [] as OpenedDm[],
     published: [] as Array<{ url: string; wrap: NostrEvent }>,
     /** A relay's refusal, by URL; absent relays accept. */
     refuse: new Map<string, string>(),
@@ -141,7 +143,7 @@ vi.mock("@/lib/nip17/dm17Store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/nip17/dm17Store")>();
   return {
     ...actual,
-    queryDm17Thread: async () => [],
+    queryDm17Thread: async () => h.rows,
     queryDm17Rumor: async () => undefined,
     queryDm17Timer: async () => 0,
     readDm17Cursor: async () => undefined,
@@ -189,6 +191,7 @@ beforeEach(() => {
   h.peer = getPublicKey(generateSecretKey());
   h.signer = new NSecSigner(sk);
   h.written = [];
+  h.rows = [];
   h.published = [];
   h.refuse = new Map();
   h.offline = false;
@@ -276,6 +279,27 @@ describe("NIP-17 inbox delivery", () => {
     expect(result.current.inboxMissFor(id)).toBeUndefined();
   });
 
+  it("tells nothing of a missing inbox once they answered a message of ours", async () => {
+    const none = new Map([[h.peer, { relays: [], confirmed: true }]]);
+    h.inboxes.byPeer = none;
+    h.lookup = async () => none;
+    const row = (author: string, createdAt: number): OpenedDm => ({
+      rumorId: `${author.slice(0, 8)}${createdAt}`, author, kind: KIND_DM_CHAT, content: "hi",
+      tags: [], createdAt, peers: [h.self, h.peer], wrapId: "",
+    });
+    h.rows = [row(h.peer, 100), row(h.self, 200)];
+    const before = await renderThread();
+    await waitFor(() => expect(before.result.current.messages).toHaveLength(2));
+    // Writing first says nothing about reading ours.
+    expect(before.result.current.withoutInbox).toEqual([h.peer]);
+    before.unmount();
+
+    h.rows = [...h.rows, row(h.peer, 300)];
+    const { result } = await renderThread();
+    await waitFor(() => expect(result.current.messages).toHaveLength(3));
+    expect(result.current.withoutInbox).toEqual([]);
+  });
+
   it("sends a message to someone with no inbox to the relays they read, and ours", async () => {
     const THEIRS = "wss://they-read.test";
     const none = new Map([[h.peer, { relays: [], confirmed: true, fallback: [THEIRS] }]]);
@@ -318,21 +342,21 @@ describe("NIP-17 inbox delivery", () => {
     expect(lookups).toEqual([{ forSend: true }]);
   });
 
-  it("tells of no inbox found at send above the composer, not as a failed delivery on the message", async () => {
-    // A relay asked didn't answer, so absence isn't confirmed; the send still goes where they read.
+  it("tells nothing of an inbox a lookup got no answer about, above the composer or on the message", async () => {
+    // A relay asked didn't answer, so they may well have one; the send goes where they read.
     const THEIRS = "wss://they-read.test";
     h.lookup = async () => new Map([[h.peer, { relays: [], confirmed: false, fallback: [THEIRS] }]]);
     const { result } = await renderThread();
-    expect(result.current.withoutInbox).toEqual([]);
 
     await act(async () => {
       await result.current.send("hello");
     });
     const id = await sentMessageId();
+    await waitFor(() => expect(h.published.map(({ url }) => url).sort()).toEqual([OWN, THEIRS].sort()));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
-    await waitFor(() => expect(result.current.withoutInbox).toEqual([h.peer]));
+    expect(result.current.withoutInbox).toEqual([]);
     expect(result.current.inboxMissFor(id)).toBeUndefined();
-    expect(h.published.map(({ url }) => url).sort()).toEqual([OWN, THEIRS].sort());
   });
 
   it("mines the wrap again to what the inbox relay asks after it refuses for work", async () => {

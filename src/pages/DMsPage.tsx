@@ -682,8 +682,8 @@ function DmRequestNotice({
 }
 
 /**
- * Above the composer when a recipient has no NIP-17 inbox list: the lookup confirmed it, or a
- * send found none. Not a failed delivery, so never on the message rows.
+ * Above the composer when the lookup confirmed a recipient has no NIP-17 inbox list and they
+ * haven't answered one of our messages. Not a failed delivery, so never on the message rows.
  * Only informs: sending is never held back. Dismissing it is for good, for the people it named.
  * Not shown while the chat sends kind 4 (pinned to legacy encryption).
  */

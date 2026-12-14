@@ -1421,6 +1421,17 @@ function rumorOf(opened: OpenedDm): NostrRumor {
   };
 }
 
+/** Peers who sent a message after our first one in `messages` (ascending), so read ours. */
+export function peersRepliedAfter(self: string, messages: readonly OpenedDm[]): ReadonlySet<string> {
+  let ours = false;
+  const replied = new Set<string>();
+  for (const message of messages) {
+    if (message.author === self) ours = true;
+    else if (ours && hasRow(message.kind)) replied.add(message.author);
+  }
+  return replied;
+}
+
 /** Kinds shown as a message row, the only place an inbox miss is reported. */
 function hasRow(kind: number): boolean {
   return kind === KIND_DM_CHAT || kind === KIND_DM_FILE;
@@ -1503,7 +1514,7 @@ export interface Dm17Thread {
   inboxMissFor: (id: string) => InboxMiss | undefined;
   /** Send it again to just those recipients' inboxes, after looking them up again. */
   retryInbox: (id: string) => void;
-  /** Recipients with no inbox list (confirmed, or none found by a send), so their app may not find these messages. */
+  /** Recipients confirmed to list no inbox who haven't answered us, so their app may not find these messages. */
   withoutInbox: string[];
   /**
    * Finish looking up the recipients' inboxes, as a send does, when the user starts writing:
@@ -1553,20 +1564,6 @@ export function useDm17Thread(
   // readiness signal: older clients never published 10050.
   const hasPeerInbox = recipients.some((peer) => (inboxes.byPeer.get(peer)?.relays.length ?? 0) > 0);
   const canSend = support && peers.length > 0 && (hasPeerInbox || myRelays.length > 0);
-  // Recipients a send found no inbox for, though the lookup couldn't confirm there is none:
-  // told above the composer like a confirmed absence, not as a failed delivery on the row.
-  const [foundNoInbox, setFoundNoInbox] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => setFoundNoInbox(new Set()), [self]);
-  const noteFoundNoInbox = useCallback((pubkeys: readonly string[]) => {
-    if (pubkeys.length === 0) return;
-    setFoundNoInbox((old) => (pubkeys.every((pk) => old.has(pk)) ? old : new Set([...old, ...pubkeys])));
-  }, []);
-  const withoutInbox = useMemo(
-    () => recipients.filter((peer) =>
-      knownWithoutInbox(inboxes.byPeer, peer)
-      || (foundNoInbox.has(peer) && (inboxes.byPeer.get(peer)?.relays.length ?? 0) === 0)),
-    [recipients, inboxes.byPeer, foundNoInbox],
-  );
 
   const lookedUpFor = useRef<string | undefined>(undefined);
   const lookUpInboxes = useCallback(() => {
@@ -1801,6 +1798,14 @@ export function useDm17Thread(
     });
   }, [query.data]);
 
+  const repliedAfterUs = useMemo(() => (self ? peersRepliedAfter(self, messages) : new Set<string>()), [self, messages]);
+  // Only a confirmed absence: a lookup that got no answer says nothing, and someone who
+  // answered a message of ours evidently reads where it went.
+  const withoutInbox = useMemo(
+    () => recipients.filter((peer) => knownWithoutInbox(inboxes.byPeer, peer) && !repliedAfterUs.has(peer)),
+    [recipients, inboxes.byPeer, repliedAfterUs],
+  );
+
   // Snapshot store rows only — a failed send must not come back looking confirmed.
   useEffect(() => {
     if (!self || !conversation) return;
@@ -1956,8 +1961,7 @@ export function useDm17Thread(
           if (self && inbox && visible && hasRow(visible.rumor.kind)) {
             const rumorIds = items.map((item) => item.rumor.id);
             void inbox.then((missed) => {
-              const { refused, noInbox } = splitMisses(missed);
-              noteFoundNoInbox(noInbox);
+              const { refused } = splitMisses(missed);
               noteInboxMiss(
                 self,
                 visibleId,
@@ -1971,7 +1975,7 @@ export function useDm17Thread(
         }
       })();
     },
-    [publishRumor, setStatus, self, group, noteFoundNoInbox],
+    [publishRumor, setStatus, self, group],
   );
 
   const dispatchRumor = useCallback(
@@ -2210,10 +2214,9 @@ export function useDm17Thread(
               const inbox = found.get(pubkey);
               deliveries.push(await deliverSeal(seal, pubkey, inbox?.relays ?? [], relaysWithoutInbox(inbox, []), wrapOpts));
             }
-            const { refused, noInbox } = splitMisses(await missedInboxes(deliveries));
+            const { refused } = splitMisses(await missedInboxes(deliveries));
             if (rumorId === id) {
               recipients = refused;
-              noteFoundNoInbox(noInbox);
               resend.forEach(({ pubkey }, index) => reached.set(pubkey, deliveries[index].reached));
             }
           }
@@ -2224,7 +2227,7 @@ export function useDm17Thread(
         clearLateArrivals(self, id, recipients, reached);
       })();
     },
-    [self, user, resolveInboxes, deliverSeal, noteFoundNoInbox],
+    [self, user, resolveInboxes, deliverSeal],
   );
 
   /**

@@ -24,3 +24,16 @@ export interface PeerInbox {
 export function confirmedWithoutInbox(inbox: PeerInbox | undefined): boolean {
   return !!inbox && inbox.confirmed && inbox.relays.length === 0 && !inbox.unasked?.length;
 }
+
+/** Nothing was found, but a relay that may hold their list didn't answer: no answer at all. */
+export function unansweredInbox(inbox: PeerInbox | undefined): boolean {
+  return !inbox || (!inbox.confirmed && inbox.relays.length === 0);
+}
+
+/**
+ * A new lookup's answer, given the last one: a round that found nothing because a relay
+ * didn't answer says nothing about an inbox found before, so that one stands.
+ */
+export function keepFoundInbox(previous: PeerInbox | undefined, next: PeerInbox): PeerInbox {
+  return unansweredInbox(next) && previous && previous.relays.length > 0 ? previous : next;
+}
