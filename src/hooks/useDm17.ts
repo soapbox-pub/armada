@@ -174,7 +174,7 @@ export function useDm17Support(): boolean {
 
 type NostrPool = ReturnType<typeof useNostr>["nostr"];
 
-interface SyncCtx {
+export interface SyncCtx {
   nostr: NostrPool;
   signer: NostrSigner;
   self: string;
@@ -1331,7 +1331,8 @@ export function useDm17HistoryIncomplete(enabled = true): boolean {
   return enabled && walks && (query.data ?? false);
 }
 
-function useDm17SyncCtx(): SyncCtx | undefined {
+/** The DM inbox relays (ours and our published 10050) with the signer that opens what they hold. */
+export function useDm17SyncCtx(): SyncCtx | undefined {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();

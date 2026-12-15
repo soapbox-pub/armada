@@ -109,6 +109,7 @@ import { useDmProtocolPref } from "@/hooks/useDmProtocolPref";
 import { useDmReplyParents } from "@/hooks/useDmReplyParents";
 import { LegacyFallbackRequired, useDmTransport } from "@/hooks/useDmTransport";
 import { useDmTyping } from "@/hooks/useDmTyping";
+import { useOpenDmWrapRoute } from "@/hooks/useOpenDmWrapRoute";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useDmCall } from "@/contexts/DmCallContext";
 import { useDmCallReach } from "@/hooks/useDmCallReach";
@@ -3021,6 +3022,9 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
   // Tell the native notification service this thread is on screen. Must match
   // its `enqueueRoomMessage` key: `dm:<conversationKey>`.
   useActiveRoom(activePeer ? `dm:${activePeer}` : undefined);
+
+  // A notification for a DM its worker couldn't open names the wrap, not the conversation.
+  useOpenDmWrapRoute(!activePeer && !pane);
 
   // The last thread opened, which Android back from the list returns to; unlike
   // `renderedPeer` it outlives the slid-out thread's unmount.
