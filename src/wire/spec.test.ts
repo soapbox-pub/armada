@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { matchFilter, matchFilters } from "nostr-tools";
 
 import { MAX_WRAP_BACKDATE_SECS } from "@/lib/nip17/protocol";
 
-import { GIT_ROOT_FILTER_CHUNK_SIZE, WATCH_REPLAY_LIMIT, buildWireSpec, stampRoundSince } from "./spec";
+import { CONCORD_LATE_REPLAY_LIMIT, GIT_ROOT_FILTER_CHUNK_SIZE, WATCH_REPLAY_LIMIT, buildWireSpec, stampRoundSince } from "./spec";
 
 import type { GroupKey } from "@/concord/lib/derive";
 import type { Channel } from "@/concord/lib/types";
@@ -167,7 +168,7 @@ describe("buildWireSpec", () => {
     expect(spec.subs.find((s) => s.relay === "wss://c.relay")!.filters).toEqual([{ kinds: [1059], authors: ["acc", "rk1", "rk2"], limit: WATCH_REPLAY_LIMIT }]);
     expect(spec.subs.find((s) => s.relay === "wss://d.relay")!.filters).toEqual([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT }]);
     // A round stamps its `since` and keeps the cap: a flood inside the window comes down once at most.
-    expect(stampRoundSince([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT }], 900, 1_000, false, true)).toEqual([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT, since: 900 }]);
+    expect(stampRoundSince([{ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT }], 900, 1_000, false, true)[0]).toEqual({ kinds: [1059], authors: ["acc"], limit: WATCH_REPLAY_LIMIT, since: 900 });
   });
 
   it("subscribes to Concord guestbook authors and maps guestbook pk → community", () => {
@@ -345,6 +346,40 @@ describe("stampRoundSince", () => {
     const stamped = stampRoundSince([{ kinds: [1059], authors: ["pkA1"] }], SINCE, NOW);
     expect(stamped[0].since).toBe(SINCE);
     expect(stamped[0].limit).toBeUndefined();
+  });
+
+  it("adds one capped late-arrival filter below the cursor for every Concord wrap address", () => {
+    const stamped = stampRoundSince([
+      { kinds: [1059], authors: ["chat2", "chat1"] },
+      { kinds: [1059], authors: ["ctl1"] },
+      { kinds: [1059], authors: ["chat1", "watch1"], limit: WATCH_REPLAY_LIMIT },
+      { kinds: [1059], "#p": [PUBKEY] },
+      { kinds: [9], "#h": ["g1"] },
+    ], SINCE, NOW);
+    expect(stamped).toHaveLength(6);
+    expect(stamped[5]).toEqual({
+      kinds: [1059],
+      authors: ["chat1", "chat2", "ctl1", "watch1"],
+      since: NOW - MAX_WRAP_BACKDATE_SECS - 3600,
+      until: SINCE - 1,
+      limit: CONCORD_LATE_REPLAY_LIMIT,
+    });
+  });
+
+  it("delivers a live Concord wrap that reached the relay after the cursor passed its created_at", () => {
+    // Relays match live events against the whole filter, `since` included.
+    const round = stampRoundSince([{ kinds: [1059], authors: ["pkA1"] }], SINCE, NOW);
+    const late = { id: "e".repeat(64), pubkey: "pkA1", kind: 1059, created_at: SINCE - 120, tags: [], content: "", sig: "" };
+    expect(matchFilter(round[0], late)).toBe(false);
+    expect(matchFilters(round, late)).toBe(true);
+    // Another stream's wrap still doesn't match.
+    expect(matchFilters(round, { ...late, pubkey: "pkB1" })).toBe(false);
+  });
+
+  it("adds no late-arrival filter when the cursor already reaches past the window", () => {
+    const deepCursor = NOW - 6 * 24 * 60 * 60;
+    const stamped = stampRoundSince([{ kinds: [1059], authors: ["pkA1"] }], deepCursor, NOW);
+    expect(stamped).toEqual([{ kinds: [1059], authors: ["pkA1"], since: deepCursor }]);
   });
 
   it("uses a Git child filter's root timestamp only for its bootstrap round", () => {

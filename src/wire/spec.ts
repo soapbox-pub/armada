@@ -53,6 +53,17 @@ function isDmWrapInboxFilter(f: NostrFilter): boolean {
   return !f.authors && f.kinds?.length === 1 && f.kinds[0] === KIND_GIFT_WRAP && Boolean(f["#p"]?.length);
 }
 
+/** A Concord stream filter (chat, control, guestbook, watched): wraps by stream address. */
+function isConcordWrapFilter(f: NostrFilter): boolean {
+  return Boolean(f.authors?.length) && f.kinds?.length === 1 && f.kinds[0] === KIND_WRAP && !f["#p"] && f.since === undefined;
+}
+
+/**
+ * Stored replay of the late-arrival filter ({@link stampRoundSince}): what it replays
+ * sits just under the cursor, already ingested, so this only bounds the duplicates.
+ */
+export const CONCORD_LATE_REPLAY_LIMIT = 10;
+
 /** A Git ticket CHILD filter, matched on the exact kind set so other `#e` filters aren't re-capped. */
 function isGitChildFilter(f: NostrFilter): boolean {
   if (f.kinds?.length === 1 && f.kinds[0] === NIP22_COMMENT_KIND && f["#E"]?.length) return true;
@@ -68,12 +79,13 @@ function isGitChildFilter(f: NostrFilter): boolean {
  * comments). The NIP-17 wrap filter rewinds the full NIP-59 backdate window
  * (+ slack): relays apply `since` to LIVE events too, and wraps are backdated
  * up to 2 days, so a cursor `since` would drop virtually every live wrap.
+ * Concord wrap filters keep the cursor and gain one late-arrival filter below it.
  * `limit` bounds the replay; ingest dedupes by wrap id.
  */
 export function stampRoundSince(filters: NostrFilter[], since: number, now: number, preserveExplicitSince = false, replayDone = false): NostrFilter[] {
   const wrapSince = Math.min(since, now - MAX_WRAP_BACKDATE_SECS - WRAP_SINCE_SLACK_SECS);
   const wrapLimit = replayDone ? DM_WRAP_REPLAY_LIMIT_STEADY : DM_WRAP_REPLAY_LIMIT;
-  return filters.map((f) => {
+  const out = filters.map((f) => {
     if (isDmWrapInboxFilter(f)) return { ...f, since: wrapSince, limit: wrapLimit };
     const stamped = { ...f, since: preserveExplicitSince && f.since !== undefined ? f.since : since };
     // The round that INSTALLS a child filter keeps the full bound to pull history.
@@ -82,6 +94,17 @@ export function stampRoundSince(filters: NostrFilter[], since: number, now: numb
     }
     return stamped;
   });
+  // A Concord wrap can reach a relay well after its `created_at` (a send re-broadcast
+  // on reconnect or after a failed read-back, PoW mining), and relays apply `since` to
+  // live events too, so the cursor `since` alone never delivers it live. This filter
+  // takes those below the cursor, its replay capped; ingest dedupes by wrap id.
+  if (since > wrapSince) {
+    const authors = [...new Set(filters.filter(isConcordWrapFilter).flatMap((f) => f.authors!))].sort();
+    if (authors.length > 0) {
+      out.push({ kinds: [KIND_WRAP], authors, since: wrapSince, until: since - 1, limit: CONCORD_LATE_REPLAY_LIMIT });
+    }
+  }
+  return out;
 }
 
 /**
