@@ -8,6 +8,7 @@ import {
 } from "@/lib/decryptCache";
 import { perfCount } from "@/lib/perf";
 import { minePowFor } from "@/lib/pow";
+import { noteSignerAnswered } from "@/lib/signerAnswers";
 
 import type { NostrSigner } from "@nostrify/nostrify";
 import type { BtcSigner } from "@/lib/bitcoin-signers";
@@ -126,6 +127,7 @@ export class AppSigner implements NostrSigner {
       if (!cache) {
         const start = performance.now();
         const plaintext = await crypto().decrypt(counterparty, ciphertext);
+        noteSignerAnswered();
         perfCount(`signer.${method}.decrypt (uncached)`, performance.now() - start, 1, "decrypts");
         return plaintext;
       }
@@ -136,6 +138,7 @@ export class AppSigner implements NostrSigner {
       }
       const start = performance.now();
       const plaintext = await crypto().decrypt(counterparty, ciphertext);
+      noteSignerAnswered();
       perfCount(`signer.${method}.decrypt`, performance.now() - start, 1, "decrypts");
       void this.#put(id, plaintext);
       return plaintext;

@@ -73,7 +73,9 @@ const RESUME_REFRESH_MS = 5_000;
 const BACKGROUND_METHODS = new Set(["nip04_decrypt", "nip44_decrypt"]);
 
 /** Thrown when the bunker answered with an explicit error. Never retried. */
-class BunkerResponseError extends Error {}
+class BunkerResponseError extends Error {
+  override name = "BunkerResponseError";
+}
 
 /**
  * Text patterns marking a `sign_psbt` error as missing capability rather than a
