@@ -226,9 +226,11 @@ export async function ingestWireEvents(
     const atWriter = (r: OpenedChat) => r.streamPk !== undefined && (silence?.writerPks?.has(r.streamPk) ?? false);
     const ringing = silence ? opened.filter((r) => !postSilenced(silence, r.author, r.kind, r.ms, nowMs, atWriter(r))) : opened;
     const nicknames = spec?.concordNicknamesByCommunity.get(communityIdHex);
+    const pictures = spec?.concordPicturesByCommunity.get(communityIdHex);
     for (const c of concordCandidates(ringing, channel, communityIdHex, self, banned, roleMentions, atWriter)) {
       const nick = nicknames?.[c.author];
-      candidates.push(nick ? { ...c, authorNickname: nick } : c);
+      const picture = pictures?.[c.author];
+      candidates.push(nick || picture ? { ...c, ...(nick ? { authorNickname: nick } : {}), ...(picture ? { authorPicture: picture } : {}) } : c);
     }
     for (const o of opened) if (o.wrapId) openedChatWraps.push(o.wrapId);
   }

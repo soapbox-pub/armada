@@ -3,6 +3,8 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { AvatarInitial } from "@/components/AvatarInitial";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { COMMUNITY_PICTURE_MAX_BYTES } from "@/concord/lib/guestbook";
+import { useCommunityPicture } from "@/contexts/CommunityNicknamesContext";
 import { splitDecor } from "@/components/ui/avatarBox";
 import { useAuthor } from "@/hooks/useAuthor";
 import { getAvatarShape, isEmoji, isValidAvatarShape, shapedAvatarSpeakingStyle, type AvatarShape } from "@/lib/avatarShape";
@@ -45,6 +47,8 @@ export interface UserAvatarProps {
   children?: ReactNode;
   /** Loops an animated picture plays before holding (`AvatarImage`); a profile's own picture plays on. */
   loops?: number;
+  /** Set false to show the profile's own picture inside a Community that gives the member another (CORD-04 §10). */
+  scoped?: boolean;
 }
 
 /**
@@ -58,11 +62,13 @@ export function UserAvatar(props: UserAvatarProps) {
   const author = useAuthor(resolved ? undefined : props.pubkey);
   const metadata = resolved ? props.metadata : author.data?.metadata;
   const imeta = props.imeta ?? (resolved ? undefined : author.data?.imeta?.picture);
-  return <UserAvatarView {...props} metadata={metadata} imeta={imeta} />;
+  const scoped = useCommunityPicture(props.scoped === false ? undefined : props.pubkey);
+  return <UserAvatarView {...props} metadata={metadata} imeta={scoped?.imeta ?? imeta} picture={scoped ? scoped.url : metadata?.picture} maxBytes={scoped ? COMMUNITY_PICTURE_MAX_BYTES : undefined} />;
 }
 
 function UserAvatarView({
   pubkey,
+  picture,
   metadata,
   imeta,
   name,
@@ -79,7 +85,8 @@ function UserAvatarView({
   children,
   loops,
   "aria-hidden": ariaHidden,
-}: UserAvatarProps) {
+  maxBytes,
+}: UserAvatarProps & { picture: string | undefined; maxBytes: number | undefined }) {
   const label = name ?? getDisplayName(metadata, pubkey ?? "");
   const avatarShape = shape ?? getAvatarShape(metadata);
   const frameStyle = useFrameCss(useUltra(frame ? metadata : undefined)?.frame, speaking === false);
@@ -97,7 +104,7 @@ function UserAvatarView({
       sizeClassName={wrapped ? cn("h-10 w-10", layout) : undefined}
       style={wrapped ? undefined : frameStyle}
     >
-      {!anonymous && <AvatarImage src={metadata?.picture} imeta={imeta} alt={alt ?? label} draggable={draggable} loops={loops} />}
+      {!anonymous && <AvatarImage src={picture} imeta={imeta} alt={alt ?? label} draggable={draggable} loops={loops} maxBytes={maxBytes} />}
       <AvatarFallback className={cn("bg-primary/20 text-primary", fallbackClassName)} style={fallbackStyle}>
         {fallback ?? <AvatarInitial name={label} pubkey={pubkey} />}
       </AvatarFallback>

@@ -894,6 +894,8 @@ public class NotificationRelayService extends Service {
         final Map<String, long[]> timeouts;
         // The Nicknames members go by in this Community (CORD-04 §10), which name the sender.
         final Map<String, String> nicknames;
+        // The pictures riding them, as CommunityPicture strings for the avatar path.
+        final Map<String, String> pictures;
         // When this membership began (ms, the vault entry's `added_at`; 0 =
         // unknown). Nothing sent earlier notifies: the viewer wasn't there.
         final long joinedAtMs;
@@ -906,7 +908,7 @@ public class NotificationRelayService extends Service {
                        boolean mentionEveryoneAnyone, List<RoleMentions.Held> roleMentions, Set<String> roleMentionAuthors,
                        long clockOffsetMs, Set<String> sendDenied, Set<String> postAuthors,
                        Set<String> reactDenied, Set<String> reactors, Map<String, long[]> timeouts,
-                       Map<String, String> nicknames, long joinedAtMs, String wepoch) {
+                       Map<String, String> nicknames, Map<String, String> pictures, long joinedAtMs, String wepoch) {
             this.convKey = convKey;
             this.communityId = communityId;
             this.channelId = channelId;
@@ -928,6 +930,7 @@ public class NotificationRelayService extends Service {
             this.reactors = reactors;
             this.timeouts = timeouts;
             this.nicknames = nicknames;
+            this.pictures = pictures;
             this.joinedAtMs = joinedAtMs;
             this.wepoch = wepoch;
         }
@@ -2345,6 +2348,7 @@ public class NotificationRelayService extends Service {
         ConcordConfig config = ConcordConfig.parse(json);
         Map<String, CommunityRef> refs = new HashMap<>();
         Map<String, Map<String, String>> nicknamesBy = new HashMap<>();
+        Map<String, Map<String, String>> picturesBy = new HashMap<>();
         Map<String, Map<String, long[]>> timeoutsBy = new HashMap<>();
         Map<String, List<RoleMentions.Held>> roleMentionsBy = new HashMap<>();
         for (ConcordConfig.Community c : config.communities.values()) {
@@ -2359,6 +2363,17 @@ public class NotificationRelayService extends Service {
                 }
             }
             nicknamesBy.put(c.id, nicknames);
+            Map<String, String> pictures = new HashMap<>();
+            if (c.pictures != null) {
+                for (java.util.Iterator<String> it = c.pictures.keys(); it.hasNext(); ) {
+                    String pk = it.next();
+                    JSONObject p = c.pictures.optJSONObject(pk);
+                    String carried = p == null ? null : CommunityPicture.encode(
+                            p.optString("url", ""), p.optString("key", ""), p.optString("nonce", ""), p.optString("hash", ""));
+                    if (carried != null) pictures.put(pk, carried);
+                }
+            }
+            picturesBy.put(c.id, pictures);
             Map<String, long[]> timeouts = new HashMap<>();
             if (c.timeouts != null) {
                 for (int j = 0; j < c.timeouts.length(); j++) {
@@ -2387,7 +2402,7 @@ public class NotificationRelayService extends Service {
                         ch.mentionOnly, c.banned, ch.mentionEveryoneAuthors, c.mentionEveryoneAnyone,
                         roleMentionsBy.get(c.id), c.roleMentionAuthors, c.clockOffsetMs, ch.sendDenied,
                         s.postAuthors, ch.reactDenied, ch.reactors, timeoutsBy.get(c.id), nicknamesBy.get(c.id),
-                        c.joinedAtMs, s.wepoch));
+                        picturesBy.get(c.id), c.joinedAtMs, s.wepoch));
             }
             Set<String> listed = communityRelays.computeIfAbsent(c.id, k -> new LinkedHashSet<>());
             communityPks.computeIfAbsent(c.id, k -> new LinkedHashSet<>()).addAll(pkList);
@@ -5703,7 +5718,8 @@ public class NotificationRelayService extends Service {
                 resolveAuthor(author2, relayUrl, profile -> {
                     String nick = fStR.nicknames.get(author2);
                     String name = nick != null ? nick : authorName(profile);
-                    String picture = profile != null ? profile.picture : null;
+                    String communityPicture = fStR.pictures.get(author2);
+                    String picture = communityPicture != null ? communityPicture : profile != null ? profile.picture : null;
                     if (BuildConfig.DEBUG) Log.d(TAG, "NOTIFY concord reaction: " + fStR.name + " / " + name);
                     enqueueRoomMessage(
                             fStR.community, "c2:" + fStR.channelId, fStR.name,
@@ -5749,7 +5765,8 @@ public class NotificationRelayService extends Service {
             resolveAuthor(author2, relayUrl, profile -> {
                 String nick = fSt.nicknames.get(author2);
                 String name = nick != null ? nick : authorName(profile);
-                String picture = profile != null ? profile.picture : null;
+                String communityPicture = fSt.pictures.get(author2);
+                String picture = communityPicture != null ? communityPicture : profile != null ? profile.picture : null;
                 String text = NotificationContent.messageText(labels(), preview2, threadRoot2 != null);
                 if (BuildConfig.DEBUG) Log.d(TAG, "NOTIFY concord: " + fSt.name + " / " + name);
                 enqueueRoomMessage(
@@ -7987,7 +8004,9 @@ public class NotificationRelayService extends Service {
         // in which case the notification simply shows without the face. The
         // caches stay keyed by the ORIGINAL url, so a policy change misses
         // once and nothing has to be invalidated.
-        final String fetchUrl = mediaPolicy.resolve(url);
+        // A Concord member's encrypted picture names its blob before the fragment.
+        final CommunityPicture encrypted = CommunityPicture.parse(url);
+        final String fetchUrl = mediaPolicy.resolve(encrypted != null ? encrypted.url : url);
         // Disk read + decode off the handler thread (the dispatcher is shared with
         // httpClient; a quick task here is fine). A warm disk hit skips both the
         // network AND the decode, so the "same user messages again" case resolves
@@ -8027,7 +8046,9 @@ public class NotificationRelayService extends Service {
                     Bitmap circle = null;
                     try {
                         if (response.isSuccessful() && response.body() != null) {
-                            byte[] bytes = readCapped(response.body(), MAX_AVATAR_BODY_BYTES);
+                            byte[] bytes = readCapped(response.body(),
+                                    encrypted != null ? CommunityPicture.MAX_BODY_BYTES : MAX_AVATAR_BODY_BYTES);
+                            if (encrypted != null) bytes = decryptGcm(bytes, encrypted.key, encrypted.nonce, encrypted.hash);
                             Bitmap raw = decodeSampled(bytes);
                             circle = circleCrop(raw);
                         }

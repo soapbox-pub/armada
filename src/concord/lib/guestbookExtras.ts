@@ -1,13 +1,15 @@
-import { communityNicknames, runningTimeouts } from "@/concord/lib/channelJudges";
+import { communityIdentities, runningTimeouts } from "@/concord/lib/channelJudges";
 import type { FoldedControl } from "@/concord/lib/control";
 import { currentGuestbookGroup, GUESTBOOK_MAX_FUTURE_MS } from "@/concord/lib/guestbook";
 import { planeRevision, queryPlane, withGuestbookStreams } from "@/concord/lib/rumorStore";
-import type { Community } from "@/concord/lib/types";
+import type { Community, ImagePointer } from "@/concord/lib/types";
 import { clockNowMs } from "@/lib/relayClock";
 
 export interface GuestbookExtras {
   timeouts: ReturnType<typeof runningTimeouts>;
   nicknames: Record<string, string>;
+  /** The pictures riding those Nicknames, as pointers to decrypt for a notification's icon. */
+  pictures: Record<string, ImagePointer>;
 }
 
 interface HeldExtras {
@@ -36,7 +38,7 @@ function communitySig(community: Community): string {
 }
 
 /**
- * A Community's running Timeouts and Nicknames (CORD-04 §8, §10) off its stored Guestbook,
+ * A Community's running Timeouts, Nicknames and pictures (CORD-04 §8, §10) off its stored Guestbook,
  * for notifiers. Extras: a Guestbook that can't be read yields none, never an error.
  */
 export async function storedGuestbookExtras(community: Community, control: FoldedControl | undefined): Promise<GuestbookExtras> {
@@ -50,7 +52,7 @@ export async function storedGuestbookExtras(community: Community, control: Folde
     const nowMs = clockNowMs();
     const extras = {
       timeouts: runningTimeouts(guestbook, control, community.id, nowMs),
-      nicknames: communityNicknames(guestbook, control, community.id, currentGuestbookGroup(community).pk, nowMs),
+      ...communityIdentities(guestbook, control, community.id, currentGuestbookGroup(community).pk, nowMs),
     };
     let validUntil = Infinity;
     for (const t of extras.timeouts) validUntil = Math.min(validUntil, t.until * 1000);
@@ -58,6 +60,6 @@ export async function storedGuestbookExtras(community: Community, control: Folde
     held.set(community.idHex, { rev, sig, control, validUntil, extras });
     return extras;
   } catch {
-    return { timeouts: [], nicknames: {} };
+    return { timeouts: [], nicknames: {}, pictures: {} };
   }
 }

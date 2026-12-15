@@ -119,11 +119,13 @@ export interface AvatarImageProps extends React.ImgHTMLAttributes<HTMLImageEleme
    * first frame. Default {@link AVATAR_LOOPS}; a profile's own picture plays on.
    */
   loops?: number
+  /** The most bytes an encrypted picture is fetched to; past it the initial shows. */
+  maxBytes?: number
 }
 
 /** Covers the fallback immediately; the browser renders progressively. */
 const AvatarImage = React.forwardRef<HTMLImageElement, AvatarImageProps>(
-  ({ className, onError, src: rawSrc, imeta, loops = AVATAR_LOOPS, ...props }, ref) => {
+  ({ className, onError, src: rawSrc, imeta, loops = AVATAR_LOOPS, maxBytes, ...props }, ref) => {
   const hasSrcRef = React.useContext(AvatarHasSrcContext)
   // The one chokepoint for untrusted avatar URLs, so scheme/local-network
   // checks live here. Must run BEFORE useBuzzMediaSrc (its object URL is ours).
@@ -136,7 +138,7 @@ const AvatarImage = React.forwardRef<HTMLImageElement, AvatarImageProps>(
   // Walk the declared fallbacks, then Blossom mirrors (BUD-04), before the
   // initial so one dead server doesn't blank its avatars. Loaded under the
   // media policy (`lib/mediaPolicy.ts`). Encrypted: the initial until decrypted.
-  const { src, onError: advance, failed, reset } = useImetaImage(primary, entry)
+  const { src, onError: advance, failed, reset } = useImetaImage(primary, entry, maxBytes)
 
   const prevSrc = React.useRef(primary)
   const attemptsRef = React.useRef(0)

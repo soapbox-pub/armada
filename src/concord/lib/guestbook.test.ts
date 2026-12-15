@@ -21,6 +21,11 @@ import {
   nicknameToCarry,
   displayNickname,
   foldNicknames,
+  foldNicknameWinners,
+  nicknameIdentities,
+  communityPictureTags,
+  readCommunityPicture,
+  buildNicknameRumor,
 } from "@/concord/lib/guestbook";
 import { KIND_NICKNAME, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import type { OpenedEvent } from "@/concord/lib/stream";
@@ -421,6 +426,63 @@ describe("a Nickname as shown", () => {
   it("carries the Nickname as signed, not as shown", () => {
     const carried = nicknameToCarry([{ ...nick("\u202Erenwo"), streamPk: "01".repeat(32) }], { me, livePk: "02".repeat(32), nowMs: 10_000_000, mayName: () => true });
     expect(carried?.nick).toBe("\u202Erenwo");
+  });
+});
+
+describe("a Nickname's picture (CORD-04 §10)", () => {
+  const me = "ab".repeat(32);
+  const pic = (url = "https://blossom.example/a") =>
+    communityPictureTags({ url, mime: "image/webp", x: "11".repeat(32), ox: "22".repeat(32), key: "33".repeat(32), nonce: "44".repeat(16) });
+  const nick = (content: string, ms: number, extra: string[][] = []): OpenedEvent => ({
+    rumorId: `${ms}`.padStart(64, "0"),
+    author: me,
+    kind: KIND_NICKNAME,
+    content,
+    tags: [["p", me], ...extra],
+    ms,
+    createdAt: Math.floor(ms / 1000),
+    sealKind: KIND_SEAL_ENCRYPTED,
+  });
+  const winners = (evs: OpenedEvent[]) => nicknameIdentities(foldNicknameWinners(evs, { nowMs: 10_000_000, mayName: () => true }));
+
+  it("rides its Nickname whole: the newest decides both, so one without a picture shows none", () => {
+    expect(winners([nick("Moth", 5_000, pic())]).pictures.get(me)?.url).toBe("https://blossom.example/a");
+    const later = winners([nick("Moth", 5_000, pic()), nick("Moth", 6_000)]);
+    expect(later.nicknames.get(me)).toBe("Moth");
+    expect(later.pictures.has(me)).toBe(false);
+  });
+
+  it("shows a picture under a blank name", () => {
+    const shown = winners([nick("", 5_000, pic())]);
+    expect(shown.nicknames.has(me)).toBe(false);
+    expect(shown.pictures.has(me)).toBe(true);
+  });
+
+  it("drops a rumor with a second picture tag, leaving the one before it standing", () => {
+    const shown = winners([nick("Moth", 5_000), nick("Spoof", 6_000, [...pic(), ["picture", "https://x.example/b"]])]);
+    expect(shown.nicknames.get(me)).toBe("Moth");
+  });
+
+  it("shows none without one encrypted imeta matching it, while the name still names", () => {
+    const [picture, imeta] = pic();
+    const plain = ["imeta", "url https://blossom.example/a", "m image/webp", `x ${"11".repeat(32)}`, `ox ${"22".repeat(32)}`];
+    const upper = imeta.map((p) => (p.startsWith("decryption-key ") ? `decryption-key ${"AB".repeat(32)}` : p));
+    for (const tags of [[picture], [picture, plain], [picture, imeta, imeta], [picture, upper]]) {
+      const shown = winners([nick("Moth", 5_000, tags)]);
+      expect(shown.nicknames.get(me)).toBe("Moth");
+      expect(shown.pictures.has(me)).toBe(false);
+    }
+  });
+
+  it("is written and carried as signed", () => {
+    const picture = readCommunityPicture(pic())!;
+    expect(buildNicknameRumor(me, me, "Moth", 5_000, undefined, picture).tags).toEqual(expect.arrayContaining(pic()));
+    const carried = nicknameToCarry([{ ...nick("Moth", 5_000, pic()), streamPk: "01".repeat(32) }], { me, livePk: "02".repeat(32), nowMs: 10_000_000, mayName: () => true });
+    expect(carried?.picture?.tags).toEqual(pic());
+    expect(nicknameToCarry(
+      [{ ...nick("Moth", 5_000, pic()), streamPk: "01".repeat(32) }, { ...nick("Moth", 5_000), streamPk: "02".repeat(32) }],
+      { me, livePk: "02".repeat(32), nowMs: 10_000_000, mayName: () => true },
+    )?.picture).toBeDefined();
   });
 });
 

@@ -28,7 +28,7 @@ const NONE: readonly string[] = [];
  * cached per file (`encryptedMedia.ts`), so an avatar repeated down a
  * timeline is fetched once.
  */
-export function useImetaImage(src: string | undefined, imeta: ImetaEntry | undefined): ImetaImage {
+export function useImetaImage(src: string | undefined, imeta: ImetaEntry | undefined, maxBytes?: number): ImetaImage {
   const encryption = imeta?.encryption;
   const { sources } = useRoutedCandidates(src, imeta?.fallbacks);
   const walk = useSourceWalk(encryption ? NONE : sources);
@@ -36,7 +36,7 @@ export function useImetaImage(src: string | undefined, imeta: ImetaEntry | undef
   const [retryKey, setRetryKey] = useState(0);
   const resolved = useResolvedMediaSrc(
     encryption && sources[0] ? { url: sources[0], encryption, mime: imeta?.mime } : "",
-    { alternates: encryption ? sources.slice(1) : undefined, retryKey },
+    { alternates: encryption ? sources.slice(1) : undefined, retryKey, maxBytes },
   );
 
   // A decrypted blob the browser can't decode is as dead as a failed fetch.

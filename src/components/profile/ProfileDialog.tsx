@@ -371,6 +371,7 @@ function ProfileView({ pubkey, onClose }: { pubkey: string; onClose: () => void 
                     style={frameStyle}
                   >
                     <UserAvatar
+                      scoped={false}
                       pubkey={pubkey}
                       metadata={metadata}
                       imeta={author.data?.imeta?.picture}

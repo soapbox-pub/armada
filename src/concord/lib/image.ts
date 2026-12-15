@@ -137,6 +137,7 @@ export async function decryptImageBytes(
   signal?: AbortSignal,
   servers: readonly string[] = APP_BLOSSOM_SERVERS,
   policy: MediaPolicy = defaultMediaPolicy(),
+  maxBytes: number = MAX_IMAGE_BYTES,
 ): Promise<{ bytes: Uint8Array; mime: string }> {
   const cached = await readCached(pointer.hash);
   if (cached) {
@@ -148,7 +149,7 @@ export async function decryptImageBytes(
   const { sources } = routeMediaCandidates(mediaCandidates(pointer.url, undefined, servers), policy);
   const ciphertext = await fetchCapped(sources, {
     signal,
-    maxBytes: MAX_IMAGE_BYTES,
+    maxBytes,
   });
 
   const pt = await decryptBuffer(ciphertext, pointer.key, pointer.nonce);
@@ -171,9 +172,10 @@ export async function decryptNotificationIcon(
   pointer: ImagePointer,
   servers: readonly string[] = APP_BLOSSOM_SERVERS,
   policy: MediaPolicy = defaultMediaPolicy(),
+  maxBytes?: number,
 ): Promise<string | undefined> {
   try {
-    const { bytes, mime } = await decryptImageBytes(pointer, undefined, servers, policy);
+    const { bytes, mime } = await decryptImageBytes(pointer, undefined, servers, policy, maxBytes);
     return await notificationIconDataUrl(bytes, mime);
   } catch {
     return undefined;

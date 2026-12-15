@@ -75,6 +75,8 @@ export interface ConcordSub {
   timeouts?: { pk: string; fromSecs: number; until: number }[];
   /** The Nicknames members go by here (CORD-04 §10), which a notification names its sender by. */
   nicknames?: Record<string, string>;
+  /** The pictures riding them, which a notification shows its sender by (CORD-04 §10). */
+  pictures?: Record<string, { url: string; key: string; nonce: string; hash: string }>;
   /**
    * When this membership began (ms, the vault entry's `added_at`). Background
    * notifiers drop anything sent earlier: the viewer wasn't there.
@@ -109,6 +111,8 @@ export function buildConcordSubs(
   timeouts: { pk: string; fromSecs: number; until: number }[] = [],
   /** The Nicknames members go by ({@link communityNicknames}). */
   nicknames: Record<string, string> = {},
+  /** The pictures riding them ({@link communityIdentities}). */
+  pictures: Record<string, { url: string; key: string; nonce: string; hash: string }> = {},
 ): { subs: ConcordSub[]; streamKeys: GroupKey[] } {
   const subs: ConcordSub[] = [];
   const streamKeys: GroupKey[] = [];
@@ -160,6 +164,7 @@ export function buildConcordSubs(
       ...(reactors && { reactors }),
       ...(timeouts.length > 0 && { timeouts }),
       ...(Object.keys(nicknames).length > 0 && { nicknames }),
+      ...(Object.keys(pictures).length > 0 && { pictures }),
       ...(joinedAtMs !== undefined && { joinedAtMs }),
       communityImage,
       timerSecs,

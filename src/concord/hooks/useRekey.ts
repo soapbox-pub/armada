@@ -182,7 +182,7 @@ export async function reissuedGuestbook(
   const rekeyed = new Set(recipients);
   for (const n of standingNicknames(opened, folded, community, timeouts, nowMs)) {
     if (n.author === n.target || !rekeyed.has(n.target) || !mayName(folded.roster, me, folded.ownerHex, n.target)) continue;
-    out.push(buildNicknameRumor(me, n.target, n.nick, n.ms, authority));
+    out.push(buildNicknameRumor(me, n.target, n.nick, n.ms, authority, n.picture));
   }
   return out;
 }
@@ -197,7 +197,7 @@ function standingNicknames(opened: OpenedEvent[], folded: FoldedControl, communi
     mayName: (actor, target, citation) =>
       mayName(folded.roster, actor, folded.ownerHex, target) && (actor === target || citationSatisfied(folded, community.id, actor, citation)),
   });
-  return [...names].map(([target, n]) => ({ target, author: n.author, nick: n.nick, ms: n.ms }));
+  return [...names].map(([target, n]) => ({ target, author: n.author, nick: n.nick, picture: n.picture, ms: n.ms }));
 }
 
 /**

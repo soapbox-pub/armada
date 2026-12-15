@@ -19,8 +19,9 @@ import {
   timeoutRunning,
   buildLeaveRumor,
   coalesceGuestbook,
-  foldNicknames,
+  foldNicknameWinners,
   foldTimeouts,
+  nicknameIdentities,
   completeMemberlist,
   currentGuestbookGroup,
   openGuestbookOpened,
@@ -29,6 +30,7 @@ import {
   guestbookHistory,
   joinToRestore,
   type CoalescedMember,
+  type CommunityPicture,
   type FoldedTimeout,
   type GuestbookHistory,
   type Refound,
@@ -239,7 +241,7 @@ export function useCarryMyNickname(community: Community | undefined): void {
       mayName: (actor, target, citation) =>
         mayName(folded.roster, actor, folded.ownerHex, target) && (actor === target || citationSatisfied(folded, community.id, actor, citation)),
     });
-    if (carry) void publishRef.current({ type: "nickname", target: user.pubkey, nick: carry.nick, ms: carry.ms }).catch(() => carriedPlanes.delete(key));
+    if (carry) void publishRef.current({ type: "nickname", target: user.pubkey, nick: carry.nick, picture: carry.picture, ms: carry.ms }).catch(() => carriedPlanes.delete(key));
   }, [community, user, folded, walked, data, timeouts]);
 }
 
@@ -250,12 +252,12 @@ export function useCarryMyNickname(community: Community | undefined): void {
 export function useMemberStanding(community: Community | undefined) {
   const { user } = useCurrentUser();
   const { data: folded } = useControlFold(community);
-  const { data, timeouts, nicknames } = useGuestbook(community);
+  const { data, timeouts, nicknames, pictures } = useGuestbook(community);
   const publish = useGuestbookPublisher(community);
   // Read at call time: the mutation is a new object each render, and the actions built
   // on these callbacks reach every member and message row.
-  const latest = useRef({ data, publish: publish.mutateAsync });
-  latest.current = { data, publish: publish.mutateAsync };
+  const latest = useRef({ data, pictures, publish: publish.mutateAsync });
+  latest.current = { data, pictures, publish: publish.mutateAsync };
   const me = user?.pubkey;
   const counts = useCallback(
     (permission: "timeout" | "nickname", target: string) => (actor: string, citation: AuthorityCitation | undefined) => {
@@ -287,17 +289,19 @@ export function useMemberStanding(community: Community | undefined) {
     },
     [community, folded, me, counts],
   );
+  // `picture` undefined carries the target's standing one, since the newest Nickname decides both; null clears it.
   const setNickname = useCallback(
-    async (target: string, nick: string) => {
+    async (target: string, nick: string, picture?: CommunityPicture | null) => {
       if (!community || !folded || !me) throw new Error(t({ id: "useGuestbook.notReady", defaultMessage: "Not ready." }));
       const clean = cleanNickname(nick);
       if (clean === undefined) throw new Error(t({ id: "useGuestbook.nicknameInvalid", defaultMessage: "A nickname is at most 32 characters, with no line breaks." }));
       const ms = nextGuestbookMs(latest.current.data ?? [], KIND_NICKNAME, target, counts("nickname", target), clockNowMs());
-      await latest.current.publish({ type: "nickname", target, nick: clean, ms, ...(target !== me ? { authority: citationFor(community, folded, me) } : {}) });
+      const shown = picture === undefined ? latest.current.pictures.get(target) : picture ?? undefined;
+      await latest.current.publish({ type: "nickname", target, nick: clean, picture: shown, ms, ...(target !== me ? { authority: citationFor(community, folded, me) } : {}) });
     },
     [community, folded, me, counts],
   );
-  return useMemo(() => ({ timeouts, nicknames, mayTimeout, mayNickname, timeout, setNickname }), [timeouts, nicknames, mayTimeout, mayNickname, timeout, setNickname]);
+  return useMemo(() => ({ timeouts, nicknames, pictures, mayTimeout, mayNickname, timeout, setNickname }), [timeouts, nicknames, pictures, mayTimeout, mayNickname, timeout, setNickname]);
 }
 
 /**
@@ -357,7 +361,7 @@ export function useGuestbook(community: Community | undefined, { poll = true }: 
     void timeoutEdge;
     return community && query.data ? sharedGuestbookFold(community, query.data, folded, dissolvedAtMs, clockNowMs()) : EMPTY_FOLD;
   }, [community, query.data, folded, dissolvedAtMs, timeoutEdge]);
-  const { coalesced, history, refound, opts: coalesceOpts, timeouts, nicknames, validUntil } = fold;
+  const { coalesced, history, refound, opts: coalesceOpts, timeouts, nicknames, pictures, validUntil } = fold;
   useEffect(() => {
     if (validUntil === Infinity) return;
     const timer = setTimeout(() => setTimeoutEdge((n) => n + 1), Math.min(validUntil - clockNowMs() + 50, 2 ** 31 - 1));
@@ -365,10 +369,10 @@ export function useGuestbook(community: Community | undefined, { poll = true }: 
   }, [validUntil]);
 
   // Forwarded, not spread, so each caller tracks only the query fields it reads (see useControlFold).
-  const derived: Record<PropertyKey, unknown> = { coalesced, history, refound, coalesceOpts, timeouts, nicknames };
+  const derived: Record<PropertyKey, unknown> = { coalesced, history, refound, coalesceOpts, timeouts, nicknames, pictures };
   return new Proxy(query, {
     get: (target, key, receiver) => (key in derived ? derived[key] : Reflect.get(target, key, receiver)),
-  }) as typeof query & { coalesced: typeof coalesced; history: typeof history; refound: typeof refound; coalesceOpts: typeof coalesceOpts; timeouts: typeof timeouts; nicknames: typeof nicknames };
+  }) as typeof query & { coalesced: typeof coalesced; history: typeof history; refound: typeof refound; coalesceOpts: typeof coalesceOpts; timeouts: typeof timeouts; nicknames: typeof nicknames; pictures: typeof pictures };
 }
 
 interface GuestbookFold {
@@ -381,6 +385,8 @@ interface GuestbookFold {
   opts: GuestbookFoldOptions | undefined;
   timeouts: Map<string, FoldedTimeout>;
   nicknames: Map<string, string>;
+  /** Each member's picture, riding the Nickname that names them (CORD-04 §10). */
+  pictures: Map<string, CommunityPicture>;
   /** When the next running Timeout ends, and with it these Timeouts and Nicknames. */
   validUntil: number;
 }
@@ -395,6 +401,7 @@ const EMPTY_FOLD: GuestbookFold = {
   opts: undefined,
   timeouts: new Map(),
   nicknames: new Map(),
+  pictures: new Map(),
   validUntil: Infinity,
 };
 
@@ -431,6 +438,7 @@ function sharedGuestbookFold(
   // Judged against the Roster as it stands; on a legacy one every member still names themselves.
   let timeouts = new Map<string, FoldedTimeout>();
   let nicknames = new Map<string, string>();
+  let pictures = new Map<string, CommunityPicture>();
   if (folded) {
     timeouts = foldTimeouts(data, {
       nowMs,
@@ -442,19 +450,19 @@ function sharedGuestbookFold(
     });
     // Only the live epoch's count: one seen at an older address, or at none recorded, doesn't (Vector `nicknames_on`).
     const live = currentGuestbookGroup(community).pk;
-    nicknames = foldNicknames(data.filter((e) => e.streamPk === live), {
+    ({ nicknames, pictures } = nicknameIdentities(foldNicknameWinners(data.filter((e) => e.streamPk === live), {
       nowMs,
       banned: folded.banned,
       timeouts,
       mayName: (actor, target, citation) =>
         mayName(folded.roster, actor, folded.ownerHex, target) &&
         (actor === target || citationSatisfied(folded, community.id, actor, citation)),
-    });
+    })));
   }
   let validUntil = Infinity;
   for (const t of timeouts.values()) if (t.until * 1000 > nowMs) validUntil = Math.min(validUntil, t.until * 1000);
 
-  const fold: GuestbookFold = { sig, folded, dissolvedAtMs, coalesced, history, refound, opts, timeouts, nicknames, validUntil };
+  const fold: GuestbookFold = { sig, folded, dissolvedAtMs, coalesced, history, refound, opts, timeouts, nicknames, pictures, validUntil };
   foldByData.set(data, fold);
   return fold;
 }
@@ -493,7 +501,7 @@ export function useGuestbookPublisher(community: Community | undefined) {
         /** `ms` dates a Ban's departure at the Ban (CORD-04 §6); now otherwise. */
         | { type: "kick"; target: string; vac?: { eid: string; version: bigint; hash: string }; ms?: number }
         /** A Nickname (CORD-04 §10), dated `ms`; another member's cites the Grant it acts under. */
-        | { type: "nickname"; target: string; nick: string; ms?: number; authority?: AuthorityCitation }
+        | { type: "nickname"; target: string; nick: string; picture?: CommunityPicture; ms?: number; authority?: AuthorityCitation }
         /** A Timeout (CORD-04 §8) running to `until` (unix seconds); a past one lifts. */
         | { type: "timeout"; target: string; until: number; ms?: number; authority?: AuthorityCitation },
     ) => {
@@ -511,7 +519,7 @@ export function useGuestbookPublisher(community: Community | undefined) {
           : action.type === "leave"
             ? buildLeaveRumor(user.pubkey, ms)
             : action.type === "nickname"
-              ? buildNicknameRumor(user.pubkey, action.target, action.nick, ms, action.authority)
+              ? buildNicknameRumor(user.pubkey, action.target, action.nick, ms, action.authority, action.picture)
               : action.type === "timeout"
                 ? buildTimeoutRumor(user.pubkey, action.target, action.until, ms, action.authority)
                 : buildKickRumor(user.pubkey, action.target, ms, action.vac);

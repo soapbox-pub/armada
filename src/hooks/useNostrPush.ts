@@ -432,6 +432,7 @@ export function useNostrPush(): UsePushNotificationsReturn {
             reactors: sub.reactors,
             timeouts: sub.timeouts,
             nicknames: sub.nicknames,
+            pictures: sub.pictures,
             joinedAtMs: sub.joinedAtMs,
             mentionOnly: sub.mentionOnly,
             muted: sub.muted,

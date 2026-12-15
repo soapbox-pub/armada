@@ -68,6 +68,7 @@ export function ProfileShareDialog({ open, onOpenChange }: ProfileShareDialogPro
       >
         <div className="flex flex-col items-center gap-2 text-center">
           <UserAvatar
+            scoped={false}
             pubkey={user?.pubkey}
             metadata={metadata}
             imeta={author.data?.imeta?.picture}

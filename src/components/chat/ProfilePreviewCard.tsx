@@ -1,4 +1,4 @@
-import { useCommunityNickname } from "@/contexts/CommunityNicknamesContext";
+import { useCommunityNickname, useCommunityPicture } from "@/contexts/CommunityNicknamesContext";
 import { AtSign, Check, Copy, MessageSquare, MoreHorizontal, Music, UserCog, UserMinus } from "lucide-react";
 import { Slot } from "@radix-ui/react-slot";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
@@ -104,6 +104,7 @@ function ProfilePreviewBody({
   const displayName = getDisplayName(metadata, pubkey);
   // A Community Nickname names them here, their profile name beside it (CORD-04 §10).
   const nickname = useCommunityNickname(pubkey);
+  const communityPicture = useCommunityPicture(pubkey);
   const ultra = useUltra(metadata);
   // On the round button: a drop-shadow on the bordered avatar itself draws square.
   const frameStyle = useFrameCss(ultra?.frame);
@@ -204,8 +205,11 @@ function ProfilePreviewBody({
         <div className="-mt-8 mb-2">
           <button
             type="button"
-            disabled={!picture}
-            onClick={() => picture && onViewImage({ src: picture, imeta: author.data?.imeta?.picture })}
+            disabled={!picture && !communityPicture}
+            onClick={() => {
+              if (communityPicture) onViewImage({ src: communityPicture.url, imeta: communityPicture.imeta });
+              else if (picture) onViewImage({ src: picture, imeta: author.data?.imeta?.picture });
+            }}
             aria-label={intl.formatMessage({ id: "profilePreviewCard.viewPicture", defaultMessage: "View profile picture" })}
             className="block rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:cursor-zoom-in"
             style={frameStyle}
@@ -230,9 +234,12 @@ function ProfilePreviewBody({
           <BotPill metadata={metadata} />
           {ultra && <UltraPill force />}
         </div>
-        {nickname && (
-          <div className="text-xs text-muted-foreground truncate">
-            {author.data?.event ? <EmojifiedText tags={author.data.event.tags}>{displayName}</EmojifiedText> : displayName}
+        {(nickname || communityPicture) && (
+          <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            {communityPicture && <UserAvatar pubkey={pubkey} metadata={metadata} imeta={author.data?.imeta?.picture} scoped={false} frame={false} className="size-4" aria-hidden />}
+            <span className="truncate">
+              {author.data?.event ? <EmojifiedText tags={author.data.event.tags}>{displayName}</EmojifiedText> : displayName}
+            </span>
           </div>
         )}
         {pronouns && <div className="text-xs text-muted-foreground truncate">{pronouns}</div>}

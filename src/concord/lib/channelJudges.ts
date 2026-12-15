@@ -8,7 +8,8 @@ import type { OpenedChat } from "@/concord/lib/chat";
 import { citationSatisfied, type FoldedControl } from "@/concord/lib/control";
 import type { AuthorityCitation } from "@/concord/lib/edition";
 import type { OpenedEvent } from "@/concord/lib/stream";
-import { awayAt, foldNicknames, foldTimeouts, inTimeoutWindow, isMemberIn, kickedAwayIn, timeoutRunning, type FoldedTimeout, type GuestbookHistory } from "@/concord/lib/guestbook";
+import { awayAt, foldNicknameWinners, foldTimeouts, inTimeoutWindow, isMemberIn, kickedAwayIn, nicknameIdentities, picturePointer, timeoutRunning, type FoldedTimeout, type GuestbookHistory } from "@/concord/lib/guestbook";
+import type { ImagePointer } from "@/concord/lib/types";
 import { canActOnMember, channelPermissions, everyoneSends, hasPermission, mayName, outranksMember, Permissions } from "@/concord/lib/roles";
 import { maySendKind } from "@/concord/lib/writerRights";
 import { ledgerRestricted, lockedAt, postStands, readAddressQuiet, readAddressTakes, ridesWriterAddress, writerWindows } from "@/concord/lib/writers";
@@ -198,20 +199,38 @@ export function communityNicknames(
   livePk: string,
   nowMs: number,
 ): Record<string, string> {
-  if (!control) return {};
+  return communityIdentities(opened, control, communityId, livePk, nowMs).nicknames;
+}
+
+/** A Community's Nicknames and the pictures riding them (CORD-04 §10), each sorted by pubkey for a stable config signature. */
+export function communityIdentities(
+  opened: OpenedEvent[],
+  control: FoldedControl | undefined,
+  communityId: Uint8Array,
+  livePk: string,
+  nowMs: number,
+): { nicknames: Record<string, string>; pictures: Record<string, ImagePointer> } {
+  if (!control) return { nicknames: {}, pictures: {} };
   const mayTimeout = (actor: string, target: string, citation: AuthorityCitation | undefined) =>
     canActOnMember(control.roster, actor, control.ownerHex, target, Permissions.MODERATE_MEMBERS) &&
     citationSatisfied(control, communityId, actor, citation);
   const timeouts = foldTimeouts(opened, { nowMs, ownerHex: control.ownerHex, banned: control.banned, mayTimeout });
-  const nicks = foldNicknames(opened.filter((e) => e.streamPk === livePk), {
+  const { nicknames, pictures } = nicknameIdentities(foldNicknameWinners(opened.filter((e) => e.streamPk === livePk), {
     nowMs,
     banned: control.banned,
     timeouts,
     mayName: (actor, target, citation) =>
       mayName(control.roster, actor, control.ownerHex, target) &&
       (actor === target || citationSatisfied(control, communityId, actor, citation)),
-  });
-  return Object.fromEntries([...nicks].sort(([a], [b]) => (a < b ? -1 : 1)));
+  }));
+  const byPubkey = <T,>(m: Map<string, T>) => [...m].sort(([a], [b]) => (a < b ? -1 : 1));
+  return {
+    nicknames: Object.fromEntries(byPubkey(nicknames)),
+    pictures: Object.fromEntries(byPubkey(pictures).flatMap(([pk, p]) => {
+      const pointer = picturePointer(p);
+      return pointer ? [[pk, pointer]] : [];
+    })),
+  };
 }
 
 /** What a judge reads of a write: a chat row, or a call's signal (CORD-07 §4, §7). */

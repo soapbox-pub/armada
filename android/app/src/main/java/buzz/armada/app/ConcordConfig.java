@@ -45,6 +45,8 @@ final class ConcordConfig {
         JSONArray timeouts;
         /** {@code {pk: nickname}}, or null. */
         JSONObject nicknames;
+        /** {@code {pk: {url, key, nonce, hash}}}, the pictures riding them, or null. */
+        JSONObject pictures;
         long joinedAtMs;
 
         Community(String id) { this.id = id; }
@@ -145,6 +147,7 @@ final class ConcordConfig {
                 community.clockOffsetMs = c.optLong("clockOffsetMs", 0);
                 community.timeouts = c.optJSONArray("timeouts");
                 community.nicknames = c.optJSONObject("nicknames");
+                community.pictures = c.optJSONObject("pictures");
                 community.joinedAtMs = Math.max(0, c.optLong("joinedAtMs", 0));
                 communities.put(id, community);
                 byIndex.add(community);
@@ -203,6 +206,7 @@ final class ConcordConfig {
                 community.clockOffsetMs = sub.optLong("clockOffsetMs", 0);
                 community.timeouts = sub.optJSONArray("timeouts");
                 community.nicknames = sub.optJSONObject("nicknames");
+                community.pictures = sub.optJSONObject("pictures");
                 community.joinedAtMs = Math.max(0, sub.optLong("joinedAtMs", 0));
                 communities.put(communityId, community);
             }
@@ -313,6 +317,7 @@ final class ConcordConfig {
                     if (community.clockOffsetMs != 0) c.put("clockOffsetMs", community.clockOffsetMs);
                     if (community.timeouts != null) c.put("timeouts", community.timeouts);
                     if (community.nicknames != null) c.put("nicknames", community.nicknames);
+                    if (community.pictures != null) c.put("pictures", community.pictures);
                     if (community.joinedAtMs > 0) c.put("joinedAtMs", community.joinedAtMs);
                     communitiesOut.put(c);
                 }

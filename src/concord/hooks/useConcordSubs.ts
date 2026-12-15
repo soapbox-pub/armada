@@ -131,12 +131,12 @@ export function useConcordSubsState(): ConcordSubsState {
         // may be hours stale). The control plane stays subscribed so the lift lands;
         // the missed window is caught up via the same IOU WireSync uses.
         if (await readLivePause(community, nowSecs())) return { foldReady };
-        const { timeouts, nicknames } = await storedGuestbookExtras(community, folded);
-        const inputs = JSON.stringify([viewer, entry.added_at, timeouts, nicknames, clockOffsetMs()]);
+        const { timeouts, nicknames, pictures } = await storedGuestbookExtras(community, folded);
+        const inputs = JSON.stringify([viewer, entry.added_at, timeouts, nicknames, pictures, clockOffsetMs()]);
         const hit = builtSubs.get(community);
         const out = hit && hit.folded === folded && hit.inputs === inputs
           ? hit.out
-          : buildConcordSubs(community, folded, entry.added_at, viewer, timeouts, nicknames);
+          : buildConcordSubs(community, folded, entry.added_at, viewer, timeouts, nicknames, pictures);
         builtSubs.set(community, { folded, inputs, out });
         // NIP-42, scoped per relay: the native service bridges AUTH challenges to the
         // WebView, which signs a kind-22242 per stream key (see useNativeNotifications).
