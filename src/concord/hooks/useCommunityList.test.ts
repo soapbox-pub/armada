@@ -15,7 +15,7 @@
 import { Buffer } from "node:buffer";
 
 import { QueryClient } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CommunityList, CommunityListEntry, JoinMaterial } from "@/concord/lib/communityList";
 import { isLive } from "@/concord/lib/communityList";
@@ -1384,5 +1384,72 @@ describe("signCommunityListSnapshot", () => {
     const { signCommunityListSnapshot } = await import("./useCommunityList");
     await expect(signCommunityListSnapshot(otherAccount(), { entries: [entry("aa", "A")], tombstones: [] }, null))
       .rejects.toThrow(/different account/i);
+  });
+});
+
+describe("signers answering through a browser extension", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const withDecrypt = (decrypt: (pk: string, ciphertext: string) => Promise<string>, method?: string) => ({
+    ...user,
+    method,
+    signer: { ...user.signer, nip44: { ...nip44, decrypt } },
+  }) as unknown as NUser;
+
+  it("reads an extension's own wording for no as a no", async () => {
+    const { fetchCommunityListFragments } = await import("./useCommunityList");
+    const { nostr } = fakeNostr([fragEvent(emptyFrag(), 0)]);
+    const read = await fetchCommunityListFragments(nostr, withDecrypt(async () => { throw new Error("nos2x: denied"); }), ["wss://self.example.com"]);
+    expect(read).toMatchObject({ unreadable: true, refused: true });
+  });
+
+  it("re-reads on a timer only for relays, never while the signer gave nothing for a fragment", async () => {
+    const { pollsForRepair } = await import("./useCommunityList");
+    const list = { entries: [], tombstones: [] };
+    expect(pollsForRepair({ event: null, list, repairPending: true })).toBe(true);
+    expect(pollsForRepair({ event: null, list, repairPending: true, refused: true })).toBe(false);
+    // A failure, not a no (a timeout, a bunker away): asking each minute puts up a prompt each minute.
+    expect(pollsForRepair({ event: null, list, repairPending: true, unopened: [fragEvent(emptyFrag(), 0)] })).toBe(false);
+    expect(pollsForRepair({ event: null, list, repairPending: false })).toBe(false);
+  });
+
+  /** An extension that encrypts as another account and signs as the login (switched, then back). */
+  function driftingUser(method: string) {
+    const decrypt = vi.fn(nip44.decrypt);
+    return {
+      decrypt,
+      user: {
+        ...user,
+        method,
+        signer: { ...user.signer, nip44: { encrypt: async (_pk: string, p: string) => `other:${p}`, decrypt } },
+      } as unknown as NUser,
+    };
+  }
+
+  it("doesn't publish a fragment an unpinned extension encrypted as another account", async () => {
+    const { signCommunityListSnapshot } = await import("./useCommunityList");
+    vi.stubGlobal("nostr", { getPublicKey: async () => SELF });
+    const { user: drifting } = driftingUser("extension");
+    await expect(signCommunityListSnapshot(drifting, { entries: [entry("aa", "A")], tombstones: [] }, null))
+      .rejects.toThrow(/encrypted your community list as a different account/);
+  });
+
+  it("reads a fragment back only for an unpinned extension: not Din's pinned signer, not a key held here", async () => {
+    const { signCommunityListSnapshot } = await import("./useCommunityList");
+    const list = { entries: [entry("aa", "A")], tombstones: [] };
+
+    vi.stubGlobal("nostr", { getPublicKey: async () => SELF, getSigner: async () => ({}) });
+    const din = withDecrypt(vi.fn(nip44.decrypt), "extension");
+    await signCommunityListSnapshot(din, list, null);
+    expect(din.signer.nip44!.decrypt).not.toHaveBeenCalled();
+
+    const nsec = withDecrypt(vi.fn(nip44.decrypt), "nsec");
+    await signCommunityListSnapshot(nsec, list, null);
+    expect(nsec.signer.nip44!.decrypt).not.toHaveBeenCalled();
+
+    vi.stubGlobal("nostr", { getPublicKey: async () => SELF });
+    const nos2x = withDecrypt(vi.fn(nip44.decrypt), "extension");
+    await signCommunityListSnapshot(nos2x, list, null);
+    expect(nos2x.signer.nip44!.decrypt).toHaveBeenCalledTimes(1);
   });
 });

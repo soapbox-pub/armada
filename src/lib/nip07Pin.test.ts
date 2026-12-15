@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NBrowserSignerBtc } from "@/lib/bitcoin-signers";
+import { EXTENSION_CRYPTO_TIMEOUT_MS, NBrowserSignerBtc } from "@/lib/bitcoin-signers";
 
 const ALICE = "a".repeat(64);
 const BOB = "b".repeat(64);
@@ -56,41 +56,37 @@ describe("NBrowserSignerBtc pinned to its login's account", () => {
     expect(await signer.nip44!.decrypt(BOB, "x")).toBe(`${ALICE}:x`);
   });
 
-  it("refuses to encrypt or sign as another account with a provider that has no getSigner", async () => {
-    const plain = provider(BOB);
-    vi.stubGlobal("nostr", plain);
+  it("refuses to sign as another account with a provider that has no getSigner, and says to switch back", async () => {
+    vi.stubGlobal("nostr", provider(BOB));
     const signer = new NBrowserSignerBtc({ pubkey: ALICE });
-
-    await expect(signer.nip44!.encrypt(ALICE, "x")).rejects.toMatchObject({ name: "NotFoundError" });
-    expect(plain.nip44.encrypt).not.toHaveBeenCalled();
     await expect(signer.signEvent({ kind: 1, content: "", tags: [], created_at: 0 }))
-      .rejects.toMatchObject({ name: "NotFoundError" });
-    // A decrypt as the wrong account only fails, so it isn't gated.
-    expect(await signer.nip44!.decrypt(ALICE, "x")).toBe(`${BOB}:x`);
+      .rejects.toMatchObject({ name: "NotFoundError", message: expect.stringMatching(/Switch it back/) });
   });
 
-  it("refuses ciphertext from a provider that switched account while encrypting", async () => {
-    let active = ALICE;
-    const switching = {
-      getPublicKey: vi.fn(async () => active),
-      signEvent: vi.fn(async (event: object) => ({ ...event, id: "1".repeat(64), pubkey: active, sig: "2".repeat(128) })),
-      nip44: {
-        encrypt: vi.fn(async (_pk: string, text: string) => {
-          const as = active;
-          active = BOB; // e.g. switched in the prompt the encrypt opened
-          return `${as}:${text}`;
-        }),
-        decrypt: vi.fn(async (_pk: string, text: string) => text),
-      },
-    };
-    vi.stubGlobal("nostr", switching);
+  it("encrypts without asking the provider's account: Sidecar moves the site to its active account on getPublicKey", async () => {
+    const sidecar = provider(ALICE);
+    vi.stubGlobal("nostr", sidecar);
     const signer = new NBrowserSignerBtc({ pubkey: ALICE });
-    await expect(signer.nip44!.encrypt(ALICE, "x")).rejects.toMatchObject({ name: "NotFoundError" });
+    expect(await signer.nip44!.encrypt(BOB, "x")).toBe(`${ALICE}:x`);
+    expect(await signer.nip44!.decrypt(BOB, "x")).toBe(`${ALICE}:x`);
+    expect(sidecar.getPublicKey).not.toHaveBeenCalled();
+  });
 
-    active = ALICE;
-    switching.nip44.encrypt.mockImplementation(async (_pk: string, text: string) => `${active}:${text}`);
-    expect(await signer.nip44!.encrypt(ALICE, "x")).toBe(`${ALICE}:x`);
-    expect((await signer.signEvent({ kind: 1, content: "", tags: [], created_at: 0 })).pubkey).toBe(ALICE);
+  it.each([
+    ["a provider without getSigner", () => ({ ...provider(ALICE), nip44: { encrypt: vi.fn(), decrypt: vi.fn(() => new Promise<string>(() => {})) } })],
+    ["a pinned provider", () => ({ ...provider(BOB), getSigner: async () => ({ ...provider(ALICE), nip44: { encrypt: vi.fn(), decrypt: vi.fn(() => new Promise<string>(() => {})) } }) })],
+  ])("gives up on a decrypt %s never answers", async (_label, make) => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("nostr", make());
+      const signer = new NBrowserSignerBtc({ pubkey: ALICE });
+      const pending = signer.nip44!.decrypt(BOB, "x");
+      const outcome = expect(pending).rejects.toMatchObject({ name: "TimeoutError" });
+      await vi.advanceTimersByTimeAsync(EXTENSION_CRYPTO_TIMEOUT_MS);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("behaves as NBrowserSigner with a provider that has no getSigner", async () => {

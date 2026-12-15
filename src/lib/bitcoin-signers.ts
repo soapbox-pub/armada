@@ -2,6 +2,7 @@ import type { NostrEvent, NostrSigner } from '@nostrify/types';
 import { NSecSigner, NBrowserSigner } from '@nostrify/nostrify';
 import { nip44 } from 'nostr-tools';
 
+import { t } from '@/i18n/intl';
 import { canPinNip07, differentAccountError, globalNip07, pinNip07, type Nip07Crypto, type Nip07Provider } from '@/lib/nip07Pin';
 
 /** Conversation keys kept per nsec signer, and first sightings remembered. */
@@ -79,6 +80,33 @@ export class NSecSignerBtc extends NSecSigner implements BtcSigner {
 }
 
 /**
+ * How long an extension's encrypt or decrypt may go unanswered. Most never time
+ * out a prompt left open (nos2x, Alby, Aka, nostrame, Nostash, Tenna's window…),
+ * and a decrypt that never settles holds every read waiting on it. Long, so a late
+ * answer to a notification (Din) still lands.
+ */
+export const EXTENSION_CRYPTO_TIMEOUT_MS = 5 * 60_000;
+
+function withTimeout<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new DOMException(t({ id: "signer.cryptoTimedOut", defaultMessage: "Your signer extension didn't answer." }), "TimeoutError")),
+      EXTENSION_CRYPTO_TIMEOUT_MS,
+    );
+  });
+  return Promise.race([work, expired]).finally(() => clearTimeout(timer));
+}
+
+function timed(crypto: Nip07Crypto | undefined): Nip07Crypto | undefined {
+  if (!crypto) return crypto;
+  return {
+    encrypt: (pubkey, plaintext) => withTimeout(crypto.encrypt(pubkey, plaintext)),
+    decrypt: (pubkey, ciphertext) => withTimeout(crypto.decrypt(pubkey, ciphertext)),
+  };
+}
+
+/**
  * `NBrowserSigner` with NIP-07 `window.nostr.signPsbt()` support. Given the
  * login's `pubkey`, a provider with Din's `getSigner` is pinned to it, so
  * switching the account in Din doesn't switch Armada's; any other provider is
@@ -137,34 +165,11 @@ export class NBrowserSignerBtc extends NBrowserSigner implements BtcSigner {
   }
 
   override get nip04(): NostrSigner['nip04'] {
-    return this.#pinnedCrypto('nip04') ?? this.#checkedEncrypt(super.nip04);
+    return timed(this.#pinnedCrypto('nip04') ?? super.nip04);
   }
 
   override get nip44(): NostrSigner['nip44'] {
-    return this.#pinnedCrypto('nip44') ?? this.#checkedEncrypt(super.nip44);
-  }
-
-  /**
-   * An unpinnable provider encrypts as whichever account it is on, and its own
-   * decrypt reads that back fine, so nothing downstream would notice a switch.
-   * Checked on both sides, as a prompt the encrypt opens can switch it.
-   * Decrypt is left alone: as the wrong account it only fails.
-   */
-  #checkedEncrypt(crypto: Nip07Crypto | undefined): Nip07Crypto | undefined {
-    const login = this.#pubkey;
-    if (!crypto || !login) return crypto;
-    const onLogin = async () => {
-      if (await super.getPublicKey() !== login) throw differentAccountError();
-    };
-    return {
-      encrypt: async (pubkey, plaintext) => {
-        await onLogin();
-        const ciphertext = await crypto.encrypt(pubkey, plaintext);
-        await onLogin();
-        return ciphertext;
-      },
-      decrypt: (pubkey, ciphertext) => crypto.decrypt(pubkey, ciphertext),
-    };
+    return timed(this.#pinnedCrypto('nip44') ?? super.nip44);
   }
 
   #pinnedCrypto(method: 'nip04' | 'nip44'): Nip07Crypto | undefined {

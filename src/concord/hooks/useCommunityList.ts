@@ -47,7 +47,8 @@ import { useCommunityPreview } from "@/concord/lib/communityPreview";
 import { hydratePendingJoins, pendingJoinEntriesFor, subscribePendingJoins } from "@/concord/lib/pendingJoins";
 import { KIND_COMMUNITY_LIST_FRAG, KIND_COMMUNITY_LIST_RETIRED } from "@/concord/lib/kinds";
 import type { Community } from "@/concord/lib/types";
-import { isNip07Refusal } from "@/lib/nip07Pin";
+import { canPinNip07, globalNip07, isNip07Refusal } from "@/lib/nip07Pin";
+import { isExtensionDecline } from "@/lib/signerAnswers";
 import { RESCUE_RELAYS } from "@/lib/platform";
 import { logSync } from "@/lib/syncLog";
 import { publishSignedEventToRelays, uniqueRelayUrls } from "@/lib/nip65";
@@ -302,7 +303,7 @@ async function decryptFragment(
       } catch (err) {
         console.warn("Failed to decrypt Concord community list fragment:", err);
         fragDecryptMemo.delete(event.id); // let a later read retry a transient failure
-        return { frag: null, failed: true, refused: isNip07Refusal(err) };
+        return { frag: null, failed: true, refused: isNip07Refusal(err) || isExtensionDecline(err) };
       }
       try {
         return { frag: parseFragList(plaintext) };
@@ -684,15 +685,28 @@ export async function fetchCommunityListFragments(
 }
 
 /**
+ * Whether this login's encrypt can run as another account than its signature: an
+ * extension that can't be pinned acts as whichever account it is on at each call,
+ * and some cache `getPublicKey` for the page, so a switch between the two calls
+ * goes unseen. Din and Tenna are pinned (`NBrowserSignerBtc`).
+ */
+function encryptMayDriftFromSign(user: NUser): boolean {
+  const provider = globalNip07();
+  return user.method === "extension" && provider !== undefined && !canPinNip07(provider);
+}
+
+/**
  * Encrypt and sign one fragment as this account. A fragment it can't open locks
- * the list (every write refuses while a head won't open); a provider on another
- * account is refused by the signer itself (`NBrowserSignerBtc`). No decrypt
- * read-back: Din refuses or notifies for a decrypt not right after a click.
+ * the list (every write refuses while a head won't open). Where the encrypt may have
+ * run as another account, it is read back after signing: as that account it won't
+ * open. Not for pinned signers: Din refuses or notifies a decrypt not right after
+ * a click, and anyone who reads their list already allowed decrypt elsewhere.
  */
 async function sealFragment(user: NUser, frag: FragList, index: number, createdAt: number): Promise<NostrEvent> {
   const nip44 = user.signer.nip44;
   if (!nip44) throw new Error(t({ id: "useCommunityList.nip44Unsupported", defaultMessage: "NIP-44 encryption not supported by this signer" }));
-  const content = await nip44.encrypt(user.pubkey, serializeFragList(frag));
+  const plaintext = serializeFragList(frag);
+  const content = await nip44.encrypt(user.pubkey, plaintext);
   const event = await user.signer.signEvent({
     kind: KIND_COMMUNITY_LIST_FRAG,
     content,
@@ -700,6 +714,21 @@ async function sealFragment(user: NUser, frag: FragList, index: number, createdA
     created_at: createdAt,
   });
   if (event.pubkey !== user.pubkey) throw new Error(t({ id: "useCommunityList.signerMismatch", defaultMessage: "The signer returned a different account" }));
+  if (encryptMayDriftFromSign(user)) {
+    let opened: string | undefined;
+    try {
+      opened = await nip44.decrypt(user.pubkey, content);
+    } catch (err) {
+      if (isNip07Refusal(err) || isExtensionDecline(err)) throw err;
+    }
+    if (opened !== plaintext) {
+      logSync("list2", `fragment ${index} didn't open as this account after signing — not publishing it`);
+      throw new Error(t({
+        id: "useCommunityList.encryptedAsOtherAccount",
+        defaultMessage: "Your signer extension encrypted your community list as a different account, so it wasn't saved. Check it's on the account you're logged in with, then try again.",
+      }));
+    }
+  }
   return event;
 }
 
@@ -1257,12 +1286,7 @@ export function useCommunityList() {
     // which invalidates this key; a mount-driven re-read of every fragment on
     // every relay finds nothing that stream missed. Writes read first anyway.
     staleTime: 10 * 60_000,
-    // Keep retrying while a relay that missed the source read is outstanding (the
-    // subscription can't detect an EMPTY returning relay). Not once the signer said
-    // no: the user asks again (CommunityListLocked).
-    refetchInterval: (query) => query.state.data?.repairPending && !query.state.data.refused
-      ? reconcileSpacingMs(user?.pubkey)
-      : false,
+    refetchInterval: (query) => (pollsForRepair(query.state.data) ? reconcileSpacingMs(user?.pubkey) : false),
     queryFn: async ({ signal }) => {
       let cached: NostrRumor[] = [];
       try {
@@ -1283,6 +1307,17 @@ export function useCommunityList() {
       );
     },
   });
+}
+
+/**
+ * Whether the list re-reads on a timer: while a relay that missed the source read
+ * is outstanding (the subscription can't detect an EMPTY returning relay). Not while
+ * the signer gave nothing for a fragment, said no or not: each read would put the
+ * question to it again, a prompt a minute on most extensions. The user asks again
+ * (CommunityListLocked), and a fragment arriving on the stream re-reads.
+ */
+export function pollsForRepair(data: ListData | undefined): boolean {
+  return Boolean(data?.repairPending && !data.refused && !(data.unopened?.length));
 }
 
 /** A `join` add refused because the community is already a live membership: nothing was written. */

@@ -9,6 +9,8 @@
  * Worker-safe: no DOM, no React.
  */
 
+import { t } from "@/i18n/intl";
+
 export interface Nip07Crypto {
   encrypt(pubkey: string, plaintext: string): Promise<string>;
   decrypt(pubkey: string, ciphertext: string): Promise<string>;
@@ -49,7 +51,10 @@ export function isNip07Refusal(error: unknown): boolean {
 
 /** The provider answers as an account other than the login's. */
 export function differentAccountError(): DOMException {
-  return new DOMException("The signer is signed in to a different account", "NotFoundError");
+  return new DOMException(
+    t({ id: "nip07.differentAccount", defaultMessage: "Your signer extension is on a different account than the one you're logged in with. Switch it back, then try again." }),
+    "NotFoundError",
+  );
 }
 
 /**
