@@ -1,7 +1,7 @@
 /**
  * A writer key delivered while the signer can't decrypt: the composer is told the
  * key arrived and the signer is what holds it, and a retry from the click opens it
- * rather than waiting out the hour a refused blob is skipped for.
+ * rather than waiting out the window a failed blob is skipped for.
  */
 import { IDBFactory } from "fake-indexeddb";
 import { decrypt as nip44Decrypt, getConversationKey } from "nostr-tools/nip44";

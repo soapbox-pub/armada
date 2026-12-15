@@ -6,7 +6,7 @@
  * `send_group`, `as_writer`).
  */
 
-import { forgetRefused, noteRefused, refusedBefore } from "@/concord/lib/blobOnce";
+import { forgetRefused, noteRefused, refusedBefore, SIGNER_RETRY_MS } from "@/concord/lib/blobOnce";
 import type { FoldedControl } from "@/concord/lib/control";
 import { bytesToHex, certifierScope, channelWriterGroupKey, hex32, writerScope, type GroupKey } from "@/concord/lib/derive";
 import type { ParsedDelivery } from "@/concord/lib/delivery";
@@ -20,6 +20,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 
 import { BoundedMap } from "@/lib/boundedMap";
 import { KvPrefixCache } from "@/lib/db/kvCache";
+import { isNip07Refusal } from "@/lib/nip07Pin";
 
 /**
  * What this device holds for one writer epoch, all hex: its secret and this member's
@@ -375,11 +376,14 @@ export async function adoptWriterDeliveries(
         if (refusedBefore(purpose, d.deliverer, blob.wrapped)) continue;
         tried = true;
         let plain: string | undefined;
+        let retryMs: number | undefined;
         try {
           plain = await decrypt(d.deliverer, blob.wrapped);
-        } catch {
+        } catch (err) {
           // The signer gave nothing back (unreachable, declined, another account): said on the composer.
           unopened.push(mineOnly(d, me, blob));
+          // A declined ask waits the hour; a signer that failed is asked again sooner, unprompted.
+          if (!isNip07Refusal(err)) retryMs = SIGNER_RETRY_MS;
         }
         try {
           const secret = plain === undefined ? undefined : decodeWrappedKey(base64ToBytes(plain), hex32(scopeHex), BigInt(need.epoch));
@@ -390,7 +394,7 @@ export async function adoptWriterDeliveries(
         } catch {
           // a junk blob never hides a later real one
         }
-        noteRefused(purpose, d.deliverer, blob.wrapped);
+        noteRefused(purpose, d.deliverer, blob.wrapped, undefined, retryMs);
       }
     }
     const failedId = `${bytesToHex(communityId)}:${channelIdHex}`;

@@ -6,20 +6,23 @@
  */
 
 const RETRY_MS = 60 * 60_000;
+/** For a blob the signer failed on rather than one that opened to junk or was declined: it may be back soon. */
+export const SIGNER_RETRY_MS = 5 * 60_000;
 const CAP = 4096;
+/** Until when each blob is passed over. */
 const refused = new Map<string, number>();
 
 const keyOf = (purpose: string, deliverer: string, wrapped: string) => `${purpose}\u0000${deliverer}\u0000${wrapped}`;
 
-/** Whether this blob refused to open for `purpose` within the hour. */
+/** Whether this blob refused to open for `purpose` within its retry window. */
 export function refusedBefore(purpose: string, deliverer: string, wrapped: string, nowMs = Date.now()): boolean {
-  const at = refused.get(keyOf(purpose, deliverer, wrapped));
-  return at !== undefined && nowMs - at < RETRY_MS;
+  const until = refused.get(keyOf(purpose, deliverer, wrapped));
+  return until !== undefined && nowMs < until;
 }
 
-export function noteRefused(purpose: string, deliverer: string, wrapped: string, nowMs = Date.now()): void {
+export function noteRefused(purpose: string, deliverer: string, wrapped: string, nowMs = Date.now(), retryMs = RETRY_MS): void {
   if (refused.size >= CAP) refused.delete(refused.keys().next().value as string);
-  refused.set(keyOf(purpose, deliverer, wrapped), nowMs);
+  refused.set(keyOf(purpose, deliverer, wrapped), nowMs + retryMs);
 }
 
 /** For logout and tests. */

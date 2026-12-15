@@ -1842,7 +1842,7 @@ function ConcordCommunityPage() {
   const canPost = useCanPost(community, channel?.idHex);
   const writerKey = useUndecryptedWriterKey(community, channel?.idHex);
   const retryWriterKey = writerKey.retry;
-  const retryWriterKeyClick = useCallback(() => {
+  const retryWriterKeyClick = useStableCallback(() => {
     void retryWriterKey().then((took) => {
       if (!took) {
         toast({
@@ -1851,7 +1851,7 @@ function ConcordCommunityPage() {
         });
       }
     });
-  }, [retryWriterKey]);
+  });
   const sendDenied = Boolean(user && channel && !sendsIn(folded, channel.idHex, user.pubkey));
   const reachesReaders = useCanReact(community, channel?.idHex);
   const canReact = Boolean(user && channel && reactsIn(folded, channel.idHex, user.pubkey) && reachesReaders);

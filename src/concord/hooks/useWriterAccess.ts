@@ -6,7 +6,7 @@
 
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { readAccessPlanes } from "@/concord/hooks/useChannelAccess";
 import { useCoalescedRefetch } from "@/concord/hooks/useCoalescedRefetch";
@@ -31,6 +31,7 @@ import {
   writerNeeds,
 } from "@/concord/lib/writerKeys";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { logSync } from "@/lib/syncLog";
 
 let warmedSig = 0;
@@ -184,7 +185,7 @@ export function useUndecryptedWriterKey(community: Community | undefined, channe
   useSyncExternalStore(subscribeUndecryptedWriterKeys, undecryptedWriterKeysSig);
   const [retrying, setRetrying] = useState(false);
   const undecrypted = Boolean(community && channelIdHex && writerKeyUndecrypted(folded, community.idHex, channelIdHex));
-  const retry = useCallback(async () => {
+  const retry = useStableCallback(async () => {
     const nip44 = user?.signer.nip44;
     if (!community || !channelIdHex || !folded || !user || !nip44) return false;
     setRetrying(true);
@@ -195,6 +196,6 @@ export function useUndecryptedWriterKey(community: Community | undefined, channe
     } finally {
       setRetrying(false);
     }
-  }, [community, channelIdHex, folded, user]);
+  });
   return { undecrypted, retrying, retry };
 }
