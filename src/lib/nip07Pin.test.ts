@@ -56,6 +56,43 @@ describe("NBrowserSignerBtc pinned to its login's account", () => {
     expect(await signer.nip44!.decrypt(BOB, "x")).toBe(`${ALICE}:x`);
   });
 
+  it("refuses to encrypt or sign as another account with a provider that has no getSigner", async () => {
+    const plain = provider(BOB);
+    vi.stubGlobal("nostr", plain);
+    const signer = new NBrowserSignerBtc({ pubkey: ALICE });
+
+    await expect(signer.nip44!.encrypt(ALICE, "x")).rejects.toMatchObject({ name: "NotFoundError" });
+    expect(plain.nip44.encrypt).not.toHaveBeenCalled();
+    await expect(signer.signEvent({ kind: 1, content: "", tags: [], created_at: 0 }))
+      .rejects.toMatchObject({ name: "NotFoundError" });
+    // A decrypt as the wrong account only fails, so it isn't gated.
+    expect(await signer.nip44!.decrypt(ALICE, "x")).toBe(`${BOB}:x`);
+  });
+
+  it("refuses ciphertext from a provider that switched account while encrypting", async () => {
+    let active = ALICE;
+    const switching = {
+      getPublicKey: vi.fn(async () => active),
+      signEvent: vi.fn(async (event: object) => ({ ...event, id: "1".repeat(64), pubkey: active, sig: "2".repeat(128) })),
+      nip44: {
+        encrypt: vi.fn(async (_pk: string, text: string) => {
+          const as = active;
+          active = BOB; // e.g. switched in the prompt the encrypt opened
+          return `${as}:${text}`;
+        }),
+        decrypt: vi.fn(async (_pk: string, text: string) => text),
+      },
+    };
+    vi.stubGlobal("nostr", switching);
+    const signer = new NBrowserSignerBtc({ pubkey: ALICE });
+    await expect(signer.nip44!.encrypt(ALICE, "x")).rejects.toMatchObject({ name: "NotFoundError" });
+
+    active = ALICE;
+    switching.nip44.encrypt.mockImplementation(async (_pk: string, text: string) => `${active}:${text}`);
+    expect(await signer.nip44!.encrypt(ALICE, "x")).toBe(`${ALICE}:x`);
+    expect((await signer.signEvent({ kind: 1, content: "", tags: [], created_at: 0 })).pubkey).toBe(ALICE);
+  });
+
   it("behaves as NBrowserSigner with a provider that has no getSigner", async () => {
     const plain = provider(BOB);
     vi.stubGlobal("nostr", plain);

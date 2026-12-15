@@ -102,6 +102,8 @@ export type ListData = {
    * (`updateCommunityList`) even while a held copy keeps the rail populated.
    */
   unreadable?: boolean;
+  /** A fragment head decrypted but isn't a fragment: no signer retry will open it. */
+  malformed?: boolean;
 };
 export type PersistedList = PersistedCommunityList;
 
@@ -221,6 +223,8 @@ interface FragOpening {
   frag: FragList | null;
   failed?: boolean;
   refused?: boolean;
+  /** Decrypted, but not a fragment: the signer isn't at fault and asking again won't help. */
+  malformed?: boolean;
 }
 
 /**
@@ -269,10 +273,12 @@ export interface DecryptPass {
   failed: Set<string>;
   /** It said no (`NotAllowedError`): nothing more is asked in this read. */
   refused: boolean;
+  /** Fragments that decrypted to something that isn't a fragment. */
+  malformed: Set<string>;
 }
 
 function newDecryptPass(): DecryptPass {
-  return { failed: new Set(), refused: false };
+  return { failed: new Set(), refused: false, malformed: new Set() };
 }
 
 async function decryptFragment(
@@ -303,7 +309,7 @@ async function decryptFragment(
       } catch (err) {
         // Kept: the signer would give the same plaintext again.
         console.warn("Unparseable Concord community list fragment:", err);
-        return { frag: null };
+        return { frag: null, malformed: true };
       }
     })();
     memoFragDecrypt(event.id, work);
@@ -313,6 +319,7 @@ async function decryptFragment(
     pass.failed.add(event.id);
     if (opening.refused) pass.refused = true;
   }
+  if (opening.malformed) pass.malformed.add(event.id);
   return opening.frag;
 }
 
@@ -365,10 +372,10 @@ export async function decodeCommunityListFragments(
   sourceEvents: Iterable<NostrRumor>,
   user: NUser,
   pass: DecryptPass = newDecryptPass(),
-): Promise<{ set: FragSet | null; unreadable: boolean; unopened: NostrRumor[] }> {
+): Promise<{ set: FragSet | null; unreadable: boolean; malformed: boolean; unopened: NostrRumor[] }> {
   const events = new Map<string, NostrRumor>();
   for (const event of sourceEvents) events.set(event.id, event);
-  if (events.size === 0) return { set: null, unreadable: false, unopened: [] };
+  if (events.size === 0) return { set: null, unreadable: false, malformed: false, unopened: [] };
 
   // Resolve each coordinate BEFORE decrypting: falling back to an older readable
   // copy when the head is unreadable would base writes on stale plaintext.
@@ -385,6 +392,8 @@ export async function decodeCommunityListFragments(
   /** Older editions the signer gave nothing for: asked about after the heads, which writes need. */
   const unopenedOlder: NostrRumor[] = [];
   let unreadable = false;
+  /** A head that decrypted but didn't parse. */
+  let malformed = false;
   let list = EMPTY_COMMUNITY_LIST;
   let readableEditions = 0;
   for (const index of [...editions.keys()].sort((a, b) => a - b)) {
@@ -396,6 +405,7 @@ export async function decodeCommunityListFragments(
     if (!headFrag) {
       unreadable = true;
       if (pass.failed.has(head.id)) unopened.push(head);
+      if (pass.malformed.has(head.id)) malformed = true;
     } else {
       newest.set(index, {
         at: head.created_at,
@@ -423,7 +433,7 @@ export async function decodeCommunityListFragments(
   unopened.push(...unopenedOlder);
   if (readableEditions === 0) {
     logSync("list2", `${events.size} fragment event(s) fetched, none readable — treating as no news`);
-    return { set: null, unreadable: editions.size > 0, unopened };
+    return { set: null, unreadable: editions.size > 0, malformed, unopened };
   }
 
   let wireDeclared = 1;
@@ -459,6 +469,7 @@ export async function decodeCommunityListFragments(
       declaredOverflow,
     },
     unreadable,
+    malformed,
     unopened,
   };
 }
@@ -515,6 +526,8 @@ async function queryCommunityRelays(
 export interface CommunityListFetchResult {
   set: FragSet | null;
   unreadable: boolean;
+  /** A fragment head decrypted but isn't a fragment. */
+  malformed: boolean;
   /** The signer said no to a fragment (`NotAllowedError`), rather than failing. */
   refused: boolean;
   /** Fragment heads the signer gave no plaintext for. */
@@ -659,6 +672,7 @@ export async function fetchCommunityListFragments(
   return {
     set,
     unreadable: decoded.unreadable || wireDecoded.unreadable,
+    malformed: decoded.malformed || wireDecoded.malformed,
     refused: pass.refused,
     unopened: [...unopened.values()],
     readFragsByRelay,
@@ -667,6 +681,26 @@ export async function fetchCommunityListFragments(
     targets,
     seenCreatedAt,
   };
+}
+
+/**
+ * Encrypt and sign one fragment as this account. A fragment it can't open locks
+ * the list (every write refuses while a head won't open); a provider on another
+ * account is refused by the signer itself (`NBrowserSignerBtc`). No decrypt
+ * read-back: Din refuses or notifies for a decrypt not right after a click.
+ */
+async function sealFragment(user: NUser, frag: FragList, index: number, createdAt: number): Promise<NostrEvent> {
+  const nip44 = user.signer.nip44;
+  if (!nip44) throw new Error(t({ id: "useCommunityList.nip44Unsupported", defaultMessage: "NIP-44 encryption not supported by this signer" }));
+  const content = await nip44.encrypt(user.pubkey, serializeFragList(frag));
+  const event = await user.signer.signEvent({
+    kind: KIND_COMMUNITY_LIST_FRAG,
+    content,
+    tags: [["d", String(index)]],
+    created_at: createdAt,
+  });
+  if (event.pubkey !== user.pubkey) throw new Error(t({ id: "useCommunityList.signerMismatch", defaultMessage: "The signer returned a different account" }));
+  return event;
 }
 
 /**
@@ -719,14 +753,7 @@ async function publishFragments(
   let newest: NostrRumor | null = null;
   const publishOne = async (frag: FragList, index: number, fragmentTargets: string[]) => {
     const createdAt = Math.max(now, (prevCreatedAt.get(index) ?? 0) + 1);
-    const plaintext = serializeFragList(frag);
-    const content = await user.signer.nip44!.encrypt(user.pubkey, plaintext);
-    const event = await user.signer.signEvent({
-      kind: KIND_COMMUNITY_LIST_FRAG,
-      content,
-      tags: [["d", String(index)]],
-      created_at: createdAt,
-    });
+    const event = await sealFragment(user, frag, index, createdAt);
     // Queue the exact signed bytes and explicit targets BEFORE the network; if the
     // enqueue fails, don't publish (no retry record for a partial fan-out).
     await queueSignedEvent(event, undefined, fragmentTargets, { inheritPendingTargets: false });
@@ -847,14 +874,7 @@ export async function signCommunityListSnapshot(
   const events: NostrEvent[] = [];
   for (const index of [...indices].sort((a, b) => b - a)) {
     const frag = frags[index] ?? emptyFragList(frags.length);
-    const event = await user.signer.signEvent({
-      kind: KIND_COMMUNITY_LIST_FRAG,
-      content: await user.signer.nip44.encrypt(user.pubkey, serializeFragList(frag)),
-      tags: [["d", String(index)]],
-      created_at: Math.max(now, (previous?.createdAt.get(index) ?? 0) + 1),
-    });
-    if (event.pubkey !== user.pubkey) throw new Error(t({ id: "useCommunityList.signerMismatch", defaultMessage: "The signer returned a different account" }));
-    events.push(event);
+    events.push(await sealFragment(user, frag, index, Math.max(now, (previous?.createdAt.get(index) ?? 0) + 1)));
   }
   return events;
 }
@@ -1052,12 +1072,13 @@ export async function syncCommunityList(
         refused: read.refused || undefined,
         unopened: read.unopened,
         unreadable: true,
+        malformed: read.malformed || undefined,
       };
     }
     logSync("list2", "relay fetch: no fragments");
     if (selfRelays) await seedCommunityList(nostr, user, queryClient, selfRelays);
     const next = await heldList(queryClient, user.pubkey, prev) ?? { event: null, list: EMPTY_COMMUNITY_LIST };
-    return { ...next, repairPending, refused: undefined, unopened: undefined, unreadable: undefined };
+    return { ...next, repairPending, refused: undefined, unopened: undefined, unreadable: undefined, malformed: undefined };
   }
 
   logSync(
@@ -1103,6 +1124,7 @@ export async function syncCommunityList(
     refused: read.refused || undefined,
     unopened: read.unopened.length > 0 ? read.unopened : undefined,
     unreadable: unreadable || undefined,
+    malformed: read.malformed || undefined,
   };
   void writeFolded(foldKeyOf(user.pubkey), { event: set.newestEvent, list: merged } satisfies PersistedList);
 

@@ -2,7 +2,7 @@ import type { NostrEvent, NostrSigner } from '@nostrify/types';
 import { NSecSigner, NBrowserSigner } from '@nostrify/nostrify';
 import { nip44 } from 'nostr-tools';
 
-import { canPinNip07, globalNip07, pinNip07, type Nip07Crypto, type Nip07Provider } from '@/lib/nip07Pin';
+import { canPinNip07, differentAccountError, globalNip07, pinNip07, type Nip07Crypto, type Nip07Provider } from '@/lib/nip07Pin';
 
 /** Conversation keys kept per nsec signer, and first sightings remembered. */
 const CONVERSATION_KEYS_MAX = 512;
@@ -115,7 +115,12 @@ export class NBrowserSignerBtc extends NBrowserSigner implements BtcSigner {
 
   override async signEvent(event: Parameters<NBrowserSigner['signEvent']>[0]): Promise<NostrEvent> {
     const pinned = this.#pin();
-    if (!pinned) return super.signEvent(event);
+    if (!pinned) {
+      const signed = await super.signEvent(event);
+      // An unpinnable provider signs as whichever account it is on now.
+      if (this.#pubkey && signed.pubkey !== this.#pubkey) throw differentAccountError();
+      return signed;
+    }
     const signed = await (await pinned).signEvent(event) as NostrEvent;
     if (typeof signed !== 'object' || !signed?.id || !signed.pubkey || !signed.sig) {
       throw new Error('Nostr event signing failed: the signer returned no signed event');
@@ -132,11 +137,34 @@ export class NBrowserSignerBtc extends NBrowserSigner implements BtcSigner {
   }
 
   override get nip04(): NostrSigner['nip04'] {
-    return this.#pinnedCrypto('nip04') ?? super.nip04;
+    return this.#pinnedCrypto('nip04') ?? this.#checkedEncrypt(super.nip04);
   }
 
   override get nip44(): NostrSigner['nip44'] {
-    return this.#pinnedCrypto('nip44') ?? super.nip44;
+    return this.#pinnedCrypto('nip44') ?? this.#checkedEncrypt(super.nip44);
+  }
+
+  /**
+   * An unpinnable provider encrypts as whichever account it is on, and its own
+   * decrypt reads that back fine, so nothing downstream would notice a switch.
+   * Checked on both sides, as a prompt the encrypt opens can switch it.
+   * Decrypt is left alone: as the wrong account it only fails.
+   */
+  #checkedEncrypt(crypto: Nip07Crypto | undefined): Nip07Crypto | undefined {
+    const login = this.#pubkey;
+    if (!crypto || !login) return crypto;
+    const onLogin = async () => {
+      if (await super.getPublicKey() !== login) throw differentAccountError();
+    };
+    return {
+      encrypt: async (pubkey, plaintext) => {
+        await onLogin();
+        const ciphertext = await crypto.encrypt(pubkey, plaintext);
+        await onLogin();
+        return ciphertext;
+      },
+      decrypt: (pubkey, ciphertext) => crypto.decrypt(pubkey, ciphertext),
+    };
   }
 
   #pinnedCrypto(method: 'nip04' | 'nip44'): Nip07Crypto | undefined {

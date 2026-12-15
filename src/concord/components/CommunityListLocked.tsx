@@ -1,10 +1,11 @@
 import { KeyRound } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { openCommunityListFragments, useCommunityList } from "@/concord/hooks/useCommunityList";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { SettingsOverlayContext } from "@/lib/settingsOverlay";
 import { cn } from "@/lib/utils";
 import { common, defineMessages, FormattedMessage, useIntl } from "@/i18n";
 
@@ -23,6 +24,7 @@ export function CommunityListLocked() {
   const intl = useIntl();
   const { user } = useCurrentUser();
   const list = useCommunityList();
+  const settings = useContext(SettingsOverlayContext);
   const [opening, setOpening] = useState(false);
   const canDecrypt = Boolean(user?.signer?.nip44);
   // Without NIP-44 the list query never runs; a local plaintext copy still shows.
@@ -32,6 +34,8 @@ export function CommunityListLocked() {
   const refused = list.data?.refused === true;
   // The held copy is on the rail, but every write refuses until the wire opens.
   const stale = user !== undefined && !locked && canDecrypt && (refused || list.data?.unreadable === true);
+  // Decrypted but not a fragment: the signer isn't at fault and only a replacement helps.
+  const malformed = stale && !refused && list.data?.malformed === true && (list.data.unopened?.length ?? 0) === 0;
   if (!locked && !stale) return null;
 
   // The signer is asked before any relay read, while the click is still fresh:
@@ -64,7 +68,12 @@ export function CommunityListLocked() {
           <FormattedMessage {...title} />
         </p>
         <p className="text-muted-foreground">
-          {stale && refused
+          {malformed
+            ? <FormattedMessage
+              id="communityListLocked.malformedBody"
+              defaultMessage="Your community list on your relays is damaged or in a format Armada can't read, so you're seeing the copy saved on this device, and changes to your communities, including new keys, can't be saved. You can replace it with this device's communities in Settings."
+            />
+            : stale && refused
             ? <FormattedMessage
               id="communityListLocked.staleBody"
               defaultMessage="Your signer didn't decrypt your community list, so you're seeing the copy saved on this device. Allow decryption, then try again."
@@ -84,7 +93,11 @@ export function CommunityListLocked() {
                 defaultMessage="Your signer can't decrypt (NIP-44), so encrypted communities can't be shown or joined. Sign in with a signer that supports it to use them."
               />}
         </p>
-        {canDecrypt && (
+        {malformed ? (
+          <Button variant="secondary" size="sm" onClick={() => settings.show("sync")}>
+            <FormattedMessage {...common.settings} />
+          </Button>
+        ) : canDecrypt && (
           <Button
             variant="secondary"
             size="sm"

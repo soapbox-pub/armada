@@ -1331,4 +1331,58 @@ describe("replaceUnreadableCommunityList (Settings › Sync, from a confirmed cl
       .rejects.toThrow(/declined/i);
     expect(published).toEqual([]);
   });
+
+  it("publishes nothing the signer signed as another account", async () => {
+    const { replaceUnreadableCommunityList } = await import("./useCommunityList");
+    const [frag] = fragment({ entries: [entry("aa", "Garbled")], tombstones: [] });
+    heldOnDevice({ entries: [entry("bb", "On this device")], tombstones: [] });
+    const { nostr, published } = fakeNostr([garbled(fragEvent(frag!, 0))]);
+
+    await expect(replaceUnreadableCommunityList(nostr, otherAccount(), new QueryClient(), [SELF_RELAY]))
+      .rejects.toThrow(/different account/i);
+    expect(published).toEqual([]);
+  });
+});
+
+/** A signer that signs as someone else: a provider on another account. */
+function otherAccount(): NUser {
+  return {
+    ...user,
+    signer: {
+      ...user.signer,
+      signEvent: async (template: object) => ({ ...(await user.signer.signEvent(template as never)), pubkey: "cd".repeat(32) }),
+    },
+  } as unknown as NUser;
+}
+
+const emptyFrag = () => fragment({ entries: [], tombstones: [] })[0]!;
+
+describe("a fragment that decrypts but doesn't parse", () => {
+  it("reads as malformed with nothing to put to the signer; one that won't decrypt doesn't", async () => {
+    const { fetchCommunityListFragments } = await import("./useCommunityList");
+    const unparseable = { ...fragEvent(emptyFrag(), 0), content: `enc:{"frags":"1"}` };
+    const { nostr } = fakeNostr([unparseable]);
+    const read = await fetchCommunityListFragments(nostr, user, ["wss://self.example.com"]);
+    expect(read).toMatchObject({ unreadable: true, malformed: true, refused: false, unopened: [] });
+
+    const undecryptable = { ...fragEvent(emptyFrag(), 0), content: "not-our-ciphertext" };
+    const other = await fetchCommunityListFragments(fakeNostr([undecryptable]).nostr, user, ["wss://self.example.com"]);
+    expect(other).toMatchObject({ unreadable: true, malformed: false });
+    expect(other.unopened.map((e) => e.id)).toEqual([undecryptable.id]);
+  });
+
+  it("is carried to the list the rail reads", async () => {
+    const unparseable = { ...fragEvent(emptyFrag(), 0), content: `enc:{"frags":-1}` };
+    const { data } = await runSync([unparseable], { entries: [entry("aa", "Held")], tombstones: [] });
+    expect(data).toMatchObject({ unreadable: true, malformed: true });
+    expect(isLive(data.list, "aa".repeat(32))).toBe(true);
+  });
+});
+
+describe("signCommunityListSnapshot", () => {
+  it("refuses a fragment signed as another account", async () => {
+    const { signCommunityListSnapshot } = await import("./useCommunityList");
+    await expect(signCommunityListSnapshot(otherAccount(), { entries: [entry("aa", "A")], tombstones: [] }, null))
+      .rejects.toThrow(/different account/i);
+  });
 });

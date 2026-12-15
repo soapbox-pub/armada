@@ -47,6 +47,11 @@ export function isNip07Refusal(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "NotAllowedError";
 }
 
+/** The provider answers as an account other than the login's. */
+export function differentAccountError(): DOMException {
+  return new DOMException("The signer is signed in to a different account", "NotFoundError");
+}
+
 /**
  * Resolve `nostr` to a provider acting as `pubkey`. `getSigner` is preferred;
  * where the site doesn't hold the account (or there is no `getSigner`), the
@@ -63,9 +68,7 @@ export async function pinNip07(nostr: Nip07Provider, pubkey: string): Promise<Ni
     }
   }
   const current = await nostr.getPublicKey();
-  if (current !== pubkey) {
-    throw new DOMException("The signer is signed in to a different account", "NotFoundError");
-  }
+  if (current !== pubkey) throw differentAccountError();
   return nostr;
 }
 

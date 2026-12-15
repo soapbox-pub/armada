@@ -49,6 +49,13 @@ describe("ReplaceCommunityListRow", () => {
     expect(h.mutateAsync).toHaveBeenCalledTimes(1);
   });
 
+  it("says the list can't be read, not decrypted, when it decrypted but didn't parse", () => {
+    h.data = { event: null, list: held, unreadable: true, malformed: true };
+    render(<ReplaceCommunityListRow />);
+    expect(screen.getByText("Community list can't be read")).toBeInTheDocument();
+    expect(screen.getByText(/damaged or in a format Armada can't read/i)).toBeInTheDocument();
+  });
+
   it("can't be started from a device that holds no communities", () => {
     h.data = { event: null, list: { entries: [], tombstones: [] }, unreadable: true, decryptFailed: true };
     render(<ReplaceCommunityListRow />);

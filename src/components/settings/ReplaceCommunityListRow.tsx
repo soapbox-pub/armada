@@ -32,6 +32,7 @@ export function ReplaceCommunityListRow() {
   const data = list.data;
   if (!user?.signer.nip44 || data?.unreadable !== true || data.refused) return null;
   const count = data.decryptFailed ? 0 : liveEntries(data.list).length;
+  const malformed = data.malformed === true && (data.unopened?.length ?? 0) === 0;
 
   const run = () => {
     replace.mutateAsync().then((next) => {
@@ -55,11 +56,18 @@ export function ReplaceCommunityListRow() {
     <>
       <SettingsRow
         stack
-        label={intl.formatMessage({ id: "replaceCommunityList.label", defaultMessage: "Community list can't be decrypted" })}
-        description={intl.formatMessage(
-          { id: "replaceCommunityList.description", defaultMessage: "Your saved community list couldn't be decrypted on this device, so it can't be updated. You can replace it with the {count, plural, one {# community} other {# communities}} this device knows." },
-          { count },
-        )}
+        label={malformed
+          ? intl.formatMessage({ id: "replaceCommunityList.malformedLabel", defaultMessage: "Community list can't be read" })
+          : intl.formatMessage({ id: "replaceCommunityList.label", defaultMessage: "Community list can't be decrypted" })}
+        description={malformed
+          ? intl.formatMessage(
+            { id: "replaceCommunityList.malformedDescription", defaultMessage: "Your saved community list is damaged or in a format Armada can't read, so it can't be updated. You can replace it with the {count, plural, one {# community} other {# communities}} this device knows." },
+            { count },
+          )
+          : intl.formatMessage(
+            { id: "replaceCommunityList.description", defaultMessage: "Your saved community list couldn't be decrypted on this device, so it can't be updated. You can replace it with the {count, plural, one {# community} other {# communities}} this device knows." },
+            { count },
+          )}
       >
         <Button
           type="button"
