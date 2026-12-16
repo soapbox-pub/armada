@@ -22,6 +22,12 @@ const DECLINES: Array<[string, unknown]> = [
   ["Sidecar", new Error("You rejected this request")],
   ["Sidecar, blocked site", new Error("This site is blocked in Sidecar")],
   ["nowser", "Forbid"],
+  // Recorded from the published builds driven in a browser.
+  ["Soapbox Signer", new Error("User denied permission")],
+  ["Soapbox Signer, popup closed", new Error("Popup closed by user")],
+  ["Ditto", new Error("User rejected the request.")],
+  ["Ditto, after a no", new Error("Permission prompt was dismissed. Refresh the page or try again from a user gesture.")],
+  ["Ditto, an account not yet connected", new Error("User activation required: call window.nostr.* directly from a user gesture (e.g. inside a click handler) the first time a site connects.")],
 ];
 
 /** Failures: the signer may answer later, so these are asked again. */
@@ -34,6 +40,9 @@ const FAILURES: Array<[string, unknown]> = [
   ["nostrame locked", new Error("Nostrame: vault is locked, please unlock it first")],
   ["junk ciphertext", new Error("invalid MAC")],
   ["no key", new Error("nos2x: no private key found")],
+  // Recorded with the bunker stopped.
+  ["Bunker46, bunker offline", new Error("All promises were rejected")],
+  ["bark, bunker offline", new Error('Signer relay refused the request: 127.0.0.1 said "mute: no one was listening for this". Your signer may not hear requests until that relay accepts them.')],
 ];
 
 describe("isSignerDecline", () => {
