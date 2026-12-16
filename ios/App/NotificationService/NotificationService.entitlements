@@ -16,5 +16,11 @@
 	<array>
 		<string>group.buzz.armada.app</string>
 	</array>
+	<!-- Lets the extension hand back empty content for a push that isn't news
+	     (the viewer's own message, a reaction to someone else's), which iOS
+	     then doesn't show. A managed capability: Apple granted it to this App
+	     ID on request, and the provisioning profile must include it. -->
+	<key>com.apple.developer.usernotifications.filtering</key>
+	<true/>
 </dict>
 </plist>

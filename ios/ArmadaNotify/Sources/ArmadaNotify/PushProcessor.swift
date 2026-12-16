@@ -11,10 +11,8 @@ public struct PreparedPush {
     /// community": only the decrypted rumor can tell, so by the time it is
     /// known, silence has to be something the caller can ask for.
     ///
-    /// iOS has no way to suppress a delivered alert entirely — an extension
-    /// that calls its handler with unchanged content still shows one — so the
-    /// caller turns this into the quietest thing it can (see
-    /// `NotificationService`).
+    /// The extension hands iOS empty content for it, which shows nothing under
+    /// the NSE filtering entitlement (see `NotificationService`).
     public let drop: Bool
     public let title: String
     public let body: String
@@ -46,8 +44,7 @@ public struct PreparedPush {
         public let groupName: String?
     }
 
-    /// Carries the text the caller shows in place of nothing, since iOS
-    /// cannot show nothing (see `drop`).
+    /// The text is a placeholder: a dropped push is not shown (see `drop`).
     static func dropped(_ strings: Strings) -> PreparedPush {
         PreparedPush(
             drop: true, title: strings.appName, body: strings.messagesSynced, threadId: "",

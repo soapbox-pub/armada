@@ -725,11 +725,14 @@ fixed string, never a rendered message.
   the SHA-256 of the URL so a changed picture misses once and nothing has to
   invalidate anything), so it is a per-sender cost rather than a per-message
   one. Every failure ends at the monogram, never at a missing notification.
-- **iOS cannot withdraw a delivered alert.** A push the pipeline decides is not
-  news (the viewer's own message from another device, a reaction to someone
-  else's) still has to show something, so it becomes a `passive` "Messages
-  synced" rather than the gateway's "New message" — which would be a
-  notification about nothing.
+- **A push that isn't news is shown as nothing.** When the pipeline decides a
+  push is not news (the viewer's own message from another device, a reaction to
+  someone else's), the extension hands iOS an empty `UNNotificationContent`,
+  which shows nothing only under the managed NSE filtering entitlement
+  (`com.apple.developer.usernotifications.filtering`, granted to
+  `buzz.armada.app.NotificationService`). The extension's provisioning profile
+  must carry it, so regenerate the profiles after the entitlement changes;
+  without it the empty content falls back to the gateway's "New message".
 - **`aps-environment` is a runtime question, not a build flag.** A device token
   is minted against exactly one APNs host and the other rejects it with
   `BadDeviceToken` — and a Release build run from Xcode is still sandbox while

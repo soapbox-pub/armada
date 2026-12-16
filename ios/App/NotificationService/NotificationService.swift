@@ -86,19 +86,12 @@ class NotificationService: UNNotificationServiceExtension {
         if prepared.drop {
             // The message was stored; it just isn't news — the viewer's own
             // message from another device, or a reaction to someone else's.
-            //
-            // iOS cannot withdraw a delivered alert: an extension that returns
-            // silently still shows one. So the quietest available truth is
-            // shown instead of the gateway's "New message", which would be a
-            // notification about nothing. `passive` neither sounds nor lights
-            // the screen; it lands in Notification Center and no further. The
-            // text ("Armada" / "Messages synced") comes worded in the config's
-            // language.
-            content.title = prepared.title
-            content.body = prepared.body
-            content.sound = nil
-            content.interruptionLevel = .passive
-            return deliver(content)
+            // Empty content shows nothing, which needs the
+            // `usernotifications.filtering` entitlement; without it iOS shows
+            // the gateway's text. The expiry path must not undo that either.
+            let silent = UNNotificationContent()
+            bestAttempt = nil
+            return deliver(silent)
         }
 
         content.title = prepared.title

@@ -431,8 +431,8 @@ back. They are never pruned; there is one per scope ever touched.
   running timed mute by room key (`c2:<channel|community>`, `h:<relay>[|<group>]`,
   `dm:<conversation>`) with its end — and stay silent for a room under its own or
   its parent's until then: the Android service at `enqueueRoomMessage` (and the
-  DM ring), the service worker in `preparePush`, the iOS extension for DMs. iOS
-  can't hide a push it was handed (it shows "Messages synced"), so its gateway
+  DM ring), the service worker in `preparePush`, the iOS extension for DMs. The
+  iOS extension judges timed mutes for DMs only, so its gateway
   subscriptions still leave a timed-muted channel out, and that resumes when the
   app next resolves the levels; its DM inbox is watched either way, so DMs lift
   on their own there too.
