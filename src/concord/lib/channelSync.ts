@@ -34,6 +34,7 @@ import { perfMark } from "@/lib/perf";
 import { beginSyncTask } from "@/lib/syncActivity";
 import { t } from "@/i18n/intl";
 import { invalidateSyncTopic, registerSyncTopic } from "@/sync/syncManager";
+import { activeScopeId } from "@/wire/activation";
 import { emitWireScopes } from "@/wire/bus";
 
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
@@ -902,6 +903,13 @@ registerSyncTopic("c2hist:", {
   dutyCycle: 0.2,
   // A walked channel is revisited now and then for gaps the wire's lookback skipped.
   staleAfterMs: 3 * 60 * 60_000,
+  // The community on screen is walked before the rest: its newest pages are what its reader waits for.
+  rank: (topic) => {
+    const idHex = topic.slice("c2hist:".length);
+    const active = activeScopeId("c2:");
+    const ctx = contexts.get(idHex) ?? historyContexts.get(idHex);
+    return active !== undefined && ctx?.community.idHex === active ? 1 : 0;
+  },
   handler: async ({ topic, signal }) => {
     const idHex = topic.slice("c2hist:".length);
     const ctx = contexts.get(idHex) ?? historyContexts.get(idHex);

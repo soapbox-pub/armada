@@ -9,11 +9,17 @@ const h = vi.hoisted(() => ({
   truncated: false,
   writeFolded: vi.fn(async () => undefined),
   prune: vi.fn(async () => undefined),
+  sweeps: [] as string[],
 }));
 
 vi.mock("@/concord/lib/planeSync", () => ({
   controlSweepTruncated: () => h.truncated,
-  sweepControl: async () => [],
+  sweepControl: async (_n: unknown, c: { idHex: string }) => {
+    h.sweeps.push(`start:${c.idHex}`);
+    await new Promise((r) => setTimeout(r, 5));
+    h.sweeps.push(`end:${c.idHex}`);
+    return [];
+  },
   sweepGuestbook: async () => [],
   whenAuthSettled: async () => undefined,
 }));
@@ -38,7 +44,7 @@ vi.mock("@/concord/lib/control", () => ({
   foldControlState: () => ({ channels: new Map(), banned: new Set(), heads: new Map(), incomplete: [] }),
 }));
 vi.mock("@/concord/lib/communityList", () => ({
-  rehydrateCommunity: () => ({ idHex: "cc".repeat(32), relays: ["wss://relay.test"] }),
+  rehydrateCommunity: (e: { idHex?: string }) => ({ idHex: e.idHex ?? "cc".repeat(32), relays: ["wss://relay.test"] }),
 }));
 
 const { warmupCommunities } = await import("@/concord/lib/loginWarmup");
@@ -83,5 +89,26 @@ describe("warmupCommunities persistence gate", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await warmupCommunities(nostr as any, [{} as any]);
     expect(h.writeFolded).not.toHaveBeenCalled();
+  });
+});
+
+describe("warmupCommunities ordering", () => {
+  beforeEach(() => {
+    h.sweeps = [];
+  });
+
+  it("warms the community on screen before starting on the others", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const entries = [{ idHex: "a" }, { idHex: "b" }, { idHex: "open" }] as any[];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await warmupCommunities(nostr as any, entries, { priorityIdHex: "open" });
+    expect(h.sweeps.slice(0, 2)).toEqual(["start:open", "end:open"]);
+    expect(h.sweeps.slice(2).sort()).toEqual(["end:a", "end:b", "start:a", "start:b"]);
+  });
+
+  it("fans out at once with no community on screen", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await warmupCommunities(nostr as any, [{ idHex: "a" }, { idHex: "b" }] as any[]);
+    expect(h.sweeps.slice(0, 2)).toEqual(["start:a", "start:b"]);
   });
 });
