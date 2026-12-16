@@ -21,6 +21,8 @@ export interface LastSentEntry {
   label?: string;
   /** Room avatar (community image / group picture) to fetch native-side. */
   iconUrl?: string;
+  /** The room's community, for the monogram when it has no icon; not in the label. */
+  space?: string;
 }
 
 /** Bounded: `KvPrefixCache` holds the whole prefix in memory. */
@@ -49,12 +51,13 @@ function splitId(id: string): { self: string; route: string } | null {
 export function recordSent(
   self: string,
   route: string,
-  meta?: { label?: string; iconUrl?: string },
+  meta?: { label?: string; iconUrl?: string; space?: string },
 ): void {
   if (!self || !route) return;
   const entry: LastSentEntry = { sentAt: nowSecs() };
   if (meta?.label) entry.label = meta.label;
   if (meta?.iconUrl) entry.iconUrl = meta.iconUrl;
+  if (meta?.space) entry.space = meta.space;
   cache.set(entryId(self, route), entry);
   // Prune after warm; briefly exceeding the cap is harmless.
   void cache.ready().then(() => prune(self)).catch(() => undefined);

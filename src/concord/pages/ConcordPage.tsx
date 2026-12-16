@@ -4440,10 +4440,11 @@ function ConcordCommunityPage() {
                                         )
                                 : intl.formatMessage({ id: "concordPage.composer.signIn", defaultMessage: "Sign in to send" })
                           }
-                          // Android Direct Share: named community-first. No icon URL:
-                          // the community image is encrypted, so useShareShortcuts
-                          // hands over the rail's decrypted thumbnail instead.
-                          shareLabel={community?.name ? `${community.name} #${channel.name}` : `#${channel.name}`}
+                          // Android Direct Share: the channel alone, beside the community's
+                          // icon (its monogram without one). No icon URL: the community image
+                          // is encrypted, so useShareShortcuts hands over the rail's thumbnail.
+                          shareLabel={`#${channel.name}`}
+                          shareSpaceName={community?.name}
                           sendOverride={sendFromComposer}
                           canSend={composerCanSend}
                           onPollSubmit={transport.sendPoll}

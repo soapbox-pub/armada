@@ -10,7 +10,7 @@ const NAMELESS = "c".repeat(64);
 const publishShortcuts = vi.fn<(opts: { shortcuts: ShareShortcutItem[] }) => Promise<{ published: number }>>(
   async () => ({ published: 1 }),
 );
-const ledger: { route: string; entry: { sentAt: number; label?: string; iconUrl?: string } }[] = [];
+const ledger: { route: string; entry: { sentAt: number; label?: string; iconUrl?: string; space?: string } }[] = [];
 const thumbs = new Map<string, { hash: string; url: string }>();
 const profiles: { pubkey: string; created_at: number; content: string; tags: string[][] }[] = [];
 
@@ -55,10 +55,18 @@ describe("useShareShortcuts", () => {
 
   it("hands a Concord channel its community's decrypted thumbnail", async () => {
     thumbs.set("comm", { hash: "h", url: "data:image/png;base64,AAAA" });
-    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "Soapbox #armada" } });
+    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "#armada", space: "Soapbox" } });
 
     expect(await published()).toEqual([
-      { id: "/c/comm/chan", label: "Soapbox #armada", monogram: "SO", iconUrl: "data:image/png;base64,AAAA" },
+      { id: "/c/comm/chan", label: "#armada", monogram: "SO", iconUrl: "data:image/png;base64,AAAA" },
+    ]);
+  });
+
+  it("labels a Concord channel by the channel alone and monograms it by its community", async () => {
+    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "#a-very-long-channel-name", space: "Soapbox" } });
+
+    expect(await published()).toEqual([
+      { id: "/c/comm/chan", label: "#a-very-long-channel-name", monogram: "SO" },
     ]);
   });
 

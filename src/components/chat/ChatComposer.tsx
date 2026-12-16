@@ -339,6 +339,8 @@ interface ChatComposerProps {
    */
   shareLabel?: string;
   shareIconUrl?: string;
+  /** The room's community, named by the icon-less monogram rather than the label. */
+  shareSpaceName?: string;
   /**
    * Send via this callback instead of publishing a NIP-29 kind-9 (DMs, Concord).
    * `tags` carries the content-derived emoji/imeta/mention/reply tags. Hides poll
@@ -760,7 +762,7 @@ function composerDraftKey({ relayUrl, groupId, draftScope }: Pick<ChatComposerPr
   return `${relayUrl}:${groupId}${draftScope ? `:${draftScope}` : ""}`;
 }
 
-function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, onSent, shareLabel, shareIconUrl, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
+function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
   const isDocument = layout === "document";
   // Forum posts and comments (the document layout) have no length cap.
   const maxChars = isDocument ? Infinity : MAX_CHARS;
@@ -1887,7 +1889,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     if (!user) return;
     const route = parseChatRoute(window.location.pathname);
     if (!route) return;
-    recordSent(user.pubkey, roomPath(route), { label: shareLabel, iconUrl: shareIconUrl });
+    recordSent(user.pubkey, roomPath(route), { label: shareLabel, iconUrl: shareIconUrl, space: shareSpaceName });
   });
 
   /** `extraTags` carry routing the text can't express (the `bot` tag); sealed like the rest on Concord. */
