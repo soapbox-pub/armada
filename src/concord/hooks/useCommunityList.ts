@@ -1,6 +1,7 @@
 import { useNostr } from "@nostrify/react";
 import { forgetHistoryViews } from "@/concord/lib/history";
 import { forgetWriterKeys } from "@/concord/lib/writerKeys";
+import { noteRefused, refusedBefore } from "@/concord/lib/blobOnce";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
@@ -105,6 +106,8 @@ export type ListData = {
   unreadable?: boolean;
   /** A fragment head decrypted but isn't a fragment: no signer retry will open it. */
   malformed?: boolean;
+  /** A fragment head is among `unopened`: the rest are older editions. */
+  headUnopened?: boolean;
 };
 export type PersistedList = PersistedCommunityList;
 
@@ -368,15 +371,36 @@ function newestEventFirst(a: NostrRumor, b: NostrRumor): number {
   return b.created_at - a.created_at || a.id.localeCompare(b.id);
 }
 
+const OLDER_EDITION = "list-older";
+
+/**
+ * An older edition the signer gave nothing for is held back like a writer key blob
+ * (`blobOnce`): a no waits the hour, a failure until the signer answers a decrypt.
+ * Asked on every read, a copy that will never open (encrypted as another account)
+ * would put a prompt up at each repair poll. The member's retry asks it directly.
+ */
+async function decryptOlderEdition(event: NostrRumor, user: NUser, pass: DecryptPass): Promise<FragList | null> {
+  if (!fragDecryptMemo.has(event.id) && !pass.failed.has(event.id) && refusedBefore(OLDER_EDITION, user.pubkey, event.id)) {
+    pass.failed.add(event.id);
+    return null;
+  }
+  const asks = !pass.refused && !pass.failed.has(event.id);
+  const frag = await decryptFragment(event, user.signer, user.pubkey, pass);
+  if (!frag && asks && pass.failed.has(event.id)) {
+    noteRefused(OLDER_EDITION, user.pubkey, event.id, undefined, !pass.refused);
+  }
+  return frag;
+}
+
 /** Decode and resolve a set of fragment events without doing network I/O. */
 export async function decodeCommunityListFragments(
   sourceEvents: Iterable<NostrRumor>,
   user: NUser,
   pass: DecryptPass = newDecryptPass(),
-): Promise<{ set: FragSet | null; unreadable: boolean; malformed: boolean; unopened: NostrRumor[] }> {
+): Promise<{ set: FragSet | null; unreadable: boolean; malformed: boolean; headUnopened: boolean; unopened: NostrRumor[] }> {
   const events = new Map<string, NostrRumor>();
   for (const event of sourceEvents) events.set(event.id, event);
-  if (events.size === 0) return { set: null, unreadable: false, malformed: false, unopened: [] };
+  if (events.size === 0) return { set: null, unreadable: false, malformed: false, headUnopened: false, unopened: [] };
 
   // Resolve each coordinate BEFORE decrypting: falling back to an older readable
   // copy when the head is unreadable would base writes on stale plaintext.
@@ -422,7 +446,7 @@ export async function decodeCommunityListFragments(
     for (const event of [...candidates].reverse()) {
       const frag = event.id === head.id
         ? headFrag
-        : await decryptFragment(event, user.signer, user.pubkey, pass);
+        : await decryptOlderEdition(event, user, pass);
       if (!frag) {
         if (event.id !== head.id && pass.failed.has(event.id)) unopenedOlder.push(event);
         continue;
@@ -431,10 +455,11 @@ export async function decodeCommunityListFragments(
       list = mergeCommunityLists(list, defragment([frag]));
     }
   }
+  const headUnopened = unopened.length > 0;
   unopened.push(...unopenedOlder);
   if (readableEditions === 0) {
     logSync("list2", `${events.size} fragment event(s) fetched, none readable — treating as no news`);
-    return { set: null, unreadable: editions.size > 0, malformed, unopened };
+    return { set: null, unreadable: editions.size > 0, malformed, headUnopened, unopened };
   }
 
   let wireDeclared = 1;
@@ -471,6 +496,7 @@ export async function decodeCommunityListFragments(
     },
     unreadable,
     malformed,
+    headUnopened,
     unopened,
   };
 }
@@ -529,6 +555,8 @@ export interface CommunityListFetchResult {
   unreadable: boolean;
   /** A fragment head decrypted but isn't a fragment. */
   malformed: boolean;
+  /** A fragment head is among `unopened`. */
+  headUnopened: boolean;
   /** The signer said no to a fragment (`NotAllowedError`), rather than failing. */
   refused: boolean;
   /** Fragment heads the signer gave no plaintext for. */
@@ -674,6 +702,7 @@ export async function fetchCommunityListFragments(
     set,
     unreadable: decoded.unreadable || wireDecoded.unreadable,
     malformed: decoded.malformed || wireDecoded.malformed,
+    headUnopened: decoded.headUnopened || wireDecoded.headUnopened,
     refused: pass.refused,
     unopened: [...unopened.values()],
     readFragsByRelay,
@@ -693,6 +722,12 @@ export async function fetchCommunityListFragments(
 function encryptMayDriftFromSign(user: NUser): boolean {
   const provider = globalNip07();
   return user.method === "extension" && provider !== undefined && !canPinNip07(provider);
+}
+
+/** The signer never answered (timed out, aborted), or said it's on another account. */
+function isUnanswered(err: unknown): boolean {
+  const name = typeof err === "object" && err !== null ? (err as { name?: unknown }).name : undefined;
+  return name === "TimeoutError" || name === "AbortError" || name === "NotFoundError";
 }
 
 /**
@@ -719,7 +754,8 @@ async function sealFragment(user: NUser, frag: FragList, index: number, createdA
     try {
       opened = await nip44.decrypt(user.pubkey, content);
     } catch (err) {
-      if (isSignerDecline(err)) throw err;
+      // Only a decrypt that ran and failed says which account encrypted it.
+      if (isSignerDecline(err) || isUnanswered(err)) throw err;
     }
     if (opened !== plaintext) {
       logSync("list2", `fragment ${index} didn't open as this account after signing — not publishing it`);
@@ -1102,12 +1138,13 @@ export async function syncCommunityList(
         unopened: read.unopened,
         unreadable: true,
         malformed: read.malformed || undefined,
+        headUnopened: read.headUnopened || undefined,
       };
     }
     logSync("list2", "relay fetch: no fragments");
     if (selfRelays) await seedCommunityList(nostr, user, queryClient, selfRelays);
     const next = await heldList(queryClient, user.pubkey, prev) ?? { event: null, list: EMPTY_COMMUNITY_LIST };
-    return { ...next, repairPending, refused: undefined, unopened: undefined, unreadable: undefined, malformed: undefined };
+    return { ...next, repairPending, refused: undefined, unopened: undefined, unreadable: undefined, malformed: undefined, headUnopened: undefined };
   }
 
   logSync(
@@ -1154,6 +1191,7 @@ export async function syncCommunityList(
     unopened: read.unopened.length > 0 ? read.unopened : undefined,
     unreadable: unreadable || undefined,
     malformed: read.malformed || undefined,
+    headUnopened: read.headUnopened || undefined,
   };
   void writeFolded(foldKeyOf(user.pubkey), { event: set.newestEvent, list: merged } satisfies PersistedList);
 
@@ -1312,12 +1350,13 @@ export function useCommunityList() {
 /**
  * Whether the list re-reads on a timer: while a relay that missed the source read
  * is outstanding (the subscription can't detect an EMPTY returning relay). Not while
- * the signer gave nothing for a fragment, said no or not: each read would put the
+ * the signer gave nothing for a fragment head, said no or not: each read would put the
  * question to it again, a prompt a minute on most extensions. The user asks again
- * (CommunityListLocked), and a fragment arriving on the stream re-reads.
+ * (CommunityListLocked), and a fragment arriving on the stream re-reads. An older
+ * edition doesn't stop it: those are held back between reads (`decryptOlderEdition`).
  */
 export function pollsForRepair(data: ListData | undefined): boolean {
-  return Boolean(data?.repairPending && !data.refused && !(data.unopened?.length));
+  return Boolean(data?.repairPending && !data.refused && !data.headUnopened);
 }
 
 /** A `join` add refused because the community is already a live membership: nothing was written. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isDecryptFailureResult, isExtensionDecline, isSignerDecline } from "@/lib/signerAnswers";
+import { isDecryptFailureResult, isExtensionDecline, isSignerDecline, RelayRefusedError } from "@/lib/signerAnswers";
 
 /** What each extension rejects with when the user says no, from its source. */
 const DECLINES: Array<[string, unknown]> = [
@@ -92,6 +92,13 @@ describe("isSignerDecline", () => {
 
   it.each(FAILURES)("reads %s as a failure", (_name, error) => {
     expect(isSignerDecline(error)).toBe(false);
+  });
+
+  it("reads a relay's NIP-01 refusal as a failure, though its words match an extension's no", () => {
+    for (const reason of ["blocked: pubkey not on the allowlist", "restricted: not authorized to write"]) {
+      expect(isExtensionDecline(new Error(reason))).toBe(true);
+      expect(isSignerDecline(new RelayRefusedError(reason))).toBe(false);
+    }
   });
 
   it("keeps the named declines", () => {

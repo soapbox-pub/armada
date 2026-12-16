@@ -11,6 +11,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
+import { RelayRefusedError } from "@/lib/signerAnswers";
 import { logSync } from "@/lib/syncLog";
 
 type RelayMsg = ["EVENT", string, NostrEvent] | ["EOSE", string] | ["CLOSED", string, string];
@@ -211,7 +212,7 @@ export class Nip46Transport {
           pending.denied.add(url);
           if (pending.denied.size >= pending.targets) {
             this.pendingOks.delete(id);
-            pending.reject(new Error(reason || "rejected by every relay"));
+            pending.reject(new RelayRefusedError(reason || "rejected by every relay"));
           }
         }
         return;

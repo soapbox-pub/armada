@@ -35,7 +35,7 @@ export function CommunityListLocked() {
   // The held copy is on the rail, but every write refuses until the wire opens.
   const stale = user !== undefined && !locked && canDecrypt && (refused || list.data?.unreadable === true);
   // Decrypted but not a fragment: the signer isn't at fault and only a replacement helps.
-  const malformed = stale && !refused && list.data?.malformed === true && (list.data.unopened?.length ?? 0) === 0;
+  const malformed = stale && !refused && list.data?.malformed === true && !list.data.headUnopened;
   if (!locked && !stale) return null;
 
   // The signer is asked before any relay read, while the click is still fresh:

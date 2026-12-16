@@ -17,8 +17,17 @@ export function isSignerDecline(error: unknown): boolean {
   if (typeof error === "object" && error !== null) {
     const { name, code } = error as { name?: unknown; code?: unknown };
     if (name === "NotAllowedError" || code === "REJECTED" || code === "CANCELLED") return true;
+    // A relay's words, not the signer's: "blocked:" and "restricted: not authorized" are NIP-01 OK prefixes.
+    if (name === RELAY_REFUSED) return false;
   }
   return isExtensionDecline(error);
+}
+
+const RELAY_REFUSED = "RelayRefusedError";
+
+/** Every relay refused to carry a NIP-46 request (NIP-01 `OK false`): the signer never saw it. */
+export class RelayRefusedError extends Error {
+  override name = RELAY_REFUSED;
 }
 
 /**

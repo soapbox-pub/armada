@@ -45,8 +45,14 @@ describe("CommunityListLocked", () => {
   });
 
   it("asks the signer first when one head didn't decrypt and another didn't parse", () => {
-    h.data = { event: null, list: held, unreadable: true, malformed: true, unopened: [{ id: "1" }] };
+    h.data = { event: null, list: held, unreadable: true, malformed: true, headUnopened: true, unopened: [{ id: "1" }] };
     renderWith();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("still sends a damaged head to the replacement when only an older edition didn't decrypt", () => {
+    h.data = { event: null, list: held, unreadable: true, malformed: true, unopened: [{ id: "1" }] };
+    renderWith();
+    expect(screen.getByText(/damaged or in a format Armada can't read/i)).toBeInTheDocument();
   });
 });

@@ -109,4 +109,18 @@ describe("nip46Transport lifecycle", () => {
     await expect(pending).rejects.toThrow("transport closed");
     expect((t as unknown as { pendingOks: Map<string, unknown> }).pendingOks.size).toBe(0);
   });
+
+  it("a request every relay refused is the relay's answer, not the signer's no", async () => {
+    const { Nip46Transport } = await import("@/lib/nip46Transport");
+    const { isSignerDecline } = await import("@/lib/signerAnswers");
+    const t = new Nip46Transport(["wss://allowlist.example"]);
+    await Promise.resolve();
+    const ev = { id: "y", kind: 24133, pubkey: "", content: "", tags: [], created_at: 0, sig: "" } as NostrEvent;
+    const pending = t.event(ev).then(() => undefined, (err: unknown) => err);
+    sockets("allowlist.")[0]!.onmessage?.({ data: JSON.stringify(["OK", "y", false, "blocked: pubkey not on the allowlist"]) });
+    const err = await pending;
+    expect(err).toMatchObject({ name: "RelayRefusedError", message: "blocked: pubkey not on the allowlist" });
+    expect(isSignerDecline(err)).toBe(false);
+    t.close();
+  });
 });

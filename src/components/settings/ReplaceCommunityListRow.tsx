@@ -32,7 +32,7 @@ export function ReplaceCommunityListRow() {
   const data = list.data;
   if (!user?.signer.nip44 || data?.unreadable !== true || data.refused) return null;
   const count = data.decryptFailed ? 0 : liveEntries(data.list).length;
-  const malformed = data.malformed === true && (data.unopened?.length ?? 0) === 0;
+  const malformed = data.malformed === true && !data.headUnopened;
 
   const run = () => {
     replace.mutateAsync().then((next) => {

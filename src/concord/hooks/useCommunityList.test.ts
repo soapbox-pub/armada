@@ -1420,7 +1420,9 @@ describe("signers answering through a browser extension", () => {
     expect(pollsForRepair({ event: null, list, repairPending: true })).toBe(true);
     expect(pollsForRepair({ event: null, list, repairPending: true, refused: true })).toBe(false);
     // A failure, not a no (a timeout, a bunker away): asking each minute puts up a prompt each minute.
-    expect(pollsForRepair({ event: null, list, repairPending: true, unopened: [fragEvent(emptyFrag(), 0)] })).toBe(false);
+    expect(pollsForRepair({ event: null, list, repairPending: true, headUnopened: true, unopened: [fragEvent(emptyFrag(), 0)] })).toBe(false);
+    // Only an older edition: held back between reads, so polling isn't what asks it.
+    expect(pollsForRepair({ event: null, list, repairPending: true, unopened: [fragEvent(emptyFrag(), 0)] })).toBe(true);
     expect(pollsForRepair({ event: null, list, repairPending: false })).toBe(false);
   });
 
@@ -1443,6 +1445,40 @@ describe("signers answering through a browser extension", () => {
     const { user: drifting } = driftingUser("extension");
     await expect(signCommunityListSnapshot(drifting, { entries: [entry("aa", "A")], tombstones: [] }, null))
       .rejects.toThrow(/encrypted your community list as a different account/);
+  });
+
+  it.each([
+    ["timed out", new DOMException("Your signer extension didn't answer.", "TimeoutError")],
+    ["was switched away", new DOMException("Your signer extension is on a different account", "NotFoundError")],
+  ])("reports a read-back the extension %s as that, not as encrypted by another account", async (_label, error) => {
+    const { signCommunityListSnapshot } = await import("./useCommunityList");
+    vi.stubGlobal("nostr", { getPublicKey: async () => SELF });
+    const unanswering = withDecrypt(async () => { throw error; }, "extension");
+    await expect(signCommunityListSnapshot(unanswering, { entries: [entry("aa", "A")], tombstones: [] }, null))
+      .rejects.toBe(error);
+  });
+
+  it("an older edition that won't open doesn't stop repair polling, and isn't asked about again each read", async () => {
+    const { clearRefusedBlobs } = await import("@/concord/lib/blobOnce");
+    const { syncCommunityList, pollsForRepair } = await import("./useCommunityList");
+    clearRefusedBlobs();
+    const frag = fragment({ entries: [entry("aa", "A")], tombstones: [] })[0]!;
+    const junk = { ...fragEvent(frag, 0, 1_721_000_000), content: "encrypted-as-another-account" };
+    const wire = [fragEvent(frag, 0, 1_722_000_000), junk];
+    const decrypt = vi.fn(nip44.decrypt);
+    const reader = withDecrypt(decrypt);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const first = await syncCommunityList(fakeNostr(wire).nostr, reader, queryClient, undefined, ["wss://self.example.com"]);
+    expect(first.unreadable).toBeUndefined();
+    expect(first.unopened?.map((e) => e.id)).toEqual([junk.id]);
+    expect(pollsForRepair({ ...first, repairPending: true })).toBe(true);
+    const asked = decrypt.mock.calls.filter(([, c]) => c === junk.content).length;
+    expect(asked).toBe(1);
+
+    const second = await syncCommunityList(fakeNostr(wire).nostr, reader, queryClient, undefined, ["wss://self.example.com"]);
+    expect(decrypt.mock.calls.filter(([, c]) => c === junk.content).length).toBe(asked);
+    expect(second.unopened?.map((e) => e.id)).toEqual([junk.id]);
   });
 
   it("reads a fragment back only for an unpinned extension: not Din's pinned signer, not a key held here", async () => {
