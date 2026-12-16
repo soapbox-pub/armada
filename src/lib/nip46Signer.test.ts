@@ -228,6 +228,16 @@ describe("Nip46Signer", () => {
     expect(pendingSize(signer)).toBe(0);
   });
 
+  it.each([
+    ["Amber's text", "Could not decrypt the message"],
+    ["Aegis's empty answer", ""],
+  ])("throws on a decrypt the bunker answered as done but couldn't do (%s)", async (_label, result) => {
+    const transport = makeFakeTransport();
+    attachBunker(transport, async () => ({ result }));
+    const signer = makeSigner(transport);
+    await expect(signer.nip44.decrypt("aa".repeat(32), "ct")).rejects.toThrow(/couldn't decrypt/);
+  });
+
   it("decrypts legacy NIP-04 responses", async () => {
     const transport = makeFakeTransport();
     attachBunker(transport, async () => ({ result: "pong" }), { legacyNip04: true });

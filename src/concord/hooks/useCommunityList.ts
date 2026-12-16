@@ -47,8 +47,8 @@ import { useCommunityPreview } from "@/concord/lib/communityPreview";
 import { hydratePendingJoins, pendingJoinEntriesFor, subscribePendingJoins } from "@/concord/lib/pendingJoins";
 import { KIND_COMMUNITY_LIST_FRAG, KIND_COMMUNITY_LIST_RETIRED } from "@/concord/lib/kinds";
 import type { Community } from "@/concord/lib/types";
-import { canPinNip07, globalNip07, isNip07Refusal } from "@/lib/nip07Pin";
-import { isExtensionDecline } from "@/lib/signerAnswers";
+import { canPinNip07, globalNip07 } from "@/lib/nip07Pin";
+import { isSignerDecline } from "@/lib/signerAnswers";
 import { RESCUE_RELAYS } from "@/lib/platform";
 import { logSync } from "@/lib/syncLog";
 import { publishSignedEventToRelays, uniqueRelayUrls } from "@/lib/nip65";
@@ -303,7 +303,7 @@ async function decryptFragment(
       } catch (err) {
         console.warn("Failed to decrypt Concord community list fragment:", err);
         fragDecryptMemo.delete(event.id); // let a later read retry a transient failure
-        return { frag: null, failed: true, refused: isNip07Refusal(err) || isExtensionDecline(err) };
+        return { frag: null, failed: true, refused: isSignerDecline(err) };
       }
       try {
         return { frag: parseFragList(plaintext) };
@@ -719,7 +719,7 @@ async function sealFragment(user: NUser, frag: FragList, index: number, createdA
     try {
       opened = await nip44.decrypt(user.pubkey, content);
     } catch (err) {
-      if (isNip07Refusal(err) || isExtensionDecline(err)) throw err;
+      if (isSignerDecline(err)) throw err;
     }
     if (opened !== plaintext) {
       logSync("list2", `fragment ${index} didn't open as this account after signing — not publishing it`);

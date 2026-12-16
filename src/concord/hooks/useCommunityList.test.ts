@@ -1403,6 +1403,17 @@ describe("signers answering through a browser extension", () => {
     expect(read).toMatchObject({ unreadable: true, refused: true });
   });
 
+  it.each([
+    ["Amber (NIP-55) rejecting", Object.assign(new Error("Rejected by signer"), { code: "REJECTED" }), true],
+    ["Amber's screen left unanswered", Object.assign(new Error("Signer closed without answering"), { code: "CANCELLED" }), true],
+    ["a bunker that couldn't decrypt it", Object.assign(new Error("invalid MAC"), { name: "BunkerResponseError" }), false],
+  ])("reads %s on the list by what it is", async (_label, error, refused) => {
+    const { fetchCommunityListFragments } = await import("./useCommunityList");
+    const { nostr } = fakeNostr([fragEvent(emptyFrag(), 0)]);
+    const read = await fetchCommunityListFragments(nostr, withDecrypt(async () => { throw error; }), ["wss://self.example.com"]);
+    expect(read).toMatchObject({ unreadable: true, refused });
+  });
+
   it("re-reads on a timer only for relays, never while the signer gave nothing for a fragment", async () => {
     const { pollsForRepair } = await import("./useCommunityList");
     const list = { entries: [], tombstones: [] };

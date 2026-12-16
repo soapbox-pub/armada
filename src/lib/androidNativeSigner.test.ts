@@ -151,6 +151,12 @@ describe("AndroidNativeSigner", () => {
     });
   });
 
+  it("throws on Amber's answer to a decrypt it couldn't do, rather than returning it as plaintext", async () => {
+    const signer = new AndroidNativeSigner(PKG, PUBKEY);
+    armadaSigner.request.mockResolvedValueOnce({ result: "Could not decrypt the message" });
+    await expect(signer.nip44.decrypt(PEER, "ct")).rejects.toThrow(/couldn't decrypt/);
+  });
+
   it("forwards PSBT signing to the plugin", async () => {
     const signer = new AndroidNativeSigner(PKG, PUBKEY);
     expect(await signer.signPsbt("aabbcc")).toBe("signed-psbt-hex");

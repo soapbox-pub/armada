@@ -4,6 +4,7 @@ import { getEventHash, verifyEvent } from 'nostr-tools/pure';
 import { NostrSignerPlugin } from 'capacitor-plugin-nostr-signer';
 
 import type { BtcSigner } from '@/lib/bitcoin-signers';
+import { isDecryptFailureResult, signerCouldNotDecrypt } from '@/lib/signerAnswers';
 
 type SignerRequestType = 'sign_event' | 'nip04_encrypt' | 'nip04_decrypt' | 'nip44_encrypt' | 'nip44_decrypt';
 
@@ -124,6 +125,10 @@ export class AndroidNativeSigner implements BtcSigner {
       currentUser,
       pubkey: peer,
     });
+    // Amber answers a decrypt it couldn't do with this text as the result.
+    if (type === 'nip04_decrypt' || type === 'nip44_decrypt') {
+      if (isDecryptFailureResult(result, type === 'nip44_decrypt' ? 'nip44' : 'nip04')) throw signerCouldNotDecrypt();
+    }
     return result;
   }
 }

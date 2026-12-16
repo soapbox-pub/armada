@@ -38,6 +38,7 @@ import type { Nip46Transport } from "@/lib/nip46Transport";
 import { minePow } from "@/lib/pow";
 import { logSync } from "@/lib/syncLog";
 import { nowSecs } from "@/lib/relayClock";
+import { isDecryptFailureResult, signerCouldNotDecrypt } from "@/lib/signerAnswers";
 
 export interface Nip46SignerOpts {
   transport: Nip46Transport;
@@ -71,6 +72,12 @@ const RESUME_REFRESH_MS = 5_000;
 
 /** Bulk work that may wait behind anything the user is looking at. */
 const BACKGROUND_METHODS = new Set(["nip04_decrypt", "nip44_decrypt"]);
+
+/** A decrypt the bunker answered as if it worked, but couldn't do (Amber, Aegis). */
+function plaintextOrThrow(plaintext: string, version: "nip04" | "nip44"): string {
+  if (isDecryptFailureResult(plaintext, version)) throw signerCouldNotDecrypt();
+  return plaintext;
+}
 
 /** Thrown when the bunker answered with an explicit error. Never retried. */
 class BunkerResponseError extends Error {
@@ -350,15 +357,15 @@ export class Nip46Signer implements NostrSigner, BtcSigner {
   readonly nip04 = {
     encrypt: (pubkey: string, plaintext: string): Promise<string> =>
       this.cmd("nip04_encrypt", [pubkey, plaintext]),
-    decrypt: (pubkey: string, ciphertext: string): Promise<string> =>
-      this.cmd("nip04_decrypt", [pubkey, ciphertext]),
+    decrypt: async (pubkey: string, ciphertext: string): Promise<string> =>
+      plaintextOrThrow(await this.cmd("nip04_decrypt", [pubkey, ciphertext]), "nip04"),
   };
 
   readonly nip44 = {
     encrypt: (pubkey: string, plaintext: string): Promise<string> =>
       this.cmd("nip44_encrypt", [pubkey, plaintext]),
-    decrypt: (pubkey: string, ciphertext: string): Promise<string> =>
-      this.cmd("nip44_decrypt", [pubkey, ciphertext]),
+    decrypt: async (pubkey: string, ciphertext: string): Promise<string> =>
+      plaintextOrThrow(await this.cmd("nip44_decrypt", [pubkey, ciphertext]), "nip44"),
   };
 
   /** `connect` handshake used when pairing via a bunker:// URI. */
