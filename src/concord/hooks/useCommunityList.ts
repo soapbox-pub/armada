@@ -724,10 +724,16 @@ function encryptMayDriftFromSign(user: NUser): boolean {
   return user.method === "extension" && provider !== undefined && !canPinNip07(provider);
 }
 
-/** The signer never answered (timed out, aborted), or said it's on another account. */
-function isUnanswered(err: unknown): boolean {
-  const name = typeof err === "object" && err !== null ? (err as { name?: unknown }).name : undefined;
-  return name === "TimeoutError" || name === "AbortError" || name === "NotFoundError";
+/**
+ * A decrypt that ran and failed on the ciphertext: NIP-44's own errors, which an
+ * extension passes on with its prefix ("invalid MAC" from a real Sidecar as the
+ * wrong account). Anything else (locked, offline, timed out, another account
+ * reported by name) says nothing about which account encrypted it.
+ */
+function decryptRanAndFailed(err: unknown): boolean {
+  const message = typeof err === "string" ? err : typeof err === "object" && err !== null ? (err as { message?: unknown }).message : undefined;
+  return typeof message === "string"
+    && /invalid (mac|padding|payload|base64)|unknown encryption version|could ?n[o']t decrypt/i.test(message);
 }
 
 /**
@@ -755,7 +761,7 @@ async function sealFragment(user: NUser, frag: FragList, index: number, createdA
       opened = await nip44.decrypt(user.pubkey, content);
     } catch (err) {
       // Only a decrypt that ran and failed says which account encrypted it.
-      if (isSignerDecline(err) || isUnanswered(err)) throw err;
+      if (!decryptRanAndFailed(err)) throw err;
     }
     if (opened !== plaintext) {
       logSync("list2", `fragment ${index} didn't open as this account after signing — not publishing it`);

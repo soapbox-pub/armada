@@ -1428,7 +1428,11 @@ describe("signers answering through a browser extension", () => {
 
   /** An extension that encrypts as another account and signs as the login (switched, then back). */
   function driftingUser(method: string) {
-    const decrypt = vi.fn(nip44.decrypt);
+    // As the login, another account's ciphertext fails NIP-44's MAC check (a real Sidecar says "invalid MAC").
+    const decrypt = vi.fn(async (pk: string, ciphertext: string) => {
+      if (ciphertext.startsWith("other:")) throw new Error("invalid MAC");
+      return nip44.decrypt(pk, ciphertext);
+    });
     return {
       decrypt,
       user: {
@@ -1450,12 +1454,27 @@ describe("signers answering through a browser extension", () => {
   it.each([
     ["timed out", new DOMException("Your signer extension didn't answer.", "TimeoutError")],
     ["was switched away", new DOMException("Your signer extension is on a different account", "NotFoundError")],
+    ["was locked (Alby)", new Error("Password is not set")],
+    ["was locked (nostrame)", new Error("Nostrame: vault is locked, please unlock it first")],
+    ["lost its bunker (Bunker46)", new Error("Not connected to signer. Connect in the extension popup.")],
+    ["refused", new Error("nos2x: denied")],
   ])("reports a read-back the extension %s as that, not as encrypted by another account", async (_label, error) => {
     const { signCommunityListSnapshot } = await import("./useCommunityList");
     vi.stubGlobal("nostr", { getPublicKey: async () => SELF });
     const unanswering = withDecrypt(async () => { throw error; }, "extension");
     await expect(signCommunityListSnapshot(unanswering, { entries: [entry("aa", "A")], tombstones: [] }, null))
       .rejects.toBe(error);
+  });
+
+  it.each([
+    ["NIP-44's own error, prefixed by the extension", new Error("nos2x: invalid MAC")],
+    ["a bad padding", new Error("invalid padding")],
+  ])("reports a read-back that ran and failed (%s) as encrypted by another account", async (_label, error) => {
+    const { signCommunityListSnapshot } = await import("./useCommunityList");
+    vi.stubGlobal("nostr", { getPublicKey: async () => SELF });
+    const failing = withDecrypt(async () => { throw error; }, "extension");
+    await expect(signCommunityListSnapshot(failing, { entries: [entry("aa", "A")], tombstones: [] }, null))
+      .rejects.toThrow(/encrypted your community list as a different account/);
   });
 
   it("an older edition that won't open doesn't stop repair polling, and isn't asked about again each read", async () => {
