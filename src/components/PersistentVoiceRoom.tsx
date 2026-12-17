@@ -61,7 +61,7 @@ import { dmCallKeys } from "@/lib/dmCall";
 import { useCallSync } from "@/concord/hooks/useCallSync";
 import { useControlFold } from "@/concord/hooks/useControlPlane";
 import { useGuestbook } from "@/concord/hooks/useGuestbook";
-import { callGain, callGateFor, callPriority, setCallGate, setPrioritySpeaking, subscribeCallGate } from "@/concord/lib/callGate";
+import { callGain, callGateFor, callShareAudioGain, callPriority, setCallGate, setPrioritySpeaking, subscribeCallGate } from "@/concord/lib/callGate";
 import { decryptNotificationIcon } from "@/concord/lib/image";
 import { useBlossomServers } from "@/hooks/useBlossomServers";
 import { useMediaPolicy, useMediaSrc } from "@/hooks/useMediaPolicy";
@@ -355,10 +355,9 @@ function PlaybackVolumeApplier() {
         ) continue;
         const { pubkey } = resolveIdentity(p.identity);
         const remote = p as RemoteParticipant;
-        // A member the call doesn't let speak is not heard, and a priority speaker ducks the rest (CORD-04 §8, CORD-07 §7).
-        const gain = callGain(pubkey);
-        remote.setVolume(gain * getUserVolume(pubkey), Track.Source.Microphone);
-        remote.setVolume(gain * getScreenShareVolume(pubkey), Track.Source.ScreenShareAudio);
+        // A member the call doesn't let speak is not heard, and a priority speaker ducks the other voices (CORD-04 §8, CORD-07 §7).
+        remote.setVolume(callGain(pubkey) * getUserVolume(pubkey), Track.Source.Microphone);
+        remote.setVolume(callShareAudioGain(pubkey) * getScreenShareVolume(pubkey), Track.Source.ScreenShareAudio);
       }
     };
     apply();

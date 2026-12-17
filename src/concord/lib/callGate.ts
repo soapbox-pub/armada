@@ -124,6 +124,11 @@ export function callGain(pubkey: string): number {
   return prioritySpeaking && !callPriority(pubkey) ? DUCK_GAIN : 1;
 }
 
+/** The gain `pubkey`'s screen-share audio plays at: silent when not heard, never ducked, since CORD-07 §7 ducks speakers, not shared sound. */
+export function callShareAudioGain(pubkey: string): number {
+  return callSpeaks(pubkey) ? 1 : 0;
+}
+
 /** Whether `pubkey`'s camera or screen is shown in the live call. */
 export function callShows(pubkey: string): boolean {
   return gate?.(pubkey).video ?? true;
