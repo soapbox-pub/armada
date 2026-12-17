@@ -51,12 +51,12 @@ export function getArmadaDB(): ArmadaDB {
 }
 
 /**
- * Whether the app-wide database is the IndexedDB one. When it isn't (desktop and
- * iOS since their move to SQLite), any `armada:` IndexedDB database is a leftover
- * nothing reads.
+ * Whether the app-wide database lives in a native store (SQLite on Android, iOS and
+ * desktop). Only then is an `armada:` IndexedDB database a leftover nothing reads.
+ * Asked positively: the web's worker store is a NativeArmadaDB too, over IndexedDB.
  */
-export function armadaDBInIndexedDB(): boolean {
-  return getArmadaDB() instanceof IndexedDBArmadaDB;
+export function armadaDBStoredNatively(): boolean {
+  return hasNativeArmadaDB() || hasElectronArmadaDB();
 }
 
 /**

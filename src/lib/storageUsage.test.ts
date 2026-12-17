@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const usage = vi.fn();
-const inIndexedDB = vi.fn(() => true);
+const storedNatively = vi.fn(() => false);
 vi.mock("@/lib/db/armadaDB", () => ({
   ARMADA_DB_NAME: "armada",
-  armadaDBInIndexedDB: () => inIndexedDB(),
+  armadaDBStoredNatively: () => storedNatively(),
   getArmadaDB: () => ({ usage }),
 }));
 vi.mock("@/concord/lib/image", () => ({
@@ -182,12 +182,12 @@ describe("ArmadaDB's own IndexedDB databases", () => {
     usage.mockResolvedValue({ tenants: [{ id: "main", rumors: 1, bytes: 10 }], fileBytes: 2000 });
   });
   afterEach(() => {
-    inIndexedDB.mockReturnValue(true);
+    storedNatively.mockReturnValue(false);
     vi.unstubAllGlobals();
   });
 
   it("are leftovers, sized and clearable, once the data lives in a native store", async () => {
-    inIndexedDB.mockReturnValue(false);
+    storedNatively.mockReturnValue(true);
     const report = await measureStorage();
     expect(report.caches.find((r) => r.id === "legacy")).toEqual({ id: "legacy", bytes: 800_000, clearable: true });
     expect(report.data.find((r) => r.id === "other")?.bytes).toBe(900_000 + 2000 - 800_000 - 1000 - 300 - 10);

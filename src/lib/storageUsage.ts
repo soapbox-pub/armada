@@ -8,7 +8,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { clearCommunityImageCache, communityImageCacheUsage } from "@/concord/lib/image";
 import { STAGING_DIR as CALL_RECORDING_STAGING_DIR } from "@/lib/callRecording/protocol";
-import { ARMADA_DB_NAME, armadaDBInIndexedDB, getArmadaDB } from "@/lib/db/armadaDB";
+import { ARMADA_DB_NAME, armadaDBStoredNatively, getArmadaDB } from "@/lib/db/armadaDB";
 import { clearDesktopWebCache, desktop, getDesktopWebCacheSize } from "@/lib/desktop";
 import { clearMediaCache, mediaCacheUsage } from "@/lib/mediaCache";
 import { RETIRED_DATABASES, RETIRED_OPFS_DIR } from "@/lib/retiredStorage";
@@ -119,7 +119,7 @@ async function leftoverDatabases(): Promise<{ names: string[]; ownsIndexedDB: bo
     const present = (await indexedDB.databases()).map((d) => d.name).filter((n): n is string => Boolean(n));
     // With ArmadaDB elsewhere, IndexedDB holds only leftovers and two tiny live
     // stores (push state, the worker's vault), so its usage sizes the leftovers.
-    const stranded = !armadaDBInIndexedDB();
+    const stranded = armadaDBStoredNatively();
     const retired = new Set<string>(RETIRED_DATABASES);
     const names = present.filter((name) => retired.has(name) || (stranded && name.startsWith(`${ARMADA_DB_NAME}:`)));
     return { names, ownsIndexedDB: stranded };
