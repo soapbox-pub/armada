@@ -55,18 +55,18 @@ describe("useShareShortcuts", () => {
 
   it("hands a Concord channel its community's decrypted thumbnail", async () => {
     thumbs.set("comm", { hash: "h", url: "data:image/png;base64,AAAA" });
-    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "#armada", space: "Soapbox" } });
+    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "#armada · Soapbox", space: "Soapbox" } });
 
     expect(await published()).toEqual([
-      { id: "/c/comm/chan", label: "#armada", monogram: "SO", iconUrl: "data:image/png;base64,AAAA" },
+      { id: "/c/comm/chan", label: "#armada · Soapbox", monogram: "SO", iconUrl: "data:image/png;base64,AAAA" },
     ]);
   });
 
-  it("labels a Concord channel by the channel alone and monograms it by its community", async () => {
-    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "#a-very-long-channel-name", space: "Soapbox" } });
+  it("labels a Concord channel channel-first and monograms it by its community", async () => {
+    ledger.push({ route: "/c/comm/chan", entry: { sentAt: 10, label: "#a-very-long-channel-name · Soapbox", space: "Soapbox" } });
 
     expect(await published()).toEqual([
-      { id: "/c/comm/chan", label: "#a-very-long-channel-name", monogram: "SO" },
+      { id: "/c/comm/chan", label: "#a-very-long-channel-name · Soapbox", monogram: "SO" },
     ]);
   });
 
