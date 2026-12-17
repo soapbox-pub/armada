@@ -22,14 +22,13 @@ import {
 } from "@/concord/lib/control";
 import { bytesToHex, controlGroupKey, controlSignerGroupKey, random32 } from "@/concord/lib/derive";
 import {
-  base64ToBytes,
-  bytesToBase64,
   decodeControlWrap,
   decodeWrappedBaseKey,
   encodeControlWrap,
   encodeWrappedBaseKey,
   encodeWrappedKey,
 } from "@/concord/lib/rekey";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { grantFromJSON, grantToJSON, isStaff, rolesMakeStaff, Permissions, STAFF_MASK, type CommunityRoles } from "@/concord/lib/roles";
 import { foldRankedRoster } from "@/concord/lib/roster";
 import { openWrap, StreamError, wrapSeal } from "@/concord/lib/stream";

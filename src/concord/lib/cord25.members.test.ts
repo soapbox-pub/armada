@@ -19,7 +19,8 @@ import { accessPlane, deliveryTrusted, parseDelivery } from "@/concord/lib/deliv
 import { bytesToHex, controlGroupKey, guestbookGroupKey, hex32 } from "@/concord/lib/derive";
 import { foldNicknames, foldTimeouts, openGuestbookWraps, timeoutRunning } from "@/concord/lib/guestbook";
 import { canActOnMember, mayName, Permissions } from "@/concord/lib/roles";
-import { base64ToBytes, decodeWrappedKey, myLocator } from "@/concord/lib/rekey";
+import { decodeWrappedKey, myLocator } from "@/concord/lib/rekey";
+import { base64ToBytes } from "@/lib/base64";
 import { openWrap } from "@/concord/lib/stream";
 import type { InviteBundle } from "@/concord/lib/invite";
 import type { Community } from "@/concord/lib/types";

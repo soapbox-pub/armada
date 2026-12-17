@@ -4,24 +4,12 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { KIND_GROUP_WEBXDC_REALTIME, KIND_GROUP_WEBXDC_UPDATE } from "@/lib/nip29";
 
 import type { AppStateMeta, AppStateUpdate, AppSync } from "@/hooks/useWebxdcApi";
 import type { NostrEvent } from "@nostrify/nostrify";
 import { nowSecs } from "@/lib/relayClock";
-
-function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
 
 /**
  * In-chat app coordination for a NIP-29 group, scoped to one session (`uuid`). State is kind

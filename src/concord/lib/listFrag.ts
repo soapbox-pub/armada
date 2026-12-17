@@ -20,6 +20,9 @@ import {
   type CommunityTombstone,
   type JoinMaterial,
 } from "@/concord/lib/communityList";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { base64urlToBytes, bytesToBase64url } from "@/lib/base64";
+
 /**
  * Pack target (CORD-02 §8): under 65,536, a common relay cap where `>` vs `>=`
  * differs between implementations.
@@ -88,25 +91,19 @@ const B64URL43 = /^[A-Za-z0-9_-]{43}$/;
  */
 function b64(value: string): string {
   if (!HEX64.test(value)) return value;
-  let bin = "";
-  for (let i = 0; i < 64; i += 2) bin += String.fromCharCode(parseInt(value.slice(i, i + 2), 16));
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return bytesToBase64url(hexToBytes(value));
 }
 
 /** Inverse of {@link b64}; non-43-char values pass through untouched. */
 function unb64(value: string): string {
   if (!B64URL43.test(value)) return value;
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=";
-  let bin: string;
+  let bytes: Uint8Array;
   try {
-    bin = atob(padded);
+    bytes = base64urlToBytes(value);
   } catch {
     return value;
   }
-  if (bin.length !== 32) return value;
-  let hex = "";
-  for (let i = 0; i < 32; i++) hex += bin.charCodeAt(i).toString(16).padStart(2, "0");
-  return hex;
+  return bytes.length === 32 ? bytesToHex(bytes) : value;
 }
 
 /** The named (non-extra) keys at each wire level, in serde's declared order. */

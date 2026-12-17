@@ -119,7 +119,7 @@ import { getPushToTalkPreferences } from "@/lib/pushToTalk";
 import { isRecoverableDisconnect, rejoinRoom, trackMicIntent } from "@/lib/voiceRejoin";
 import { installWorkerCriticalTimers } from "@/lib/criticalTimers";
 import { cn } from "@/lib/utils";
-import { bytesToBase64 } from "@/lib/fileBytes";
+import { bytesToBase64 } from "@/lib/base64";
 import {
   HevcScreenShareSessionTracker,
   isHevcScreenShareParticipant,

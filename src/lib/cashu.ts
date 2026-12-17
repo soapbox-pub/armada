@@ -8,6 +8,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 
 import { getLocale } from "@/i18n";
+import { base64urlToBytes } from "@/lib/base64";
 
 /**
  * Serialized token, optionally behind `cashu:`. Callers may apply the `i` flag;
@@ -29,14 +30,9 @@ export interface CashuTokenInfo {
 }
 
 /** Decode unpadded/padded base64url to bytes. Returns null on invalid input. */
-function base64urlToBytes(input: string): Uint8Array | null {
-  const b64 = input.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
-  const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+function decodeTokenBytes(input: string): Uint8Array | null {
   try {
-    const bin = atob(padded);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
+    return base64urlToBytes(input);
   } catch {
     return null;
   }
@@ -162,7 +158,7 @@ function collectProofs(
 }
 
 function parseV3(payload: string): CashuTokenInfo | null {
-  const bytes = base64urlToBytes(payload);
+  const bytes = decodeTokenBytes(payload);
   if (!bytes) return null;
   let json: unknown;
   try {
@@ -198,7 +194,7 @@ function parseV3(payload: string): CashuTokenInfo | null {
 }
 
 function parseV4(payload: string): CashuTokenInfo | null {
-  const bytes = base64urlToBytes(payload);
+  const bytes = decodeTokenBytes(payload);
   if (!bytes) return null;
   let decoded: CborValue;
   try {

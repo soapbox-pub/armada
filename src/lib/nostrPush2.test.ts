@@ -3,12 +3,12 @@ import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  base64urlToBytes,
   isUnknownClientError,
   KIND_NOSTR_PUSH2_RPC,
   loadNostrPush2Identity,
   NostrPush2Client,
 } from "@/lib/nostrPush2";
+import { base64urlToBytes } from "@/lib/base64";
 
 import type { NostrEvent, NostrFilter } from "@nostrify/types";
 import type { PushRelayPool } from "@/lib/nostrPush2";

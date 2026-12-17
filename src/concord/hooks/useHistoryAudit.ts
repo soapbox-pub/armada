@@ -36,6 +36,7 @@ import {
 } from "@/concord/lib/historyExport";
 import { sniffImageMime } from "@/concord/lib/image";
 import { useBlossomServers } from "@/hooks/useBlossomServers";
+import { bytesToBase64 } from "@/lib/base64";
 import { mediaCandidates } from "@/lib/blossom";
 import {
   controlSweepQuorum,
@@ -99,14 +100,6 @@ function chunk<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
 
 /** An image, or unknown-but-likely one. */
 function isEmbeddableImage(entry: ImetaEntry): boolean {

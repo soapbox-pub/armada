@@ -1,4 +1,5 @@
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { base64urlToBytes } from "@/lib/base64";
 
 /** Parsed imeta entry from NIP-94 tags. */
 export interface ImetaEntry {
@@ -136,13 +137,9 @@ function isHex(s: string | undefined, len?: number): s is string {
   return s.length % 2 === 0 && /^[0-9a-f]+$/i.test(s);
 }
 
-function base64ToBytes(value: string): Uint8Array | undefined {
+function decodeBase64(value: string): Uint8Array | undefined {
   try {
-    const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-    const binary = atob(normalized);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
+    return base64urlToBytes(value);
   } catch {
     return undefined;
   }
@@ -156,7 +153,7 @@ function base64ToBytes(value: string): Uint8Array | undefined {
 function decodeKeyMaterial(value: string): string {
   const trimmed = value.trim();
   if (isHex(trimmed)) return trimmed.toLowerCase();
-  const bytes = base64ToBytes(trimmed);
+  const bytes = decodeBase64(trimmed);
   return bytes && bytes.length > 0 ? bytesToHex(bytes) : value;
 }
 

@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { BRIDGE_CHUNK } from "@/lib/chunkedWrite";
-import { bytesToBase64 } from "@/lib/fileBytes";
+import { bytesToBase64 } from "@/lib/base64";
 
 // The device's recent photos/videos for the attach sheet (MediaGalleryPlugin.java). Android only.
 

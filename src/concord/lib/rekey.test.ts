@@ -14,11 +14,9 @@ import {
 } from "@/concord/lib/derive";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import {
-  base64ToBytes,
   buildRekeyRumors,
   channelRekeyAddressWindow,
   highestRotatedEpoch,
-  bytesToBase64,
   checkContinuity,
   convertsChannel,
   decodeWrappedKey,
@@ -41,6 +39,7 @@ import {
   rotationPublishedAtMs,
   type RekeyBlob,
 } from "@/concord/lib/rekey";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { adminRole, moderatorRole, Permissions } from "@/concord/lib/roles";
 import { NIP44_MAX_PLAINTEXT, openWrap, sealRumor, wrapSeal } from "@/concord/lib/stream";
 

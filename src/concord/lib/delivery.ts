@@ -11,7 +11,8 @@ import { channelAccessGroupKey, hex32, type GroupKey } from "@/concord/lib/deriv
 import { buildHistoryRumor, encodeHistoryPlaintext, historyLocator, MAX_HISTORY_BLOBS_PER_EVENT, type HistoryView } from "@/concord/lib/history";
 import { KIND_REKEY, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { channelPermissions, hasPermission, isAuthorized, Permissions, type CommunityRoles } from "@/concord/lib/roles";
-import { bytesToBase64, deriveLocator, encodeWrappedKey, MAX_REKEY_BLOBS_RECEIVED, myLocator, parseRekeyBlobs, REKEY_BLOBS_PER_EVENT, uniqueTag, type RekeyBlob } from "@/concord/lib/rekey";
+import { deriveLocator, encodeWrappedKey, MAX_REKEY_BLOBS_RECEIVED, myLocator, parseRekeyBlobs, REKEY_BLOBS_PER_EVENT, uniqueTag, type RekeyBlob } from "@/concord/lib/rekey";
+import { bytesToBase64 } from "@/lib/base64";
 import { buildRumor, type OpenedEvent } from "@/concord/lib/stream";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { Community } from "@/concord/lib/types";

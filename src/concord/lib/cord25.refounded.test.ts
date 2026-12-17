@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 import { channelsView } from "@/concord/lib/community";
 import { foldControlState, openControlWraps } from "@/concord/lib/control";
 import { baseRekeyGroupKey, bytesToHex, controlGroupKey, hex32, type StreamKeyView } from "@/concord/lib/derive";
-import { base64ToBytes, checkContinuity, decodeWrappedBaseKey, findBlob, groupRotations, myLocator, parseRekey, type ParsedRekey } from "@/concord/lib/rekey";
+import { checkContinuity, decodeWrappedBaseKey, findBlob, groupRotations, myLocator, parseRekey, type ParsedRekey } from "@/concord/lib/rekey";
+import { base64ToBytes } from "@/lib/base64";
 import { openWrap } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";
 

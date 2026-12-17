@@ -1,3 +1,4 @@
+import { base64ToBytes } from "@/lib/base64";
 import {
   decryptAttachmentToObjectURL,
   fetchCapped,
@@ -164,10 +165,7 @@ const latin1 = new TextDecoder("latin1");
 
 /** Base64 of UTF-8 (TextDecoder), tolerant of the whitespace some writers wrap in. */
 function decodeCardPayload(b64: string): unknown {
-  const bin = atob(b64.replace(/\s+/g, ""));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return JSON.parse(new TextDecoder().decode(base64ToBytes(b64.replace(/\s+/g, ""))));
 }
 
 /** Whether the bytes open with the PNG signature. */

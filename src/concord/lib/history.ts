@@ -13,7 +13,8 @@ import { noteRefused, refusedBefore } from "@/concord/lib/blobOnce";
 import { KvPrefixCache } from "@/lib/db/kvCache";
 import { bytesToHex, hex32, historyScope } from "@/concord/lib/derive";
 import { KIND_REKEY, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
-import { base64ToBytes, bytesToBase64, MAX_REKEY_BLOBS_RECEIVED, myLocator, parseRekeyBlobs, uniqueTag, type RekeyBlob } from "@/concord/lib/rekey";
+import { MAX_REKEY_BLOBS_RECEIVED, myLocator, parseRekeyBlobs, uniqueTag, type RekeyBlob } from "@/concord/lib/rekey";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { buildRumor, type OpenedEvent } from "@/concord/lib/stream";
 import type { NostrRumor } from "@/lib/nostrRumor";
 

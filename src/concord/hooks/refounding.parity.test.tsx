@@ -17,7 +17,8 @@ import { baseRekeyGroupKey, bytesToHex, controlGroupKey, controlSignerGroupKey, 
 import { buildJoinRumor, buildNicknameRumor, buildTimeoutRumor } from "@/concord/lib/guestbook";
 import type { InviteListEntry } from "@/concord/lib/invite";
 import { KIND_NICKNAME, KIND_SEAL_ENCRYPTED, KIND_SNAPSHOT, KIND_TIMEOUT } from "@/concord/lib/kinds";
-import { buildRekeyRumors, bytesToBase64, encodeWrappedBaseKey, myLocator, parseRekey } from "@/concord/lib/rekey";
+import { buildRekeyRumors, encodeWrappedBaseKey, myLocator, parseRekey } from "@/concord/lib/rekey";
+import { bytesToBase64 } from "@/lib/base64";
 import { buildRumor, openWrap, sealRumor, wrapSeal, type OpenedEvent } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";
 import { heldCommunity, hexKey, sealedEdition, TestCommunity } from "@/test/concordEditions";

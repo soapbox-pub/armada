@@ -1,6 +1,6 @@
 import type { Directory } from "@capacitor/filesystem";
 
-import { bytesToBase64 } from "@/lib/fileBytes";
+import { bytesToBase64 } from "@/lib/base64";
 
 /**
  * Bytes per bridge call when handing a file to native code; a multiple of 3 so

@@ -20,6 +20,7 @@
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { generateSecretKey } from "nostr-tools";
 
+import { bytesToBase64url } from "@/lib/base64";
 import { PowNSecSigner } from "@/lib/pow";
 import { clockNowMs } from "@/lib/relayClock";
 
@@ -230,21 +231,6 @@ export interface NostrPush2Identity {
 
 const IDENTITY_KEY = "armada:nostr-push2-identity:v1";
 
-function base64url(bytes: Uint8Array): string {
-  let binary = "";
-  for (const b of bytes) binary += String.fromCharCode(b);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export function base64urlToBytes(value: string): Uint8Array<ArrayBuffer> {
-  const padded = value.replace(/-/g, "+").replace(/_/g, "/")
-    + "=".repeat((4 - (value.length % 4)) % 4);
-  const raw = atob(padded);
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
 let memoryIdentity: NostrPush2Identity | undefined;
 
 export async function loadNostrPush2Identity(): Promise<NostrPush2Identity> {
@@ -282,7 +268,7 @@ export async function loadNostrPush2Identity(): Promise<NostrPush2Identity> {
   const identity: NostrPush2Identity = {
     secretKey: generateSecretKey(),
     vapidPrivateKey: jwk.d,
-    vapidPublicKey: base64url(publicRaw),
+    vapidPublicKey: bytesToBase64url(publicRaw),
   };
   try {
     localStorage.setItem(IDENTITY_KEY, JSON.stringify({

@@ -27,9 +27,7 @@ import { baseRekeyGroupKey, bytesToHex, controlSignerGroupKey, epochKeyCommitmen
 import { buildInviteUrl, buildBundleEvent, buildRefreshedBundleEvents, mintLinkSigner, mintToken, parseBundleEvent, parseInviteLink, type InviteBundle } from "@/concord/lib/invite";
 import { KIND_MESSAGE, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import {
-  base64ToBytes,
   buildRekeyRumors,
-  bytesToBase64,
   checkContinuity,
   decodeWrappedBaseKey,
   encodeWrappedBaseKey,
@@ -39,6 +37,7 @@ import {
   parseRekey,
   type RekeyBlob,
 } from "@/concord/lib/rekey";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { buildRumor, channelBindingTags, openWrap, rewrapSeal, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";
 

@@ -52,9 +52,7 @@ import {
 } from "@/concord/lib/invite";
 import { KIND_INVITE_LIST, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import {
-  base64ToBytes,
   buildRekeyRumors,
-  bytesToBase64,
   decodeWrappedKey,
   encodeWrappedBaseKey,
   encodeWrappedKey,
@@ -64,6 +62,7 @@ import {
   parseRekey,
   type RekeyBlob,
 } from "@/concord/lib/rekey";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { _configureAuthWaitForTests } from "@/concord/lib/planeSync";
 import { openWrap, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { CommunityListEntry, JoinMaterial } from "@/concord/lib/communityList";

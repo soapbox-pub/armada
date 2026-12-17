@@ -30,10 +30,8 @@ import {
 import { buildNicknameRumor, buildSnapshotRumors, buildTimeoutRumor, currentGuestbookGroup, foldNicknameWinners, foldTimeouts, sealGuestbook, SNAPSHOT_CHUNK, timeoutRunning, type FoldedTimeout } from "@/concord/lib/guestbook";
 import { KIND_SEAL_ENCRYPTED, KIND_WRAP } from "@/concord/lib/kinds";
 import {
-  base64ToBytes,
   buildRekeyRumors,
   CHANNEL_REKEY_LOOKAHEAD,
-  bytesToBase64,
   checkContinuity,
   convertsChannel,
   decodeWrappedBaseKey,
@@ -56,6 +54,7 @@ import {
   type ParsedRekey,
   type RekeyBlob,
 } from "@/concord/lib/rekey";
+import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { buildChannelContentEdition, citationSatisfied } from "@/concord/lib/control";
 import { isEntitled } from "@/concord/lib/channelAccess";
 import { canActOnMember, hasPermission, isStaff, mayName, outranksMember, Permissions } from "@/concord/lib/roles";

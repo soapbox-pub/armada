@@ -9,6 +9,7 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
+import { base64ToBytes } from "@/lib/base64";
 import type { ModelFormat } from "@/lib/mediaUrls";
 
 /**
@@ -42,10 +43,7 @@ function dataUriToBlob(uri: string): Blob | undefined {
   const type = meta.split(";")[0] || "application/octet-stream";
   try {
     if (/;base64$/i.test(meta)) {
-      const binary = atob(payload);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      return new Blob([bytes], { type });
+      return new Blob([base64ToBytes(payload)], { type });
     }
     return new Blob([decodeURIComponent(payload)], { type });
   } catch {

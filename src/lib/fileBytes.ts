@@ -13,16 +13,6 @@ export function formatBytes(bytes: number | undefined): string {
   return `${n < 10 && i > 0 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
 }
 
-/** Base64-encode bytes in chunks (avoids arg-count limits on large inputs). */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
 /** File extension for a MIME type, when we can infer a common one. */
 export function extForMime(mime: string | undefined): string {
   switch ((mime ?? "").toLowerCase().split(";")[0].trim()) {

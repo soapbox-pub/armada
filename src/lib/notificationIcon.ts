@@ -6,7 +6,8 @@
 
 import { hasTransparency } from "@/lib/canvasAlpha";
 import { canvasReadbackIntact } from "@/lib/canvasProbe";
-import { bytesToBase64, sniffImageMime } from "@/lib/fileBytes";
+import { sniffImageMime } from "@/lib/fileBytes";
+import { bytesToBase64 } from "@/lib/base64";
 
 /** Longest edge drawn; a notification shows a face at well under this. */
 export const NOTIFICATION_ICON_EDGE = 256;

@@ -18,6 +18,7 @@ import { inviteBundleKey, verifyCommunityId } from "@/concord/lib/derive";
 import { KIND_INVITE_BUNDLE, VSK_INVITE_LIVE, VSK_INVITE_REVOKED } from "@/concord/lib/kinds";
 import { RELAY_DICTIONARY, STOCK_RELAYS } from "@/concord/lib/stockRelays";
 import { MAX_BUNDLE_CHANNELS, capRelays, type ImagePointer } from "@/concord/lib/types";
+import { base64urlToBytes, bytesToBase64url } from "@/lib/base64";
 import { finalizePowEvent } from "@/lib/pow";
 import { verifyEventOnce } from "@/lib/verifyCache";
 import { nowSecs } from "@/lib/relayClock";
@@ -259,21 +260,6 @@ export { RELAY_DICTIONARY, STOCK_RELAYS } from "@/concord/lib/stockRelays";
 /** flags bit 0: the stock set is in use, zero relay bytes follow. */
 const FLAG_STOCK_SET = 0x01;
 
-function toBase64Url(bytes: Uint8Array): string {
-  let bin = "";
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function fromBase64Url(s: string): Uint8Array {
-  const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
-  const bin = atob(b64 + pad);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
 const DICT_BY_URL = new Map(Object.entries(RELAY_DICTIONARY).map(([id, url]) => [url, Number(id)]));
 
 /**
@@ -310,14 +296,14 @@ export function encodeFragment(token: Uint8Array, relays: string[]): string {
     }
   }
   bytes.push(...token);
-  return toBase64Url(new Uint8Array(bytes));
+  return bytesToBase64url(new Uint8Array(bytes));
 }
 
 /** Decode an invite fragment into its token + bootstrap relays. */
 export function decodeFragment(fragment: string): { token: Uint8Array; relays: string[] } {
   let bytes: Uint8Array;
   try {
-    bytes = fromBase64Url(fragment.trim());
+    bytes = base64urlToBytes(fragment.trim());
   } catch {
     throw new InviteError("bad-fragment", "fragment is not base64url");
   }

@@ -31,7 +31,6 @@ import {
 } from "@/lib/nappPush";
 import { queryDm17Conversations } from "@/lib/nip17/dm17Store";
 import {
-  base64urlToBytes,
   isUnknownClientError,
   loadNostrPush2Identity,
   NostrPush2Client,
@@ -39,6 +38,7 @@ import {
   type NostrPush2Identity,
   type PushRelayPool,
 } from "@/lib/nostrPush2";
+import { base64urlToBytes } from "@/lib/base64";
 import {
   isNativeRuntime,
   NOSTR_PUSH2_PUBKEY,

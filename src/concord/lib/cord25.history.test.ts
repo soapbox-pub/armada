@@ -18,7 +18,8 @@ import { accessCandidates, mintingRotations, planChannelDuty, rotationRecipients
 import { bytesToHex, channelGroupKey, channelRekeyGroupKey, controlGroupKey, hex32 } from "@/concord/lib/derive";
 import { adoptHistoryDeliveries, decodeHistoryPlaintext, heldHistoryViews, historyLocator, historyViewsReady, parseHistoryDelivery } from "@/concord/lib/history";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
-import { base64ToBytes, decodeWrappedKey, findBlob, groupRotations, myLocator, parseRekey } from "@/concord/lib/rekey";
+import { decodeWrappedKey, findBlob, groupRotations, myLocator, parseRekey } from "@/concord/lib/rekey";
+import { base64ToBytes } from "@/lib/base64";
 import { channelPermissions, Permissions } from "@/concord/lib/roles";
 import { openWrap } from "@/concord/lib/stream";
 import type { Community } from "@/concord/lib/types";

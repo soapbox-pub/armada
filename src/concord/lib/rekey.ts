@@ -143,18 +143,6 @@ export function decodeWrappedBaseKey(
   return { newRoot, controlPk, controlRoot };
 }
 
-/** base64 helpers for carrying the 72 bytes through string-only nip44 signers. */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let bin = "";
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin);
-}
-export function base64ToBytes(s: string): Uint8Array {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 
 // The 3303 rumor
 /** One located, wrapped key. */
