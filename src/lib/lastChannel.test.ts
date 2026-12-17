@@ -107,5 +107,19 @@ describe("lastChannel", () => {
       unmount();
       expect(stored()).toEqual({ "c2:one": "ch1", "c2:two": "ch9" });
     });
+
+    it("drops a cancelled write for good: neither its timer, a flush nor unmount stores it", () => {
+      vi.useFakeTimers();
+      setActivePubkey("d".repeat(64));
+      const { result, unmount } = renderHook(() => useRememberLastChannel("c2:one", "ch1"));
+      act(() => {
+        result.current();
+        rememberLastChannel("c2:one", "");
+      });
+      act(() => vi.advanceTimersByTime(LAST_CHANNEL_SETTLE_MS));
+      act(() => window.dispatchEvent(new Event("pagehide")));
+      unmount();
+      expect(stored()).toEqual({ "c2:one": "" });
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { getActivePubkey, subscribeActivePubkey } from "@/lib/activeAccount";
 
@@ -95,14 +95,17 @@ export const LAST_CHANNEL_SETTLE_MS = 1500;
  * Remember `channel` in `scope` once it has stayed open {@link LAST_CHANNEL_SETTLE_MS}
  * (a write re-renders the callers). The pending write is flushed on leaving the
  * scope, unmounting, and when the page is hidden or unloaded: a closed tab never
- * unmounts, and a hidden one throttles the timer.
+ * unmounts, and a hidden one throttles the timer. Returns a stable `cancel`, which
+ * drops the pending write (closing the channel stores its own value instead).
  */
-export function useRememberLastChannel(scope: string | undefined, channel: string | undefined): void {
+export function useRememberLastChannel(scope: string | undefined, channel: string | undefined): () => void {
   const pending = useRef<((() => void) & { scope?: string }) | undefined>(undefined);
   useEffect(() => {
     if (!scope || !channel) return;
     if (pending.current && pending.current.scope !== scope) pending.current();
     const write = () => {
+      // Superseded by a cancel or a newer write: its timer may still fire.
+      if (pending.current !== write) return;
       pending.current = undefined;
       rememberLastChannel(scope, channel);
     };
@@ -122,6 +125,9 @@ export function useRememberLastChannel(scope: string | undefined, channel: strin
       document.removeEventListener("visibilitychange", onVisibility);
       flush();
     };
+  }, []);
+  return useCallback(() => {
+    pending.current = undefined;
   }, []);
 }
 
