@@ -97,3 +97,18 @@ export function filenameFromUrl(url: string, mime?: string): string {
   if (!/\.[a-z0-9]{2,4}$/i.test(base)) base += extForMime(mime);
   return base;
 }
+
+/**
+ * Filename for saving or sharing a message's media: the sender's imeta `name`
+ * when it has one, else the URL's (see {@link filenameFromUrl}). A known MIME
+ * sets the extension, since `name` is the file as picked: a video transcoded to
+ * MP4 keeps the name of its `.mov`.
+ */
+export function mediaFilename(url: string, mime?: string, name?: string): string {
+  if (!name) return filenameFromUrl(url, mime);
+  const base = safeFilename(name);
+  const ext = extForMime(mime);
+  if (!ext) return base;
+  const dot = base.lastIndexOf(".");
+  return (dot > 0 ? base.slice(0, dot) : base) + ext;
+}

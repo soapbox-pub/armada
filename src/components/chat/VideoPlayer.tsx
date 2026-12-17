@@ -52,6 +52,8 @@ interface VideoPlayerProps {
   spoiler?: boolean;
   /** imeta `alt`. */
   alt?: string;
+  /** imeta `name`, the sender's filename: what Save/Share name the file. */
+  name?: string;
   className?: string;
 }
 
@@ -101,6 +103,7 @@ export function VideoPlayer({
   videoRef: forwardedRef,
   spoiler = false,
   alt,
+  name,
   className,
 }: VideoPlayerProps) {
   const intl = useIntl();
@@ -190,18 +193,18 @@ export function VideoPlayer({
   const mediaActions = useMemo<MessageActionItem[]>(() => {
     if (gif || !mediaSrc) return [];
     const list: MessageActionItem[] = [
-      { id: "vid-save", label: intl.formatMessage({ id: "videoPlayer.saveVideo", defaultMessage: "Save video" }), icon: Download, onSelect: () => void saveVideo(mediaSrc, { url: src, mime }) },
+      { id: "vid-save", label: intl.formatMessage({ id: "videoPlayer.saveVideo", defaultMessage: "Save video" }), icon: Download, onSelect: () => void saveVideo(mediaSrc, { url: src, name, mime }) },
     ];
     if (canShareFiles()) {
       list.push({
         id: "vid-share",
         label: intl.formatMessage({ id: "videoPlayer.shareVideo", defaultMessage: "Share video" }),
         icon: Share2,
-        onSelect: () => void shareVideo(mediaSrc, { url: src, mime }),
+        onSelect: () => void shareVideo(mediaSrc, { url: src, name, mime }),
       });
     }
     return list;
-  }, [gif, mediaSrc, src, mime, intl]);
+  }, [gif, mediaSrc, src, name, mime, intl]);
   const longPress = useLongPress(
     chatMenu?.isTouch && mediaActions.length > 0 && !isFullscreen
       ? () => {
@@ -517,7 +520,7 @@ export function VideoPlayer({
             showControls || !hasStarted ? "opacity-100" : "opacity-0 pointer-events-none",
           )}
         >
-          <VideoDownloadButton src={resolved.src} nameHint={src} mime={mime} />
+          <VideoDownloadButton src={resolved.src} nameHint={src} name={name} mime={mime} />
         </div>
       )}
 
@@ -626,9 +629,9 @@ export function VideoPlayer({
  * Save from the resolved (decrypted) source, mirroring the lightbox's download.
  * Non-CORS hosts fall back to opening the file ({@link downloadUrl}).
  */
-async function saveVideo(src: string, ref: { url: string; mime?: string }): Promise<void> {
+async function saveVideo(src: string, ref: { url: string; name?: string; mime?: string }): Promise<void> {
   try {
-    const result = await downloadUrl(src, { nameHint: ref.url, mime: ref.mime });
+    const result = await downloadUrl(src, { nameHint: ref.url, name: ref.name, mime: ref.mime });
     toast(
       result.status === "downloaded"
         ? { title: t({ id: "videoPlayer.saved", defaultMessage: "Saved" }), description: savedDescription(result.location) }
@@ -647,8 +650,8 @@ async function saveVideo(src: string, ref: { url: string; mime?: string }): Prom
 }
 
 /** Share the file, never the URL. */
-async function shareVideo(src: string, ref: { url: string; mime?: string }): Promise<void> {
-  const shared = await shareFile(src, { nameHint: ref.url, mime: ref.mime, dialogTitle: t({ id: "videoPlayer.shareVideo", defaultMessage: "Share video" }) });
+async function shareVideo(src: string, ref: { url: string; name?: string; mime?: string }): Promise<void> {
+  const shared = await shareFile(src, { nameHint: ref.url, name: ref.name, mime: ref.mime, dialogTitle: t({ id: "videoPlayer.shareVideo", defaultMessage: "Share video" }) });
   if (!shared) {
     toast({
       title: t({ id: "videoPlayer.shareFailed", defaultMessage: "Couldn't share this video" }),
@@ -658,7 +661,7 @@ async function shareVideo(src: string, ref: { url: string; mime?: string }): Pro
   }
 }
 
-function VideoDownloadButton({ src, nameHint, mime }: { src: string; nameHint: string; mime?: string }) {
+function VideoDownloadButton({ src, nameHint, name, mime }: { src: string; nameHint: string; name?: string; mime?: string }) {
   const intl = useIntl();
   const [busy, setBusy] = useState(false);
 
@@ -668,12 +671,12 @@ function VideoDownloadButton({ src, nameHint, mime }: { src: string; nameHint: s
       if (busy) return;
       setBusy(true);
       try {
-        await saveVideo(src, { url: nameHint, mime });
+        await saveVideo(src, { url: nameHint, name, mime });
       } finally {
         setBusy(false);
       }
     },
-    [busy, src, nameHint, mime],
+    [busy, src, nameHint, name, mime],
   );
 
   return (

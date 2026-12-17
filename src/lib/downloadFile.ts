@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 
 import { t } from "@/i18n";
 import { writeFileChunked } from "@/lib/chunkedWrite";
-import { filenameFromUrl, safeFilename, sniffImageMime } from "@/lib/fileBytes";
+import { mediaFilename, safeFilename, sniffImageMime } from "@/lib/fileBytes";
 import { hasMediaGallery, saveToDevice } from "@/lib/mediaGallery";
 import { openUrl } from "@/lib/share";
 
@@ -53,14 +53,15 @@ export type DownloadResult = { status: "downloaded"; location?: string } | { sta
 
 /**
  * Save a media `src` (resolved: a decrypted `blob:` URL or plain `https:`) by
- * fetching its bytes; `nameHint` only derives the filename. Resolves
- * `opened` when it had to fall back to opening (e.g. CORS-less host).
+ * fetching its bytes; `name` (imeta) or else `nameHint` only derives the
+ * filename. Resolves `opened` when it had to fall back to opening (e.g.
+ * CORS-less host).
  */
 export async function downloadUrl(
   src: string,
-  opts: { nameHint?: string; mime?: string } = {},
+  opts: { nameHint?: string; name?: string; mime?: string } = {},
 ): Promise<DownloadResult> {
-  const filename = filenameFromUrl(opts.nameHint ?? src, opts.mime);
+  const filename = mediaFilename(opts.nameHint ?? src, opts.mime, opts.name);
   try {
     const res = await fetch(src);
     if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);

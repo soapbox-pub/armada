@@ -164,7 +164,7 @@ function groupRouteToken(url: string, group: GroupAddress, card: boolean): Conte
 type ImageRef = EncryptedRef & { alt?: string; spoiler?: boolean; thumb?: string };
 
 function imageRefOf(t: Extract<ContentToken, { type: "image-embed" }>): ImageRef {
-  return { url: t.url, encryption: t.encryption, mime: t.mime, dim: t.dim, blurhash: t.blurhash, fallbacks: t.fallbacks, alt: t.alt, spoiler: t.spoiler, thumb: t.thumb };
+  return { url: t.url, encryption: t.encryption, mime: t.mime, dim: t.dim, blurhash: t.blurhash, fallbacks: t.fallbacks, alt: t.alt, spoiler: t.spoiler, thumb: t.thumb, name: t.name };
 }
 
 /** An imeta preview worth loading instead of the image: a distinct, sane URL. */
@@ -175,7 +175,7 @@ function previewOf(url: string, thumbnail: string | undefined): string | undefin
 
 export type ContentToken =
   | { type: "text"; value: string }
-  | { type: "image-embed"; url: string; encryption?: ImetaEncryption; mime?: string; dim?: string; blurhash?: string; fallbacks?: string[]; alt?: string; spoiler?: boolean; thumb?: string }
+  | { type: "image-embed"; url: string; encryption?: ImetaEncryption; mime?: string; dim?: string; blurhash?: string; fallbacks?: string[]; alt?: string; spoiler?: boolean; thumb?: string; name?: string }
   | { type: "image-gallery"; urls: ImageRef[] }
   | { type: "media-embed"; url: string; encryption?: ImetaEncryption; mime?: string; fallbacks?: string[] }
   | { type: "file-embed"; url: string; encryption?: ImetaEncryption; mime?: string; name?: string; size?: number; thumbnail?: string; fallbacks?: string[] }
@@ -691,6 +691,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
               alt: inlineImeta?.alt,
               spoiler: inlineImeta?.spoiler,
               thumb: previewOf(url, inlineImeta?.thumbnail),
+              name: inlineImeta?.name,
             });
             lastIndex = index + fullMatch.length;
             const leadingWs = segment.substring(lastIndex).match(/^\s+/);
@@ -953,7 +954,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         const mime = imageMimeFor(entry);
         const torrent = isTorrentAttachment(url, mime, entry.name);
         if (!torrent && mime?.startsWith("image/")) {
-          result.push({ type: "image-embed", url, encryption: entry.encryption, mime, dim: entry.dim, blurhash: entry.blurhash, fallbacks: entry.fallbacks, alt: entry.alt, spoiler: entry.spoiler, thumb: previewOf(url, entry.thumbnail) });
+          result.push({ type: "image-embed", url, encryption: entry.encryption, mime, dim: entry.dim, blurhash: entry.blurhash, fallbacks: entry.fallbacks, alt: entry.alt, spoiler: entry.spoiler, thumb: previewOf(url, entry.thumbnail), name: entry.name });
           renderedUrls.add(url);
         } else if (!torrent && (mime?.startsWith("audio/") || mime?.startsWith("video/"))) {
           result.push({ type: "media-embed", url, encryption: entry.encryption, mime, fallbacks: entry.fallbacks });
@@ -1481,6 +1482,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
               fallbacks={fallbacks}
               waveform={waveform}
               duration={duration}
+              name={imeta?.name}
             />
           ));
         }
@@ -1514,6 +1516,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             gif={isGifLikeUrl(token.url)}
             spoiler={imeta?.spoiler}
             alt={imeta?.alt}
+            name={imeta?.name}
           />
         ));
       }
@@ -1813,7 +1816,7 @@ function saveFailed(): void {
 /** Save from the resolved (decrypted) source, mirroring the lightbox's download. */
 async function saveImage(src: string, image: ImageRef): Promise<void> {
   try {
-    const result = await downloadUrl(src, { nameHint: image.url, mime: image.mime });
+    const result = await downloadUrl(src, { nameHint: image.url, name: image.name, mime: image.mime });
     toast(
       result.status === "downloaded"
         ? { title: t({ id: "chatContent.saved", defaultMessage: "Saved" }), description: savedDescription(result.location) }
@@ -1835,6 +1838,7 @@ async function saveImage(src: string, image: ImageRef): Promise<void> {
 async function shareImage(src: string, image: ImageRef): Promise<void> {
   const shared = await shareFile(src, {
     nameHint: image.url,
+    name: image.name,
     mime: image.mime,
     dialogTitle: t(shareImageLabel),
   });

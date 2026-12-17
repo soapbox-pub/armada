@@ -36,6 +36,12 @@ describe("downloadFile on Android", () => {
     expect(saves[0]).toMatchObject({ filename: "clip.mp4", mime: "video/mp4" });
   });
 
+  it("names the file after the sender's name when there is one", async () => {
+    respond(new Uint8Array([0, 0, 0, 0]));
+    await downloadUrl("blob:x", { nameHint: "https://h.example/" + "a".repeat(64) + ".mp4", name: "Holiday clip.mov", mime: "video/mp4" });
+    expect(saves[0]).toMatchObject({ filename: "Holiday clip.mp4", mime: "video/mp4" });
+  });
+
   it("saves a forced download with no type and a sanitized name", async () => {
     const location = await downloadBinaryFile("../../evil.apk", PNG);
     expect(saves[0]).toMatchObject({ filename: "_.._evil.apk", mime: undefined });

@@ -7,7 +7,7 @@ import { Capacitor } from "@capacitor/core";
 import { Share } from "@capacitor/share";
 
 import { writeFileChunked } from "@/lib/chunkedWrite";
-import { filenameFromUrl, safeFilename, sniffImageMime } from "@/lib/fileBytes";
+import { mediaFilename, safeFilename, sniffImageMime } from "@/lib/fileBytes";
 
 const native = Capacitor.isNativePlatform();
 
@@ -72,7 +72,7 @@ export async function share(opts: {
  */
 export async function shareFile(
   src: string,
-  opts: { nameHint?: string; mime?: string; title?: string; text?: string; dialogTitle?: string } = {},
+  opts: { nameHint?: string; name?: string; mime?: string; title?: string; text?: string; dialogTitle?: string } = {},
 ): Promise<boolean> {
   let bytes: Uint8Array;
   let mime = opts.mime;
@@ -87,7 +87,7 @@ export async function shareFile(
   } catch {
     return false;
   }
-  const filename = filenameFromUrl(opts.nameHint ?? src, mime);
+  const filename = mediaFilename(opts.nameHint ?? src, mime, opts.name);
 
   if (native) {
     let uri: string;
