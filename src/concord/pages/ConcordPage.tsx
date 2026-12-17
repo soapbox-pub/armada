@@ -68,7 +68,9 @@ import { CalendarEventsBar } from "@/components/chat/CalendarEventsBar";
 import { PinnedBar } from "@/concord/components/PinnedBar";
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
 import { GitTimelineRow, TicketSidePanel } from "@/components/chat/GitTimeline";
-import { isGitTimelineEntry, mergeChannelTimeline } from "@/components/chat/channelTimeline";
+import { isGitTimelineEntry, mergeChannelTimeline, type ChannelTimelineEntry, type MemberJoinedTimelineEntry } from "@/components/chat/channelTimeline";
+import { MemberJoinedNotice } from "@/concord/components/MemberJoinedNotice";
+import { announcementChannel, groupMemberJoins, joinAnnouncements } from "@/concord/lib/joinAnnouncements";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 import { useVoiceActionsFor } from "@/concord/hooks/useVoiceActions";
 import { VoiceModerationContext } from "@/contexts/VoiceModerationContext";
@@ -192,7 +194,7 @@ import { NotifLevelMenu } from "@/components/NotifLevelMenu";
 import { toast } from "@/hooks/useToast";
 import { common, defineMessage, FormattedMessage, t, useIntl } from "@/i18n";
 import { CommunityNoAccess } from "@/concord/components/CommunityNoAccess";
-import { useCommunity, useCommunityList, useIsExcluded, useIsPreviewOnly } from "@/concord/hooks/useCommunityList";
+import { useCommunity, useCommunityEntry, useCommunityList, useIsExcluded, useIsPreviewOnly } from "@/concord/hooks/useCommunityList";
 import { holdCommunityPreview } from "@/concord/lib/communityPreview";
 import { PreviewBanner, PreviewJoinBar } from "@/concord/components/PreviewJoinBar";
 import { channelDecodeDeadEnd } from "@/concord/lib/channelSync";
@@ -1259,6 +1261,8 @@ const BannedHiddenNotice = memo(function BannedHiddenNotice({ count, authors }: 
   );
 });
 
+const NO_JOIN_ENTRIES: MemberJoinedTimelineEntry[] = [];
+
 /**
  * A Concord community (CORD-01..06) at `/c/:communityId`, or
  * {@link CommunityBlocked} for one on the blocklist, checked before the
@@ -1829,7 +1833,7 @@ function ConcordCommunityPage() {
   // offers a local "Remove": the owner can't edit members' self-encrypted lists.
   const { data: dissolved } = useDissolved(community);
   // A running Timeout stops composition, edits and reactions (CORD-04 §8).
-  const { timeouts: guestbookTimeouts } = useGuestbook(community);
+  const { timeouts: guestbookTimeouts, coalesced: guestbookMembers } = useGuestbook(community);
   const timedOut = Boolean(user && timeoutRunning(guestbookTimeouts.get(user.pubkey), clockNowMs()));
   const canWrite = Boolean(user && channel && !dissolved && !excluded && !stranded && !timedOut);
   // A restricted Channel takes posts from its writers alone (CORD-03 §1); reactions still go.
@@ -1911,20 +1915,30 @@ function ConcordCommunityPage() {
   const gitActivity = useChannelGitActivity(channel?.idHex, gitAttachments);
   // Only moderators are told a banned member's posts were here; for everyone else they're simply gone.
   const showBannedHidden = canBanAny || canModerateMessages;
+  const announcesJoins = Boolean(channel && channel.idHex === announcementChannel(folded));
+  const viewerJoinedMs = useCommunityEntry(community?.idHex)?.added_at;
+  const joinEntries = useMemo(
+    () => (announcesJoins && folded ? joinAnnouncements(guestbookMembers, folded, viewerJoinedMs) : NO_JOIN_ENTRIES),
+    [announcesJoins, guestbookMembers, folded, viewerJoinedMs],
+  );
   const mixedEntries = useMemo(() => {
-    const extra = bannedEntries.length === 0 || !showBannedHidden ? timerEntries : [...timerEntries, ...bannedEntries];
-    const merged = mergeChannelTimeline(baseTransport.messages, gitActivity.activities, extra);
+    const messages = baseTransport.messages;
+    // Joins older than the loaded history wait for it, or every past join would pile up above it.
+    const oldestLoaded = baseTransport.hasMore && messages.length > 0 ? messages[0].created_at : -Infinity;
+    const joins = oldestLoaded === -Infinity ? joinEntries : joinEntries.filter((e) => e.createdAt >= oldestLoaded);
+    const extra: ChannelTimelineEntry[] = [...timerEntries, ...(showBannedHidden ? bannedEntries : []), ...joins];
+    const merged = groupMemberJoins(mergeChannelTimeline(messages, gitActivity.activities, extra));
     const to = timelineSpan?.to;
     if (!timelineSpan || to === undefined) return merged;
     // A detached run shows only its own span; activity either side sits past a gap.
     const { from } = timelineSpan;
     return merged.filter((entry) => entry.type === "chat" || (entry.createdAt >= from && entry.createdAt <= to));
-  }, [baseTransport.messages, timelineSpan, gitActivity.activities, timerEntries, bannedEntries, showBannedHidden]);
+  }, [baseTransport.messages, baseTransport.hasMore, timelineSpan, gitActivity.activities, timerEntries, bannedEntries, showBannedHidden, joinEntries]);
   // Memoized: rebuilding it allocates the full timeline.
   const dividerEntries = useMemo(
     () =>
       // A placeholder for hidden posts is nothing new to read.
-      mixedEntries.flatMap((entry) => entry.type === "banned-hidden" ? [] : [{
+      mixedEntries.flatMap((entry) => entry.type === "banned-hidden" || entry.type === "member-joined" ? [] : [{
         id: entry.id,
         createdAt: entry.createdAt,
         author: entry.type === "chat" ? entry.message.pubkey : entry.type === "dm-timer" ? entry.author : entry.type === "git-ticket-opened" ? entry.activity.ticket.author : entry.type === "git-comment" ? entry.activity.comment.author : entry.type === "git-ci-run" ? entry.activity.run.author : entry.activity.status.author,
@@ -3122,7 +3136,7 @@ function ConcordCommunityPage() {
     transport={transport}
     entries={mixedEntries}
     newDividerId={newDividerId}
-    renderEntry={(entry, relatedEntries) => isGitTimelineEntry(entry) ? <GitTimelineRow entry={entry} onOpen={openChannelTicket} related={relatedEntries} /> : entry.type === "dm-timer" ? <TimerNotice author={entry.author} seconds={entry.seconds} self={user?.pubkey} /> : entry.type === "banned-hidden" ? <BannedHiddenNotice count={entry.count} authors={entry.authors} /> : null}
+    renderEntry={(entry, relatedEntries) => isGitTimelineEntry(entry) ? <GitTimelineRow entry={entry} onOpen={openChannelTicket} related={relatedEntries} /> : entry.type === "dm-timer" ? <TimerNotice author={entry.author} seconds={entry.seconds} self={user?.pubkey} /> : entry.type === "banned-hidden" ? <BannedHiddenNotice count={entry.count} authors={entry.authors} /> : entry.type === "member-joined" ? <MemberJoinedNotice members={entry.members} /> : null}
     handleRef={timelineHandleFor(channel?.idHex ?? "")}
     syncing={channelSyncing || gateResolving}
     syncFailed={channelSyncFailed}
