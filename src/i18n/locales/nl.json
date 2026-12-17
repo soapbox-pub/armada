@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "Nieuw bericht",
   "dmsPage.noInbox.dismiss": "Sluiten",
   "dmsPage.noInbox.group": "Geen berichteninbox gevonden voor {count, plural, one {# lid} other {# leden}}, dus je berichten gaan naar hun andere relays en die van jou. Ze zien ze misschien niet.",
+  "dmsPage.noInbox.others": "{count, plural, one {# ander} other {# anderen}}",
   "dmsPage.noInbox.single": "Geen berichteninbox gevonden voor {name}, dus je berichten gaan naar hun andere relays en die van jou. Ze zien ze misschien niet.",
   "dmsPage.notSent": "Bericht niet verzonden",
   "dmsPage.notSentDescription": "Kan het bericht niet ondertekenen.",

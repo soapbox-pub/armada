@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "Nuevo mensaje",
   "dmsPage.noInbox.dismiss": "Descartar",
   "dmsPage.noInbox.group": "No se encontró un buzón de mensajes para {count, plural, one {# miembro} other {# miembros}}, así que tus mensajes van a sus otros relés y a los tuyos. Puede que no los vean.",
+  "dmsPage.noInbox.others": "{count, plural, one {# más} other {# más}}",
   "dmsPage.noInbox.single": "No se encontró un buzón de mensajes para {name}, así que tus mensajes van a sus otros relés y a los tuyos. Puede que no los vea.",
   "dmsPage.notSent": "Mensaje no enviado",
   "dmsPage.notSentDescription": "No se pudo firmar el mensaje.",

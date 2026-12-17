@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "Nova mensagem",
   "dmsPage.noInbox.dismiss": "Dispensar",
   "dmsPage.noInbox.group": "Nenhuma caixa de entrada de mensagens encontrada para {count, plural, one {# membro} other {# membros}}, então suas mensagens vão para os outros relays deles e os seus. Eles podem não vê-las.",
+  "dmsPage.noInbox.others": "{count, plural, one {mais #} other {mais #}}",
   "dmsPage.noInbox.single": "Nenhuma caixa de entrada de mensagens encontrada para {name}, então suas mensagens vão para os outros relays dessa pessoa e os seus. Ela pode não vê-las.",
   "dmsPage.notSent": "Mensagem não enviada",
   "dmsPage.notSentDescription": "Não foi possível assinar a mensagem.",

@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "Nouveau message",
   "dmsPage.noInbox.dismiss": "Ignorer",
   "dmsPage.noInbox.group": "Aucune boîte de réception de messages trouvée pour {count, plural, one {# membre} other {# membres}} : vos messages partent vers leurs autres relais et les vôtres. Ils risquent de ne pas les voir.",
+  "dmsPage.noInbox.others": "{count, plural, one {# autre} other {# autres}}",
   "dmsPage.noInbox.single": "Aucune boîte de réception de messages trouvée pour {name} : vos messages partent vers ses autres relais et les vôtres. Ils risquent de ne pas être vus.",
   "dmsPage.notSent": "Message non envoyé",
   "dmsPage.notSentDescription": "Impossible de signer le message.",

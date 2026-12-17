@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "Neue Nachricht",
   "dmsPage.noInbox.dismiss": "Schließen",
   "dmsPage.noInbox.group": "Für {count, plural, one {# Mitglied} other {# Mitglieder}} wurde kein Nachrichten-Postfach gefunden, daher gehen deine Nachrichten an ihre anderen Relays und deine. Sie sehen sie vielleicht nicht.",
+  "dmsPage.noInbox.others": "{count, plural, one {# weiteres Mitglied} other {# weitere}}",
   "dmsPage.noInbox.single": "Für {name} wurde kein Nachrichten-Postfach gefunden, daher gehen deine Nachrichten an die anderen Relays und deine. Die Nachrichten werden vielleicht nicht gesehen.",
   "dmsPage.notSent": "Nachricht nicht gesendet",
   "dmsPage.notSentDescription": "Die Nachricht konnte nicht signiert werden.",

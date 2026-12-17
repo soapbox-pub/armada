@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "Nuovo messaggio",
   "dmsPage.noInbox.dismiss": "Ignora",
   "dmsPage.noInbox.group": "Nessuna casella di messaggi trovata per {count, plural, one {# membro} other {# membri}}, quindi i tuoi messaggi vanno ai loro altri relay e ai tuoi. Potrebbero non vederli.",
+  "dmsPage.noInbox.others": "{count, plural, one {# altro} other {altri #}}",
   "dmsPage.noInbox.single": "Nessuna casella di messaggi trovata per {name}, quindi i tuoi messaggi vanno ai suoi altri relay e ai tuoi. Potrebbe non vederli.",
   "dmsPage.notSent": "Messaggio non inviato",
   "dmsPage.notSentDescription": "Impossibile firmare il messaggio.",

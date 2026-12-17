@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "New message",
   "dmsPage.noInbox.dismiss": "Dismiss",
   "dmsPage.noInbox.group": "No messaging inbox found for {count, plural, one {# member} other {# members}}, so your messages go to their other relays and yours. They may not see them.",
+  "dmsPage.noInbox.others": "{count, plural, one {# other} other {# others}}",
   "dmsPage.noInbox.single": "No messaging inbox found for {name}, so your messages go to their other relays and yours. They may not see them.",
   "dmsPage.notSent": "Message not sent",
   "dmsPage.notSentDescription": "Could not sign the message.",

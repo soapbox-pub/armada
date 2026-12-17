@@ -1826,6 +1826,7 @@
   "dmsPage.newMessage": "新しいメッセージ",
   "dmsPage.noInbox.dismiss": "閉じる",
   "dmsPage.noInbox.group": "{count, plural, other {# 人のメンバー}}のメッセージ受信箱が見つからないため、メッセージは相手の他のリレーとあなたのリレーに送られます。表示されない可能性があります。",
+  "dmsPage.noInbox.others": "{count, plural, other {他 # 人}}",
   "dmsPage.noInbox.single": "{name} のメッセージ受信箱が見つからないため、メッセージは相手の他のリレーとあなたのリレーに送られます。表示されない可能性があります。",
   "dmsPage.notSent": "メッセージを送信できませんでした",
   "dmsPage.notSentDescription": "メッセージに署名できませんでした。",
