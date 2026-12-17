@@ -19,6 +19,7 @@ import { installEmbedPause } from "@/lib/embedPause";
 import { installFullscreenHint } from "@/lib/fullscreenHint";
 import { installScreenShareAudioRestriction } from "@/lib/screenShareAudioRestriction";
 import { PUBLIC_WEB_ORIGIN } from "@/lib/shareOrigin";
+import { installTouchDragGuard } from "@/lib/touchDragGuard";
 import { signalWebReady } from "@/lib/webReady";
 import { perfMark, startLoopLagSampler } from "@/lib/perf";
 import { getArmadaDB } from "@/lib/db/armadaDB";
@@ -49,6 +50,9 @@ installFullscreenHint();
 if (Capacitor.isNativePlatform()) {
   document.documentElement.classList.add("native");
 }
+
+// A long-press must not start an OS drag: on Android its shadow can get stuck.
+installTouchDragGuard(Capacitor.isNativePlatform());
 
 // WebKit bug: iOS home-screen PWAs can stay scrolled after the keyboard
 // dismisses; snap back on focus loss.

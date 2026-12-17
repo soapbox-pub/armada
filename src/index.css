@@ -246,6 +246,11 @@
     -webkit-user-select: none;
     user-select: none;
   }
+  /* No OS drag from a long-press (see touchDragGuard.ts). */
+  html.native img,
+  html.native a {
+    -webkit-user-drag: none;
+  }
   @media (pointer: coarse) {
     body {
       -webkit-tap-highlight-color: transparent;
@@ -259,6 +264,10 @@
       -webkit-touch-callout: none;
       -webkit-user-select: none;
       user-select: none;
+    }
+    img,
+    a {
+      -webkit-user-drag: none;
     }
     input,
     textarea,
