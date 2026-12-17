@@ -9,7 +9,7 @@ import { peerViews, SPEAKING_LEVEL, wantedFrom, type P2pPeerView } from "@/lib/i
 import { IrohVideo } from "@/lib/irohVoice/video";
 import type { VideoKind } from "@/concord/lib/irohVideo";
 import { voiceNodeBinder } from "@/lib/realtimeTransport";
-import { getPreferredSpeakerId, getUserVolume, subscribeUserVolumes, subscribeVoiceDevices } from "@/lib/voiceDevices";
+import { getPeerToPeerCalls, getPreferredSpeakerId, getUserVolume, subscribeUserVolumes, subscribeVoiceDevices } from "@/lib/voiceDevices";
 
 export type IrohVoiceStatus = "off" | "starting" | "on" | "unavailable";
 
@@ -62,6 +62,14 @@ export async function peerToPeerAvailable(communityRelays: readonly string[]): P
   if (!irohAudioSupported() || !(await voiceNodeBinder())) return false;
   const defaults = await deploymentIrohRelays();
   return Boolean(defaults) && irohRelayPlan(communityRelays, defaults!).home.length > 0;
+}
+
+/**
+ * Whether to join without a LiveKit server: this device chose peer-to-peer calls and they
+ * can run here. Otherwise the call goes to LiveKit as usual.
+ */
+export async function joinPeerToPeer(communityRelays: readonly string[]): Promise<boolean> {
+  return getPeerToPeerCalls() && (await peerToPeerAvailable(communityRelays));
 }
 const noop = () => () => undefined;
 

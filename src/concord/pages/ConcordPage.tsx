@@ -240,7 +240,7 @@ import { EMPTY_SEARCH_FILTERS, resolveTypedTokens, searchText, type SearchFilter
 import { useConcordThreads, type ConcordThread } from "@/concord/hooks/useConcordThreads";
 import { useTyping, useTypingPublisher } from "@/concord/hooks/useTyping";
 import { resolveVoiceBroker, useVoiceBroker, useVoicePresence } from "@/concord/hooks/useVoice";
-import { peerToPeerAvailable } from "@/concord/hooks/useIrohVoice";
+import { joinPeerToPeer, peerToPeerAvailable } from "@/concord/hooks/useIrohVoice";
 import { communityVoiceRelays } from "@/concord/lib/irohVoice";
 import { communityAvBrokers, connectionOf, voiceRowTransports } from "@/concord/lib/voice";
 import { useRegisterChannelStreamKeys } from "@/concord/hooks/useStreamAuth";
@@ -2212,6 +2212,11 @@ function ConcordCommunityPage() {
   const { guard: guardVoiceSwitch, dialog: voiceSwitchDialog } = useVoiceSwitchGuard();
   const connectVoice = useCallback(
     async (community: Community, ch: Channel, broker: string | null) => {
+      if (await joinPeerToPeer(voiceRelays)) {
+        // This device chose to call over iroh: no LiveKit server is asked (CORD-07 §8).
+        joinConcordCall({ community, channel: ch, broker: null, peerToPeer: true });
+        return;
+      }
       let resolved = broker;
       if (!resolved) {
         // Broker may be loading or a cached `null`; re-run the rendezvous live.

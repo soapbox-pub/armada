@@ -109,7 +109,7 @@ import { IrohCallStage } from "@/components/chat/IrohCallStage";
 import { IrohPeersContext, useIrohPeers, type P2pCallView } from "@/lib/irohVoice/peers";
 import { useCallMicTrack } from "@/concord/hooks/useCallMicTrack";
 import { useLiveKitVideoTracks, useOwnVideoCapture } from "@/concord/hooks/useCallVideoTracks";
-import { peerToPeerAvailable, useIrohVoice } from "@/concord/hooks/useIrohVoice";
+import { joinPeerToPeer, peerToPeerAvailable, useIrohVoice } from "@/concord/hooks/useIrohVoice";
 import { communityVoiceRelays } from "@/concord/lib/irohVoice";
 import type { CallAllowance } from "@/concord/lib/callGate";
 import { keepCallAwake } from "@/lib/callKeepAwake";
@@ -1392,14 +1392,16 @@ function ConcordVoiceRoom({
       if (d.verb !== "move") return;
       const to = channelsView(o.ctx.community, o.folded).find((c) => c.idHex === d.to && c.view === "voice");
       void (async () => {
-        const broker = to?.voice.room.pk ? await resolveVoiceBroker(to.voice.room.pk, o.communityBrokers) : null;
-        if (!to || (!broker && !(await peerToPeerAvailable(communityVoiceRelays(o.folded?.metadata))))) {
+        const relays = communityVoiceRelays(o.folded?.metadata);
+        const peerToPeer = Boolean(to) && (await joinPeerToPeer(relays));
+        const broker = !peerToPeer && to?.voice.room.pk ? await resolveVoiceBroker(to.voice.room.pk, o.communityBrokers) : null;
+        if (!to || (!broker && !peerToPeer && !(await peerToPeerAvailable(relays)))) {
           toast({ title: t({ id: "persistentVoiceRoom.directive.disconnected", defaultMessage: "A moderator disconnected you from the call" }) });
           o.onLeave();
           return;
         }
         toast({ title: t({ id: "persistentVoiceRoom.directive.moved", defaultMessage: "A moderator moved you to #{channel}" }, { channel: to.name }) });
-        o.joinConcordCall({ community: o.ctx.community, channel: to, broker });
+        o.joinConcordCall({ community: o.ctx.community, channel: to, broker, ...(peerToPeer ? { peerToPeer } : {}) });
       })();
     });
   }, [me, channelPk, e2ee.room]);
@@ -1990,7 +1992,8 @@ function ConcordVoiceRoom({
 
   const warnedP2pOnly = useRef(false);
   useEffect(() => {
-    if (warnedP2pOnly.current || !sfuFailed || iroh.status !== "on") return;
+    // Chosen in Settings: nothing failed to tell the member about.
+    if (warnedP2pOnly.current || ctx.peerToPeer || !sfuFailed || iroh.status !== "on") return;
     warnedP2pOnly.current = true;
     toast({
       title: t({ id: "persistentVoiceRoom.p2pOnly.title", defaultMessage: "Joined peer to peer" }),
@@ -2005,7 +2008,7 @@ function ConcordVoiceRoom({
               "This browser can’t make encrypted calls through a voice server, so you hear the others over direct links instead.",
           }),
     });
-  }, [sfuFailed, iroh.status, e2ee.room]);
+  }, [sfuFailed, iroh.status, e2ee.room, ctx.peerToPeer]);
 
   // Others render as members only under a sole fresh presence claim (§4).
   const resolveIdentity = useCallback<VoiceIdentityResolver>(

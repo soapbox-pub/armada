@@ -38,11 +38,13 @@ import { cn } from "@/lib/utils";
 import {
   getPreferredMicId,
   getPreferredSpeakerId,
+  getPeerToPeerCalls,
   getPreferredVoiceServer,
   preferredVoiceServerOrigin,
   audioDeviceLabel,
   platformRoutesCallAudio,
   rememberVoiceDevice,
+  setPeerToPeerCalls,
   setPreferredVoiceServer,
   supportsSpeakerSelection,
 } from "@/lib/voiceDevices";
@@ -713,8 +715,32 @@ function PeerToPeerRelays() {
     queryFn: async () => (await deploymentIrohRelays()) ?? null,
     staleTime: Infinity,
   });
+  const [peerToPeer, setPeerToPeer] = useState(getPeerToPeerCalls);
+  const p2pPossible = Boolean(relays && relays.length > 0);
   return (
     <div className="space-y-2.5">
+      <div className="flex items-center gap-2">
+        <HiveIcon className="size-4 text-muted-foreground shrink-0" aria-hidden />
+        <label htmlFor="voice-p2p-calls" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <FormattedMessage id="voiceDeviceSettings.p2pCalls" defaultMessage="Peer-to-peer calls" />
+        </label>
+        <Switch
+          id="voice-p2p-calls"
+          className="ml-auto"
+          checked={peerToPeer && p2pPossible}
+          disabled={!p2pPossible}
+          onCheckedChange={(on) => {
+            setPeerToPeerCalls(on);
+            setPeerToPeer(on);
+          }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        <FormattedMessage
+          id="voiceDeviceSettings.p2pCallsHelp"
+          defaultMessage="Join community voice channels over direct links to each member instead of a voice server. Everyone you call receives your voice and video separately, so it suits small calls: up to 15 people, fewer with cameras or screens on. Members still on a voice server hear you, and you them, through their own direct link. Applies to calls you join next."
+        />
+      </p>
       <div className="flex items-center gap-2">
         <HiveIcon className="size-4 text-muted-foreground shrink-0" aria-hidden />
         <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
