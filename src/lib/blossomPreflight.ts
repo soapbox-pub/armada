@@ -1,7 +1,7 @@
 /**
  * BUD-06 upload preflight (`HEAD /upload`), asking the server's size/type policy
- * before transcoding/encrypting. Unauthenticated to avoid a signer prompt per
- * attachment; a 401 is just "unknown".
+ * before transcoding/encrypting. Unauthenticated there to avoid a signer prompt per
+ * attachment (a 401 is just "unknown"); an upload's own preflight carries its token.
  */
 
 import { t } from "@/i18n";
@@ -31,10 +31,11 @@ const PREFLIGHT_TIMEOUT_MS = 5_000;
 export async function preflightUpload(
   server: string,
   req: PreflightRequest,
-  opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch } = {},
+  opts: { signal?: AbortSignal; fetch?: typeof globalThis.fetch; authorization?: string } = {},
 ): Promise<PreflightVerdict> {
   const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
   const headers: Record<string, string> = { "X-Content-Length": String(req.size) };
+  if (opts.authorization) headers.Authorization = opts.authorization;
   if (req.type) headers["X-Content-Type"] = req.type;
   if (req.sha256) headers["X-SHA-256"] = req.sha256;
   try {

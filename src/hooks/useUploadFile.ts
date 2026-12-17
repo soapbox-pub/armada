@@ -8,7 +8,7 @@ import { z } from "zod";
 import { uploadTargets } from "@/lib/blossom";
 import { t } from "@/i18n";
 import { mediaSrc } from "@/lib/mediaPolicy";
-import { preflightRefusal, uploadTimeoutMs, type PreflightRequest } from "@/lib/blossomPreflight";
+import { preflightRefusal, preflightUpload, uploadTimeoutMs, type PreflightRequest } from "@/lib/blossomPreflight";
 import { clockNowMs } from "@/lib/relayClock";
 
 import { useAppContext } from "./useAppContext";
@@ -87,7 +87,7 @@ function writeInDoubt(status: number | undefined): boolean {
  * With `expiration`, each request asks the server to drop the blob after it
  * (`X-Expiration`, blossom#115); servers that don't know the header ignore it.
  * An `opaque` file (ciphertext) is sent as `application/octet-stream`, which servers that
- * sniff the body require, and again under `file.type` to a server refusing that type.
+ * sniff the body require, or as `file.type` to a server whose BUD-06 preflight refuses that type.
  * Exported for testing.
  */
 export async function uploadToServers(
@@ -125,20 +125,20 @@ export async function uploadToServers(
     }, expiration);
     return finishTags(await parseDescriptor(response, x), file.name);
   };
-  const put = (server: string): Promise<UploadTags> => {
-    // A refusal stored nothing, so the same blob can go again under another type.
-    if (opaque && file.type && file.type !== OCTET_STREAM) {
-      return putAs(server, OCTET_STREAM).catch((error: unknown) => {
-        if (signal?.aborted || !refusesType(error)) throw error;
-        return putAs(server, file.type);
-      });
+  // Ciphertext is declared as what it is, unless a server's preflight refuses that type: then
+  // the plaintext's. Chosen before any body is sent, so each server gets one PUT of the file.
+  const types = new Map<string, Promise<string>>();
+  const typeFor = (server: string): Promise<string> => {
+    if (!opaque || !file.type || file.type === OCTET_STREAM) return Promise.resolve(file.type);
+    let type = types.get(server);
+    if (!type) {
+      type = preflightUpload(server, { size: file.size, type: OCTET_STREAM, sha256: x }, { signal, authorization })
+        .then((verdict) => (verdict.kind === "refused" && verdict.status === 415 ? file.type : OCTET_STREAM));
+      types.set(server, type);
     }
-    return putAs(server, file.type).catch((error: unknown) => {
-      const type = signal?.aborted ? undefined : retryTypeAfterRefusal(error, file.type);
-      if (type === undefined) throw error;
-      return putAs(server, type);
-    });
+    return type;
   };
+  const put = async (server: string): Promise<UploadTags> => putAs(server, await typeFor(server));
 
   const preferred = opts.preferred && servers.includes(opts.preferred) ? opts.preferred : undefined;
   const started = Date.now();
@@ -224,25 +224,6 @@ function mayRewrite(error: unknown): boolean {
 }
 
 const OCTET_STREAM = "application/octet-stream";
-
-/** Whether a server answered with a refusal that may be of the declared type (BUD-02 has no fixed status for it). */
-function refusesType(error: unknown): error is BlossomRequestError {
-  return error instanceof BlossomRequestError && (error.status === 400 || error.status === 415);
-}
-
-/**
- * The type to PUT a blob as again after a server refused its declared one as not matching
- * the bytes (a picked file the browser mislabelled): the type the server says it expected,
- * else `application/octet-stream`. Undefined for any other failure. Exported for testing.
- */
-export function retryTypeAfterRefusal(error: unknown, sent: string): string | undefined {
-  if (!refusesType(error)) return undefined;
-  const reason = error.message;
-  if (!/content[- ]?type/i.test(reason) || !/match/i.test(reason)) return undefined;
-  const expected = reason.match(/expected:?\s+["']?([\w.+-]+\/[\w.+-]+)/i)?.[1]?.toLowerCase();
-  const type = expected ?? OCTET_STREAM;
-  return type === sent.toLowerCase() ? undefined : type;
-}
 
 /** A BUD-02 blob descriptor as NIP-94 tags, the server's own `nip94` taking precedence. */
 async function parseDescriptor(response: Response, x: string): Promise<UploadTags> {

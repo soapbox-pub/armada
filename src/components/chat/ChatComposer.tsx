@@ -1491,7 +1491,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         const refusal = await preflightUpload(
           {
             size: uploadableFile.size + (encryptAttachments ? 16 : 0),
-            // The ciphertext is uploaded under the plaintext's type.
+            // The plaintext's: a server refusing octet-stream for ciphertext is sent this type (`uploadToServers`).
             type: uploadableFile.type || mime,
           },
           abort.signal,

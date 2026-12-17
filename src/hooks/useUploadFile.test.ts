@@ -293,89 +293,86 @@ describe("uploadToServers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("puts a blob again under the type a server says its bytes are after a type-mismatch refusal", async () => {
-    const MISMATCH = "Content-Type header does not match the file content, expected application/json";
-    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-      if (new Headers(init?.headers).get("content-type") === "image/jpeg") {
-        return new Response("", { status: 400, headers: { "x-reason": MISMATCH } });
-      }
-      return new Response(JSON.stringify({ url: `${new URL(String(input)).origin}/${HASH}`, sha256: HASH, size: 5 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const sealed = new File(["hello"], "photo.jpg", { type: "image/jpeg" });
-    const tags = await uploadToServers(sealed, ["https://band.example/"], signer);
-    expect(tags[0]).toEqual(["url", `https://band.example/${HASH}.jpg`]);
-    const types = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("content-type"));
-    expect(types).toEqual(["image/jpeg", "application/json"]);
-    expect(await (fetchMock.mock.calls[1][1]?.body as File).text()).toBe("hello");
-  });
-
-  it("falls back to application/octet-stream when the refusal names no type", async () => {
-    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-      if (new Headers(init?.headers).get("content-type") === "image/png") {
-        return new Response("", { status: 415, headers: { "x-reason": "Content type does not match file" } });
-      }
-      return new Response(JSON.stringify({ url: `${new URL(String(input)).origin}/${HASH}`, sha256: HASH, size: 5 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    await uploadToServers(new File(["hello"], "a.png", { type: "image/png" }), ["https://a.example/"], signer);
-    const types = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("content-type"));
-    expect(types).toEqual(["image/png", "application/octet-stream"]);
+  it("puts an unencrypted file once, under its own type, with no preflight", async () => {
+    const calls = stubServers({ "https://a.example": [{ status: 400 }] });
+    await expect(uploadToServers(file(), ["https://a.example/"], signer)).rejects.toBeInstanceOf(AggregateError);
+    expect(calls).toEqual(["https://a.example/upload"]);
   });
 
   describe("an opaque (encrypted) file", () => {
     const sealed = () => new File(["hello"], "photo.jpg", { type: "image/jpeg" });
-    const typesSent = (fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) =>
-      fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("content-type"));
 
-    /** A server refusing the types in `refused` with the given status and reason. */
-    function stubTypePolicy(refused: Record<string, [number, string]>) {
+    /**
+     * Servers whose BUD-06 preflight answers `head` (default 200) and whose PUT answers
+     * `put` (default: a descriptor). Records each request's method, origin and type.
+     */
+    function stubPolicy(head: Record<string, number | "error"> = {}, put: Record<string, number> = {}) {
+      const sent: { method: string; origin: string; type: string | null; auth: string | null }[] = [];
       const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-        const refusal = refused[new Headers(init?.headers).get("content-type") ?? ""];
-        if (refusal) return new Response(refusal[1], { status: refusal[0] });
-        return new Response(JSON.stringify({ url: `${new URL(String(input)).origin}/${HASH}`, sha256: HASH, size: 5 }));
+        const { origin } = new URL(String(input));
+        const headers = new Headers(init?.headers);
+        const method = init?.method ?? "GET";
+        const type = method === "HEAD" ? headers.get("x-content-type") : headers.get("content-type");
+        sent.push({ method, origin, type, auth: headers.get("authorization") });
+        if (method === "HEAD") {
+          if (head[origin] === "error") throw new TypeError("Failed to fetch");
+          return new Response(null, { status: (head[origin] as number | undefined) ?? 200 });
+        }
+        if (put[origin]) return new Response("refused", { status: put[origin] });
+        return new Response(JSON.stringify({ url: `${origin}/${HASH}`, sha256: HASH, size: 5 }));
       });
       vi.stubGlobal("fetch", fetchMock);
-      return fetchMock;
+      return sent;
     }
+    const puts = (sent: ReturnType<typeof stubPolicy>) =>
+      sent.filter((r) => r.method === "PUT").map((r) => `${r.origin} ${r.type}`);
 
-    it("is sent as application/octet-stream, the type its bytes have", async () => {
-      const fetchMock = stubTypePolicy({ "image/jpeg": [400, "Content-Type header does not match the file content"] });
+    it("is put once as application/octet-stream where the preflight accepts that", async () => {
+      const sent = stubPolicy();
       const tags = await uploadToServers(sealed(), ["https://primal.example/"], signer, { opaque: true });
       expect(tags[0]).toEqual(["url", `https://primal.example/${HASH}.jpg`]);
-      expect(typesSent(fetchMock)).toEqual(["application/octet-stream"]);
+      expect(sent.map((r) => `${r.method} ${r.type}`)).toEqual([
+        "HEAD application/octet-stream",
+        "PUT application/octet-stream",
+      ]);
+      // The preflight carries the upload's own token, so a server wanting auth still answers.
+      expect(sent[0].auth).toMatch(/^Nostr /);
+      expect(sent[0].auth).toBe(sent[1].auth);
     });
 
-    it("goes again under the plaintext's type to a server refusing octet-stream", async () => {
-      const fetchMock = stubTypePolicy({ "application/octet-stream": [415, "File type not allowed, unsupported."] });
-      await uploadToServers(sealed(), ["https://images.example/"], signer, { opaque: true });
-      expect(typesSent(fetchMock)).toEqual(["application/octet-stream", "image/jpeg"]);
-      expect(await (fetchMock.mock.calls[1][1]?.body as File).text()).toBe("hello");
+    it("is put once under the plaintext's type where the preflight refuses octet-stream", async () => {
+      const sent = stubPolicy({ "https://band.example": 415 });
+      await uploadToServers(sealed(), ["https://band.example/", "https://primal.example/"], signer, { opaque: true });
+      expect(puts(sent).sort()).toEqual([
+        "https://band.example image/jpeg",
+        "https://primal.example application/octet-stream",
+      ]);
     });
 
-    it("stops after both types are refused", async () => {
-      const fetchMock = stubTypePolicy({
-        "application/octet-stream": [415, "File type not allowed, unsupported."],
-        "image/jpeg": [400, "Content-Type header does not match the file content, expected application/json"],
-      });
-      await expect(uploadToServers(sealed(), ["https://band.example/"], signer, { opaque: true }))
+    it("is put as octet-stream where the preflight gives no answer", async () => {
+      const sent = stubPolicy({ "https://a.example": 401, "https://b.example": "error" });
+      await uploadToServers(sealed(), ["https://a.example/", "https://b.example/"], signer, { opaque: true });
+      expect(puts(sent).sort()).toEqual([
+        "https://a.example application/octet-stream",
+        "https://b.example application/octet-stream",
+      ]);
+    });
+
+    it("is not put again under another type after its PUT is refused", async () => {
+      const sent = stubPolicy({}, { "https://a.example": 415 });
+      await expect(uploadToServers(sealed(), ["https://a.example/"], signer, { opaque: true }))
         .rejects.toBeInstanceOf(AggregateError);
-      expect(typesSent(fetchMock)).toEqual(["application/octet-stream", "image/jpeg"]);
+      expect(puts(sent)).toEqual(["https://a.example application/octet-stream"]);
     });
 
-    it("is not sent again after a refusal that isn't of its type", async () => {
-      const fetchMock = stubTypePolicy({ "application/octet-stream": [401, "invalid auth event"] });
-      await expect(uploadToServers(sealed(), ["https://a.example/"], signer, { opaque: true })).rejects.toBeDefined();
-      expect(typesSent(fetchMock)).toEqual(["application/octet-stream"]);
+    it("asks the preferred server once across its retry", async () => {
+      const sent = stubPolicy({}, { "https://pref.example": 503 });
+      await uploadToServers(sealed(), ["https://pref.example/", "https://other.example/"], signer, {
+        opaque: true,
+        preferred: "https://pref.example/",
+      }).catch(() => {});
+      expect(sent.filter((r) => r.method === "HEAD" && r.origin === "https://pref.example")).toHaveLength(1);
     });
-  });
-
-  it("does not put a blob again after any other refusal", async () => {
-    const calls = stubServers({ "https://a.example": [{ status: 400 }] });
-    await expect(uploadToServers(file(), ["https://a.example/"], signer)).rejects.toBeInstanceOf(AggregateError);
-    expect(calls).toEqual(["https://a.example/upload"]);
   });
 
   it("passes the expiration on to a mirror", async () => {
