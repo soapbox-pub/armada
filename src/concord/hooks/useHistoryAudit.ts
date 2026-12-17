@@ -12,11 +12,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
-import { foldTimeline, openChatBatch, replyTargetOf } from "@/concord/lib/chat";
+import { foldTimeline, openChatBatch, replyTargetOf, type ChatModeration, type OpenedChat } from "@/concord/lib/chat";
 import { backfillStore } from "@/concord/lib/channelSync";
 import { expirationOf } from "@/concord/lib/disappearing";
 import { useChatModeration } from "@/concord/hooks/useChannel";
+import { useChannelRules, type ChannelRules } from "@/concord/hooks/useChannelRules";
 import { useChannels, useControlFold } from "@/concord/hooks/useControlPlane";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   auditHistory,
   type AuditOptions,
@@ -179,6 +181,22 @@ async function collectChannelWraps(
   return { wraps, exhausted, failed };
 }
 
+/**
+ * One Channel's history as its timeline shows it: folded under the Channel's own rules
+ * (CORD-03 §1 holds, CORD-04 §8 collapses), with the posts the Roster collapses left
+ * out, as the community-wide panes do (`ruledOut`). The reader's own posts are never collapsed.
+ */
+export function foldForExport(
+  rumors: OpenedChat[],
+  moderation: ChatModeration | undefined,
+  rules: ChannelRules,
+  self: string | undefined,
+): ReturnType<typeof foldTimeline> {
+  const timeline = foldTimeline(rumors, moderation, { ...(self !== undefined ? { self } : {}), ...rules });
+  if (timeline.ruled.size === 0) return timeline;
+  return { ...timeline, messages: timeline.messages.filter((m) => !timeline.ruled.has(m.rumorId)) };
+}
+
 function buildExportMessages(timeline: ReturnType<typeof foldTimeline>): {
   messages: ExportMessage[];
   pending: Array<{ ref: ExportAttachment; entry: ImetaEntry }>;
@@ -220,6 +238,8 @@ export function useHistoryAudit(community: Community | undefined) {
   const channels = useChannels(community);
   const { data: folded } = useControlFold(community);
   const moderation = useChatModeration(community);
+  const rulesFor = useChannelRules(community, channels, true);
+  const self = useCurrentUser().user?.pubkey;
   const servers = useBlossomServers();
   const policy = useMediaPolicy();
 
@@ -290,8 +310,8 @@ export function useHistoryAudit(community: Community | undefined) {
           const allRumors = await queryChannelRumors(community.idHex, channel.idHex, { limit: 1_000_000, signal });
           const rumors = sinceMs !== undefined ? allRumors.filter((r) => r.ms >= sinceMs) : allRumors;
 
-          // Real moderation context, so moderator deletes are excluded as in the timeline.
-          const timeline = foldTimeline(rumors, moderation);
+          // The timeline's own moderation and Channel rules, so the export holds what it holds.
+          const timeline = foldForExport(rumors, moderation, rulesFor(channel.idHex), self);
           for (const m of timeline.messages) authors.add(m.author);
 
           const queriedEpochs = channel.streams.map((s) => s.epoch.toString());
@@ -408,7 +428,7 @@ export function useHistoryAudit(community: Community | undefined) {
         return undefined;
       }
     },
-    [community, folded, channels, moderation, nostr, servers, policy],
+    [community, folded, channels, moderation, rulesFor, self, nostr, servers, policy],
   );
 
   const channelCount = useMemo(() => channels.length, [channels]);
