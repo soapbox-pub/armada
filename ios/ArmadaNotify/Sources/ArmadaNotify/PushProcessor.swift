@@ -450,6 +450,8 @@ struct PushProcessor {
         // own event id, but nothing marks one made elsewhere — only the
         // decrypted author says so, and that is here.
         if opened.author == config.selfPubkey { return dropped }
+        // A blocked author: stored above (the timeline hides it), never announced.
+        if config.mutedPeers.contains(opened.author) { return dropped }
 
         // A muted channel/community (level `nothing`): stored above so its
         // timeline stays complete, and — here — never announced. The mute
@@ -572,6 +574,7 @@ struct PushProcessor {
         }
 
         if event.pubkey == config.selfPubkey { return dropped }
+        if config.mutedPeers.contains(event.pubkey) { return dropped } // a blocked author
 
         // Ask each candidate relay's tenant and accept a name only if exactly
         // ONE knows this group: a hit on two would be two different groups that

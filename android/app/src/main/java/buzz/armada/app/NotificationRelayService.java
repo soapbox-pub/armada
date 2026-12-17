@@ -511,7 +511,8 @@ public class NotificationRelayService extends Service {
     // `dm:<conversation>`) -> epoch seconds the mute ends. The levels leave these
     // rooms subscribed, so the mute lifts on its own with the app closed.
     private final Map<String, Long> roomMutes = new HashMap<>();
-    // A muted participant suppresses their entire NIP-17 conversation, matching
+    // The account's NIP-51 mute list (the people it has blocked). A muted
+    // participant suppresses their entire NIP-17 conversation, matching
     // the WebView's list semantics (including when another group member spoke).
     private final Set<String> dmMutedPeers = new LinkedHashSet<>();
     // How to notify for an unknown DM conversation: "off" (silent),
@@ -5268,6 +5269,7 @@ public class NotificationRelayService extends Service {
         String[] coordinate = address.split(":", 3);
         final String repoName = coordinate.length == 3 ? coordinate[2] : address;
         final String author = event.optString("pubkey");
+        if (authorBlocked(author, dmMutedPeers)) return;
         final String fTicketId = ticketId, fTitle = title;
         final int fAction = action;
         final GitRepository fRepository = repository;
@@ -5694,6 +5696,8 @@ public class NotificationRelayService extends Service {
                 noteOtherDeviceActivity();
                 return; // our own message / reaction echoed back
             }
+            // A blocked author: stored above (the timeline hides it), never notified.
+            if (authorBlocked(author2, dmMutedPeers)) return;
 
             // A banned member (CORD-04): the rumor is stored above like every
             // other message (the timeline folds it away on read), but it must
@@ -5824,6 +5828,7 @@ public class NotificationRelayService extends Service {
             noteOtherDeviceActivity();
             return;
         }
+        if (authorBlocked(author, dmMutedPeers)) return;
 
         boolean mentionsMe = pTags(event).contains(userPubkey);
 
@@ -6154,6 +6159,14 @@ public class NotificationRelayService extends Service {
         return true;
     }
 
+    /**
+     * Whether an author is on the account's mute list, so nothing they post
+     * notifies in any room — the timeline hides them the same way.
+     */
+    static boolean authorBlocked(String author, Set<String> mutedPeers) {
+        return author != null && !author.isEmpty() && mutedPeers.contains(author);
+    }
+
     /** Whole-conversation mute rule shared with the WebView DM list. */
     static boolean dmConversationMuted(List<String> peers, Set<String> mutedPeers) {
         if (peers == null || peers.isEmpty() || mutedPeers.isEmpty()) return false;
@@ -6403,6 +6416,8 @@ public class NotificationRelayService extends Service {
         }
         // A timed mute reads as level `nothing`: a mention doesn't break through either.
         if (roomMutedNow(roomKey)) return;
+        // Every plane checks before resolving the author; this covers any path that doesn't.
+        if (authorBlocked(senderPubkey, dmMutedPeers)) return;
         if (alertPolicy.holding(SystemClock.elapsedRealtime())) {
             if (heldMessages.size() >= MAX_HELD_MESSAGES) heldMessages.remove(0);
             heldMessages.add(new HeldMessage(community, roomKey, roomTitle, url, senderPubkey,

@@ -11,7 +11,7 @@ import java.util.Set;
 
 import org.junit.Test;
 
-/** Pure NIP-17 request/mute policy tests; no Android runtime is required. */
+/** Pure NIP-17 request/mute and author-block policy tests; no Android runtime is required. */
 public class NotificationRelayServiceDmTrustTest {
     private static final String ALICE = "a".repeat(64);
     private static final String BOB = "b".repeat(64);
@@ -52,5 +52,16 @@ public class NotificationRelayServiceDmTrustTest {
                 GROUP_PEERS, Collections.singleton(CAROL)));
         assertFalse(NotificationRelayService.dmConversationMuted(
                 GROUP_PEERS, Collections.emptySet()));
+    }
+
+    @Test
+    public void aBlockedAuthorNeverNotifiesInAnyRoom() {
+        Set<String> blocked = Collections.singleton(BOB);
+        assertTrue(NotificationRelayService.authorBlocked(BOB, blocked));
+        assertFalse(NotificationRelayService.authorBlocked(ALICE, blocked));
+        // An opaque line has no author to judge; it is not treated as blocked.
+        assertFalse(NotificationRelayService.authorBlocked(null, blocked));
+        assertFalse(NotificationRelayService.authorBlocked("", blocked));
+        assertFalse(NotificationRelayService.authorBlocked(BOB, Collections.emptySet()));
     }
 }
