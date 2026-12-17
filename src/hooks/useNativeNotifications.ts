@@ -1,6 +1,4 @@
 import { useNostrLogin } from "@nostrify/react/login";
-import { bytesToHex } from "@noble/hashes/utils.js";
-import { nip19 } from "nostr-tools";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 
@@ -20,6 +18,7 @@ import {
 } from "@/lib/notificationSettingsAuthority";
 import {
   ArmadaNotification,
+  nativeSignerConfig,
   type NativeConfigurePayload,
   type NativeNotificationHealth,
 } from "@/lib/nativeNotifications";
@@ -327,38 +326,8 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
   // NativeSigner.java.
   const { logins } = useNostrLogin();
   const login = logins[0];
-  // A memory-only nsec is not handed to the service, which keeps its signer on disk.
   const nsecMemoryOnly = useNsecMemoryOnly();
-  const signerCfg = useMemo(():
-    | { type: "key"; sk: string }
-    | { type: "amber"; packageName: string }
-    | { type: "nip46"; clientSk: string; bunkerPk: string; relays: string[] }
-    | undefined => {
-    try {
-      if (login?.type === "nsec" && !nsecMemoryOnly) {
-        const decoded = nip19.decode(login.data.nsec);
-        if (decoded.type === "nsec") return { type: "key", sk: bytesToHex(decoded.data) };
-      }
-      if (login?.type === "bunker") {
-        const decoded = nip19.decode(login.data.clientNsec);
-        if (decoded.type === "nsec") {
-          return {
-            type: "nip46",
-            clientSk: bytesToHex(decoded.data),
-            bunkerPk: login.data.bunkerPubkey,
-            relays: login.data.relays,
-          };
-        }
-      }
-      if (login?.type === "x-android-signer") {
-        const { packageName } = login.data as { packageName: string };
-        if (packageName) return { type: "amber", packageName };
-      }
-    } catch {
-      // Malformed login data — the service just gets no signer.
-    }
-    return undefined;
-  }, [login, nsecMemoryOnly]);
+  const signerCfg = useMemo(() => nativeSignerConfig(login, nsecMemoryOnly), [login, nsecMemoryOnly]);
 
   const prefsRecord = useMemo<Record<string, boolean>>(
     () => ({

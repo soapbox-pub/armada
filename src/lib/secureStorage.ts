@@ -6,6 +6,7 @@ import {
   desktopEncryptSecret,
   isDesktop,
 } from "@/lib/desktop";
+import { LOGIN_STORAGE_KEY } from "@/lib/loginStorageKey";
 import { persistableLogins } from "@/lib/memoryOnlyNsec";
 import { perfMark } from "@/lib/perf";
 
@@ -166,9 +167,11 @@ export const secureStorage: NLoginStorage = {
   async setItem(key: string, value: string): Promise<void> {
     // Every write of the login list passes here (the provider rewrites it on each change),
     // so memory-only nsecs are filtered at the one choke point rather than deleted once.
-    const persisted = persistableLogins(value);
-    if (persisted === null) return removeItem(key);
-    value = persisted;
+    if (key === LOGIN_STORAGE_KEY) {
+      const persisted = persistableLogins(value);
+      if (persisted === null) return removeItem(key);
+      value = persisted;
+    }
     if (!Capacitor.isNativePlatform()) {
       if (isDesktop()) return desktopSetItem(key, value);
       localStorage.setItem(key, value);

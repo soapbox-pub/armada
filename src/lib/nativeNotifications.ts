@@ -1,5 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { nip19 } from "nostr-tools";
+
 import { normalizeRelayUrl } from "@/lib/platform";
 
 import type { ConcordLevelPolicy } from "@/hooks/useNotifLevels";
@@ -256,12 +259,10 @@ export interface NativeConfigurePayload {
      * Signer credential so the service can open gift wraps and answer NIP-42 with
      * the app dead. Sealed with an Android Keystore key; wiped on disable/logout.
      * nsec: raw key (hex). amber: NIP-55 package name. nip46: client key, bunker
-     * pubkey and relays (identity key stays in the bunker).
+     * pubkey and relays (identity key stays in the bunker). none: replaces a stored
+     * signer, which an absent one would keep (a memory-only nsec, `memoryOnlyNsec.ts`).
      */
-    signer?:
-      | { type: "key"; sk: string }
-      | { type: "amber"; packageName: string }
-      | { type: "nip46"; clientSk: string; bunkerPk: string; relays: string[] };
+    signer?: NativeSignerConfig;
     /** Public NIP-34 activity on Concord channels; the channel mapping stays on-device. */
     gitSubs?: Array<{
       address: string;
@@ -376,4 +377,44 @@ export async function requestIgnoreBatteryOptimizations(): Promise<void> {
   } catch (err) {
     console.warn("[native-notif] Failed to request battery optimization exemption:", err);
   }
+}
+
+/** The service's signer credential (see `NativeSigner.java`). */
+export type NativeSignerConfig =
+  | { type: "none" }
+  | { type: "key"; sk: string }
+  | { type: "amber"; packageName: string }
+  | { type: "nip46"; clientSk: string; bunkerPk: string; relays: string[] };
+
+/**
+ * What the service is handed to open gift wraps and answer NIP-42 with the app dead: the nsec
+ * key, NIP-55 package or NIP-46 session of the active login. A memory-only nsec
+ * (`memoryOnlyNsec.ts`) is sent as `none`, since a configure without a signer keeps the
+ * account's last one on disk. Undefined when there is nothing to send.
+ */
+export function nativeSignerConfig(
+  login: { type: string; data: unknown } | undefined,
+  nsecMemoryOnly: boolean,
+): NativeSignerConfig | undefined {
+  try {
+    if (login?.type === "nsec") {
+      if (nsecMemoryOnly) return { type: "none" };
+      const decoded = nip19.decode((login.data as { nsec: string }).nsec);
+      if (decoded.type === "nsec") return { type: "key", sk: bytesToHex(decoded.data) };
+    }
+    if (login?.type === "bunker") {
+      const data = login.data as { clientNsec: string; bunkerPubkey: string; relays: string[] };
+      const decoded = nip19.decode(data.clientNsec);
+      if (decoded.type === "nsec") {
+        return { type: "nip46", clientSk: bytesToHex(decoded.data), bunkerPk: data.bunkerPubkey, relays: data.relays };
+      }
+    }
+    if (login?.type === "x-android-signer") {
+      const { packageName } = login.data as { packageName: string };
+      if (packageName) return { type: "amber", packageName };
+    }
+  } catch {
+    // Malformed login data — the service just gets no signer.
+  }
+  return undefined;
 }

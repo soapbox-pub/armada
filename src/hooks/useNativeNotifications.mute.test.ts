@@ -30,6 +30,7 @@ vi.mock("@/lib/platform", async (importActual) => ({
 }));
 
 vi.mock("@/lib/nativeNotifications", () => ({
+  nativeSignerConfig: () => undefined,
   ArmadaNotification: {
     configure: h.configure,
     checkPermission: async () => ({ granted: true }),

@@ -1,3 +1,4 @@
+import { LOGIN_STORAGE_KEY } from "@/lib/loginStorageKey";
 import { secureStorage } from "@/lib/secureStorage";
 import { getActivePubkey, setActivePubkey } from "@/lib/activeAccount";
 import {
@@ -13,8 +14,7 @@ import { beginAccountExit, exitDone, exitStep } from "@/components/accountExitSt
 
 import type { NLoginType } from "@nostrify/react/login";
 
-/** `NostrLoginProvider`'s login-list key; shared because switching writes it directly. */
-export const LOGIN_STORAGE_KEY = "armada:login";
+export { LOGIN_STORAGE_KEY };
 
 /** Wrap a navigation so the deadline and the teardown can both call it, once. */
 function navigateOnce(destination: string): () => void {

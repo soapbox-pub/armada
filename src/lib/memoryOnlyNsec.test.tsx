@@ -9,6 +9,7 @@ import {
   persistableLogins,
   setNsecMemoryOnly,
 } from "@/lib/memoryOnlyNsec";
+import { nativeSignerConfig } from "@/lib/nativeNotifications";
 import { secureStorage } from "@/lib/secureStorage";
 
 vi.mock("@capacitor/core", () => ({
@@ -17,6 +18,7 @@ vi.mock("@capacitor/core", () => ({
     isPluginAvailable: () => false,
     isNativePlatform: () => false,
   },
+  registerPlugin: () => ({}),
 }));
 
 const KEY = "armada:login";
@@ -75,6 +77,12 @@ describe("secureStorage with memory-only nsecs", () => {
     await secureStorage.setItem(KEY, JSON.stringify([NSEC, BUNKER]));
     expect(localStorage.getItem(KEY)).toBe(JSON.stringify([BUNKER]));
   });
+
+  it("filters only the login list", async () => {
+    setNsecMemoryOnly(true);
+    await secureStorage.setItem("armada:other", JSON.stringify([NSEC]));
+    expect(localStorage.getItem("armada:other")).toBe(JSON.stringify([NSEC]));
+  });
 });
 
 /** Exposes the provider's live state, which is what every signer is built from. */
@@ -122,5 +130,22 @@ describe("an nsec login with the option on", () => {
     first.view.unmount();
     const second = await mountProvider();
     expect(second.get().logins[0]).toMatchObject({ type: "nsec", data: { nsec } });
+  });
+});
+
+describe("the Android service's signer", () => {
+  const nsec = { type: "nsec", data: { nsec: nip19.nsecEncode(generateSecretKey()) } };
+
+  it("is the key with the option off", () => {
+    expect(nativeSignerConfig(nsec, false)?.type).toBe("key");
+  });
+
+  it("replaces a stored key with none with the option on, rather than being left out", () => {
+    expect(nativeSignerConfig(nsec, true)).toEqual({ type: "none" });
+  });
+
+  it("is unchanged for other logins", () => {
+    expect(nativeSignerConfig({ type: "x-android-signer", data: { packageName: "com.greenart7c3.nostrsigner" } }, true))
+      .toEqual({ type: "amber", packageName: "com.greenart7c3.nostrsigner" });
   });
 });
