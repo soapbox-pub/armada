@@ -365,6 +365,12 @@ describe("uploadToServers", () => {
       expect(puts(sent)).toEqual(["https://a.example application/octet-stream"]);
     });
 
+    it("is put again under the plaintext's type where the preflight gave no answer and the PUT is refused as the wrong type", async () => {
+      const sent = stubPolicy({ "https://a.example": 405 }, { "https://a.example": 415 });
+      await expect(uploadToServers(sealed(), ["https://a.example/"], signer, { opaque: true })).rejects.toBeDefined();
+      expect(puts(sent)).toEqual(["https://a.example application/octet-stream", "https://a.example image/jpeg"]);
+    });
+
     it("asks the preferred server once across its retry", async () => {
       const sent = stubPolicy({}, { "https://pref.example": 503 });
       await uploadToServers(sealed(), ["https://pref.example/", "https://other.example/"], signer, {

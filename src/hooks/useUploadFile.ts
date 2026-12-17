@@ -87,7 +87,8 @@ function writeInDoubt(status: number | undefined): boolean {
  * With `expiration`, each request asks the server to drop the blob after it
  * (`X-Expiration`, blossom#115); servers that don't know the header ignore it.
  * An `opaque` file (ciphertext) is sent as `application/octet-stream`, which servers that
- * sniff the body require, or as `file.type` to a server whose BUD-06 preflight refuses that type.
+ * sniff the body require, or as `file.type` to a server whose BUD-06 preflight refuses that type
+ * (or that gave no preflight answer and then refuses the octet-stream PUT with a 415).
  * Exported for testing.
  */
 export async function uploadToServers(
@@ -127,18 +128,31 @@ export async function uploadToServers(
   };
   // Ciphertext is declared as what it is, unless a server's preflight refuses that type: then
   // the plaintext's. Chosen before any body is sent, so each server gets one PUT of the file.
-  const types = new Map<string, Promise<string>>();
-  const typeFor = (server: string): Promise<string> => {
-    if (!opaque || !file.type || file.type === OCTET_STREAM) return Promise.resolve(file.type);
+  const types = new Map<string, Promise<{ type: string; asked: boolean }>>();
+  const typeFor = (server: string): Promise<{ type: string; asked: boolean }> => {
+    if (!opaque || !file.type || file.type === OCTET_STREAM) return Promise.resolve({ type: file.type, asked: true });
     let type = types.get(server);
     if (!type) {
       type = preflightUpload(server, { size: file.size, type: OCTET_STREAM, sha256: x }, { signal, authorization })
-        .then((verdict) => (verdict.kind === "refused" && verdict.status === 415 ? file.type : OCTET_STREAM));
+        .then((verdict) => ({
+          type: verdict.kind === "refused" && verdict.status === 415 ? file.type : OCTET_STREAM,
+          asked: verdict.kind !== "unknown",
+        }));
       types.set(server, type);
     }
     return type;
   };
-  const put = async (server: string): Promise<UploadTags> => putAs(server, await typeFor(server));
+  const put = async (server: string): Promise<UploadTags> => {
+    const { type, asked } = await typeFor(server);
+    try {
+      return await putAs(server, type);
+    } catch (error) {
+      // A server that wouldn't say its policy and then refuses octet-stream as the wrong type
+      // is sent the plaintext's, as every encrypted upload was declared before.
+      if (asked || signal?.aborted || !(error instanceof BlossomRequestError) || error.status !== 415) throw error;
+      return putAs(server, file.type);
+    }
+  };
 
   const preferred = opts.preferred && servers.includes(opts.preferred) ? opts.preferred : undefined;
   const started = Date.now();
