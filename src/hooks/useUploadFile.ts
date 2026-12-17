@@ -8,7 +8,7 @@ import { z } from "zod";
 import { uploadTargets } from "@/lib/blossom";
 import { t } from "@/i18n";
 import { mediaSrc } from "@/lib/mediaPolicy";
-import { preflightRefusal, uploadTimeoutMs, type PreflightRequest } from "@/lib/blossomPreflight";
+import { preflightRefusal, preflightUpload, uploadTimeoutMs, type PreflightRequest } from "@/lib/blossomPreflight";
 import { clockNowMs } from "@/lib/relayClock";
 
 import { useAppContext } from "./useAppContext";
@@ -22,6 +22,8 @@ export interface UploadRequest {
   signal?: AbortSignal;
   /** Unix seconds the blob may be deleted after; see `uploadToServers`. */
   expiration?: number;
+  /** The bytes are ciphertext, `file.type` naming the plaintext; see `uploadToServers`. */
+  opaque?: boolean;
 }
 
 /**
@@ -37,11 +39,11 @@ export function useUploadFile() {
       if (!user) {
         throw new Error(t({ id: "useUploadFile.notLoggedIn", defaultMessage: "Must be logged in to upload files" }));
       }
-      const { file, signal, expiration } = request instanceof File ? { file: request } as UploadRequest : request;
+      const { file, signal, expiration, opaque } = request instanceof File ? { file: request } as UploadRequest : request;
 
       const { servers, preferred } = uploadTargets(config.blossomServerMetadata);
 
-      return uploadToServers(file, servers, user.signer, { preferred, signal, expiration });
+      return uploadToServers(file, servers, user.signer, { preferred, signal, expiration, opaque });
     },
   });
 }
@@ -84,15 +86,17 @@ function writeInDoubt(status: number | undefined): boolean {
  * Neither the retry nor a mirror goes to a server whose PUT may still be landing (`writeInDoubt`).
  * With `expiration`, each request asks the server to drop the blob after it
  * (`X-Expiration`, blossom#115); servers that don't know the header ignore it.
+ * An `opaque` file (ciphertext) is sent as `application/octet-stream`, which servers that
+ * sniff the body require, or as `file.type` to a server whose BUD-06 preflight refuses that type.
  * Exported for testing.
  */
 export async function uploadToServers(
   file: File,
   servers: string[],
   signer: NostrSigner,
-  opts: { preferred?: string; signal?: AbortSignal; expiration?: number } = {},
+  opts: { preferred?: string; signal?: AbortSignal; expiration?: number; opaque?: boolean } = {},
 ): Promise<UploadTags> {
-  const { signal, expiration } = opts;
+  const { signal, expiration, opaque } = opts;
   const x = bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())));
   // Scaled to the file size, so a flat timeout doesn't cap upload size by uplink speed.
   const timeoutMs = uploadTimeoutMs(file.size);
@@ -110,9 +114,9 @@ export async function uploadToServers(
   });
   const authorization = `Nostr ${N64.encodeEventUrl(token)}`;
 
-  const put = async (server: string): Promise<UploadTags> => {
+  const putAs = async (server: string, type: string): Promise<UploadTags> => {
     const timeout = AbortSignal.timeout(timeoutMs);
-    const headers: Record<string, string> = { authorization, "content-type": file.type, "x-sha-256": x };
+    const headers: Record<string, string> = { authorization, "content-type": type, "x-sha-256": x };
     const response = await fetchWithExpiration(new URL("/upload", server), {
       method: "PUT",
       body: file,
@@ -121,6 +125,20 @@ export async function uploadToServers(
     }, expiration);
     return finishTags(await parseDescriptor(response, x), file.name);
   };
+  // Ciphertext is declared as what it is, unless a server's preflight refuses that type: then
+  // the plaintext's. Chosen before any body is sent, so each server gets one PUT of the file.
+  const types = new Map<string, Promise<string>>();
+  const typeFor = (server: string): Promise<string> => {
+    if (!opaque || !file.type || file.type === OCTET_STREAM) return Promise.resolve(file.type);
+    let type = types.get(server);
+    if (!type) {
+      type = preflightUpload(server, { size: file.size, type: OCTET_STREAM, sha256: x }, { signal, authorization })
+        .then((verdict) => (verdict.kind === "refused" && verdict.status === 415 ? file.type : OCTET_STREAM));
+      types.set(server, type);
+    }
+    return type;
+  };
+  const put = async (server: string): Promise<UploadTags> => putAs(server, await typeFor(server));
 
   const preferred = opts.preferred && servers.includes(opts.preferred) ? opts.preferred : undefined;
   const started = Date.now();
@@ -204,6 +222,8 @@ export async function uploadToServers(
 function mayRewrite(error: unknown): boolean {
   return error instanceof BlossomRequestError && error.status >= 500 && !writeInDoubt(error.status);
 }
+
+const OCTET_STREAM = "application/octet-stream";
 
 /** A BUD-02 blob descriptor as NIP-94 tags, the server's own `nip94` taking precedence. */
 async function parseDescriptor(response: Response, x: string): Promise<UploadTags> {

@@ -293,6 +293,88 @@ describe("uploadToServers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("puts an unencrypted file once, under its own type, with no preflight", async () => {
+    const calls = stubServers({ "https://a.example": [{ status: 400 }] });
+    await expect(uploadToServers(file(), ["https://a.example/"], signer)).rejects.toBeInstanceOf(AggregateError);
+    expect(calls).toEqual(["https://a.example/upload"]);
+  });
+
+  describe("an opaque (encrypted) file", () => {
+    const sealed = () => new File(["hello"], "photo.jpg", { type: "image/jpeg" });
+
+    /**
+     * Servers whose BUD-06 preflight answers `head` (default 200) and whose PUT answers
+     * `put` (default: a descriptor). Records each request's method, origin and type.
+     */
+    function stubPolicy(head: Record<string, number | "error"> = {}, put: Record<string, number> = {}) {
+      const sent: { method: string; origin: string; type: string | null; auth: string | null }[] = [];
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const { origin } = new URL(String(input));
+        const headers = new Headers(init?.headers);
+        const method = init?.method ?? "GET";
+        const type = method === "HEAD" ? headers.get("x-content-type") : headers.get("content-type");
+        sent.push({ method, origin, type, auth: headers.get("authorization") });
+        if (method === "HEAD") {
+          if (head[origin] === "error") throw new TypeError("Failed to fetch");
+          return new Response(null, { status: (head[origin] as number | undefined) ?? 200 });
+        }
+        if (put[origin]) return new Response("refused", { status: put[origin] });
+        return new Response(JSON.stringify({ url: `${origin}/${HASH}`, sha256: HASH, size: 5 }));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      return sent;
+    }
+    const puts = (sent: ReturnType<typeof stubPolicy>) =>
+      sent.filter((r) => r.method === "PUT").map((r) => `${r.origin} ${r.type}`);
+
+    it("is put once as application/octet-stream where the preflight accepts that", async () => {
+      const sent = stubPolicy();
+      const tags = await uploadToServers(sealed(), ["https://primal.example/"], signer, { opaque: true });
+      expect(tags[0]).toEqual(["url", `https://primal.example/${HASH}.jpg`]);
+      expect(sent.map((r) => `${r.method} ${r.type}`)).toEqual([
+        "HEAD application/octet-stream",
+        "PUT application/octet-stream",
+      ]);
+      // The preflight carries the upload's own token, so a server wanting auth still answers.
+      expect(sent[0].auth).toMatch(/^Nostr /);
+      expect(sent[0].auth).toBe(sent[1].auth);
+    });
+
+    it("is put once under the plaintext's type where the preflight refuses octet-stream", async () => {
+      const sent = stubPolicy({ "https://band.example": 415 });
+      await uploadToServers(sealed(), ["https://band.example/", "https://primal.example/"], signer, { opaque: true });
+      expect(puts(sent).sort()).toEqual([
+        "https://band.example image/jpeg",
+        "https://primal.example application/octet-stream",
+      ]);
+    });
+
+    it("is put as octet-stream where the preflight gives no answer", async () => {
+      const sent = stubPolicy({ "https://a.example": 401, "https://b.example": "error" });
+      await uploadToServers(sealed(), ["https://a.example/", "https://b.example/"], signer, { opaque: true });
+      expect(puts(sent).sort()).toEqual([
+        "https://a.example application/octet-stream",
+        "https://b.example application/octet-stream",
+      ]);
+    });
+
+    it("is not put again under another type after its PUT is refused", async () => {
+      const sent = stubPolicy({}, { "https://a.example": 415 });
+      await expect(uploadToServers(sealed(), ["https://a.example/"], signer, { opaque: true }))
+        .rejects.toBeInstanceOf(AggregateError);
+      expect(puts(sent)).toEqual(["https://a.example application/octet-stream"]);
+    });
+
+    it("asks the preferred server once across its retry", async () => {
+      const sent = stubPolicy({}, { "https://pref.example": 503 });
+      await uploadToServers(sealed(), ["https://pref.example/", "https://other.example/"], signer, {
+        opaque: true,
+        preferred: "https://pref.example/",
+      }).catch(() => {});
+      expect(sent.filter((r) => r.method === "HEAD" && r.origin === "https://pref.example")).toHaveLength(1);
+    });
+  });
+
   it("passes the expiration on to a mirror", async () => {
     const calls = stubServers({ "https://flaky.example": [{ status: 500 }] });
     const fetchMock = vi.mocked(globalThis.fetch);
