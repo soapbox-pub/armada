@@ -435,7 +435,9 @@ struct PushProcessor {
 
         // Store it either way: a message we won't announce is still a message,
         // and the timeline it belongs to has no other copy.
-        try? store?.writeConcord(opened, communityId: stream.communityId, now: now, self: config.selfPubkey, arrivedAt: now)
+        // Arrival by the corrected clock, as the rumor's date and the read stamps are.
+        let arrivedAt = (now * 1000 + stream.clockOffsetMs) / 1000
+        try? store?.writeConcord(opened, communityId: stream.communityId, now: now, self: config.selfPubkey, arrivedAt: arrivedAt)
 
         // A rumor dated ahead of the local clock is HELD: stored above like
         // every other message (the timeline hides it until its time comes,

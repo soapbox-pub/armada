@@ -5673,7 +5673,10 @@ public class NotificationRelayService extends Service {
             // Delivered live past the Concord sub's EOSE: its arrival dates it where the
             // sender's clock was off (Concord.ARRIVAL_PREFIX), as the WebView counts it.
             RelayConnection arrivedOn = connectionFor(relayUrl);
-            final Long c2ArrivedAtSec = arrivedOn != null && arrivedOn.concordLive.isLive() ? System.currentTimeMillis() / 1000 : null;
+            // By the corrected clock, as the rumor's date and the read stamps are.
+            final Long c2ArrivedAtSec = arrivedOn != null && arrivedOn.concordLive.isLive()
+                    ? (System.currentTimeMillis() + st.clockOffsetMs) / 1000
+                    : null;
             ServiceStore.storeConcordRumor(this, st.communityId, opened.sealKind, rumor, st.wepoch,
                     c2ArrivedAtSec, userPubkey, st.channelId);
 
