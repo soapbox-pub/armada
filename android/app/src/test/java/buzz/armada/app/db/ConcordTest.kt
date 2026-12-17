@@ -145,6 +145,8 @@ class ConcordTest {
         assertEquals(null, Concord.arrivalFact("me", rumor(kind = 9), channel, now + 2))
         assertEquals(null, Concord.arrivalFact("me", rumor(kind = 7), channel, now + 180))
         assertEquals(null, Concord.arrivalFact("alice", rumor(kind = 9), channel, now + 180))
+        // Dated after it arrived (a fast clock): never read, so never recorded.
+        assertEquals(null, Concord.arrivalFact("me", rumor(kind = 9), channel, now - 180))
         assertFalse(Concord.arrivalCounts(3302, now, now + 180))
     }
 

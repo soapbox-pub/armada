@@ -39,6 +39,10 @@ describe("concordArrivalFact", () => {
     expect(concordArrivalFact(ME, row("1", 1000, { author: ME }), 1180)).toBeUndefined();
     expect(concordArrivalFact(ME, row("1", 1000, { kind: KIND_REACTION }), 1180)).toBeUndefined();
   });
+
+  it("records nothing for a message dated after it arrived: concordAt never reads it", () => {
+    expect(concordArrivalFact(ME, row("1", 1180), 1000)).toBeUndefined();
+  });
 });
 
 describe("concordAt", () => {

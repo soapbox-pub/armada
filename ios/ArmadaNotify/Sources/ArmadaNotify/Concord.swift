@@ -76,7 +76,8 @@ enum Concord {
     /// `{ at, sent, channel }`, the shape `ConcordArrival` reads. Never the viewer's
     /// own message, the port of `concordArrivalFact`: its gap is the send's latency.
     static func arrivalFact(_ opened: OpenedChat, self selfPubkey: String, at: Int) -> String? {
-        guard !selfPubkey.isEmpty, opened.author != selfPubkey,
+        // Only a late arrival is ever read (`concordAt` takes the later of the two).
+        guard !selfPubkey.isEmpty, opened.author != selfPubkey, at > opened.createdAt,
               arrivalCounts(kind: opened.kind, createdAt: opened.createdAt, at: at) else { return nil }
         let fact: [String: Any] = ["at": at, "sent": opened.createdAt, "channel": opened.channelIdHex]
         guard let data = try? JSONSerialization.data(withJSONObject: fact, options: [.sortedKeys]) else { return nil }

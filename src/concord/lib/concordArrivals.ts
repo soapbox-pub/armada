@@ -3,7 +3,7 @@
  * minutes slow, or a wrap a relay delivers well after it was written (a resend on
  * reconnect, PoW), lands under the reader's read stamp and is never counted unread.
  * A message that arrived LIVE is therefore counted unread by when it arrived here,
- * where that differs from its own date by more than ARRIVAL_SKEW_SECS: the
+ * where that is more than ARRIVAL_SKEW_SECS after its own date: the
  * NIP-17 `dm17at` rule (`dm17Store.ts`), on the chat plane. A fact about this device,
  * not the rumor, kept beside it: one KV key per rumor, written by every writer of
  * Concord chat (the wire, the service worker, the Android service, the iOS extension).
@@ -47,6 +47,8 @@ export function concordArrivalFact(
   at: number,
 ): ConcordArrival | undefined {
   if (!self || rumor.author === self) return undefined;
+  // Only a late arrival is ever read (`concordAt` takes the later of the two).
+  if (at <= rumor.createdAt) return undefined;
   if (!concordArrivalCounts(rumor.kind, rumor.createdAt, at)) return undefined;
   return { at, sent: rumor.createdAt, channel: rumor.channelIdHex };
 }

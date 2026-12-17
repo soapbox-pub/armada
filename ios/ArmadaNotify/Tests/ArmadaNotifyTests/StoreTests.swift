@@ -167,6 +167,8 @@ final class StoreTests: XCTestCase {
     func testRecordsNoChatArrivalWithinTheSkewOrForASideEvent() throws {
         try store.writeConcord(chat(), communityId: community, now: now, self: self_, arrivedAt: now + 2)
         try store.writeConcord(chat(kind: 7), communityId: community, now: now, self: self_, arrivedAt: now + 180)
+        // Dated after it arrived (a fast clock): never read, so never recorded.
+        try store.writeConcord(chat(), communityId: community, now: now, self: self_, arrivedAt: now - 180)
         XCTAssertNil(store.kvGet("c2at:\(self_):\(String(repeating: "2", count: 64))"))
     }
 

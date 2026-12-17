@@ -104,6 +104,8 @@ internal object Concord {
      */
     fun arrivalFact(self: String, rumor: Rumor, channelIdHex: String, at: Long): String? {
         if (self.isEmpty() || rumor.pubkey == self) return null
+        // Only a late arrival is ever read (`concordAt` takes the later of the two).
+        if (at <= rumor.createdAt) return null
         if (!arrivalCounts(rumor.kind, rumor.createdAt, at)) return null
         return org.json.JSONObject()
             .put("at", at)
