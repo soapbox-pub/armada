@@ -9,7 +9,7 @@ import {
 } from "@/lib/voiceDevices";
 
 /**
- * A user's persisted mic playback volume (multiplier in [0, 2]) as live React
+ * A user's persisted mic playback volume (multiplier in [0, 4]) as live React
  * state, shared across every surface via the `voiceDevices` store.
  */
 export function useUserVolume(pubkey: string): [number, (next: number) => void] {

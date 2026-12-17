@@ -11,6 +11,7 @@ const runtime = vi.hoisted(() => ({
   participants: [] as Array<Record<string, unknown>>,
   tracks: [] as Array<Record<string, unknown>>,
   streaming: new Set<string>(),
+  volumes: {} as Record<string, number>,
   connectionState: "connected",
   call: {
     stageFloating: false,
@@ -46,6 +47,7 @@ vi.mock("@/components/chat/VoiceBar", () => ({
 vi.mock("@/components/VoiceUserContextMenu", () => ({
   VoiceUserContextMenu: ({ children }: { children: React.ReactNode }) => children,
   VolumeSliderRow: () => null,
+  PlaybackVolumeValue: () => null,
 }));
 vi.mock("@/components/DisplayName", () => ({
   DisplayName: ({ name }: { name?: string }) => <>{name}</>,
@@ -70,7 +72,7 @@ vi.mock("@/hooks/useVoiceActivity", () => ({
   useVoiceActivity: () => ({ raisedHands: new Set(), streamingPubkeys: runtime.streaming }),
 }));
 vi.mock("@/hooks/useUserVolume", () => ({
-  useUserVolume: () => [1, vi.fn()],
+  useUserVolume: (pubkey: string) => [runtime.volumes[pubkey] ?? 1, vi.fn()],
   useScreenShareVolume: () => [1, vi.fn()],
 }));
 vi.mock("@/lib/callSounds", () => ({ playScreenShareSound: vi.fn(), playScreenShareEndSound: vi.fn() }));
@@ -106,6 +108,7 @@ afterEach(() => {
   runtime.participants = [];
   runtime.tracks = [];
   runtime.streaming = new Set();
+  runtime.volumes = {};
   runtime.connectionState = "connected";
   runtime.call.stageDocked = true;
   runtime.call.exiting = false;
@@ -114,6 +117,18 @@ afterEach(() => {
 });
 
 describe("docked call layout", () => {
+  it("plays a remote mic boosted past 200% at its full gain", () => {
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+    );
+    runtime.volumes = { ["b".repeat(64)]: 3.5 };
+    runtime.participants = [local, remote];
+    runtime.tracks = [camera(remote)];
+    render(<CallStage open callLabel="Friend" />);
+    expect(remote.setVolume).toHaveBeenCalledWith(3.5, Track.Source.Microphone);
+    expect(local.setVolume).not.toHaveBeenCalled();
+  });
+
   it("shows a voice-only channel call as the hero with its controls, not a stage", () => {
     runtime.participants = [local, remote];
     render(<CallStage open callLabel="#general" />);

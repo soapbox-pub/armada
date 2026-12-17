@@ -19,8 +19,10 @@ const PROCESSING_KEY = "armada:voice:processing";
 const VOLUME_KEY = "armada:voice:userVolumes";
 const SCREEN_SHARE_VOLUME_KEY = "armada:voice:screenShareVolumes";
 
-/** Maximum playback gain exposed by voice and screen-share volume controls. */
-export const MAX_PLAYBACK_VOLUME = 2;
+/** Maximum per-user mic playback gain (400%); boosting past 2 can clip, which users accept. */
+export const MAX_USER_VOLUME = 4;
+/** Maximum per-user screen-share playback gain, and where a mic boost starts to read as one. */
+export const MAX_SCREEN_SHARE_VOLUME = 2;
 
 const VOICE_SERVER_KEY = "armada:voice:preferredServer";
 
@@ -269,16 +271,16 @@ export function setAudioProcessing(prefs: AudioProcessingPrefs): void {
 }
 
 /**
- * Per-user playback volumes by pubkey, multipliers in [0, 2] (Web Audio gain,
- * so >1 is valid); mic and screen-share stored separately, default 1 omitted.
+ * Per-user playback volumes by pubkey, Web Audio gain multipliers (so >1 is
+ * valid): mic in [0, 4], screen share in [0, 2], stored separately, default 1 omitted.
  * Observable via `subscribeUserVolumes` so all controls and the room stay in sync.
  */
 const volumeListeners = new Set<() => void>();
 
-/** Clamp a volume multiplier to the supported [0, 2] range (NaN -> 1). */
-function clampVolume(v: number): number {
+/** Clamp a volume multiplier to [0, max] (NaN -> 1). */
+function clampVolume(v: number, max: number): number {
   if (!Number.isFinite(v)) return 1;
-  return Math.min(Math.max(v, 0), MAX_PLAYBACK_VOLUME);
+  return Math.min(Math.max(v, 0), max);
 }
 
 /** Subscribe to per-user volume changes. Returns an unsubscribe function. */
@@ -305,12 +307,12 @@ export function getUserVolumes(): Record<string, number> {
 /** Remembered mic playback volume for a pubkey (default 1). */
 export function getUserVolume(pubkey: string): number {
   const v = getUserVolumes()[pubkey];
-  return typeof v === "number" ? clampVolume(v) : 1;
+  return typeof v === "number" ? clampVolume(v, MAX_USER_VOLUME) : 1;
 }
 
 /** Persist a mic playback volume; 1 clears the override. */
 export function rememberUserVolume(pubkey: string, volume: number): void {
-  const next = clampVolume(volume);
+  const next = clampVolume(volume, MAX_USER_VOLUME);
   try {
     const all = getUserVolumes();
     if (next === 1) delete all[pubkey];
@@ -325,12 +327,12 @@ export function rememberUserVolume(pubkey: string, volume: number): void {
 /** The remembered screen-share playback volume for a pubkey (defaults to 1). */
 export function getScreenShareVolume(pubkey: string): number {
   const v = getStoredVolumes(SCREEN_SHARE_VOLUME_KEY)[pubkey];
-  return typeof v === "number" ? clampVolume(v) : 1;
+  return typeof v === "number" ? clampVolume(v, MAX_SCREEN_SHARE_VOLUME) : 1;
 }
 
 /** Persist a per-user screen-share playback volume independently from their mic. */
 export function rememberScreenShareVolume(pubkey: string, volume: number): void {
-  const next = clampVolume(volume);
+  const next = clampVolume(volume, MAX_SCREEN_SHARE_VOLUME);
   try {
     const all = getStoredVolumes(SCREEN_SHARE_VOLUME_KEY);
     if (next === 1) delete all[pubkey];

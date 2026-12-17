@@ -36,9 +36,24 @@ import { useScreenShareVolume, useUserVolume } from "@/hooks/useUserVolume";
 import { writeClipboardText } from "@/lib/clipboard";
 import { tryNpubEncode } from "@/lib/safeNip19";
 import { cn } from "@/lib/utils";
-import { MAX_PLAYBACK_VOLUME } from "@/lib/voiceDevices";
+import { MAX_SCREEN_SHARE_VOLUME, MAX_USER_VOLUME } from "@/lib/voiceDevices";
 
 export type PlaybackVolumeTarget = "user" | "screenShare";
+
+/** A playback volume as a percentage, in the warning colour once boosted past 200%, where clipping is likely. */
+export function PlaybackVolumeValue({ volume, className }: { volume: number; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "text-xs text-muted-foreground tabular-nums",
+        volume > MAX_SCREEN_SHARE_VOLUME && "font-medium text-warning",
+        className,
+      )}
+    >
+      {Math.round(volume * 100)}%
+    </span>
+  );
+}
 
 export function VolumeSliderRow({
   volume,
@@ -73,7 +88,7 @@ export function VolumeSliderRow({
       <Slider
         value={[volume]}
         min={0}
-        max={MAX_PLAYBACK_VOLUME}
+        max={target === "screenShare" ? MAX_SCREEN_SHARE_VOLUME : MAX_USER_VOLUME}
         step={0.05}
         aria-label={target === "screenShare"
           ? intl.formatMessage({ id: "voiceUserContextMenu.screenShareVolume", defaultMessage: "Screen share volume for {name}" }, { name: displayName })
@@ -115,7 +130,6 @@ function useVoiceMenuItems(
   const volume = volumeTarget === "screenShare" ? screenShareVolume : userVolume;
   const setVolume = volumeTarget === "screenShare" ? setScreenShareVolume : setUserVolume;
   const muted = volume === 0;
-  const pct = Math.round(volume * 100);
 
   const copyNpub = () => {
     const npub = tryNpubEncode(pubkey);
@@ -158,7 +172,7 @@ function useVoiceMenuItems(
             )}
           </span>
           {showVolume && (
-            <span className="text-xs text-muted-foreground tabular-nums font-normal">{pct}%</span>
+            <PlaybackVolumeValue volume={volume} className="font-normal" />
           )}
         </Label>
         {showVolume && (

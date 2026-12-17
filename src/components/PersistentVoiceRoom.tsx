@@ -1040,7 +1040,7 @@ export function buildE2eeRoom(keyProvider: BaseKeyProvider): {
   const opts: RoomOptions = {
     adaptiveStream: true,
     dynacast: true,
-    // See useRoomOptions: source-specific 0–200% playback needs GainNodes.
+    // See useRoomOptions: source-specific playback above 100% needs GainNodes.
     webAudioMix: true,
     disconnectOnPageLeave,
     e2ee: { keyProvider, worker },

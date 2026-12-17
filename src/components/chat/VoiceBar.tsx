@@ -44,7 +44,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { CameraButton, LeaveButton, MicButton, ScreenShareButton } from "@/components/chat/CallControls";
 import { RecordingMenuItems } from "@/components/chat/CallRecorder";
 import { RecordingIndicator } from "@/components/chat/CallRecordingIndicators";
-import { VolumeSliderRow } from "@/components/VoiceUserContextMenu";
+import { PlaybackVolumeValue, VolumeSliderRow } from "@/components/VoiceUserContextMenu";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCall } from "@/hooks/useCall";
 import { useCallRoutes } from "@/hooks/useCallRoutes";
@@ -384,9 +384,7 @@ function VolumeRow({ pubkey, verified, screenShareAudio }: { pubkey: string; ver
         <span className="truncate text-sm flex-1">
           <DisplayName pubkey={verified ? pubkey : undefined} name={name} />
         </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {Math.round(volume * 100)}%
-        </span>
+        <PlaybackVolumeValue volume={volume} />
       </div>
       <VolumeSliderRow volume={volume} apply={setVolume} displayName={name} />
       {hasScreenShareAudio && (
