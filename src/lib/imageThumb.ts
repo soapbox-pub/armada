@@ -15,6 +15,11 @@ import { canFetchNativeImages, fetchNativeImage } from "@/lib/nativeImageFetch";
  * Chromium otherwise keeps the frames at full size; one 447×328 animated avatar
  * measured ~28 MB of decoded image memory in a busy room.
  *
+ * Where a canvas can't be read back (Tor Browser, `resistFingerprinting`), a
+ * still can't be re-encoded either, so it is held as a one-frame AnimatedThumb:
+ * resizing and drawing need no readback. Shown as the original instead, a
+ * room's avatars took Gecko's content process past a gigabyte.
+ *
  * `null` means "show the original": the host refused CORS (on the web; the
  * desktop shell and the Android app read it), the image is already small, or
  * the browser can't resize (or decode the animation).
@@ -85,7 +90,7 @@ export class AnimatedThumb {
     };
     this.listeners.add(listener);
     listener(this.frames[this.frame]);
-    if (this.listeners.size > 0 && !this.timer) this.schedule();
+    if (this.frames.length > 1 && this.listeners.size > 0 && !this.timer) this.schedule();
     return off;
   }
 
@@ -288,7 +293,8 @@ async function makeAnimated(blob: Blob, type: string, bucket: number): Promise<A
       }
     }
     const reps = track!.repetitionCount;
-    const poster = posterFrame(frames, frameContrast);
+    // Contrast is read back from a canvas: noise where that is blocked.
+    const poster = canvasReadbackIntact() ? posterFrame(frames, frameContrast) : 0;
     return new AnimatedThumb(w, h, frames.splice(0), durations, Number.isFinite(reps) ? reps : Infinity, poster);
   } catch {
     return null;
@@ -319,8 +325,8 @@ async function fetchBlob(src: string): Promise<Blob | null> {
 }
 
 async function make(src: string, bucket: number, still: boolean): Promise<Thumb | null | typeof FETCH_FAILED> {
-  // A blocked canvas would draw noise; the original shows instead.
-  if (!canvasReadbackIntact()) return null;
+  // A blocked canvas re-encodes noise, so the copy is kept as a bitmap instead.
+  const readback = canvasReadbackIntact();
   const blob = await fetchSlot(() => fetchBlob(src));
   if (!blob) return FETCH_FAILED;
   const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
@@ -330,7 +336,7 @@ async function make(src: string, bucket: number, still: boolean): Promise<Thumb 
   return slot(async () => {
     let full: ImageBitmap | undefined;
     try {
-      full = (animated ? await posterStill(blob, type) : undefined) ?? (await createImageBitmap(blob));
+      full = (animated && readback ? await posterStill(blob, type) : undefined) ?? (await createImageBitmap(blob));
       // The SHORT edge: these images are cropped to cover their box.
       const scale = bucket / Math.min(full.width, full.height);
       if (scale * SMALL_ENOUGH >= 1 && !still) return null;
@@ -339,6 +345,7 @@ async function make(src: string, bucket: number, still: boolean): Promise<Thumb 
       const small = await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: "high" });
       full.close();
       full = undefined;
+      if (!readback) return new AnimatedThumb(w, h, [small], [0], 0);
       const canvas = new OffscreenCanvas(w, h);
       canvas.getContext("2d")!.drawImage(small, 0, 0);
       small.close();
