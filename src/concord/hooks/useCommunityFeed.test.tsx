@@ -35,6 +35,8 @@ const h = vi.hoisted(() => ({
   windows: [] as number[],
   /** Authors each channel's rules hold back, as a restricted Channel's ledger would. */
   held: new Map<string, Set<string>>(),
+  /** The latest render's wire-bus handler, to ring scopes as a store write would. */
+  ring: undefined as ((scopes: Set<string>) => void) | undefined,
 }));
 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubkey: ME } }) }));
@@ -47,7 +49,11 @@ vi.mock("@/concord/lib/quarantineMemory", () => ({
   recallQuarantined: () => undefined,
   subscribeQuarantineMemory: () => () => undefined,
 }));
-vi.mock("@/wire/useWireScopes", () => ({ useWireScopes: () => undefined }));
+vi.mock("@/wire/useWireScopes", () => ({
+  useWireScopes: (fn: (scopes: Set<string>) => void) => {
+    h.ring = fn;
+  },
+}));
 vi.mock("@/concord/hooks/useChannelRules", () => ({
   useChannelRules: () => (idHex: string) => {
     const held = h.held.get(idHex);
@@ -218,24 +224,45 @@ describe("useCommunityFeed", () => {
     expect(h.windows.length).toBe(1);
   });
 
-  it("re-reads the store when its pane is opened again, so a message sent elsewhere shows", async () => {
-    h.rows.set(BUSY, [row("before", BUSY, 100)]);
+  function renderToggled() {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result, rerender } = renderHook(
+    return renderHook(
       ({ active }) => useCommunityFeed({ idHex: COMMUNITY } as never, [{ idHex: BUSY }] as never, active),
       {
         initialProps: { active: true },
         wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
       },
     );
+  }
+
+  it("re-reads the store on reopening after a write rang while its pane was closed", async () => {
+    h.rows.set(BUSY, [row("before", BUSY, 100)]);
+    const { result, rerender } = renderToggled();
     await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(["before"]));
 
-    // Off to a channel, where the reader sends; the pane hears no ring while closed.
+    // Off to a channel, where the reader sends: the write rings while the pane is closed.
     rerender({ active: false });
     h.rows.set(BUSY, [row("mine", BUSY, 200, ME), row("before", BUSY, 100)]);
-    rerender({ active: true });
+    const reads = h.windows.length;
+    act(() => h.ring?.(new Set([`c2:${BUSY}`])));
+    expect(h.windows.length).toBe(reads);
 
+    rerender({ active: true });
     await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(["mine", "before"]));
+  });
+
+  it("reopens from its cache when nothing was written meanwhile", async () => {
+    h.rows.set(BUSY, [row("before", BUSY, 100)]);
+    const { result, rerender } = renderToggled();
+    await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(["before"]));
+    const reads = h.windows.length;
+
+    rerender({ active: false });
+    rerender({ active: true });
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(h.windows.length).toBe(reads);
+    expect(result.current.messages.map((m) => m.id)).toEqual(["before"]);
   });
 
   it("does not touch the store while its pane is closed", async () => {
