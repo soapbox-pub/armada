@@ -131,6 +131,33 @@ describe("syncManager", () => {
     rb();
   });
 
+  it("runs a policy's higher-ranked due topic first within a priority", async () => {
+    const m = await freshModule();
+    const order: string[] = [];
+    let first = true;
+    const blocker = deferred();
+    const handler = vi.fn(async ({ topic }: SyncCtx) => {
+      order.push(topic);
+      // Hold the lane on the first run so the rest queue together.
+      if (first) {
+        first = false;
+        await blocker.promise;
+      }
+    });
+    let ranked = "t:c";
+    m.registerSyncTopic("t:", { minIntervalMs: 0, staleAfterMs: 60_000, handler, rank: (topic) => (topic === ranked ? 1 : 0) });
+
+    const releases = [m.want("t:a", "prefetch")];
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    releases.push(m.want("t:b", "prefetch"), m.want("t:c", "prefetch"), m.want("t:d", "prefetch"));
+    // Read at each pass, not when wanted.
+    ranked = "t:d";
+    blocker.resolve();
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(4));
+    expect(order.slice(0, 2)).toEqual(["t:a", "t:d"]);
+    for (const r of releases) r();
+  });
+
   it("caps visible topics at three concurrent runs", async () => {
     const m = await freshModule();
     const gates = new Map<string, ReturnType<typeof deferred>>();

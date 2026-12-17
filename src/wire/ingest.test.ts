@@ -22,6 +22,7 @@ import { drainLiveInviteWraps, resetLiveInviteWraps } from "@/concord/lib/invite
 import { buildRumor, channelBindingTags, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { Channel } from "@/concord/lib/types";
 
+import { activateScope, concordScope } from "./activation";
 import { onWireScopes, resetWireBus } from "./bus";
 import { ingestWireEvents, postSilenced, type WireEventStore } from "./ingest";
 import { registerNotifySink, type NotifyCandidate } from "./notify";
@@ -544,6 +545,26 @@ describe("ingestWireEvents — foreground notify candidates", () => {
       // A tap lands on the message, which is what the `/m/` segment names.
       path: `/c/comm-hex/${idHex}/m/${rumorId}`,
     });
+  });
+
+  it("opens the community on screen's channels before other communities'", async () => {
+    const other = makeChannel();
+    const onScreen = makeChannel();
+    const alice = signer();
+    const otherWrap = await wrapChat(other.channel, alice, "elsewhere");
+    const onScreenWrap = await wrapChat(onScreen.channel, alice, "here");
+    const onScreenCommunity = "e".repeat(64);
+    const { captured, off, sinks } = withSink({
+      concordByPk: new Map([[otherWrap.pubkey, other.channel], [onScreenWrap.pubkey, onScreen.channel]]),
+      concordCommunityByChannel: new Map([[other.idHex, "f".repeat(64)], [onScreen.idHex, onScreenCommunity]]),
+    });
+    activateScope(concordScope(onScreenCommunity));
+    try {
+      await ingestWireEvents(sinks, [otherWrap, onScreenWrap]);
+    } finally {
+      off();
+    }
+    expect(captured.map((c) => c.body)).toEqual(["here", "elsewhere"]);
   });
 
   it("flags a Role mention the viewer holds as a mention (CORD-04 §8)", async () => {

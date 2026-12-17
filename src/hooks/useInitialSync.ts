@@ -19,6 +19,7 @@ import {
 import { listQueryKey, syncCommunityList } from "@/concord/hooks/useCommunityList";
 import { liveEntries } from "@/concord/lib/communityList";
 import { warmupCommunities } from "@/concord/lib/loginWarmup";
+import { activeScopeId } from "@/wire/activation";
 import {
   KIND_GROUP_CHAT,
   KIND_USER_GROUPS,
@@ -746,6 +747,7 @@ export function useInitialSync(pubkey: string | undefined): SyncState {
             onProgress: (done, total) => progress(hId, `${done}/${total}`),
             // With a second account logged in, "retired epoch" can't be judged from this list alone.
             pruneSnapshots: soleAccountRef.current,
+            priorityIdHex: activeScopeId("c2:"),
           });
           // The abandoned branch of the race must never surface as unhandled.
           warmup.catch(() => undefined);

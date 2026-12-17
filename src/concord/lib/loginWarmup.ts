@@ -67,6 +67,8 @@ export async function warmupCommunities(
      * delete another account's fold anchor.
      */
     pruneSnapshots?: boolean;
+    /** Warm this community first (the one on screen). */
+    priorityIdHex?: string;
   } = {},
 ): Promise<WarmupResult> {
   const communities: Community[] = [];
@@ -79,21 +81,23 @@ export async function warmupCommunities(
 
   // Also report on the sync-activity signal, so the in-chat bar carries on past the gate's budget.
   const task = beginSyncTask(t({ id: "loginWarmup.messageHistory", defaultMessage: "message history" }));
-  try {
+  let totalChannels = 0;
+  let done = 0;
+  /** Sweep, fold and pull the newest pages of `group`. */
+  const warmGroup = async (group: Community[]): Promise<void> => {
     // Keys must register BEFORE the sweeps so NIP-42 challenges cover them.
-    for (const c of communities) {
+    for (const c of group) {
       registerStreamKeys([...controlGroups(c), ...guestbookGroups(c)], c.relays);
     }
     await Promise.all(
-      communities.flatMap((c) => [
+      group.flatMap((c) => [
         sweepControl(nostr, c).catch(() => []),
         sweepGuestbook(nostr, c).catch(() => []),
       ]),
     );
 
     const jobs = new Map<Community, Channel[]>();
-    let totalChannels = 0;
-    for (const c of communities) {
+    for (const c of group) {
       try {
         // Once per session, drop snapshot sets of epochs with no keys (only if
         // this account is the device's sole reader).
@@ -128,8 +132,7 @@ export async function warmupCommunities(
     // Newest page per channel: one filter per channel, chunked into batched REQs
     // per relay; results demux by wrap author.
     result.channels = totalChannels;
-    let done = 0;
-    opts.onProgress?.(0, totalChannels);
+    opts.onProgress?.(done, totalChannels);
     const chunkJobs: Array<Promise<void>> = [];
     for (const [community, channels] of jobs) {
       for (let i = 0; i < channels.length; i += FILTERS_PER_REQ) {
@@ -208,6 +211,14 @@ export async function warmupCommunities(
       }
     }
     await Promise.all(chunkJobs);
+  };
+
+  try {
+    // The community on screen is warmed before the fan-out, so its pages don't queue behind the rest.
+    const priority = communities.filter((c) => c.idHex === opts.priorityIdHex);
+    const rest = communities.filter((c) => c.idHex !== opts.priorityIdHex);
+    if (priority.length > 0) await warmGroup(priority);
+    if (rest.length > 0) await warmGroup(rest);
     logSync(
       "gate",
       `concord warmup: ${result.communities} community(ies), ${result.channels} channel(s), ${result.messages} rumor(s) decrypted`,

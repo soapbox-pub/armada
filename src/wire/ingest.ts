@@ -15,6 +15,7 @@ import { KIND_GROUP_CHAT } from "@/lib/nip29";
 import { nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { KIND_STREAM_MESSAGE_V2 } from "@/buzz/kinds";
 import { reactionContentKey } from "@/hooks/useReactions";
+import { activeScopeId } from "@/wire/activation";
 import { dmThreadScope, emitWireScopes } from "@/wire/bus";
 import { feedNotifyCandidates, noteWrapsOpened, type GitNotifyAction, type NotifyCandidate } from "@/wire/notify";
 import { isCIEventKind, matchCIEventRepository } from "@/lib/ci";
@@ -199,9 +200,14 @@ export async function ingestWireEvents(
     if (freshInviteWraps.length > 0) scopes.add("c2inv:wrap");
   }
 
-  // Concord chat → the owning community's rumor-store tenant. An open channel first:
-  // each batch decrypts in turn, and a replay can hold dozens.
-  const chatBatches = [...wrapsByChannel].sort(([a], [b]) => Number(hasFreshChatListener(b.idHex)) - Number(hasFreshChatListener(a.idHex)));
+  // Concord chat → the owning community's rumor-store tenant. An open channel first,
+  // then the rest of the community on screen: each batch decrypts in turn, and a
+  // replay can hold dozens.
+  const activeCommunity = activeScopeId("c2:");
+  const batchRank = (channel: Channel) =>
+    (hasFreshChatListener(channel.idHex) ? 2 : 0)
+    + (activeCommunity !== undefined && spec?.concordCommunityByChannel.get(channel.idHex) === activeCommunity ? 1 : 0);
+  const chatBatches = [...wrapsByChannel].sort(([a], [b]) => batchRank(b) - batchRank(a));
   for (const [channel, wraps] of chatBatches) {
     // Skip wraps already stored (persisted memo); the decode memo is session-only.
     const unseen = await unseenPlaneWraps(wraps);

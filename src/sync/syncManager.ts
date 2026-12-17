@@ -51,6 +51,11 @@ export interface TopicPolicy {
    * would otherwise run back to back. Self-scaling: a slower device rests longer.
    */
   dutyCycle?: number;
+  /**
+   * Order among this prefix's due topics of one priority, higher first (default 0):
+   * read at each pass, so it follows what is on screen without re-wanting.
+   */
+  rank?: (topic: string) => number;
 }
 
 export interface WantOpts {
@@ -356,6 +361,7 @@ function schedule(): void {
     rt: TopicRuntime;
     policy: TopicPolicy;
     priority: SyncPriority;
+    rank: number;
     at: number;
   }
   const candidates: Candidate[] = [];
@@ -365,9 +371,9 @@ function schedule(): void {
     const policy = policyFor(topic);
     if (!policy) continue;
     if (policy.unmeteredOnly && metered) continue; // re-nudged by the connection listener
-    candidates.push({ topic, rt, policy, priority: topicPriority(rt), at: dueAt(topic, rt, policy) });
+    candidates.push({ topic, rt, policy, priority: topicPriority(rt), rank: policy.rank?.(topic) ?? 0, at: dueAt(topic, rt, policy) });
   }
-  candidates.sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] || a.at - b.at);
+  candidates.sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] || b.rank - a.rank || a.at - b.at);
 
   let nextWake = Infinity;
   for (const c of candidates) {
