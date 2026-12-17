@@ -113,6 +113,8 @@ interface PageFilters {
   read?: { authors: ReadonlySet<string>; floor: number };
   /** Nothing is left of the read address above the seal at this cursor: below, it is read by id. */
   sealed: boolean;
+  /** Some address was left out for this relay (a relay gating reads by author): its page is not every relay's. */
+  narrowed?: true;
 }
 
 /**
@@ -132,10 +134,13 @@ function pageFilters(
     (gate && !s.writer ? reads : others).push(s.group.pk);
   }
   // A relay gating reads by author refuses a page naming one this device can't AUTH as.
+  let narrowed = false;
   if (opts.relay !== undefined) {
-    reads = authorsReadableOn(opts.relay, reads);
-    others = authorsReadableOn(opts.relay, others);
+    const [r, o] = [authorsReadableOn(opts.relay, reads), authorsReadableOn(opts.relay, others)];
+    narrowed = r.length < reads.length || o.length < others.length;
+    [reads, others] = [r, o];
   }
+  const narrow = narrowed ? { narrowed: true as const } : {};
   const filter = (authors: string[], until: number | undefined, since: number | undefined): NostrFilter => ({
     kinds: [KIND_WRAP],
     authors,
@@ -144,16 +149,16 @@ function pageFilters(
     ...(since !== undefined ? { since } : {}),
   });
   const filters = others.length > 0 ? [filter(others, opts.cursor, opts.since)] : [];
-  if (!gate || reads.length === 0) return { filters, sealed: false };
+  if (!gate || reads.length === 0) return { filters, sealed: false, ...narrow };
   const topMs = opts.cursor === undefined ? nowSecs() * 1000 + 999 : opts.cursor * 1000 + 999;
   const range = gate.range(topMs);
-  if (!range) return { filters, sealed: true };
+  if (!range) return { filters, sealed: true, ...narrow };
   const floor = Math.floor(range[0] / 1000);
   const since = Math.max(opts.since ?? 0, floor);
   const until = range[1] < topMs ? Math.floor(range[1] / 1000) : opts.cursor;
-  if (until !== undefined && since > until) return { filters, sealed: false };
+  if (until !== undefined && since > until) return { filters, sealed: false, ...narrow };
   filters.push(filter(reads, until, since > 0 ? since : undefined));
-  return { filters, read: { authors: new Set(reads), floor }, sealed: false };
+  return { filters, read: { authors: new Set(reads), floor }, sealed: false, ...narrow };
 }
 
 /**
@@ -252,8 +257,8 @@ export async function backfillStore(
             ? await handle.queryStrict(filters, { signal: querySignal })
             : await handle.query(filters, { signal: querySignal });
           // Only a relay that HAS events starts the race clock; an instant empty EOSE must
-          // not abort relays still mid-AUTH.
-          if (events.length > 0) armGrace();
+          // not abort relays still mid-AUTH. Nor may a narrowed page: it lacks what the rest serve.
+          if (events.length > 0 && !pf.narrowed) armGrace();
           return { relay, events, ok: true, cut: false, pf };
         } catch {
           return { relay, events: [] as NostrEvent[], ok: false, cut: graced(), pf };
