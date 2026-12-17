@@ -8,7 +8,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { clearCommunityImageCache, communityImageCacheUsage } from "@/concord/lib/image";
 import { STAGING_DIR as CALL_RECORDING_STAGING_DIR } from "@/lib/callRecording/protocol";
-import { getArmadaDB } from "@/lib/db/armadaDB";
+import { ARMADA_DB_NAME, armadaDBInIndexedDB, getArmadaDB } from "@/lib/db/armadaDB";
 import { clearDesktopWebCache, desktop, getDesktopWebCacheSize } from "@/lib/desktop";
 import { clearMediaCache, mediaCacheUsage } from "@/lib/mediaCache";
 import { RETIRED_DATABASES, RETIRED_OPFS_DIR } from "@/lib/retiredStorage";
@@ -108,13 +108,23 @@ async function dirChildren(dir: DirHandle): Promise<string[]> {
   return names;
 }
 
-async function retiredDatabasesPresent(): Promise<string[]> {
-  if (typeof indexedDB === "undefined" || typeof indexedDB.databases !== "function") return [];
+/**
+ * IndexedDB databases an earlier version left behind: the pre-ArmadaDB stores,
+ * and ArmadaDB's own `armada:` ones once the data lives in a native store
+ * instead (desktop and iOS moved to SQLite without deleting them).
+ */
+async function leftoverDatabases(): Promise<{ names: string[]; ownsIndexedDB: boolean }> {
+  if (typeof indexedDB === "undefined" || typeof indexedDB.databases !== "function") return { names: [], ownsIndexedDB: false };
   try {
-    const present = new Set((await indexedDB.databases()).map((d) => d.name));
-    return RETIRED_DATABASES.filter((name) => present.has(name));
+    const present = (await indexedDB.databases()).map((d) => d.name).filter((n): n is string => Boolean(n));
+    // With ArmadaDB elsewhere, IndexedDB holds only leftovers and two tiny live
+    // stores (push state, the worker's vault), so its usage sizes the leftovers.
+    const stranded = !armadaDBInIndexedDB();
+    const retired = new Set<string>(RETIRED_DATABASES);
+    const names = present.filter((name) => retired.has(name) || (stranded && name.startsWith(`${ARMADA_DB_NAME}:`)));
+    return { names, ownsIndexedDB: stranded };
   } catch {
-    return [];
+    return { names: [], ownsIndexedDB: false };
   }
 }
 
@@ -181,12 +191,18 @@ export function remainderRow(totalBytes: number | undefined, rows: readonly Stor
   return { id: "other", bytes: rest, clearable: false, ...(includes ? { includes } : {}) };
 }
 
+/** Chromium's per-backend split of `estimate()`; absent elsewhere. */
+function indexedDBBytes(estimate: StorageEstimate | undefined): number | undefined {
+  const details = (estimate as { usageDetails?: { indexedDB?: number } } | undefined)?.usageDetails;
+  return details?.indexedDB;
+}
+
 const settle = <T>(promise: Promise<T>, fallback: T): Promise<T> => promise.catch(() => fallback);
 
 export async function measureStorage(): Promise<StorageReport> {
   const native = nativeStorage();
   const platform = Capacitor.getPlatform();
-  const [estimate, dbUsage, communityImages, nativeUsage, desktopWebCache, staging, retiredOpfs, retiredDbs] =
+  const [estimate, dbUsage, communityImages, nativeUsage, desktopWebCache, staging, retiredOpfs, leftovers] =
     await Promise.all([
       settle(navigator.storage?.estimate?.() ?? Promise.resolve(undefined), undefined),
       settle(getArmadaDB().usage(), { tenants: [] } as ArmadaDBUsage),
@@ -195,7 +211,7 @@ export async function measureStorage(): Promise<StorageReport> {
       getDesktopWebCacheSize(),
       opfsDir(CALL_RECORDING_STAGING_DIR),
       opfsDir(RETIRED_OPFS_DIR),
-      retiredDatabasesPresent(),
+      leftoverDatabases(),
     ]);
 
   const media = mediaCacheUsage();
@@ -216,10 +232,11 @@ export async function measureStorage(): Promise<StorageReport> {
       caches.push({ id: "callRecordings", bytes: await settle(dirBytes(staging), 0), count: takes.length, clearable: true });
     }
   }
-  if (retiredOpfs || retiredDbs.length > 0) {
-    const bytes = retiredOpfs ? await settle(dirBytes(retiredOpfs), 0) : 0;
-    // IndexedDB can't size a single database, so retired ones are unsized.
-    caches.push({ id: "legacy", bytes: retiredDbs.length > 0 ? undefined : bytes, clearable: true });
+  if (retiredOpfs || leftovers.names.length > 0) {
+    const opfs = retiredOpfs ? await settle(dirBytes(retiredOpfs), 0) : 0;
+    // IndexedDB can't size a single database, only all of them at once.
+    const idb = leftovers.names.length === 0 ? 0 : leftovers.ownsIndexedDB ? indexedDBBytes(estimate) : undefined;
+    caches.push({ id: "legacy", bytes: idb === undefined ? undefined : opfs + idb, clearable: true });
   }
 
   const data = dataRows(dbUsage, localStorageBytes());
@@ -250,9 +267,10 @@ async function clearLegacy(): Promise<void> {
     const root = await navigator.storage?.getDirectory?.();
     await root?.removeEntry(RETIRED_OPFS_DIR, { recursive: true });
   } catch { /* absent or held open */ }
+  const { names } = await leftoverDatabases();
   if (typeof indexedDB === "undefined") return;
   await Promise.all(
-    RETIRED_DATABASES.map(
+    [...new Set([...RETIRED_DATABASES, ...names])].map(
       (name) =>
         new Promise<void>((resolve) => {
           const req = indexedDB.deleteDatabase(name);

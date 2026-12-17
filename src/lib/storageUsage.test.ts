@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const usage = vi.fn();
-vi.mock("@/lib/db/armadaDB", () => ({ getArmadaDB: () => ({ usage }) }));
+const inIndexedDB = vi.fn(() => true);
+vi.mock("@/lib/db/armadaDB", () => ({
+  ARMADA_DB_NAME: "armada",
+  armadaDBInIndexedDB: () => inIndexedDB(),
+  getArmadaDB: () => ({ usage }),
+}));
 vi.mock("@/concord/lib/image", () => ({
   communityImageCacheUsage: vi.fn(async () => ({ entries: 2, bytes: 300 })),
   clearCommunityImageCache: vi.fn(async () => {}),
@@ -152,6 +157,52 @@ describe("measureStorage()", () => {
     const report = await measureStorage();
     expect(report.data.find((r) => r.id === "communities")?.count).toBe(0);
     expect(report.totalBytes).toBe(5000);
+  });
+});
+
+describe("ArmadaDB's own IndexedDB databases", () => {
+  const deleted: string[] = [];
+  beforeEach(() => {
+    deleted.length = 0;
+    vi.stubGlobal("navigator", {
+      storage: {
+        estimate: async () => ({ usage: 900_000, quota: 1_000_000, usageDetails: { indexedDB: 800_000 } }),
+        getDirectory: async () => ({ getDirectoryHandle: async () => { throw new DOMException("", "NotFoundError"); } }),
+      },
+    });
+    vi.stubGlobal("indexedDB", {
+      databases: async () => [{ name: "armada:kv" }, { name: "armada:t:main" }, { name: "armada-push-state" }],
+      deleteDatabase: (name: string) => {
+        deleted.push(name);
+        const req = {} as IDBOpenDBRequest;
+        queueMicrotask(() => req.onsuccess?.({} as Event));
+        return req;
+      },
+    });
+    usage.mockResolvedValue({ tenants: [{ id: "main", rumors: 1, bytes: 10 }], fileBytes: 2000 });
+  });
+  afterEach(() => {
+    inIndexedDB.mockReturnValue(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("are leftovers, sized and clearable, once the data lives in a native store", async () => {
+    inIndexedDB.mockReturnValue(false);
+    const report = await measureStorage();
+    expect(report.caches.find((r) => r.id === "legacy")).toEqual({ id: "legacy", bytes: 800_000, clearable: true });
+    expect(report.data.find((r) => r.id === "other")?.bytes).toBe(900_000 + 2000 - 800_000 - 1000 - 300 - 10);
+
+    await clearStorage("legacy");
+    expect(deleted).toEqual(expect.arrayContaining(["armada:kv", "armada:t:main"]));
+    expect(deleted).not.toContain("armada-push-state");
+  });
+
+  it("are the live store on the web, and never offered for clearing", async () => {
+    const report = await measureStorage();
+    expect(report.caches.find((r) => r.id === "legacy")).toBeUndefined();
+
+    await clearStorage("legacy");
+    expect(deleted.filter((name) => name.startsWith("armada:"))).toEqual([]);
   });
 });
 
