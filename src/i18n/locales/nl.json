@@ -5413,7 +5413,7 @@
   "voiceDeviceSettings.openingShortcutSettings": "Systeeminstellingen voor sneltoetsen openen…",
   "voiceDeviceSettings.osMicBlocked": "Microfoontoegang voor apps staat uit in je systeeminstellingen.",
   "voiceDeviceSettings.p2pCalls": "Peer-to-peer-gesprekken",
-  "voiceDeviceSettings.p2pCallsHelp": "Neem deel aan spraakkanalen van community's via directe verbindingen met elk lid in plaats van via een spraakserver. Iedereen die je belt ontvangt je stem en video apart, dus het past bij kleine gesprekken: tot 15 personen, minder met camera's of schermen aan. Leden die nog op een spraakserver zitten horen jou, en jij hen, via hun eigen directe verbinding. Geldt voor de gesprekken waaraan je hierna deelneemt.",
+  "voiceDeviceSettings.p2pCallsHelp": "Neem deel aan spraakkanalen van community's via directe verbindingen met elk lid in plaats van via een spraakserver. Directe verbindingen tonen je IP-adres aan de leden die je belt. Iedereen die je belt ontvangt je stem en video apart, dus het past bij kleine gesprekken: tot 15 personen, minder met camera's of schermen aan. Leden die nog op een spraakserver zitten horen jou, en jij hen, via hun eigen directe verbinding. Geldt voor de gesprekken waaraan je hierna deelneemt.",
   "voiceDeviceSettings.p2pNoRelays": "Geen. Peer-to-peer-gesprekken starten alleen in community's die eigen relays instellen.",
   "voiceDeviceSettings.p2pRelays": "Peer-to-peer-relays",
   "voiceDeviceSettings.p2pRelaysHelp": "Gebruikt door gesprekken die leden via iroh rechtstreeks met elkaar verbinden, zoals Vector belt, in community's zonder eigen relays. Een community die ze instelt, gebruikt alleen die. De relays zien je IP-adres en wanneer je belt, nooit wat er gezegd wordt.",

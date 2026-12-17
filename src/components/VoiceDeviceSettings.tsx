@@ -738,7 +738,7 @@ function PeerToPeerRelays() {
       <p className="text-xs text-muted-foreground">
         <FormattedMessage
           id="voiceDeviceSettings.p2pCallsHelp"
-          defaultMessage="Join community voice channels over direct links to each member instead of a voice server. Everyone you call receives your voice and video separately, so it suits small calls: up to 15 people, fewer with cameras or screens on. Members still on a voice server hear you, and you them, through their own direct link. Applies to calls you join next."
+          defaultMessage="Join community voice channels over direct links to each member instead of a voice server. Direct links show your IP address to the members you call. Everyone you call receives your voice and video separately, so it suits small calls: up to 15 people, fewer with cameras or screens on. Members still on a voice server hear you, and you them, through their own direct link. Applies to calls you join next."
         />
       </p>
       <div className="flex items-center gap-2">
