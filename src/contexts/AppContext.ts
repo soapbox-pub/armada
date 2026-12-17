@@ -302,6 +302,8 @@ export interface AppConfig {
   floatingDates: boolean;
   /** Whether Community bylines show the Owner/Admin/Mod pill (default on). Display only. Synced. */
   showStaffBadges: boolean;
+  /** Whether a Concord community's chat shows "<name> joined the community" lines (default on). Display only. Synced. */
+  showMemberJoins: boolean;
   /** Whether the rail shows the Discover button (default on). Display only; /discover still opens. Synced. */
   showDiscover: boolean;
   /**
@@ -411,6 +413,7 @@ export const METADATA_CONFIG_KEYS = [
   "absoluteTimestamps",
   "floatingDates",
   "showStaffBadges",
+  "showMemberJoins",
   "showDiscover",
   "currencyDisplay",
   "defaultZapMethod",
@@ -525,6 +528,7 @@ export const defaultConfig: AppConfig = {
   absoluteTimestamps: false,
   floatingDates: true,
   showStaffBadges: true,
+  showMemberJoins: true,
   showDiscover: true,
   meshIncognito: true,
   meshEnabled: false,

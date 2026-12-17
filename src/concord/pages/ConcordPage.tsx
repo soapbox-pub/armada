@@ -1916,7 +1916,7 @@ function ConcordCommunityPage() {
   // Only moderators are told a banned member's posts were here; for everyone else they're simply gone.
   const showBannedHidden = canBanAny || canModerateMessages;
   const joinsChannel = useMemo(() => announcementChannel(folded), [folded]);
-  const announcesJoins = Boolean(channel && channel.idHex === joinsChannel);
+  const announcesJoins = config.showMemberJoins && Boolean(channel && channel.idHex === joinsChannel);
   const viewerJoinedMs = useCommunityEntry(community?.idHex)?.added_at;
   const joinEntries = useMemo(
     () => (announcesJoins && folded ? joinAnnouncements(guestbookMembers, folded, viewerJoinedMs) : NO_JOIN_ENTRIES),

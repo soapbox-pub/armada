@@ -963,6 +963,8 @@
   "chatSettings.sendWithEnter": "Invia con Invio",
   "chatSettings.sendWithEnterDesktop": "Invio invia; Shift+Invio per andare a capo. Se disattivato, invia con Ctrl/Cmd+Invio.",
   "chatSettings.sendWithEnterTouch": "Invio invia il messaggio. Se disattivato, Invio va a capo e invii con il pulsante.",
+  "chatSettings.showMemberJoins": "Mostra chi è entrato",
+  "chatSettings.showMemberJoinsDescription": "Mostra una riga nella chat di una community quando qualcuno entra.",
   "chatSettings.showStaffBadges": "Mostra i badge dello staff",
   "chatSettings.showStaffBadgesDescription": "Mostra i badge Proprietario, Admin e Mod accanto ai nomi nelle community.",
   "chatSettings.spamExemptBridged": "Mostra sempre i messaggi da bridge",

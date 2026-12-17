@@ -963,6 +963,8 @@
   "chatSettings.sendWithEnter": "Enviar com Enter",
   "chatSettings.sendWithEnterDesktop": "Enter envia; Shift+Enter para nova linha. Desativado, Ctrl/Cmd+Enter envia.",
   "chatSettings.sendWithEnterTouch": "Enter envia a mensagem. Desativado, Enter cria uma nova linha e você envia pelo botão.",
+  "chatSettings.showMemberJoins": "Mostrar quem entrou",
+  "chatSettings.showMemberJoinsDescription": "Mostra uma linha no chat de uma comunidade quando alguém entra.",
   "chatSettings.showStaffBadges": "Mostrar selos da equipe",
   "chatSettings.showStaffBadgesDescription": "Mostra os selos de Dono, Admin e Mod ao lado dos nomes nas comunidades.",
   "chatSettings.spamExemptBridged": "Sempre mostrar mensagens de pontes",

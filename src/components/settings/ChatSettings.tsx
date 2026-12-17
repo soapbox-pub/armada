@@ -145,6 +145,16 @@ export function ChatSettings() {
               updateConfig((current) => ({ ...current, showStaffBadges }))}
           />
         </SettingsRow>
+        <SettingsRow
+          label={intl.formatMessage({ id: "chatSettings.showMemberJoins", defaultMessage: "Show who joined" })}
+          description={intl.formatMessage({ id: "chatSettings.showMemberJoinsDescription", defaultMessage: "Show a line in a community's chat when someone joins it." })}
+        >
+          <Switch
+            checked={config.showMemberJoins}
+            onCheckedChange={(showMemberJoins) =>
+              updateConfig((current) => ({ ...current, showMemberJoins }))}
+          />
+        </SettingsRow>
         {Capacitor.getPlatform() === "android" && (
           // Per-device: leave the app vs. walk history from the revealed list pane.
           <SettingsRow

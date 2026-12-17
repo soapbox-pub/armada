@@ -963,6 +963,8 @@
   "chatSettings.sendWithEnter": "Send with Enter",
   "chatSettings.sendWithEnterDesktop": "Enter sends; Shift+Enter for a new line. Off, Ctrl/Cmd+Enter sends.",
   "chatSettings.sendWithEnterTouch": "Enter sends the message. Off, Enter is a new line and you send with the button.",
+  "chatSettings.showMemberJoins": "Show who joined",
+  "chatSettings.showMemberJoinsDescription": "Show a line in a community's chat when someone joins it.",
   "chatSettings.showStaffBadges": "Show staff badges",
   "chatSettings.showStaffBadgesDescription": "Show the Owner, Admin and Mod badges beside names in communities.",
   "chatSettings.spamExemptBridged": "Always show bridged messages",

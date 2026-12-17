@@ -963,6 +963,8 @@
   "chatSettings.sendWithEnter": "Enter で送信",
   "chatSettings.sendWithEnterDesktop": "Enter で送信、Shift+Enter で改行します。オフの場合は Ctrl/Cmd+Enter で送信します。",
   "chatSettings.sendWithEnterTouch": "Enter でメッセージを送信します。オフの場合、Enter は改行になり、ボタンで送信します。",
+  "chatSettings.showMemberJoins": "参加したメンバーを表示",
+  "chatSettings.showMemberJoinsDescription": "誰かがコミュニティに参加したとき、そのチャットに1行表示します。",
   "chatSettings.showStaffBadges": "スタッフバッジを表示",
   "chatSettings.showStaffBadgesDescription": "コミュニティで名前の横にオーナー・管理者・モデレーターのバッジを表示します。",
   "chatSettings.spamExemptBridged": "ブリッジされたメッセージを常に表示",

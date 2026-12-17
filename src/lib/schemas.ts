@@ -199,6 +199,7 @@ export const AppConfigSchema = z.object({
   absoluteTimestamps: z.boolean().catch(defaultConfig.absoluteTimestamps),
   floatingDates: z.boolean().catch(defaultConfig.floatingDates),
   showStaffBadges: z.boolean().catch(defaultConfig.showStaffBadges),
+  showMemberJoins: z.boolean().catch(defaultConfig.showMemberJoins),
   showDiscover: z.boolean().catch(defaultConfig.showDiscover),
   currencyDisplay: z.enum(["usd", "sats"]).catch(defaultConfig.currencyDisplay),
   defaultZapMethod: z.enum(PAYMENT_METHOD_TYPES).catch(defaultConfig.defaultZapMethod),
@@ -275,6 +276,8 @@ export const MetadataDocSchema = z.looseObject({
   floatingDates: z.boolean().optional(),
   /** The Owner/Admin/Mod pill beside Community bylines. */
   showStaffBadges: z.boolean().optional(),
+  /** "<name> joined the community" lines in Concord chat. */
+  showMemberJoins: z.boolean().optional(),
   /** The rail's Discover button. */
   showDiscover: z.boolean().optional(),
   currencyDisplay: z.enum(["usd", "sats"]).optional(),

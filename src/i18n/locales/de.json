@@ -963,6 +963,8 @@
   "chatSettings.sendWithEnter": "Mit Enter senden",
   "chatSettings.sendWithEnterDesktop": "Enter sendet; Shift+Enter für eine neue Zeile. Wenn aus, sendet Ctrl/Cmd+Enter.",
   "chatSettings.sendWithEnterTouch": "Enter sendet die Nachricht. Wenn aus, erzeugt Enter eine neue Zeile und du sendest mit dem Button.",
+  "chatSettings.showMemberJoins": "Zeigen, wer beigetreten ist",
+  "chatSettings.showMemberJoinsDescription": "Zeigt im Chat einer Community eine Zeile an, wenn jemand beitritt.",
   "chatSettings.showStaffBadges": "Team-Abzeichen anzeigen",
   "chatSettings.showStaffBadgesDescription": "Zeigt die Abzeichen Eigentümer, Admin und Mod neben Namen in Communities.",
   "chatSettings.spamExemptBridged": "Überbrückte Nachrichten immer zeigen",

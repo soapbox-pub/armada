@@ -963,6 +963,8 @@
   "chatSettings.sendWithEnter": "Envoyer avec Entrée",
   "chatSettings.sendWithEnterDesktop": "Entrée envoie ; Shift+Entrée pour une nouvelle ligne. Désactivé, Ctrl/Cmd+Entrée envoie.",
   "chatSettings.sendWithEnterTouch": "Entrée envoie le message. Désactivé, Entrée crée une nouvelle ligne et vous envoyez avec le bouton.",
+  "chatSettings.showMemberJoins": "Afficher qui a rejoint",
+  "chatSettings.showMemberJoinsDescription": "Affiche une ligne dans le chat d'une communauté quand quelqu'un la rejoint.",
   "chatSettings.showStaffBadges": "Afficher les badges d’équipe",
   "chatSettings.showStaffBadgesDescription": "Affiche les badges Propriétaire, Admin et Modo à côté des noms dans les communautés.",
   "chatSettings.spamExemptBridged": "Toujours afficher les messages relayés",
