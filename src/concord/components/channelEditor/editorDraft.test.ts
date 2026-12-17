@@ -260,7 +260,7 @@ describe("inheritedBits", () => {
   });
   const rulesOf = (rules: Record<string, { allow: bigint; deny: bigint }>) => (key: string) => rules[key] ?? NO_RULE;
   const inherit = (key: string, rules: Record<string, { allow: bigint; deny: bigint }> = {}, over: Partial<CommunityRoles> = {}, isPrivate = false) =>
-    inheritedBits(roster(over), OWNER, SCOPE, isPrivate, key, rulesOf(rules));
+    inheritedBits(roster(over), OWNER, SCOPE, isPrivate, key, [EVERYONE, ...Object.keys(rules), key], rulesOf(rules));
 
   it("gives @everyone its server bits, without View Channel in a Private Channel", () => {
     expect(inherit(EVERYONE, { [EVERYONE]: { allow: 0n, deny: SEND } })).toBe(VIEW | SEND);
@@ -284,6 +284,16 @@ describe("inheritedBits", () => {
 
   it("keeps each bit apart rather than clearing all of them without View Channel", () => {
     expect(inherit(MEMBER_KEY, { [EVERYONE]: { allow: 0n, deny: VIEW } })).toBe(SEND | ATTACH);
+  });
+
+  it("reads the rules being edited, not a Category the Channel was synced to", () => {
+    const CATEGORY = "d".repeat(64);
+    const synced = {
+      syncs: { [SCOPE]: CATEGORY },
+      overwrites: [{ scope: CATEGORY, target: { kind: "everyone" as const }, allow: 0n, deny: SEND }],
+    };
+    expect(inherit(MEMBER_KEY, {}, synced)).toBe(VIEW | SEND | ATTACH);
+    expect(inherit(MEMBER_KEY, { [EVERYONE]: { allow: 0n, deny: SEND } }, synced)).toBe(VIEW | ATTACH);
   });
 
   it("lets a Private Channel's creator view, and the owner hold everything", () => {

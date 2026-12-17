@@ -253,13 +253,15 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     Boolean(folded && me && scope.kind === "channel" && !(base.isPrivate && !held.has(scopeHex)) && maySync(folded, me, scopeHex, category));
 
   const targets = useMemo<EditorTarget[]>(
-    () =>
-      targetKeys(base, draft).map((key) => {
+    () => {
+      const keys = targetKeys(base, draft);
+      const ruleFor = (k: string) => ruleOf(base, draft, k);
+      return keys.map((key) => {
         const target = targetOf(key);
         const rule = ruleOf(base, draft, key);
         const reach = reachOf(key);
         const { view, others } = summarize(rule);
-        const inherits = ranked && roster ? inheritedBits(roster, ownerHex, scopeHex, values.isPrivate, key, (k) => ruleOf(base, draft, k)) : undefined;
+        const inherits = ranked && roster ? inheritedBits(roster, ownerHex, scopeHex, values.isPrivate, key, keys, ruleFor) : undefined;
         const role = target.kind === "role" ? roles.find((r) => r.roleId === target.id) : undefined;
         return {
           key,
@@ -274,7 +276,8 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
           refusal: reach.refusal,
           inherits,
         };
-      }),
+      });
+    },
     [base, draft, roles, values.isPrivate, reachOf, ranked, roster, ownerHex, scopeHex],
   );
 

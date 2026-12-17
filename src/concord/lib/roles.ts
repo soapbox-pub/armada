@@ -756,6 +756,22 @@ export function channelPermissions(
   isPrivate: boolean,
   heldRoleIds?: readonly string[],
 ): bigint {
+  const p = channelBits(roles, ownerHex, memberHex, channelHex, isPrivate, heldRoleIds);
+  return (p & Permissions.VIEW_CHANNEL) === 0n ? 0n : p;
+}
+
+/**
+ * {@link channelPermissions} short of its last step: each bit as resolved, before a
+ * missing VIEW_CHANNEL clears the rest. For showing what a rule resolves to bit by bit.
+ */
+export function channelBits(
+  roles: CommunityRoles,
+  ownerHex: string | undefined,
+  memberHex: string,
+  channelHex: string,
+  isPrivate: boolean,
+  heldRoleIds?: readonly string[],
+): bigint {
   if (ownerHex === memberHex) return ALL_PERMISSIONS;
   const held = (heldRoleIds ?? rolesOf(roles, memberHex).map((r) => r.roleId))
     .map((id) => roleById(roles, id))
@@ -780,7 +796,7 @@ export function channelPermissions(
   if (created) p |= Permissions.VIEW_CHANNEL;
   const mine = here.find((o) => o.target.kind === "member" && o.target.id === memberHex);
   if (mine) p = (p & ~mine.deny) | mine.allow;
-  return (p & Permissions.VIEW_CHANNEL) === 0n ? 0n : p & ALL_PERMISSIONS;
+  return p & ALL_PERMISSIONS;
 }
 
 /**
