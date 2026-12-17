@@ -1,6 +1,6 @@
 /**
- * Android back on a drill-down screen: the chat reveals its list, and the list goes
- * to `onBackFromList` (Messages, from a community) before it leaves the app.
+ * Android back on a drill-down screen: the chat reveals its list, and the list
+ * leaves the app ("Back leaves the app", the default) or returns to the chat.
  */
 import { act, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +48,7 @@ function phoneMedia() {
   }));
 }
 
-function renderScreen(props: { open: boolean; onBackFromList?: () => void; backLeavesApp?: boolean }) {
+function renderScreen(props: { open: boolean; backLeavesApp?: boolean }) {
   const onReveal = vi.fn();
   const onClose = vi.fn();
   const context = {
@@ -60,7 +60,6 @@ function renderScreen(props: { open: boolean; onBackFromList?: () => void; backL
         open={props.open}
         onReveal={onReveal}
         onClose={onClose}
-        onBackFromList={props.onBackFromList}
         underlay={<div>list</div>}
       >
         <div>chat</div>
@@ -77,35 +76,23 @@ beforeEach(() => {
 
 describe("SwipeReveal Android back", () => {
   it("reveals the list from the chat", async () => {
-    const onBackFromList = vi.fn();
-    const { onReveal } = renderScreen({ open: false, onBackFromList });
+    const { onReveal } = renderScreen({ open: false });
     pressBack();
     // The reveal commits after its settle frames.
     await vi.waitFor(() => expect(onReveal).toHaveBeenCalledTimes(1));
-    expect(onBackFromList).not.toHaveBeenCalled();
     expect(minimizeApp).not.toHaveBeenCalled();
   });
 
-  it("goes to Messages from a community's list rather than leaving the app", () => {
-    const onBackFromList = vi.fn();
-    renderScreen({ open: true, onBackFromList });
-    pressBack();
-    expect(onBackFromList).toHaveBeenCalledTimes(1);
-    expect(minimizeApp).not.toHaveBeenCalled();
-  });
-
-  it("leaves the app from a root screen's list", () => {
+  it("leaves the app from the list", () => {
     renderScreen({ open: true });
     pressBack();
     expect(minimizeApp).toHaveBeenCalledTimes(1);
   });
 
   it("keeps switching between list and chat when back is set not to leave the app", async () => {
-    const onBackFromList = vi.fn();
-    const { onClose } = renderScreen({ open: true, onBackFromList, backLeavesApp: false });
+    const { onClose } = renderScreen({ open: true, backLeavesApp: false });
     pressBack();
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(onBackFromList).not.toHaveBeenCalled();
     expect(minimizeApp).not.toHaveBeenCalled();
   });
 });

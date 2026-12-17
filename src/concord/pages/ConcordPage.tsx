@@ -62,7 +62,6 @@ import { ThreadPanelSlot } from "@/components/chat/ThreadPanelSlot";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useKeyedMemo } from "@/hooks/useKeyedMemo";
 import { useTimelineFocus } from "@/hooks/useTimelineFocus";
-import { useBackToMessages } from "@/hooks/useBackToMessages";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { CalendarEventsBar } from "@/components/chat/CalendarEventsBar";
 import { PinnedBar } from "@/concord/components/PinnedBar";
@@ -1345,7 +1344,6 @@ function ConcordCommunityPage() {
   // Stable across navigations: it's passed to every message row, and
   // `useNavigate` changes identity per location.
   const navigateTo = useStableNavigate();
-  const backToMessages = useBackToMessages();
   const isTouchDevice = useIsTouch();
   // Covered by Settings: read stamps below wait until it closes.
   const covered = usePageCovered();
@@ -3832,7 +3830,6 @@ function ConcordCommunityPage() {
           },
           // A pane (All messages, Mentions, …) is content of its own.
           canClose: !!closeTarget || !!routePane,
-          onBackFromList: backToMessages,
           underlay: (
             <>
               {/* No onNavigate: closing this list would flash this community's chat

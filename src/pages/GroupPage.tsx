@@ -51,7 +51,6 @@ import { ChannelGlyph } from "@/concord/components/ChannelGlyph";
 import { ChannelNavContext } from "@/contexts/ChannelNavContext";
 import { ChatScopeContext } from "@/contexts/ChatScopeContext";
 import { MemberActionsContext, type MemberActionItem, type MemberActionsValue } from "@/contexts/MemberActionsContext";
-import { useBackToMessages } from "@/hooks/useBackToMessages";
 import { useConfirm } from "@/hooks/useConfirm";
 import { CustomEmojisProvider } from "@/hooks/useCustomEmojis";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -166,7 +165,6 @@ export function GroupPage() {
   const intl = useIntl();
   const { user } = useCurrentUser();
   const navigate = useNavigate();
-  const backToMessages = useBackToMessages();
   const { data: details, isLoading } = useGroup(relayUrl, groupId);
   // Community-level roles (NIP-43, kind 13534): on Buzz, owner/admin applies to every channel.
   const { data: relayMemberRoles } = useRelayMembers(relayUrl);
@@ -425,7 +423,6 @@ export function GroupPage() {
         open={channelsOpen}
         onReveal={() => setChannelsOpen(true)}
         onClose={() => setChannelsOpen(false)}
-        onBackFromList={backToMessages}
         underlay={
           <>
             {/* The rail must NOT close the channel list on click (it'd flash the
