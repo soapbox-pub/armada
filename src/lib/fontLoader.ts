@@ -114,10 +114,10 @@ export function loadThemeFont(font: ThemeFont | undefined, policy: MediaPolicy =
     const src = uploadedFontSrc(font.url, policy);
     if (!src) return undefined;
     injectFontFace(uploadedFamily(src), src);
-    return `"${uploadedFamily(src)}", system-ui, sans-serif`;
+    return `"${uploadedFamily(src)}", "Armada Emoji", system-ui, sans-serif`;
   }
   const option = findThemeFont(font.family);
   if (!option) return undefined;
   injectFontFace(option.family, option.cdnUrl);
-  return `"${sanitizeCssString(option.family)}", system-ui, sans-serif`;
+  return `"${sanitizeCssString(option.family)}", "Armada Emoji", system-ui, sans-serif`;
 }
