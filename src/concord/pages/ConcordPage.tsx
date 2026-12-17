@@ -1,6 +1,6 @@
 import { observedAuthors } from "@/concord/lib/observedAuthors";
 import { useCommunityRumors } from "@/concord/hooks/useCommunityRumors";
-import { AtSign, Ban, CalendarClock, CheckCheck, Copy, Crown, Folder, FolderGit2, GripVertical, Hash, Headphones, KeyRound, Loader2, Lock, LogOut, Megaphone, Gem, MessageSquareText, MessagesSquare, Pause, Pencil, Phone, Pin, Play, Plus, RefreshCw, Rss, Search, Settings, Shield, ShieldAlert, ShieldOff, Tag, Timer, Trash2, UserMinus, UserPlus, X, type LucideIcon } from "lucide-react";
+import { AtSign, Ban, CalendarClock, CheckCheck, Copy, Crown, Folder, FolderGit2, GripVertical, Hash, Headphones, Info, KeyRound, Loader2, Lock, LogOut, Megaphone, Gem, MessageSquareText, MessagesSquare, Pause, Pencil, Phone, Pin, Play, Plus, RefreshCw, Rss, Search, Settings, Shield, ShieldAlert, ShieldOff, Tag, Timer, Trash2, UserMinus, UserPlus, X, type LucideIcon } from "lucide-react";
 import { createRef, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Navigate, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
@@ -28,7 +28,7 @@ import { AccountBar } from "@/components/auth/AccountBar";
 import { JoinButton } from "@/components/auth/JoinButton";
 import { MemberList } from "@/components/chat/MemberList";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
-import { CommunityAbout } from "@/concord/components/CommunityAbout";
+import { CommunityAboutDialog } from "@/concord/components/CommunityAboutDialog";
 import { CommunityBoosters } from "@/concord/components/CommunityBoosters";
 import { useCommunityDiscoverListings } from "@/concord/hooks/useDiscoverListings";
 import type { RolePickerOption } from "@/components/chat/RolePickerItems";
@@ -2280,6 +2280,7 @@ function ConcordCommunityPage() {
     setCommunityMenuOpen(false);
   }, [communityId]);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [addMembersOpen, setAddMembersOpen] = useState(false);
   const [shareDiscoverOpen, setShareDiscoverOpen] = useState(false);
   const [communityDiscoverOpen, setCommunityDiscoverOpen] = useState(false);
@@ -3442,6 +3443,12 @@ function ConcordCommunityPage() {
           <SidebarHeaderMenu open={communityMenuOpen} onOpenChange={setCommunityMenuOpen} underBanner={!!folded?.metadata?.banner}>
                 {[
                 {
+                  show: true,
+                  icon: <Info className="size-4" />,
+                  label: intl.formatMessage({ id: "concordPage.communityMenu.about", defaultMessage: "About" }),
+                  onClick: () => setAboutOpen(true),
+                },
+                {
                   show: Object.keys(unreadByChannel).length > 0,
                   icon: <CheckCheck className="size-4" />,
                   label: intl.formatMessage({ id: "concordPage.communityMenu.markAllRead", defaultMessage: "Mark all as read" }),
@@ -3566,7 +3573,6 @@ function ConcordCommunityPage() {
         ) : undefined
       }
       banner={folded?.metadata?.banner ? <Banner banner={folded.metadata.banner} /> : undefined}
-      about={folded?.metadata?.description?.trim() ? <CommunityAbout description={folded.metadata.description} /> : undefined}
       addChannelLabel={user && community && canManageChannels ? intl.formatMessage({ id: "concordPage.addChannel", defaultMessage: "Add channel" }) : undefined}
       onAddChannel={user && community && canManageChannels ? () => setCreatingChannel((v) => !v) : undefined}
       addChannelOpen={creatingChannel}
@@ -4588,6 +4594,21 @@ function ConcordCommunityPage() {
 
       {grantReview.dialog}
       {/* Dialogs are built on first open (MountWhenOpened). */}
+      <MountWhenOpened open={aboutOpen}>
+        {community && (
+          <CommunityAboutDialog
+            open={aboutOpen}
+            onOpenChange={setAboutOpen}
+            communityId={community.idHex}
+            name={folded?.metadata?.name?.trim() || community.name}
+            description={folded?.metadata?.description?.trim() ?? ""}
+            icon={folded?.metadata?.icon}
+            banner={folded?.metadata?.banner}
+            owner={folded?.ownerHex}
+            channels={folded?.channels}
+          />
+        )}
+      </MountWhenOpened>
       <MountWhenOpened open={inviteOpen}>
         <InviteDialog community={community} open={inviteOpen} onOpenChange={setInviteOpen} canCreateLink={iAmAdminOrOwner} />
       </MountWhenOpened>

@@ -7,11 +7,9 @@ import { useNavigate } from "react-router-dom";
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
-import { ThumbImg } from "@/components/ui/ThumbImg";
-import { AVATAR_LOOPS } from "@/components/ui/avatarLoops";
 import { observeIntersection } from "@/lib/sharedIntersection";
 import { BoostedBy } from "@/components/discover/BoostedBy";
-import { CommunitySea } from "@/components/discover/CommunitySea";
+import { CommunityCardArt, CommunityCardIcon } from "@/components/discover/CommunityCardArt";
 import { DiscoverBoostsContext } from "@/components/discover/discoverBoosts";
 import { Button } from "@/components/ui/button";
 import {
@@ -288,7 +286,6 @@ const ListingCard = memo(function ListingCard({
     || bundle?.name?.trim()
     || intl.formatMessage({ id: "communityListingCard.fallbackName", defaultMessage: "Encrypted community" });
   const description = folded?.metadata?.description?.trim() || bundle?.description?.trim() || "";
-  const initial = name.charAt(0).toUpperCase() || "·";
   // Fold > peek > bundle's vended channels as floor, so a member's count doesn't
   // drop to zero while the fold loads.
   const bundleChannelCount = Array.isArray(bundle?.channels) ? bundle.channels.length : 0;
@@ -484,24 +481,10 @@ const ListingCard = memo(function ListingCard({
       )}
     >
       {/* The banner behind the whole strip, fading in from the left so the text sits on the card. */}
-      {/* The art rounds its own corners as well as sitting in the card's shape: a GPU layer
-          clipped only by an ancestor's radius shows jagged pixels on its rounded corners. */}
-      <div aria-hidden className={cn("absolute inset-0 -z-10 overflow-hidden clip-corner-lg", ART_FADE)}>
-        {bannerUrl ? (
-          <ThumbImg src={bannerUrl} alt="" loading="lazy" loops={AVATAR_LOOPS} className={cn("size-full object-cover", ART_RADIUS)} />
-        ) : (
-          <CommunitySea communityId={bundle.community_id} iconUrl={iconUrl ?? undefined} className={ART_RADIUS} />
-        )}
-      </div>
+      <CommunityCardArt communityId={bundle.community_id} bannerUrl={bannerUrl} iconUrl={iconUrl} />
 
       <div className="flex min-w-0 flex-1 gap-3 p-3 sm:p-4">
-        <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden clip-corner-lg bg-muted text-base font-semibold text-foreground/80 sm:size-14 sm:text-lg">
-          {iconUrl ? (
-            <ThumbImg src={iconUrl} alt="" loading="lazy" loops={AVATAR_LOOPS} className="size-full object-cover" />
-          ) : (
-            initial
-          )}
-        </span>
+        <CommunityCardIcon iconUrl={iconUrl} name={name} />
 
         <div className="flex min-w-0 flex-1 flex-col">
           {isMember ? (
@@ -646,13 +629,6 @@ const ListingCard = memo(function ListingCard({
     </div>
   );
 });
-
-/** The art fades in from the left by its own alpha over the card, not under an overlay: an
- * overlay clipped to the same shape lets the art's edge pixels show through as a fringe. */
-const ART_FADE = "[mask-image:linear-gradient(to_right,transparent,rgb(0_0_0/0.15)_50%,rgb(0_0_0/0.7))]";
-
-/** clip-corner-lg's radius, for the art that fills a card. */
-const ART_RADIUS = "rounded-[0.55rem]";
 
 /** Within this many seconds, "active" lights the green dot. */
 const LIVE_SECS = 24 * 60 * 60;
