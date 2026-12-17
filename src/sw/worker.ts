@@ -23,6 +23,7 @@
 import type { NostrEvent } from "@nostrify/nostrify";
 
 import { t } from "@/i18n/intl";
+import { dmWrapRoute } from "@/lib/dmWrapRoute";
 import { notificationMessages } from "@/lib/notificationPreview";
 import { deletePushState, readPushState, trimPushState, writePushState } from "@/lib/pushState";
 import type { PushScope } from "@/lib/pushSubscriptions";
@@ -994,7 +995,8 @@ async function nappPush(
   if (scope) data.scope = scope;
   if (ev) data.event = ev;
   else if (claimed) data.forged = true;
-  if (scope === "dm") data.url = "/dm";
+  // Unopened here, so the tap names the wrap and the page opens it (`useOpenDmWrapRoute`).
+  if (scope === "dm") data.url = eventId ? dmWrapRoute(eventId) : "/dm";
   const h = ev ? tagValue(ev, "h") : undefined;
   if (PLAINTEXT_SCOPES.has(scope) && h && relays.length === 1) {
     data.url = groupUrl(relays[0], h, eventId);

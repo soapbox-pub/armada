@@ -1772,7 +1772,8 @@ describe("napp.push.payload", () => {
     ];
     expect(title).toBe("New message");
     expect(opts.body).toBe("New direct message");
-    expect(opts.data.url).toBe("/dm");
+    // The tap names the wrap for the page to open; the conversation is unknown here.
+    expect(opts.data.url).toBe("/dm?wrap=w1");
     expect(opts.data.event).toBeUndefined();
     // Already failed to open; a refetch would fail the same way.
     expect(worker.sockets).toEqual([]);
