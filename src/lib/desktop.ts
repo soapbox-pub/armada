@@ -233,6 +233,7 @@ interface ArmadaDesktopBridge {
   showNotification?: (input: DesktopNotification) => Promise<void>;
   openNotificationSettings?: () => Promise<boolean>;
   clearNotifications?: () => Promise<void>;
+  setCallActive?: (active: boolean) => void;
 }
 
 export interface DesktopNotification {

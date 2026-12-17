@@ -53,6 +53,7 @@ const {
   safeStorage,
   dialog,
   powerMonitor,
+  powerSaveBlocker,
   utilityProcess,
   Notification,
   screen,
@@ -88,6 +89,7 @@ const {
   queryStatusNotifierItems,
 } = require("./traySupport");
 const { PushToTalkController } = require("./pushToTalk");
+const { configureCallScheduling, createCallActivity } = require("./callActivity");
 const createLinuxStatusNotifier =
   process.platform === "linux"
     ? require("./linuxStatusNotifier").createLinuxStatusNotifier
@@ -129,6 +131,9 @@ const { fetchImage } = require("./imageFetch");
 const { initialWindowBounds, readWindowState, trackWindowState, writeWindowState } = require("./windowState");
 const { installEditContextMenu } = require("./editContextMenu");
 const { createDesktopNotifications, createNotificationNavigation } = require("./desktopNotifications");
+
+configureCallScheduling({ commandLine: app.commandLine });
+const callActivity = createCallActivity({ powerSaveBlocker });
 
 // Encoder selection is process-wide in Chromium and must be installed before
 // app readiness (and therefore before the GPU process starts). Software is the
@@ -677,6 +682,7 @@ function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
   mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
     if (isMainFrame && !isInPlace) notificationNavigation.reset();
   });
+  callActivity.watch(mainWindow.webContents);
 
   // A flash requested for a notification ends the moment the user is looking
   // (Windows keeps the taskbar entry highlighted until told otherwise).
@@ -1983,6 +1989,7 @@ function installIpc() {
     platform: process.platform,
     version: app.getVersion(),
   }));
+  onFromMainWindow("armada:set-call-active", (_event, active) => callActivity.setActive(active === true));
   ipcMain.handle("armada:video-encoder-mode", () => ({
     available: process.platform === "linux",
     active: process.platform === "linux" ? activeLinuxVideoEncoderMode : null,
@@ -2281,6 +2288,7 @@ void acquireSingleInstanceLock({
   app.on("before-quit", () => {
     desktopNotifications.clear();
     isQuitting = true;
+    callActivity.clear();
     stopHiddenTrayMonitor();
     hevcScreenShare.stop("app-quit");
     stopLinuxAudioWorker();

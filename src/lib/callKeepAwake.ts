@@ -1,4 +1,24 @@
+import { desktop } from "@/lib/desktop";
+
 type AudioSessionType = "auto" | "playback" | "transient" | "transient-solo" | "ambient" | "play-and-record";
+
+let desktopHolds = 0;
+
+function holdDesktopCall(): () => void {
+  const setActive = desktop()?.setCallActive;
+  if (!setActive) return () => {};
+  if (desktopHolds++ === 0) {
+    try { setActive(true); } catch { /* advisory on older shells */ }
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--desktopHolds === 0) {
+      try { setActive(false); } catch { /* renderer may be shutting down */ }
+    }
+  };
+}
 
 /** WebKit's Audio Session API (Safari 16.4+); absent from lib.dom. */
 interface AudioSessionNavigator {
@@ -69,11 +89,13 @@ function isTouchDevice(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 }
 
-/** Keep a call alive on mobile web: screen on, and audio that survives a lock (iOS). */
+/** Keep call processing active on desktop, and hold mobile audio/screen wake locks. */
 export function keepCallAwake(): () => void {
+  const releaseDesktop = holdDesktopCall();
   const releaseWakeLock = isTouchDevice() ? holdScreenWakeLock() : () => {};
   const releaseSession = holdCallAudioSession();
   return () => {
+    releaseDesktop();
     releaseWakeLock();
     releaseSession();
   };

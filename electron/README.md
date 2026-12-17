@@ -191,6 +191,23 @@ right after the app object is created.
 
 ## Screen-share quality and codecs
 
+On macOS the shell sets `disable-renderer-backgrounding` before readiness:
+`backgroundThrottling: false` keeps timers running but does not control renderer
+process priority. A mounted call's audio keeper also holds a native
+`prevent-app-suspension` assertion through `setCallActive`. This permits display
+sleep. Hangup, room teardown, a full-page reload, a renderer crash and shutdown
+release it; iframe and SPA navigation keep the call's assertion. Other desktop
+platforms keep their existing scheduling policy, and older shells ignore the
+optional bridge.
+
+For a hardware check, join a call with camera and remote video, then compare
+audio dropouts and LiveKit frame-rate/packet-loss statistics while Armada is
+focused, while a full-screen game is focused, and after returning. Repeat with
+the window minimized and the mic muted. After leaving, `pmset -g assertions`
+should no longer list the call's Electron assertion. This does not override
+macOS Game Mode's resource allocation or Bluetooth's headset profile; those
+need a separate game/device comparison if quality still changes.
+
 The screen-share dialog controls the requested output resolution, frames per
 second, maximum bitrate, codec and delivery mode. The bitrate is an encoder
 ceiling rather than a promise that static content will consume every bit. The

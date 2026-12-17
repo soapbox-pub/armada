@@ -80,6 +80,14 @@ describe("notification attention preload bridge", () => {
     expect(ipcRenderer.send).toHaveBeenLastCalledWith("armada:deep-link-ready", false);
     expect(listeners.has("armada:deep-link")).toBe(false);
   });
+
+  it("reports call processing state with a strict boolean", () => {
+    const { api, ipcRenderer } = loadPreload();
+    api.setCallActive(true);
+    expect(ipcRenderer.send).toHaveBeenLastCalledWith("armada:set-call-active", true);
+    api.setCallActive("yes");
+    expect(ipcRenderer.send).toHaveBeenLastCalledWith("armada:set-call-active", false);
+  });
   it("forwards a taskbar-attention request to the main process", () => {
     const { api, ipcRenderer } = loadPreload();
     api.requestAttention();

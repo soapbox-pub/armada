@@ -62,6 +62,9 @@ contextBridge.exposeInMainWorld("armadaDesktop", {
   /** Report the current unread/mention count for the tray + OS badge. */
   setBadge: (count) => ipcRenderer.send("armada:set-badge", count),
 
+  /** Hold background call processing until the room disconnects. */
+  setCallActive: (active) => ipcRenderer.send("armada:set-call-active", active === true),
+
   /**
    * Flash the taskbar entry / bounce the dock for a notification that arrived
    * while the window is not focused. The main process drops it when the window
