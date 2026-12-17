@@ -1086,6 +1086,27 @@ describe("reading a plane by NIP-77", () => {
     expect(fetched).toBeLessThan(100);
   }, 60_000);
 
+  it("pages no further off a relay that missed the key than its first probe while a slower one still has its own to answer", async () => {
+    mode = "early";
+    const [key] = await deliveries(1, 9_000, me, other);
+    const flood = junk(1_000, (i) => 1_000 + i);
+    const asked = new Map<string, NostrFilter[]>();
+    const relayFor = (url: string) => {
+      const seen = asked.get(url) ?? (asked.set(url, []), asked.get(url)!);
+      return url === "wss://stale.test" ? reconcilingRelay(flood, seen) : reconcilingRelay([key, ...flood], seen, { lagMs: 300 });
+    };
+    const two = { ...community, relays: ["wss://stale.test", "wss://holder.test"] } as unknown as Community;
+    let owed = true;
+    await readAccessPlanes({ relay: relayFor } as never, two, [channel], signal, {
+      partial: true,
+      me,
+      wanted: () => owed,
+      onOpened: (batch) => void (owed &&= !batch.some((b) => b.opened.wrapId === key.id)),
+    });
+    expect(owed).toBe(false);
+    expect((asked.get("wss://stale.test") ?? []).flatMap((f) => f.ids ?? []).length).toBeLessThanOrEqual(4);
+  }, 60_000);
+
   it("asks a relay for two reconciliations at a time", async () => {
     const ids = Array.from({ length: 9 }, () => bytesToHex(randomBytes(32)));
     const open = new Map<string, number>();

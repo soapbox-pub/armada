@@ -1383,20 +1383,47 @@ interface PlaneClaim {
   /** Settles once released. */
   letGo: Promise<void>;
 }
+/** A member's sync of a plane off one relay: the probe rounds it has finished, and when it began. */
+interface ProbeStep {
+  url: string;
+  done: number;
+  since: number;
+}
 /**
  * The syncs of a plane under way across its relays: the batch fetching each wrap, kept while
  * any sync runs, so a relay naming one another fetched or is fetching takes it from there;
- * the batches still being adopted, which an `early` sync's next fetch waits on; and the
- * batches under way, each with the round it was taken in and settled once adopted or let go
- * of, so that a member's probe rounds go in step across relays.
+ * the batches still being adopted, which an `early` sync's next fetch waits on; the batches
+ * under way, each with the round it was taken in and settled once adopted or let go of; and
+ * each member sync's probe rounds, from before it reconciles, so those go in step across relays.
  */
 interface PlaneSyncPass {
   claims: Map<string, PlaneClaim>;
   adopting: Set<Promise<void>>;
   taking: Map<Promise<void>, number>;
+  steps: Set<ProbeStep>;
   syncing: number;
 }
 const planeFetches = new Map<string, PlaneSyncPass>();
+/** The longest one round waits for the other relays' probes, however busy their sockets. */
+const IN_STEP_MAX_MS = 20_000;
+const IN_STEP_POLL_MS = 200;
+
+/**
+ * Until every other relay's member sync of the plane has finished `round` probe rounds, or its
+ * socket has been quiet past {@link WALK_FIRST_MS}. A relay that missed the newest deliveries
+ * answers its probes with junk, and going on alone it pages the plane's flood while the key is
+ * still on its way from a slower relay.
+ */
+async function inStep(pass: PlaneSyncPass, self: ProbeStep, round: number): Promise<void> {
+  const until = Date.now() + IN_STEP_MAX_MS;
+  for (;;) {
+    const now = Date.now();
+    if (now >= until) return;
+    const behind = [...pass.steps].some((s) => s !== self && s.done < round && now - Math.max(s.since, relayFrameAt(s.url)) < WALK_FIRST_MS);
+    if (!behind) return;
+    await new Promise((r) => setTimeout(r, IN_STEP_POLL_MS));
+  }
+}
 /** The most one pass fetches of a plane, newest first (Vector `BUDGET`, which reads by pages past it). */
 const SYNC_BUDGET = 16_000;
 /** Wraps one fetch by id asks for (Vector `FETCH_BATCH`); the open Channel's stay hot. */
@@ -1429,6 +1456,33 @@ function deviceCopy(pk: string, me: string | undefined): Map<string, { at: numbe
  * had no room for, is the read's floor ({@link PlaneRead}).
  */
 async function syncPlaneFrom(
+  nostr: NPool,
+  url: string,
+  pk: string,
+  me: string | undefined,
+  mode: Exclude<PlaneSyncMode, "walk">,
+  onPage: ((wraps: NostrEvent[]) => Promise<void>) | undefined,
+  wanted?: () => boolean,
+  plane?: GroupKey,
+): Promise<HeldWrap[] | undefined> {
+  let pass = planeFetches.get(pk);
+  if (!pass) planeFetches.set(pk, (pass = { claims: new Map(), adopting: new Set(), taking: new Map(), steps: new Set(), syncing: 0 }));
+  const step: ProbeStep = { url, done: 0, since: Date.now() };
+  pass.syncing++;
+  if (wanted) pass.steps.add(step);
+  try {
+    return await syncPlaneIn(pass, step, nostr, url, pk, me, mode, onPage, wanted, plane);
+  } finally {
+    pass.steps.delete(step);
+    // The pass outlives this relay's fetches until its read is recorded: a relay reconciling
+    // between the two would find neither, and fetch it all again.
+    if (--pass.syncing === 0 && planeFetches.get(pk) === pass) planeFetches.delete(pk);
+  }
+}
+
+async function syncPlaneIn(
+  pass: PlaneSyncPass,
+  step: ProbeStep,
   nostr: NPool,
   url: string,
   pk: string,
@@ -1494,10 +1548,7 @@ async function syncPlaneFrom(
   const lacked = diff.need.filter((id) => !copy.has(id) && !held.has(id)).reverse();
   // The newest first; the next read goes on from what this one holds.
   const need = lacked.slice(0, SYNC_BUDGET);
-  let pass = planeFetches.get(pk);
-  if (!pass) planeFetches.set(pk, (pass = { claims: new Map(), adopting: new Set(), taking: new Map(), syncing: 0 }));
   const { claims, adopting, taking } = pass;
-  pass.syncing++;
   // As a walk does: the open Channel's plane goes first, the others yield to it a batch at a time.
   const hot = isHotAuthor(pk, 0);
   let holding = hot;
@@ -1513,167 +1564,164 @@ async function syncPlaneFrom(
   };
   const never = new AbortController().signal;
   let stopped = false;
-  // The pass outlives this relay's fetches until its read is recorded: a relay reconciling
-  // between the two would find neither, and fetch it all again.
   try {
-    try {
-      // A member's first batches are a walk's probe pages, where its key usually is: each relay's
-      // own newest few, then more, in step across relays (a relay missing the newest deliveries
-      // may answer first, and one relay probing for all would probe its junk).
-      let round = 0;
-      for (let i = 0; ; ) {
-        if (!hot) await afterHotWalks(mode === "early-hold" ? Infinity : HOT_WALK_YIELD_MS);
-        if (early) {
-          // A batch being adopted may hold what is owed, as may a probe page of an earlier
-          // round any relay has under way: no more is fetched until they are in.
-          for (;;) {
-            const earlier = round < PARTIAL_PAGE_SIZES.length ? [...taking].flatMap(([done, r]) => (r < round ? [done] : [])) : [];
-            if (adopting.size === 0 && earlier.length === 0) break;
-            await Promise.all([...adopting, ...earlier]);
-          }
-          if (wanted && !wanted()) {
-            stopped = true;
-            break;
-          }
+    // A member's first batches are a walk's probe pages, where its key usually is: each relay's
+    // own newest few, then more, in step across relays (a relay missing the newest deliveries
+    // may answer first, and one relay probing for all would probe its junk).
+    let round = 0;
+    for (let i = 0; ; ) {
+      if (!hot) await afterHotWalks(mode === "early-hold" ? Infinity : HOT_WALK_YIELD_MS);
+      if (early) {
+        if (wanted && round > 0) await inStep(pass, step, Math.min(round, PARTIAL_PAGE_SIZES.length));
+        // A batch being adopted may hold what is owed, as may a probe page of an earlier
+        // round any relay has under way: no more is fetched until they are in.
+        for (;;) {
+          const earlier = round < PARTIAL_PAGE_SIZES.length ? [...taking].flatMap(([done, r]) => (r < round ? [done] : [])) : [];
+          if (adopting.size === 0 && earlier.length === 0) break;
+          await Promise.all([...adopting, ...earlier]);
         }
-        const size = early && round < PARTIAL_PAGE_SIZES.length ? PARTIAL_PAGE_SIZES[round] : batch;
-        const mine: string[] = [];
-        // What another relay let go of is newer than where this one has got to: it goes first.
-        for (const id of elsewhere) {
-          if (mine.length >= size) break;
-          if (free(id)) {
-            elsewhere.delete(id);
-            mine.push(id);
-          }
-        }
-        for (; i < need.length && mine.length < size; i++) {
-          if (free(need[i])) mine.push(need[i]);
-          else elsewhere.add(need[i]);
-        }
-        if (mine.length === 0) {
-          // The rest is other relays' to fetch: done once each has, or on one let go of, or
-          // (a member's) once nothing is owed.
-          const open = new Set([...elsewhere].map((id) => claims.get(id)!).filter((c) => !c.settled && !c.released));
-          if (open.size === 0) break;
-          await Promise.race([
-            Promise.all([...open].map((c) => c.got.catch(() => undefined))),
-            ...[...open].map((c) => c.letGo),
-            ...(early ? [new Promise((r) => setTimeout(r, 1_000))] : []),
-          ]);
-          continue;
-        }
-        let settle!: () => void;
-        const took = new Promise<void>((done) => (settle = done));
-        taking.set(took, round++);
-        let release!: () => void;
-        let heard = false;
-        const claim: PlaneClaim = {
-          got: queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: mine, limit: mine.length }, never, () => void (heard = true))
-            .then((events) => new Map(events.filter((e) => e.pubkey === pk).map((e) => [e.id, e]))),
-          settled: false,
-          failed: false,
-          released: false,
-          letGo: new Promise<void>((done) => (release = done)),
-        };
-        void claim.got.then(() => void (claim.settled = true), () => void (claim.settled = claim.failed = true));
-        for (const id of mine) claims.set(id, claim);
-        const asked = Date.now();
-        const stalled = () => {
-          if (heard || claim.settled) return;
-          const quiet = Date.now() - Math.max(asked, relayFrameAt(url));
-          if (quiet < WALK_FIRST_MS) return void (stall = setTimeout(stalled, WALK_FIRST_MS - quiet));
-          claim.released = true;
-          release();
-          taking.delete(took);
-          settle();
-          // Waiting out a stalled socket holds no bandwidth: the other planes go on.
-          if (holding) {
-            holding = false;
-            hotWalkEnded();
-          }
-        };
-        let stall = setTimeout(stalled, WALK_FIRST_MS);
-        try {
-          const page = await claim.got;
-          const added = mine.flatMap((id) => {
-            const e = page.get(id);
-            if (e) fresh.set(id, e);
-            return e ? [e] : [];
-          });
-          if (early && added.length > 0 && onPage) {
-            const adoption = onPage(added).catch(() => undefined);
-            adopting.add(adoption);
-            await adoption;
-            adopting.delete(adoption);
-          }
-        } finally {
-          clearTimeout(stall);
-          taking.delete(took);
-          settle();
+        if (wanted && !wanted()) {
+          stopped = true;
+          break;
         }
       }
-      if (!stopped) {
-        // What another relay fetched for this one is this relay's too; one it failed to is asked here.
-        const missed: string[] = [];
-        for (const id of elsewhere) {
-          const e = await claims.get(id)!.got.then((m) => m.get(id), () => undefined);
+      const size = early && round < PARTIAL_PAGE_SIZES.length ? PARTIAL_PAGE_SIZES[round] : batch;
+      const mine: string[] = [];
+      // What another relay let go of is newer than where this one has got to: it goes first.
+      for (const id of elsewhere) {
+        if (mine.length >= size) break;
+        if (free(id)) {
+          elsewhere.delete(id);
+          mine.push(id);
+        }
+      }
+      for (; i < need.length && mine.length < size; i++) {
+        if (free(need[i])) mine.push(need[i]);
+        else elsewhere.add(need[i]);
+      }
+      if (mine.length === 0) {
+        // The rest is other relays' to fetch: done once each has, or on one let go of, or
+        // (a member's) once nothing is owed.
+        const open = new Set([...elsewhere].map((id) => claims.get(id)!).filter((c) => !c.settled && !c.released));
+        if (open.size === 0) break;
+        await Promise.race([
+          Promise.all([...open].map((c) => c.got.catch(() => undefined))),
+          ...[...open].map((c) => c.letGo),
+          ...(early ? [new Promise((r) => setTimeout(r, 1_000))] : []),
+        ]);
+        continue;
+      }
+      let settle!: () => void;
+      const took = new Promise<void>((done) => (settle = done));
+      taking.set(took, round++);
+      let release!: () => void;
+      let heard = false;
+      const claim: PlaneClaim = {
+        got: queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: mine, limit: mine.length }, never, () => void (heard = true))
+          .then((events) => new Map(events.filter((e) => e.pubkey === pk).map((e) => [e.id, e]))),
+        settled: false,
+        failed: false,
+        released: false,
+        letGo: new Promise<void>((done) => (release = done)),
+      };
+      void claim.got.then(() => void (claim.settled = true), () => void (claim.settled = claim.failed = true));
+      for (const id of mine) claims.set(id, claim);
+      const asked = Date.now();
+      const stalled = () => {
+        if (heard || claim.settled) return;
+        const quiet = Date.now() - Math.max(asked, relayFrameAt(url));
+        if (quiet < WALK_FIRST_MS) return void (stall = setTimeout(stalled, WALK_FIRST_MS - quiet));
+        claim.released = true;
+        release();
+        taking.delete(took);
+        settle();
+        // Waiting out a stalled socket holds no bandwidth: the other planes go on.
+        if (holding) {
+          holding = false;
+          hotWalkEnded();
+        }
+      };
+      let stall = setTimeout(stalled, WALK_FIRST_MS);
+      try {
+        const page = await claim.got;
+        const added = mine.flatMap((id) => {
+          const e = page.get(id);
           if (e) fresh.set(id, e);
-          else missed.push(id);
+          return e ? [e] : [];
+        });
+        if (early && added.length > 0 && onPage) {
+          const adoption = onPage(added).catch(() => undefined);
+          adopting.add(adoption);
+          await adoption;
+          adopting.delete(adoption);
         }
-        if (missed.length > 0) for (const e of await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: missed, limit: missed.length }, never)) if (e.pubkey === pk) fresh.set(e.id, e);
-        // A relay may answer fewer ids than it was asked: the rest are asked for while any come.
-        for (let absent = need.filter((id) => !fresh.has(id)); absent.length > 0; ) {
-          const before = absent.length;
-          for (let i = 0; i < before; i += batch) {
-            if (!hot) await afterHotWalks();
-            const ids = absent.slice(i, i + batch);
-            const got = (await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids, limit: ids.length }, never)).filter((e) => e.pubkey === pk && !fresh.has(e.id));
-            for (const e of got) fresh.set(e.id, e);
-            if (early && got.length > 0) await onPage?.(got).catch(() => undefined);
-          }
-          absent = absent.filter((id) => !fresh.has(id));
-          if (absent.length === before) break;
+      } finally {
+        clearTimeout(stall);
+        taking.delete(took);
+        settle();
+        step.done = round;
+      }
+    }
+    step.done = Infinity;
+    if (!stopped) {
+      // What another relay fetched for this one is this relay's too; one it failed to is asked here.
+      const missed: string[] = [];
+      for (const id of elsewhere) {
+        const e = await claims.get(id)!.got.then((m) => m.get(id), () => undefined);
+        if (e) fresh.set(id, e);
+        else missed.push(id);
+      }
+      if (missed.length > 0) for (const e of await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids: missed, limit: missed.length }, never)) if (e.pubkey === pk) fresh.set(e.id, e);
+      // A relay may answer fewer ids than it was asked: the rest are asked for while any come.
+      for (let absent = need.filter((id) => !fresh.has(id)); absent.length > 0; ) {
+        const before = absent.length;
+        for (let i = 0; i < before; i += batch) {
+          if (!hot) await afterHotWalks();
+          const ids = absent.slice(i, i + batch);
+          const got = (await queryRelayStrict(nostr, url, { kinds: [KIND_WRAP], authors: [pk], ids, limit: ids.length }, never)).filter((e) => e.pubkey === pk && !fresh.has(e.id));
+          for (const e of got) fresh.set(e.id, e);
+          if (early && got.length > 0) await onPage?.(got).catch(() => undefined);
         }
+        absent = absent.filter((id) => !fresh.has(id));
+        if (absent.length === before) break;
       }
-    } finally {
-      if (holding) hotWalkEnded();
     }
-    if (mode === "vector" && fresh.size > 0) await onPage?.([...fresh.values()]);
-    logSync("access", `${url} ${pk.slice(0, 8)}: reconciled, ${need.length} named, ${fresh.size} taken${stopped ? ", stopped with nothing owed" : ""}`);
-    if (generation !== planeGeneration) return [...fresh.values()];
-    if (stopped) {
-      // Cut short with nothing owed: what it holds is the next pass's copy, still to be gone on from.
-      memberWalks.set(key, { readAt: startAt, until: undefined, depth: 0, covered: 0, ids: new Set([...copy.keys(), ...fresh.keys()]) });
-      return [...[...copy.values()].map((c) => c.wrap), ...fresh.values()];
-    }
-    // The relay's set: what this device held that it holds too, what it named that another
-    // relay's read held, and what it handed over.
-    const wraps = new Map<string, HeldWrap>();
-    const lacks = new Set(diff.have);
-    for (const [id, { wrap }] of copy) if (!lacks.has(id) || named.has(id)) wraps.set(id, wrap);
-    for (const id of named) {
-      const other = held.get(id);
-      if (other && !wraps.has(id) && !fresh.has(id)) wraps.set(id, other.wrap);
-    }
-    memberWalks.delete(key);
-    // Named newest first, so the newest one missing is no newer than the last in hand before it.
-    let floor = 0;
-    let last = startAt;
-    for (const id of lacked) {
-      const e = fresh.get(id);
-      if (!e) {
-        floor = last + 1;
-        break;
-      }
-      last = Math.min(last, e.created_at);
-    }
-    const whole = [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps, floor: 0 }, fresh, now, startAt, me, floor).values()];
-    // Stored as it ends, as a read by pages is, not when its round does.
-    if (me && plane) void settlePlaneRead(key, plane, me);
-    return whole;
   } finally {
-    if (--pass.syncing === 0 && planeFetches.get(pk) === pass) planeFetches.delete(pk);
+    if (holding) hotWalkEnded();
   }
+  if (mode === "vector" && fresh.size > 0) await onPage?.([...fresh.values()]);
+  logSync("access", `${url} ${pk.slice(0, 8)}: reconciled, ${need.length} named, ${fresh.size} taken${stopped ? ", stopped with nothing owed" : ""}`);
+  if (generation !== planeGeneration) return [...fresh.values()];
+  if (stopped) {
+    // Cut short with nothing owed: what it holds is the next pass's copy, still to be gone on from.
+    memberWalks.set(key, { readAt: startAt, until: undefined, depth: 0, covered: 0, ids: new Set([...copy.keys(), ...fresh.keys()]) });
+    return [...[...copy.values()].map((c) => c.wrap), ...fresh.values()];
+  }
+  // The relay's set: what this device held that it holds too, what it named that another
+  // relay's read held, and what it handed over.
+  const wraps = new Map<string, HeldWrap>();
+  const lacks = new Set(diff.have);
+  for (const [id, { wrap }] of copy) if (!lacks.has(id) || named.has(id)) wraps.set(id, wrap);
+  for (const id of named) {
+    const other = held.get(id);
+    if (other && !wraps.has(id) && !fresh.has(id)) wraps.set(id, other.wrap);
+  }
+  memberWalks.delete(key);
+  // Named newest first, so the newest one missing is no newer than the last in hand before it.
+  let floor = 0;
+  let last = startAt;
+  for (const id of lacked) {
+    const e = fresh.get(id);
+    if (!e) {
+      floor = last + 1;
+      break;
+    }
+    last = Math.min(last, e.created_at);
+  }
+  const whole = [...recordPlaneRead(key, { fullAt: now, readAt: startAt, wraps, floor: 0 }, fresh, now, startAt, me, floor).values()];
+  // Stored as it ends, as a read by pages is, not when its round does.
+  if (me && plane) void settlePlaneRead(key, plane, me);
+  return whole;
 }
 
 /** `pks` off one relay, a few at a time; throws if any plane went unread. */
