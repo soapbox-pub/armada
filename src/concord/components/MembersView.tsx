@@ -4,6 +4,7 @@ import { Ban, Crown, Hourglass, KeyRound, Loader2, Shield, ShieldAlert, ShieldOf
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DisplayName } from "@/components/DisplayName";
+import { MemberActionConfirmDialog } from "@/components/MemberActionConfirmDialog";
 import { SearchField } from "@/components/ui/search-field";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,7 @@ import { shortTimeAgoPhrase } from "@/lib/formatTime";
 import { toast } from "@/hooks/useToast";
 import { useEventStore } from "@/hooks/useEventStore";
 import { defineMessages, FormattedMessage, t, useIntl } from "@/i18n";
+import { tierChangeConfirm } from "@/lib/memberTierConfirm";
 import { cn } from "@/lib/utils";
 import { LIST_CARD, LIST_DIVIDED } from "@/components/ui/list-card";
 
@@ -230,6 +232,8 @@ export function MembersView({
     ? tierMoves(folded.roster, user.pubkey, folded.ownerHex ?? community.owner, tierTarget)
     : [];
   const tierCurrent = tierTarget && folded ? stockTierOf(folded.roster, tierTarget) : undefined;
+  // A tier move asks first, saying what it grants, as the member menu once did.
+  const [confirmingTier, setConfirmingTier] = useState<{ member: string; tier: StockTier | null; current: StockTier | undefined } | null>(null);
   const runSetTier = async (member: string, tier: StockTier | null) => {
     try {
       await setTier({ member, tier });
@@ -639,7 +643,7 @@ export function MembersView({
                   size="sm"
                   variant="secondary"
                   disabled={isSettingTier}
-                  onClick={() => void runSetTier(tierTarget, tier)}
+                  onClick={() => setConfirmingTier({ member: tierTarget, tier, current: tierCurrent })}
                 >
                   {tier === "admin" ? <Crown className="size-3.5" /> : tier === "moderator" ? <Shield className="size-3.5" /> : <ShieldOff className="size-3.5" />}
                   {tier === "admin" ? (
@@ -703,6 +707,21 @@ export function MembersView({
             </div>
           </div>
         </div>
+      )}
+
+      {confirmingTier && (
+        <MemberActionConfirmDialog
+          confirm={tierChangeConfirm(
+            "concord",
+            confirmingTier.tier === "admin"
+              ? "admin"
+              : confirmingTier.tier === "moderator"
+                ? confirmingTier.current === "admin" ? "demote" : "moderator"
+                : "remove",
+          )}
+          onConfirm={() => void runSetTier(confirmingTier.member, confirmingTier.tier)}
+          onCancel={() => setConfirmingTier(null)}
+        />
       )}
 
       <KickMembersDialog
