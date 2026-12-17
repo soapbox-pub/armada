@@ -127,6 +127,27 @@ class ConcordTest {
         assertEquals("c2:$community", Concord.tenant(community))
     }
 
+    @Test
+    fun `records the arrival of a chat message whose sender's date was off`() {
+        val channel = "cd".repeat(32)
+        // Dated 1_000_000 by its sender; arrived three minutes later.
+        val fact = org.json.JSONObject(Concord.arrivalFact("me", rumor(kind = 9), channel, now + 180)!!)
+        assertEquals(now + 180, fact.getLong("at"))
+        assertEquals(now, fact.getLong("sent"))
+        assertEquals(channel, fact.getString("channel"))
+        assertEquals("c2at:me:id-9", Concord.arrivalKey("me", "id-9"))
+        assertTrue(Concord.arrivalFact("me", rumor(kind = 1111), channel, now + 180) != null)
+    }
+
+    @Test
+    fun `records no arrival within the skew, for a side event, or for the viewer's own`() {
+        val channel = "cd".repeat(32)
+        assertEquals(null, Concord.arrivalFact("me", rumor(kind = 9), channel, now + 2))
+        assertEquals(null, Concord.arrivalFact("me", rumor(kind = 7), channel, now + 180))
+        assertEquals(null, Concord.arrivalFact("alice", rumor(kind = 9), channel, now + 180))
+        assertFalse(Concord.arrivalCounts(3302, now, now + 180))
+    }
+
     private fun rumor(
         kind: Int,
         tags: List<List<String>> = emptyList(),

@@ -700,6 +700,28 @@ public class NotificationRelayService extends Service {
     // notifiedIds dedupes within the service lifetime and the shared-DB
     // `storedBefore` check suppresses wraps either side already stored.
     private static final long DM17_SINCE_REWIND_SEC = 2 * 24 * 3600 + 3600;
+
+    /**
+     * A Concord wrap can reach a relay well after its `created_at` (a resend on
+     * reconnect or after a failed read-back, PoW, a slow clock), and relays apply
+     * `since` to live events, so the cursor filter alone never delivers it. This
+     * one takes the same addresses below the cursor, over the NIP-59 window, its
+     * stored replay capped — the port of `stampRoundSince`'s late-arrival filter
+     * (`src/wire/spec.ts`). Null when the cursor already reaches past the window.
+     */
+    static final int CONCORD_LATE_REPLAY_LIMIT = 10;
+
+    static JSONObject concordLateFilter(JSONArray authors, long requestSince, long nowSec) throws JSONException {
+        long lateSince = Math.max(0, nowSec - DM17_SINCE_REWIND_SEC);
+        if (authors == null || authors.length() == 0 || requestSince <= lateSince) return null;
+        JSONObject f = new JSONObject();
+        f.put("kinds", new JSONArray().put(1059));
+        f.put("authors", authors);
+        f.put("since", lateSince);
+        f.put("until", requestSince - 1);
+        f.put("limit", CONCORD_LATE_REPLAY_LIMIT);
+        return f;
+    }
     /** A gap shorter than this is not replayed: reconnects are frequent and a page costs ~300 KB. */
     static final long DM17_CATCHUP_MIN_GAP_MS = 2 * 60_000L;
     static final int DM17_CATCHUP_LIMIT = 200;
@@ -2635,6 +2657,10 @@ public class NotificationRelayService extends Service {
         // NIP-17: the sub reached EOSE (live), and whether this session's REQ
         // is a catch-up replay whose rumors notify only from the gap onward.
         volatile boolean dm17Live = false;
+        /** The cursor the standing Concord REQ resumed from: a wrap dated below it came by the late filter. */
+        volatile long concordReqSince = Long.MAX_VALUE;
+        /** The Concord sub reached EOSE since its REQ last went out: its wraps are arriving live. */
+        final SubLiveness concordLive = new SubLiveness(subConcord);
         // When this session's NIP-17 REQ went out (wall ms): once it is live,
         // every wrap published here since then reached the service.
         volatile long dm17ReqAtMs = 0;
@@ -2767,6 +2793,7 @@ public class NotificationRelayService extends Service {
             concordWalled = false;
             selfLive = false;
             dm17Live = false;
+            concordLive.reset();
             dm17CatchingUp = false;
             deliveredAnything = false;
             final Request request;
@@ -2876,6 +2903,8 @@ public class NotificationRelayService extends Service {
                 dm17ReqAtMs = System.currentTimeMillis();
                 dm17Live = false;
             }
+            // A re-sent Concord REQ replays from its cursor again: not live until its EOSE.
+            concordLive.onReqSent(subId);
             cursorGate.onReqSent(subId);
             if (ServiceProfiler.ON) ServiceProfiler.count("frame.out REQ " + subId.substring(0, Math.min(2, subId.length())));
             if (ServiceProfiler.ON) ServiceProfiler.count("frame.out REQ " + subId.substring(0, Math.min(2, subId.length())) + " " + ServiceProfiler.host(relayUrl) + (filters.length > 0 && filters[0].has("since") ? " since" : " full"));
@@ -2978,7 +3007,10 @@ public class NotificationRelayService extends Service {
                     for (String pk : pks) authors.put(pk);
                     f5.put("authors", authors);
                     f5.put("since", requestSince);
-                    sendReq(webSocket, subConcord, f5);
+                    concordReqSince = requestSince;
+                    JSONObject late = concordLateFilter(authors, requestSince, System.currentTimeMillis() / 1000);
+                    if (late != null) sendReq(webSocket, subConcord, f5, late);
+                    else sendReq(webSocket, subConcord, f5);
                 }
                 Set<String> repositories = gitRepositoriesByRelay.get(relayUrl);
                 if (repositories != null && !repositories.isEmpty()) {
@@ -3300,6 +3332,7 @@ public class NotificationRelayService extends Service {
             if (closed) return;
             if (dm17Live) dm17LiveUntilByUrl.put(relayUrl, System.currentTimeMillis());
             dm17Live = false;
+            concordLive.reset();
             boolean wasOpen = socketOpen;
             socketOpen = false;
             ws = null;
@@ -3701,6 +3734,7 @@ public class NotificationRelayService extends Service {
                         accepted.dm17CatchingUp = false;
                         dm17LiveUntilByUrl.remove(relayUrl);
                     }
+                    accepted.concordLive.onEose(sub);
                     // The self-state read is complete on this relay: later
                     // REQs ask only for what changed since (see selfSinceByUrl).
                     if (sub.equals(accepted.subSelf)) {
@@ -4294,7 +4328,8 @@ public class NotificationRelayService extends Service {
             while (keys.hasNext()) sorted.add(keys.next());
             java.util.Collections.sort(sorted);
             for (String k : sorted) {
-                if (k.equals("since")) continue;
+                // Time bounds move with the cursor; they alone are no reason to re-send.
+                if (k.equals("since") || k.equals("until")) continue;
                 try {
                     copy.put(k, f.get(k));
                 } catch (JSONException ignored) {
@@ -5544,9 +5579,12 @@ public class NotificationRelayService extends Service {
                 // place. Without it a group-scoped event would have nowhere
                 // honest to go and would be dropped.
                 storedBefore = ServiceStore.ingest(this, event, relayUrl);
-                // Live only past the inbox sub's EOSE, as handleDm17Wrap dates its own copy.
+                // Live only past its own sub's EOSE (the inbox's, or the Concord sub's for a
+                // stream address), as handleDm17Wrap and the Concord path date their copies.
                 RelayConnection feeding = kind == 1059 ? connectionFor(relayUrl) : null;
-                boolean live = feeding != null && feeding.dm17Live;
+                boolean live = feeding != null && (pkToStream2.containsKey(event.optString("pubkey"))
+                        ? feeding.concordLive.isLive()
+                        : feeding.dm17Live);
                 ArmadaNotificationPlugin.feedRelayEvent(roomKeyFor(event, kind), event.toString(), relayUrl, live);
                 break;
             default:
@@ -5579,6 +5617,10 @@ public class NotificationRelayService extends Service {
             long cts = event.optLong("created_at", 0);
             advanceRelaySince(relayUrl, cts);
             rememberNotificationId(id);
+            // Below the cursor it came by the late filter: its stored replay is
+            // wraps this service already took, and only an unseen one notifies.
+            RelayConnection concordOn = connectionFor(relayUrl);
+            if (storedBefore && concordOn != null && cts < concordOn.concordReqSince) return;
 
             // CORD-08: a disappearing message's wrap carries the rumor's NIP-40
             // deadline, so an already-expired one is refused before anything is
@@ -5628,7 +5670,12 @@ public class NotificationRelayService extends Service {
             // signer, and that the channel/epoch binding matches the stream key
             // that opened the wrap — the checks the WebView's write path makes
             // before it will file a rumor under a channel.
-            ServiceStore.storeConcordRumor(this, st.communityId, opened.sealKind, rumor, st.wepoch);
+            // Delivered live past the Concord sub's EOSE: its arrival dates it where the
+            // sender's clock was off (Concord.ARRIVAL_PREFIX), as the WebView counts it.
+            RelayConnection arrivedOn = connectionFor(relayUrl);
+            final Long c2ArrivedAtSec = arrivedOn != null && arrivedOn.concordLive.isLive() ? System.currentTimeMillis() / 1000 : null;
+            ServiceStore.storeConcordRumor(this, st.communityId, opened.sealKind, rumor, st.wepoch,
+                    c2ArrivedAtSec, userPubkey, st.channelId);
 
             // Every chat-plane kind rides an identical wrap. Messages (kind 9),
             // thread replies (kind 1111), and reactions (kind 7) to YOUR own
@@ -5731,7 +5778,10 @@ public class NotificationRelayService extends Service {
             final boolean fMention2 = mentionsMe2;
             final String preview2 = messagePreview(rumor);
             final long rts = rumor.optLong("created_at", 0);
-            final long fTs2 = (rts > 0 ? rts * 1000L : System.currentTimeMillis());
+            // Its arrival where the sender's clock was off, as the app counts it unread.
+            final long fTs2 = c2ArrivedAtSec != null && ServiceStore.concordArrivalCounts(rumor, c2ArrivedAtSec)
+                    ? c2ArrivedAtSec * 1000L
+                    : (rts > 0 ? rts * 1000L : System.currentTimeMillis());
             // A kind-1111 comment (threaded reply) carries its thread root in the
             // uppercase `E` tag. Append it to the deep-link so the WebView can
             // open the thread panel on tap instead of just the channel.

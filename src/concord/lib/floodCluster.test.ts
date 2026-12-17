@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { floodClusters, floodVerdict } from "@/concord/lib/floodCluster";
+import { floodClusters, floodVerdict, quarantinedIn } from "@/concord/lib/floodCluster";
 import { KIND_MESSAGE } from "@/concord/lib/kinds";
 
 import type { OpenedChat } from "@/concord/lib/chat";
@@ -87,5 +87,44 @@ describe("flood verdict across quiet stretches", () => {
     // Callers add to the set they get back; that must not reach the cache.
     again.flagged.add("x");
     expect(floodVerdict(all, { self: key(90) }).flagged.has("x")).toBe(false);
+  });
+});
+
+describe("badge quarantine with the store's first-seen context", () => {
+  // Eight regulars talk, go quiet for 20 minutes, then nine OTHER regulars carry the
+  // channel. In a window alone the second crowd arrives together and drowns it.
+  const morning = Array.from({ length: 8 }, (_, i) => key(200 + i));
+  const evening = Array.from({ length: 9 }, (_, i) => key(300 + i));
+  const words = ("relay build android invite keys voice call release notes settings export login server channel bridge update " +
+    "desktop mobile sync message badge thread reply emoji upload image video link moderator role theme wallet bug fix crash slow " +
+    "works broken weird today yesterday tonight later soon maybe think know guess saw tried tested pushed").split(" ");
+  let r = 7;
+  const next = () => {
+    r = (r + 0x6d2b79f5) | 0;
+    let t = Math.imul(r ^ (r >>> 15), 1 | r);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % words.length;
+  };
+  const line = (i: number) => (i % 3 === 0 ? ["lol", "nice", "+1", "yep", "same"][i % 5] : Array.from({ length: 6 + (i % 9) }, next).map((k) => words[k]).join(" "));
+  const am = Array.from({ length: 40 }, (_, i) => msg(morning[i % morning.length], line(i), T0 + i * 60_000));
+  const pm = Array.from({ length: 90 }, (_, i) => msg(evening[(i * 5) % evening.length], line(100 + i), T0 + 60 * 60_000 + i * 20_000));
+  const batch = [...am, ...pm];
+  const regulars = new Map([...morning, ...evening].map((a, i) => [a, T0 - DAY + i * 60_000] as const));
+
+  it("reads a crowd resuming after a lull as a cohort from the window alone", () => {
+    const flagged = quarantinedIn(batch, key(1));
+    expect(pm.some((m) => flagged.has(m.rumorId))).toBe(true);
+  });
+
+  it("folds none of it once first-seen shows the crowd as regulars", () => {
+    const flagged = quarantinedIn(batch, key(1), undefined, undefined, { firstSeen: regulars, establishedSinceMs: T0 - DAY });
+    expect(flagged.size).toBe(0);
+  });
+
+  it("still folds a cohort of genuinely new keys with that context", () => {
+    const newcomers = Array.from({ length: 9 }, (_, i) => key(400 + i));
+    const raid = Array.from({ length: 90 }, (_, i) => msg(newcomers[(i * 5) % newcomers.length], line(300 + i), T0 + 60 * 60_000 + i * 20_000));
+    const flagged = quarantinedIn([...am, ...raid], key(1), undefined, undefined, { firstSeen: new Map(morning.map((a) => [a, T0 - DAY] as const)), establishedSinceMs: T0 - DAY });
+    expect(raid.some((m) => flagged.has(m.rumorId))).toBe(true);
   });
 });

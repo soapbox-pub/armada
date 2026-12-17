@@ -82,4 +82,33 @@ internal object Concord {
         if (wepoch != null && (found.size != 1 || found[0].getOrNull(1) != wepoch)) return false
         return !Dm17.isExpired(rumor.tags, now)
     }
+
+    /**
+     * KV prefix of the arrival facts, `c2at:<self>:<rumorId>` — the port of
+     * `CONCORD_ARRIVAL_PREFIX` (`src/concord/lib/concordArrivals.ts`). A chat message
+     * that arrived live is counted unread by when it arrived, where its sender's date
+     * is more than [Dm17.ARRIVAL_SKEW_SECS] away; the WebView reads the fact this writes.
+     */
+    const val ARRIVAL_PREFIX = "c2at:"
+
+    /** Messages (9) and thread replies (1111): the port of `concordArrivalCounts`. */
+    fun arrivalCounts(kind: Int, createdAt: Long, at: Long): Boolean =
+        (kind == 9 || kind == 1111) && kotlin.math.abs(at - createdAt) > Dm17.ARRIVAL_SKEW_SECS
+
+    fun arrivalKey(self: String, rumorId: String): String = "$ARRIVAL_PREFIX$self:$rumorId"
+
+    /**
+     * The fact recorded for [rumor] arriving at [at] in [channelIdHex], or null where none
+     * is: `{ at, sent, channel }`, the shape `ConcordArrival` reads. Never the viewer's
+     * own message, the port of `concordArrivalFact`: its gap is the send's latency.
+     */
+    fun arrivalFact(self: String, rumor: Rumor, channelIdHex: String, at: Long): String? {
+        if (self.isEmpty() || rumor.pubkey == self) return null
+        if (!arrivalCounts(rumor.kind, rumor.createdAt, at)) return null
+        return org.json.JSONObject()
+            .put("at", at)
+            .put("sent", rumor.createdAt)
+            .put("channel", channelIdHex)
+            .toString()
+    }
 }

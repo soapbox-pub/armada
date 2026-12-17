@@ -2,7 +2,8 @@
  * The key and writer duties of every joined Community, in the background, as Vector
  * runs them on each follow (CORD-03 §1, §5): collecting the keys, writer secrets and
  * history owed to this member, and the access and writer duties it owes others.
- * Mounted per Community while there may be work: its saved fold keeps the vsk-13 Roster
+ * Rekey watching runs for every Community, pending joins included ({@link RekeyDuties}); the rest is
+ * mounted per Community while there may be work: its saved fold keeps the vsk-13 Roster
  * and has a Private Channel or a Writers ledger, this member holds a Private Channel
  * key, or this member manages Channels; or no fold is saved yet.
  */
@@ -13,6 +14,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useAccessDuty } from "@/concord/hooks/useAccessDuty";
 import { useChannelAccess, useHistoryAccess } from "@/concord/hooks/useChannelAccess";
 import { useJoinedCommunities, useLiveCommunities } from "@/concord/hooks/useCommunityList";
+import { useChannelRekeyWatch, useRekeyWatch } from "@/concord/hooks/useRekey";
 import { useRosterSettler } from "@/concord/hooks/useRosterSettler";
 import { useWriterAccess } from "@/concord/hooks/useWriterAccess";
 import { rehydrateCommunity, type CommunityListEntry } from "@/concord/lib/communityList";
@@ -32,6 +34,17 @@ function Duties({ community }: { community: Community }) {
   useRosterSettler(community);
   return null;
 }
+
+/**
+ * Every joined Community's key rotations (CORD-06), on the live watch: a Refounding or
+ * Private Channel rekey is adopted without the reader opening it, so the wire never sits
+ * on retired stream addresses. The one instance per Community; the page only focuses it.
+ */
+const RekeyDuties = memo(function RekeyDuties({ community }: { community: Community }) {
+  useRekeyWatch(community);
+  useChannelRekeyWatch(community);
+  return null;
+});
 
 /**
  * A join the Community List doesn't hold yet (a pending join, kept while the list
@@ -99,6 +112,7 @@ function CommunityDutiesInner() {
     return live.filter((e) => !joined.has(e.community_id));
   }, [entries, live]);
   const pending = useStableCommunities(pendingEntries);
+  const rekeyed = useMemo(() => [...communities, ...pending], [communities, pending]);
   if (!me) return null;
   return (
     <>
@@ -107,6 +121,11 @@ function CommunityDutiesInner() {
       ))}
       {pending.map((c) => (
         <PendingJoinWriterAccess key={`pending:${c.idHex}`} community={c} />
+      ))}
+      {/* A pending join too: a stale invite strands a member right at the join. One
+          list, so the watcher stays mounted as the join settles into the list. */}
+      {rekeyed.map((c) => (
+        <RekeyDuties key={`rekey:${c.idHex}`} community={c} />
       ))}
     </>
   );

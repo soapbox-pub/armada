@@ -154,6 +154,22 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(stored[0]["kind"] as? Int, 9)
     }
 
+    func testRecordsTheArrivalOfAChatMessageFromAnOffClock() throws {
+        // The key and fact `readConcordArrivals` reads (concordArrivals.ts).
+        try store.writeConcord(chat(), communityId: community, now: now, self: self_, arrivedAt: now + 180)
+        let raw = try XCTUnwrap(store.kvGet("c2at:\(self_):\(String(repeating: "2", count: 64))"))
+        let fact = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+        XCTAssertEqual(fact["at"] as? Int, now + 180)
+        XCTAssertEqual(fact["sent"] as? Int, now)
+        XCTAssertEqual(fact["channel"] as? String, channel)
+    }
+
+    func testRecordsNoChatArrivalWithinTheSkewOrForASideEvent() throws {
+        try store.writeConcord(chat(), communityId: community, now: now, self: self_, arrivedAt: now + 2)
+        try store.writeConcord(chat(kind: 7), communityId: community, now: now, self: self_, arrivedAt: now + 180)
+        XCTAssertNil(store.kvGet("c2at:\(self_):\(String(repeating: "2", count: 64))"))
+    }
+
     func testRefusesAnotherPlanesKind() throws {
         // The other half of the plane boundary. A community's planes share one
         // tenant and a plane is read back BY KIND, so a holder of any one

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { KeyedThrottle } from "./keyedThrottle";
 
 /** Drive the throttle like a timer loop, returning when each value fired. */
-function simulate(arrivals: Array<[number, string]>, debounceMs: number, minGapMs: number, until: number) {
+function simulate(arrivals: Array<[number, string]>, debounceMs: number, minGapMs: number | ((key: string) => number), until: number) {
   const throttle = new KeyedThrottle<string>(debounceMs, minGapMs);
   const fired: Array<[number, string]> = [];
   let timerAt: number | undefined;
@@ -42,5 +42,11 @@ describe("KeyedThrottle", () => {
   it("does not delay other keys behind a throttled one", () => {
     const fired = simulate([[0, "list"], [1_000, "list"], [1_000, "mutes"]], 60, 15_000, 20_000);
     expect(fired).toEqual([[60, "list"], [1_060, "mutes"], [15_060, "list"]]);
+  });
+
+  it("holds each key to its own gap", () => {
+    const arrivals: Array<[number, string]> = [[0, "list"], [0, "reads"], [2_000, "list"], [2_000, "reads"]];
+    const fired = simulate(arrivals, 60, (key) => (key === "reads" ? 1_000 : 15_000), 20_000);
+    expect(fired).toEqual([[60, "list"], [60, "reads"], [2_060, "reads"], [15_060, "list"]]);
   });
 });

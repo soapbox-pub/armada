@@ -34,6 +34,7 @@ import { useActiveRoom } from "@/hooks/useActiveRoom";
 import { useNewMessagesDivider } from "@/hooks/useNewMessagesDivider";
 import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { usePageCovered } from "@/lib/settingsOverlay";
+import { isReadingNow, onReadingResumed } from "@/lib/activeRooms";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useTimelineFocus } from "@/hooks/useTimelineFocus";
 import { toast } from "@/hooks/useToast";
@@ -380,13 +381,10 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     if (latest <= 0) return;
 
     const stamp = () => {
-      if (document.visibilityState === "visible") {
-        markRead(channelReadKey(relayUrl, groupId), latest);
-      }
+      if (isReadingNow()) markRead(channelReadKey(relayUrl, groupId), latest);
     };
     stamp();
-    document.addEventListener("visibilitychange", stamp);
-    return () => document.removeEventListener("visibilitychange", stamp);
+    return onReadingResumed(stamp);
   }, [user, messages, relayUrl, groupId, markRead, covered]);
 
   const handleSlashAction = useCallback(

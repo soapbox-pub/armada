@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useQueries } from "@tanstack/react-query";
 
 import { clockNowMs } from "@/lib/relayClock";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useCommunityRumors } from "@/concord/hooks/useCommunityRumors";
 import { quarantinedIn } from "@/concord/lib/floodCluster";
-import type { FloodPolicy } from "@/concord/lib/floodPolicy";
 import { useFloodPolicy } from "@/concord/hooks/useFloodPolicy";
 import {
   quarantineMemoryRevision,
@@ -17,7 +17,14 @@ import { KIND_DELETE, KIND_MESSAGE } from "@/concord/lib/kinds";
 import { FUTURE_HOLD_MS, FUTURE_HORIZON_MS } from "@/concord/lib/stream";
 import type { OpenedChat } from "@/concord/lib/chat";
 import type { Channel, Community } from "@/concord/lib/types";
-import { useChatModeration } from "@/concord/hooks/useChannel";
+import { channelFirstSeenQuery, establishedSince, useChatModeration } from "@/concord/hooks/useChannel";
+import {
+  concordArrivalsChannelRev,
+  concordAt,
+  readConcordArrivals,
+  subscribeConcordArrivals,
+  type ConcordArrival,
+} from "@/concord/lib/concordArrivals";
 import { concordReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
 import type { GitTimelineActivity } from "@/lib/gitActivity";
@@ -28,6 +35,17 @@ import { isTitledPost } from "@/concord/lib/forum";
 import { showsAsFeed, useForumAsChatIds } from "@/concord/lib/forumPresentation";
 
 const NO_GIT: ReadonlyMap<string, readonly GitTimelineActivity[]> = new Map();
+
+function* authorsIn(byChannel: ReadonlyMap<string, readonly OpenedChat[]>): Iterable<string> {
+  const seen = new Set<string>();
+  for (const rumors of byChannel.values()) {
+    for (const r of rumors) {
+      if (seen.has(r.author)) continue;
+      seen.add(r.author);
+      yield r.author;
+    }
+  }
+}
 
 /** Per-channel unread summary (mirrors NIP-29's `GroupUnread`). */
 export interface ConcordUnread {
@@ -62,7 +80,7 @@ export function useConcordUnread(
   // This scan reads the raw store, so the Banlist must be applied here too (CORD-04 §4).
   // Passive by DEFAULT: ambient callers are mounted per joined community, and an
   // active resolve fans out a control sweep for each. The page opts in explicitly.
-  const { banned, canMentionEveryone, pingsByRole, holdsPost } = useChatModeration(community, active);
+  const { banned, canMentionEveryone, pingsByRole, holdsPost, isStaff } = useChatModeration(community, active);
   const joinedAtMs = useCommunityEntry(communityIdHex)?.added_at;
   const { getLastRead: storedLastRead, markRead: sharedMarkRead } = useReadStateActions();
 
@@ -79,18 +97,92 @@ export function useConcordUnread(
   const memoryRev = useSyncExternalStore(subscribeQuarantineMemory, quarantineMemoryRevision);
   const floodPolicy = useFloodPolicy();
 
-  // Remember what the badge path detected so a refresh can't resurrect it.
-  // Merge-only, so it never un-remembers the timeline fold's verdicts.
+  // Messages that arrived live well off their sender's date count by their arrival.
+  // Subscribed to this community's channels only: a fact elsewhere re-renders nothing here,
+  // and one here re-scans only its own channel (`arrivalsRev` on the cached scan).
+  const arrivalsSig = useSyncExternalStore(subscribeConcordArrivals, () => {
+    let sig = "";
+    for (const idHex of channelIds) sig += `${concordArrivalsChannelRev(idHex)},`;
+    return sig;
+  });
+  // One map per account, filled in place as facts arrive.
+  const [arrivals, setArrivals] = useState<{ self: string; map: ReadonlyMap<string, ConcordArrival> }>();
+  useEffect(() => {
+    if (!pubkey) return;
+    let live = true;
+    void readConcordArrivals(pubkey).then((map) => {
+      if (live) setArrivals((prev) => (prev?.self === pubkey && prev.map === map ? prev : { self: pubkey, map }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [pubkey]);
+
+  // Staff never fold. Keyed on the staff among these authors, so a control-fold
+  // re-render doesn't change the quarantine cache key.
+  const staffSig = useMemo(() => {
+    let sig = "";
+    if (isStaff) for (const author of authorsIn(rumorsByChannel)) if (isStaff(author)) sig += `${author},`;
+    return sig;
+  }, [rumorsByChannel, isStaff]);
+  const staff = useMemo(() => {
+    const set = new Set(staffSig.split(",").filter(Boolean));
+    return (author: string) => set.has(author);
+  }, [staffSig]);
+
+  // Window-only verdicts pick the channels worth a first-seen read. Without it every
+  // author arrives inside the window, so a crowd of regulars resuming after a lull
+  // reads as a cohort; the verdict that counts is the one with the timeline's context.
+  const suspectSig = useMemo(() => {
+    const ids: string[] = [];
+    for (const [idHex, rumors] of rumorsByChannel) {
+      if (quarantinedIn(rumors, pubkey, staff, floodPolicy).size > 0) ids.push(idHex);
+    }
+    return ids.sort().join(",");
+  }, [rumorsByChannel, pubkey, staff, floodPolicy]);
+  const suspects = useMemo(() => (suspectSig ? suspectSig.split(",") : []), [suspectSig]);
+  // No interval here: mounted per rail community, a 5-minute poll re-read every suspect
+  // channel and re-scanned its community each time. A changed batch re-judges with the
+  // context in hand; the open timeline keeps the shared entry fresh.
+  const firstSeenReads = useQueries({
+    queries: suspects.map((idHex) => ({
+      ...channelFirstSeenQuery(communityIdHex, idHex),
+      enabled: Boolean(communityIdHex),
+      refetchInterval: false as const,
+    })),
+  });
+  const firstSeenSig = firstSeenReads.map((r) => r.dataUpdatedAt).join(",");
+  const firstSeenByChannel = useMemo(() => {
+    const out = new Map<string, ReadonlyMap<string, number>>();
+    suspects.forEach((idHex, i) => {
+      const data = firstSeenReads[i]?.data;
+      if (data) out.set(idHex, data);
+    });
+    return out;
+  }, [suspects, firstSeenSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heldRoots = community?.heldRoots;
+
+  /** The channel's verdict: with its first-seen once read, else the window's (held back meanwhile). */
+  const quarantineFor = useCallback((idHex: string, rumors: readonly OpenedChat[]) => {
+    const firstSeen = firstSeenByChannel.get(idHex);
+    if (!firstSeen) return quarantinedIn(rumors, pubkey, staff, floodPolicy);
+    return quarantinedIn(rumors, pubkey, staff, floodPolicy, { firstSeen, establishedSinceMs: establishedSince(heldRoots, firstSeen) });
+  }, [firstSeenByChannel, pubkey, staff, floodPolicy, heldRoots]);
+
+  // Remember what the badge path detected so a refresh can't resurrect it, but only
+  // verdicts reached with the first-seen context. Merge-only, so it never
+  // un-remembers the timeline fold's verdicts.
   useEffect(() => {
     if (!communityIdHex) return;
     for (const [idHex, rumors] of rumorsByChannel) {
-      const quarantined = quarantinedIn(rumors, pubkey, undefined, floodPolicy);
+      if (!firstSeenByChannel.has(idHex)) continue;
+      const quarantined = quarantineFor(idHex, rumors);
       if (quarantined.size === 0) continue;
       const entries: Array<[string, number]> = [];
       for (const r of rumors) if (quarantined.has(r.rumorId)) entries.push([r.rumorId, r.ms]);
       if (entries.length > 0) rememberQuarantined(communityIdHex, idHex, entries);
     }
-  }, [communityIdHex, rumorsByChannel, pubkey, floodPolicy]);
+  }, [communityIdHex, rumorsByChannel, firstSeenByChannel, quarantineFor]);
 
   // Subscribed to this community's stamps only: the read-state changes on every markRead
   // anywhere, and the rail mounts one of these per community.
@@ -109,8 +201,8 @@ export function useConcordUnread(
   // cached per channel; a markRead then costs a comparison per channel. A scan
   // that skipped a future-dated message is redone when its time comes.
   const scanDeps = useMemo(
-    () => ({ pubkey, mutedPubkeys, banned, canMentionEveryone, pingsByRole, holdsPost, joinedAtMs, communityIdHex, memoryRev, floodPolicy }),
-    [pubkey, mutedPubkeys, banned, canMentionEveryone, pingsByRole, holdsPost, joinedAtMs, communityIdHex, memoryRev, floodPolicy],
+    () => ({ pubkey, mutedPubkeys, banned, canMentionEveryone, pingsByRole, holdsPost, joinedAtMs, communityIdHex, memoryRev, quarantineFor, arrivals: arrivals?.map }),
+    [pubkey, mutedPubkeys, banned, canMentionEveryone, pingsByRole, holdsPost, joinedAtMs, communityIdHex, memoryRev, quarantineFor, arrivals?.map],
   );
   const scanCacheRef = useRef(new Map<string, ChannelScan>());
 
@@ -119,18 +211,21 @@ export function useConcordUnread(
 
   const byChannel = useMemo<Record<string, ConcordUnread>>(() => {
     void readSig;
+    void arrivalsSig;
     const cache = scanCacheRef.current;
     const now = clockNowMs();
     const next: Record<string, ConcordUnread> = {};
     for (const [idHex, rumors] of rumorsByChannel) {
       const git = gitByChannel.get(idHex);
       const feedOnly = feedChannels.has(idHex);
+      const arrivalsRev = concordArrivalsChannelRev(idHex);
       let scan = cache.get(idHex);
       if (
         !scan || scan.rumors !== rumors || scan.git !== git || scan.deps !== scanDeps
         || scan.feedOnly !== feedOnly || now + FUTURE_HOLD_MS >= scan.heldUntilMs
+        || scan.arrivalsRev !== arrivalsRev
       ) {
-        scan = scanChannel(idHex, rumors, git, scanDeps, feedOnly);
+        scan = { ...scanChannel(idHex, rumors, git, scanDeps, feedOnly), arrivalsRev };
         cache.set(idHex, scan);
       }
       const lastRead = storedLastRead(concordReadKey(idHex));
@@ -147,7 +242,7 @@ export function useConcordUnread(
     const result = same ? previous : next;
     previousRef.current = result;
     return result;
-  }, [rumorsByChannel, readSig, storedLastRead, gitByChannel, scanDeps, feedChannels]);
+  }, [rumorsByChannel, readSig, storedLastRead, gitByChannel, scanDeps, feedChannels, arrivalsSig]);
 
   const markRead = useCallback(
     (channelIdHex: string, timestamp: number) => {
@@ -166,7 +261,7 @@ export function useConcordUnread(
   return useMemo(() => ({ byChannel, markRead, getLastRead }), [byChannel, markRead, getLastRead]);
 }
 
-interface ScanDeps {
+export interface ScanDeps {
   pubkey: string | undefined;
   mutedPubkeys: ReadonlySet<string>;
   banned: ReadonlySet<string>;
@@ -177,11 +272,14 @@ interface ScanDeps {
   joinedAtMs: number | undefined;
   communityIdHex: string | undefined;
   memoryRev: number;
-  floodPolicy: FloodPolicy;
+  /** The channel's flood verdict (see the hook); its identity changes with any of its inputs. */
+  quarantineFor: (idHex: string, rumors: readonly OpenedChat[]) => Set<string>;
+  /** Recorded live arrivals by rumor id (`concordArrivals.ts`); a message counts from the later. */
+  arrivals?: ReadonlyMap<string, ConcordArrival>;
 }
 
 /** One channel's unread inputs, before read state is applied. */
-interface ChannelScan {
+export interface ChannelScan {
   rumors: OpenedChat[];
   git: readonly GitTimelineActivity[] | undefined;
   deps: ScanDeps;
@@ -193,21 +291,22 @@ interface ChannelScan {
   latestMention: number;
   /** The earliest `ms` of a message held back as future-dated, or Infinity. */
   heldUntilMs: number;
+  /** The channel's arrival-fact revision it read (`concordArrivalsChannelRev`); filled by the hook. */
+  arrivalsRev?: number;
 }
 
-function scanChannel(
+export function scanChannel(
   idHex: string,
   rumors: OpenedChat[],
   git: readonly GitTimelineActivity[] | undefined,
   deps: ScanDeps,
   feedOnly: boolean,
 ): ChannelScan {
-  const { pubkey, mutedPubkeys, banned, canMentionEveryone, pingsByRole, holdsPost, joinedAtMs, communityIdHex, floodPolicy } = deps;
+  const { pubkey, mutedPubkeys, banned, canMentionEveryone, pingsByRole, holdsPost, joinedAtMs, communityIdHex, quarantineFor, arrivals } = deps;
   // A visual flood renders as ONE collapsed row, so its members don't badge.
-  // A community PAUSE is deliberately not mirrored: this path has no roster so it
-  // couldn't honor the staff exemption, and few messages arrive post-pause.
+  // A community PAUSE is deliberately not mirrored: few messages arrive post-pause.
   // Memoized on the batch's identity, so a readState recompute never re-runs the fold.
-  const quarantined = quarantinedIn(rumors, pubkey, undefined, floodPolicy);
+  const quarantined = quarantineFor(idHex, rumors);
   const remembered = communityIdHex ? recallQuarantined(communityIdHex, idHex) : undefined;
   // Fold self-deletes: the store's NIP-09 pass only fires within one write batch,
   // so a later-batch delete leaves its target stored, and a deleted newest message
@@ -247,14 +346,15 @@ function scanChannel(
     if (selfDeleted.has(r.rumorId)) continue;
     if (quarantined.has(r.rumorId)) continue;
     if (remembered?.has(r.rumorId)) continue;
-    if (r.createdAt > latest) latest = r.createdAt;
+    const at = concordAt(r, arrivals);
+    if (at > latest) latest = at;
     const mentionsViewer = sentDuringMembership(r.ms, joinedAtMs) && (
       r.tags.some(([n, v]) => n === "p" && v === pubkey)
       || (hasEveryoneMention(r.content) && Boolean(canMentionEveryone?.(r.author, idHex)))
       || Boolean(pingsByRole?.(r.author, r.content, r.tags))
     );
-    if (r.createdAt > latestMention && mentionsViewer) {
-      latestMention = r.createdAt;
+    if (at > latestMention && mentionsViewer) {
+      latestMention = at;
     }
   }
   for (const activity of git ?? []) {

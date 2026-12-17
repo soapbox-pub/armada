@@ -9,7 +9,8 @@ export class KeyedThrottle<T> {
 
   constructor(
     private readonly debounceMs: number,
-    private readonly minGapMs: number,
+    /** A gap for every key, or per key. */
+    private readonly minGapMs: number | ((key: string) => number),
   ) {}
 
   add(key: string, value: T): void {
@@ -40,7 +41,9 @@ export class KeyedThrottle<T> {
 
   private gapLeft(key: string, now: number): number {
     const last = this.lastFired.get(key);
-    return last === undefined ? 0 : Math.max(0, last + this.minGapMs - now);
+    if (last === undefined) return 0;
+    const gap = typeof this.minGapMs === "number" ? this.minGapMs : this.minGapMs(key);
+    return Math.max(0, last + gap - now);
   }
 
   private delayFor(key: string, now: number): number {

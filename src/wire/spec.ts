@@ -58,6 +58,68 @@ function isConcordWrapFilter(f: NostrFilter): boolean {
   return Boolean(f.authors?.length) && f.kinds?.length === 1 && f.kinds[0] === KIND_WRAP && !f["#p"] && f.since === undefined;
 }
 
+/** The communities whose Concord chat these filters subscribe (by stream address). */
+export function chatCommunitiesIn(filters: readonly NostrFilter[], spec: Pick<WireSpec, "concordByPk" | "concordCommunityByChannel">): Set<string> {
+  const ids = new Set<string>();
+  for (const f of filters) {
+    if (f.kinds?.length !== 1 || f.kinds[0] !== KIND_WRAP || !f.authors) continue;
+    for (const pk of f.authors) {
+      const channel = spec.concordByPk.get(pk);
+      const idHex = channel && spec.concordCommunityByChannel.get(channel.idHex);
+      if (idHex) ids.add(idHex);
+    }
+  }
+  return ids;
+}
+
+/** What a round's replay brought of the chat wraps: their ids, the oldest date, and how many share it. */
+export interface ChatReplay {
+  ids: Set<string>;
+  oldest: number;
+  atOldest: number;
+}
+
+/**
+ * Note one replayed chat wrap. One dated below the round's `since` came by the
+ * late-arrival filter, whose replay is capped and below the probe's range: it says
+ * nothing about whether the cursor filter's replay was cut, so it isn't counted.
+ */
+export function noteChatReplay(seen: ChatReplay, event: { id: string; created_at: number }, since: number): void {
+  if (event.created_at < since || seen.ids.has(event.id)) return;
+  seen.ids.add(event.id);
+  if (event.created_at < seen.oldest) {
+    seen.oldest = event.created_at;
+    seen.atOldest = 1;
+  } else if (event.created_at === seen.oldest) {
+    seen.atOldest++;
+  }
+}
+
+/**
+ * One small read below the oldest replayed chat wrap: the same chat addresses, back to
+ * the round's `since`, limited to one more than the replay already held at that second.
+ * A relay that cut the replay short (its own default limit) still has older wraps there.
+ */
+export function chatReplayProbe(
+  filters: readonly NostrFilter[],
+  spec: Pick<WireSpec, "concordByPk">,
+  since: number,
+  seen: ChatReplay,
+): NostrFilter[] {
+  const authors = new Set<string>();
+  for (const f of filters) {
+    if (f.kinds?.length !== 1 || f.kinds[0] !== KIND_WRAP || !f.authors || f["#p"]) continue;
+    for (const pk of f.authors) if (spec.concordByPk.has(pk)) authors.add(pk);
+  }
+  if (authors.size === 0 || seen.ids.size === 0) return [];
+  return [{ kinds: [KIND_WRAP], authors: [...authors].sort(), since, until: seen.oldest, limit: seen.atOldest + 1 }];
+}
+
+/** Whether the probe found a chat wrap the replay didn't bring: the replay was cut short. */
+export function replayWasCut(found: readonly { id: string }[], seen: ChatReplay): boolean {
+  return found.some((e) => !seen.ids.has(e.id));
+}
+
 /**
  * Stored replay of the late-arrival filter ({@link stampRoundSince}): what it replays
  * sits just under the cursor, already ingested, so this only bounds the duplicates.

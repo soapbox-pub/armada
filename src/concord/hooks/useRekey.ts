@@ -4,10 +4,10 @@ import { authoritySig } from "@/concord/lib/accessDuty";
 import { clockNowMs, nowSecs } from "@/lib/relayClock";
 import { useNostr } from "@nostrify/react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { cachedCommunity, useCommunityEntry, useUpdateCommunityList } from "@/concord/hooks/useCommunityList";
-import { citationFor, foldStoredControl, publishEdition, useControlFold, useDissolved, withControlWrite } from "@/concord/hooks/useControlPlane";
+import { citationFor, foldStoredControl, publishEdition, useControlFold, dissolvedAt, useDissolved, withControlWrite } from "@/concord/hooks/useControlPlane";
 import { resealedChannelContent } from "@/concord/lib/channelSeal";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { channelKeysToWire, heldChannelKeys, toJoinMaterial, type JoinMaterial } from "@/concord/lib/communityList";
@@ -386,11 +386,65 @@ async function convergeOnLowerKey(
   };
 }
 
+/**
+ * The rekey watchers run for every joined community in the background
+ * (`CommunityDuties`) on their live watches; the community a page has open also
+ * polls as a backstop and keeps its control fold fresh. Refcounted per community.
+ */
+const rekeyFocus = new Map<string, number>();
+const rekeyFocusListeners = new Set<() => void>();
+const subscribeRekeyFocus = (l: () => void) => {
+  rekeyFocusListeners.add(l);
+  return () => void rekeyFocusListeners.delete(l);
+};
+
+/** Mark `idHex` as the community on screen while mounted. */
+export function useRekeyFocus(idHex: string | undefined): void {
+  useEffect(() => {
+    if (!idHex) return;
+    rekeyFocus.set(idHex, (rekeyFocus.get(idHex) ?? 0) + 1);
+    for (const l of rekeyFocusListeners) l();
+    return () => {
+      const n = (rekeyFocus.get(idHex) ?? 1) - 1;
+      if (n > 0) rekeyFocus.set(idHex, n);
+      else rekeyFocus.delete(idHex);
+      for (const l of rekeyFocusListeners) l();
+    };
+  }, [idHex]);
+}
+
+function useRekeyFocused(idHex: string | undefined): boolean {
+  return useSyncExternalStore(subscribeRekeyFocus, () => Boolean(idHex && rekeyFocus.has(idHex)), () => false);
+}
+
+/** Per community: a stale invite left this member on a superseded epoch (see {@link useRekeyWatch}). */
+const strandedIds = new Set<string>();
+const strandedListeners = new Set<() => void>();
+const subscribeStranded = (l: () => void) => {
+  strandedListeners.add(l);
+  return () => void strandedListeners.delete(l);
+};
+
+function publishStranded(idHex: string, stranded: boolean): void {
+  if (strandedIds.has(idHex) === stranded) return;
+  if (stranded) strandedIds.add(idHex);
+  else strandedIds.delete(idHex);
+  for (const l of strandedListeners) l();
+}
+
+/** Whether the base-rekey watcher found this member stranded on a superseded epoch. */
+export function useRekeyStranded(idHex: string | undefined): boolean {
+  return useSyncExternalStore(subscribeStranded, () => Boolean(idHex && strandedIds.has(idHex)), () => false);
+}
+
 export function useRekeyWatch(community: Community | undefined): { stranded: boolean } {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { data: folded } = useControlFold(community);
-  const { data: dissolved } = useDissolved(community);
+  const open = useRekeyFocused(community?.idHex);
+  // In the background the fold is only fetched once there's a rotation to judge.
+  const [judging, setJudging] = useState(false);
+  const { data: folded } = useControlFold(community, open || judging);
+  const { data: dissolved } = useDissolved(community, open || judging);
   const { mutateAsync: updateList } = useUpdateCommunityList();
   const entry = useCommunityEntry(community?.idHex);
   const queryClient = useQueryClient();
@@ -409,6 +463,13 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
   useEffect(() => {
     setStranded(false);
   }, [heldId, heldEpoch]);
+  useEffect(() => {
+    if (!heldId) return;
+    publishStranded(heldId, stranded);
+  }, [heldId, stranded]);
+  useEffect(() => () => {
+    if (heldId) publishStranded(heldId, false);
+  }, [heldId]);
 
   const nextEpoch = community ? community.rootEpoch + 1n : 0n;
   // A racing Refounding at the epoch I'm on (see `convergeOnLowerKey`): read in the same
@@ -417,13 +478,29 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
     ? community.heldRoots.find((r) => r.epoch === community.rootEpoch - 1n)
     : undefined;
   const converging = prior?.retiredAt !== undefined && Date.now() / 1000 - prior.retiredAt < CONVERGE_WINDOW_SECS;
+  const watchedPks = useMemo(() => {
+    if (!community) return [];
+    const pks = [baseRekeyGroupKey(community.root, community.id, nextEpoch).pk];
+    if (converging && prior) pks.push(baseRekeyGroupKey(prior.key, community.id, community.rootEpoch).pk);
+    return pks;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [community?.idHex, community?.root, nextEpoch, converging, prior?.key]);
+
+  // Heard live for every joined community, so a Refounding is adopted without opening it.
+  useEffect(() => {
+    if (!community) return;
+    const owner = `rekey:${community.idHex}`;
+    setWatched(owner, community.relays, watchedPks);
+    return () => setWatched(owner, [], []);
+  }, [community, watchedPks]);
+
   const query = useQuery<{ next: OpenedEvent[]; current: OpenedEvent[] }>({
     queryKey: ["concord", "rekey", community?.idHex ?? null, nextEpoch.toString(), converging],
     enabled: Boolean(community),
     staleTime: 30_000,
-    // Rekeys are rare and this runs only for the open community; per-relay cursors
-    // mean a longer gap only delays adoption.
-    refetchInterval: 2 * 60_000,
+    // The live watch wakes this; the poll is the open community's backstop for a
+    // relay that drops it. Per-relay cursors mean a longer gap only delays adoption.
+    refetchInterval: open ? 2 * 60_000 : false,
     refetchIntervalInBackground: false,
     queryFn: async ({ signal }) => {
       const address = baseRekeyGroupKey(community!.root, community!.id, nextEpoch);
@@ -480,6 +557,15 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
     },
   });
 
+  const refetchBase = useCoalescedRefetch(query.refetch);
+  useWireScopes((scopes) => {
+    if (watchedPks.some((pk) => scopes.has(`c2park:${pk}`))) refetchBase();
+  });
+  const hasRounds = Boolean(query.data && (query.data.next.length > 0 || query.data.current.length > 0));
+  useEffect(() => {
+    if (hasRounds) setJudging(true);
+  }, [hasRounds]);
+
   // A lower key at the epoch I'm on, from a racing Refounding: step down to it.
   useEffect(() => {
     if (!community || !prior || !user || !folded || !entry || !query.data?.current.length) return;
@@ -516,6 +602,8 @@ export function useRekeyWatch(community: Community | undefined): { stranded: boo
 
     let cancelled = false;
     void (async () => {
+      // `dissolved` is only read live for the open community; the store always knows.
+      if ((await dissolvedAt(community.idHex)) !== undefined) return;
       const parsed: ParsedRekey[] = [];
       for (const opened of query.data!.next) {
         try {
@@ -729,8 +817,12 @@ function afterRotation(communityIdHex: string, run: () => Promise<void>): void {
 export function useChannelRekeyWatch(community: Community | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { data: folded } = useControlFold(community);
-  const { data: dissolved } = useDissolved(community);
+  const open = useRekeyFocused(community?.idHex);
+  // In the background the fold is only fetched once there's a rotation to judge; the
+  // walk's targets read the saved fold meanwhile.
+  const [judging, setJudging] = useState(false);
+  const { data: folded } = useControlFold(community, open || judging);
+  const { data: dissolved } = useDissolved(community, open || judging);
   const { mutateAsync: updateList } = useUpdateCommunityList();
   const entry = useCommunityEntry(community?.idHex);
   const queryClient = useQueryClient();
@@ -774,8 +866,9 @@ export function useChannelRekeyWatch(community: Community | undefined) {
     queryKey: ["concord", "chrekey", community?.idHex ?? null, watchKey],
     enabled: Boolean(community && targets.length > 0),
     staleTime: 15_000,
-    // The live subscription wakes this; the poll is the backstop for a relay that drops it.
-    refetchInterval: 45_000,
+    // The live subscription wakes this; the open community also polls, the backstop
+    // for a relay that drops it.
+    refetchInterval: open ? 45_000 : false,
     refetchIntervalInBackground: true,
     queryFn: async ({ signal }) => {
       const byPk = addresses;
@@ -839,6 +932,10 @@ export function useChannelRekeyWatch(community: Community | undefined) {
       }
     }
   });
+  const hasRounds = Boolean(query.data && query.data.length > 0);
+  useEffect(() => {
+    if (hasRounds) setJudging(true);
+  }, [hasRounds]);
 
   // A held Channel the fold no longer lets me read is about to be rotated: read again on a
   // backoff, as relays drop the rotation's live event and a cut member would read on.
@@ -865,6 +962,7 @@ export function useChannelRekeyWatch(community: Community | undefined) {
 
     let cancelled = false;
     void (async () => {
+      if ((await dissolvedAt(community.idHex)) !== undefined) return;
       const parsed: ParsedRekey[] = [];
       for (const opened of query.data!) {
         try {

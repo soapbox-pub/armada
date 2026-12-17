@@ -70,6 +70,13 @@ const SELF_SYNC_FLUSH_MS = 60;
  * another client republishing it once a second would drive a full sync a second.
  */
 const SELF_SYNC_KEY_MIN_GAP_MS = 15_000;
+/**
+ * The read-state documents: one small decrypt each, and another device's read is
+ * waiting on them, so they aren't held to the community list's gap.
+ */
+const READ_STATE_MIN_GAP_MS = 1_000;
+const isReadStateKey = (key: string) =>
+  key === "settings-doc\u0000read-state" || key === "settings-doc\u0000read-state-recent";
 
 /** Background time before the self-state REQ is rebuilt on return (half-open sockets never reconnect). */
 const SELF_SYNC_RESUBSCRIBE_AFTER_AWAY_MS = 30_000;
@@ -193,7 +200,10 @@ function NostrSyncInner() {
     // re-invalidate already-handled versions.
     const seen = seenSelfVersions.current;
 
-    const pendingKeys = new KeyedThrottle<readonly string[]>(SELF_SYNC_FLUSH_MS, SELF_SYNC_KEY_MIN_GAP_MS);
+    const pendingKeys = new KeyedThrottle<readonly string[]>(
+      SELF_SYNC_FLUSH_MS,
+      (key) => (isReadStateKey(key) ? READ_STATE_MIN_GAP_MS : SELF_SYNC_KEY_MIN_GAP_MS),
+    );
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
     let flushAt = Infinity;
     const armFlush = () => {

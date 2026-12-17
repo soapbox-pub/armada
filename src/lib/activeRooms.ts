@@ -27,12 +27,30 @@ export function setActiveRooms(keys: Iterable<string>): void {
   }
 }
 
+/**
+ * Whether the reader is looking at this window: visible AND focused. A desktop
+ * window behind another stays "visible", so visibility alone would mark read (and
+ * sync to every device) messages nobody saw.
+ */
+export function isReadingNow(): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.visibilityState !== "visible") return false;
+  return typeof document.hasFocus !== "function" || document.hasFocus();
+}
+
+/** Run `cb` whenever the reader may have come back (shown or focused); returns the unsubscribe. */
+export function onReadingResumed(cb: () => void): () => void {
+  document.addEventListener("visibilitychange", cb);
+  window.addEventListener("focus", cb);
+  return () => {
+    document.removeEventListener("visibilitychange", cb);
+    window.removeEventListener("focus", cb);
+  };
+}
+
 /** Whether the room is on screen in the visible, focused Armada window. */
 export function isRoomActive(key: string | undefined): boolean {
   if (!key) return false;
-  if (typeof document !== "undefined") {
-    if (document.visibilityState !== "visible") return false;
-    if (typeof document.hasFocus === "function" && !document.hasFocus()) return false;
-  }
+  if (typeof document !== "undefined" && !isReadingNow()) return false;
   return active.has(key);
 }

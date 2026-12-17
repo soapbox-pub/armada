@@ -121,6 +121,42 @@ const WINDOW_SIZE = 100;
 const FLOOD_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const FLOOD_HISTORY_MAX_ROWS = 4000;
 
+/** When each author was first heard in the channel, over the flood detector's history window. */
+export function readChannelFirstSeen(communityIdHex: string, channelIdHex: string, signal?: AbortSignal) {
+  return queryChannelFirstSeenCached(communityIdHex, channelIdHex, {
+    sinceMs: Date.now() - FLOOD_HISTORY_WINDOW_MS,
+    limit: FLOOD_HISTORY_MAX_ROWS,
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/** The channel's first-seen read, shared by the timeline and the badge fold (one cache entry). */
+export function channelFirstSeenQuery(communityIdHex: string | undefined, channelIdHex: string | null | undefined) {
+  return {
+    ...STORE_READ,
+    queryKey: ["concord-channel-first-seen", communityIdHex ?? null, channelIdHex ?? null] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => readChannelFirstSeen(communityIdHex!, channelIdHex!, signal),
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  };
+}
+
+/** Oldest held root rotation or first-seen arrival (ms): the drown rule's precedent floor. */
+export function establishedSince(
+  heldRoots: Community["heldRoots"] | undefined,
+  firstSeen: ReadonlyMap<string, number> | undefined,
+): number | undefined {
+  let oldest: number | undefined;
+  for (const r of heldRoots ?? []) {
+    if (typeof r.retiredAt === "number") {
+      const ms = r.retiredAt * 1000;
+      if (oldest === undefined || ms < oldest) oldest = ms;
+    }
+  }
+  if (firstSeen) for (const ms of firstSeen.values()) if (oldest === undefined || ms < oldest) oldest = ms;
+  return oldest;
+}
+
 const EMPTY_RAW: OpenedChat[] = [];
 const NO_RULES: ReturnType<typeof channelRules> = {};
 
@@ -981,17 +1017,8 @@ export function useChannelTimeline(
   // Channel first-seen map: a flood fills WINDOW_SIZE, so every author in it
   // would look new (see `queryChannelFirstSeen`). One indexed read per open.
   const firstSeen = useQuery({
-    ...STORE_READ,
-    queryKey: ["concord-channel-first-seen", community?.idHex ?? null, channelIdHex],
-    queryFn: ({ signal }) =>
-      queryChannelFirstSeenCached(community!.idHex, channelIdHex!, {
-        sinceMs: Date.now() - FLOOD_HISTORY_WINDOW_MS,
-        limit: FLOOD_HISTORY_MAX_ROWS,
-        signal,
-      }),
+    ...channelFirstSeenQuery(community?.idHex, channelIdHex),
     enabled: !!community?.idHex && !!channelIdHex,
-    staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
   }).data;
 
   const floodPolicy = useFloodPolicy();
@@ -1002,17 +1029,7 @@ export function useChannelTimeline(
   // so a TOTAL nuke still folds. Oldest of: (1) oldest held root rotation
   // (unforgeable, often absent); (2) earliest store activity in `firstSeen`
   // (best-effort; evading it collapses the wave's timespan the pace gate reads).
-  const establishedSinceMs = useMemo(() => {
-    let oldest: number | undefined;
-    for (const r of community?.heldRoots ?? []) {
-      if (typeof r.retiredAt === "number") {
-        const ms = r.retiredAt * 1000;
-        if (oldest === undefined || ms < oldest) oldest = ms;
-      }
-    }
-    if (firstSeen) for (const ms of firstSeen.values()) if (oldest === undefined || ms < oldest) oldest = ms;
-    return oldest;
-  }, [community?.heldRoots, firstSeen]);
+  const establishedSinceMs = useMemo(() => establishedSince(community?.heldRoots, firstSeen), [community?.heldRoots, firstSeen]);
 
   // Rows wait for the Banlist (CORD-04 §4) so a snapshot or store read that
   // beats the control fold never paints a banned author.

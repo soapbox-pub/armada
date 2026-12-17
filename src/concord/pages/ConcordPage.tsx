@@ -36,6 +36,7 @@ import { ChannelCategoryHeading } from "@/concord/components/ChannelCategoryHead
 import { CategoryNameDialog } from "@/concord/components/CategoryNameDialog";
 import { DuplicateChannelDialog } from "@/concord/components/DuplicateChannelDialog";
 import { logSync } from "@/lib/syncLog";
+import { isReadingNow, onReadingResumed } from "@/lib/activeRooms";
 import { useRankedCategoryControls } from "@/concord/components/RankedCategoryControls";
 import { mayConnect } from "@/concord/lib/callGate";
 import { sendsIn } from "@/concord/lib/writerKeys";
@@ -213,7 +214,7 @@ import { scheduleExpiredSweep } from "@/concord/lib/rumorStore";
 import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
 import { useCarryMyNickname, useGuestbook, useGuestbookWalked, useHealBanDepartures, useMemberStanding, useRestoreJoin } from "@/concord/hooks/useGuestbook";
 import { useModeration, useReadCutRetry } from "@/concord/hooks/useModeration";
-import { useChannelRekey, useChannelRekeyWatch, useLinkRefreshWatch, useRefoundResume, useRekeyWatch, type RefoundProgress } from "@/concord/hooks/useRekey";
+import { useChannelRekey, useLinkRefreshWatch, useRefoundResume, useRekeyFocus, useRekeyStranded, type RefoundProgress } from "@/concord/hooks/useRekey";
 import { useCanPost, useCanReact, useUndecryptedWriterKey } from "@/concord/hooks/useWriterAccess";
 import { clockNowMs, nowSecs } from "@/lib/relayClock";
 import { CommunityNicknamesContext } from "@/contexts/CommunityNicknamesContext";
@@ -1295,8 +1296,8 @@ const CommunityWatchers = memo(function CommunityWatchers({
   community: Community | undefined;
   onSelfRemoved: () => void;
 }) {
-  // Per-private-channel rotations (CORD-06 §2).
-  useChannelRekeyWatch(baseCommunity);
+  // Key rotations (CORD-06) run in CommunityDuties for every community; the open one polls too.
+  useRekeyFocus(baseCommunity?.idHex);
   // Adopt a staff write key delivered in my Grant (CORD-04 §3).
   useStaffKeyWatch(baseCommunity);
   // Keep our live invite links vending the current epoch (CORD-05 §2).
@@ -1541,7 +1542,7 @@ function ConcordCommunityPage() {
   useRegisterChannelStreamKeys(communityId);
 
   // Base-rekey rotations. `stranded`: a stale invite left us on a superseded epoch.
-  const { stranded } = useRekeyWatch(memberCommunity);
+  const stranded = useRekeyStranded(memberCommunity?.idHex);
   // The open community's background watchers are `CommunityWatchers`; key, history and
   // writer collection and the duties run app-wide (`CommunityDuties`).
   // Stranded self-heal: re-resolve our invite link until its bundle is refreshed.
@@ -1656,7 +1657,7 @@ function ConcordCommunityPage() {
     }
     if (!user || !hasNewThreadReplies || covered) return;
     const stamp = () => {
-      if (document.visibilityState !== "visible") return;
+      if (!isReadingNow()) return;
       setFreshThreadIds((prev) => {
         let next: Set<string> | undefined;
         for (const t of threads) {
@@ -1667,8 +1668,7 @@ function ConcordCommunityPage() {
       markAllThreadsRead();
     };
     stamp();
-    document.addEventListener("visibilitychange", stamp);
-    return () => document.removeEventListener("visibilitychange", stamp);
+    return onReadingResumed(stamp);
   }, [view, user, hasNewThreadReplies, threads, markAllThreadsRead, covered]);
 
   const displayedThreads = useMemo(
@@ -2044,15 +2044,14 @@ function ConcordCommunityPage() {
     }
 
     const stamp = () => {
-      if (document.visibilityState !== "visible") return;
+      if (!isReadingNow()) return;
       const badgeLatest = unreadByChannelRef.current[channelIdForRead]?.latest ?? 0;
       markChannelRead(channelIdForRead, Math.max(latest, badgeLatest));
       if (newestMention > 0) markMentionsRead(newestMention);
       for (const [root, ts] of replyStamps) markThreadRead(root, ts);
     };
     stamp();
-    document.addEventListener("visibilitychange", stamp);
-    return () => document.removeEventListener("visibilitychange", stamp);
+    return onReadingResumed(stamp);
   }, [readerPubkey, channelIdForRead, mixedEntries, allMessages, threads, markChannelRead, markMentionsRead, markThreadRead, covered]);
 
   const { leave, isLeaving, dissolve, createChannel, duplicateChannel, mintAccessRole, setChannelCategory, arrangeChannels, nameCategory } =
@@ -2906,12 +2905,11 @@ function ConcordCommunityPage() {
     const latest = replies.length > 0 ? replies[replies.length - 1].created_at : threadRoot?.created_at ?? 0;
     if (latest <= 0) return;
     const stamp = () => {
-      if (document.visibilityState !== "visible") return;
+      if (!isReadingNow()) return;
       markThreadRead(threadRootId, latest);
     };
     stamp();
-    document.addEventListener("visibilitychange", stamp);
-    return () => document.removeEventListener("visibilitychange", stamp);
+    return onReadingResumed(stamp);
   }, [user, threadRootId, threadRoot?.created_at, transport, markThreadRead, covered]);
 
   const moderation = useModeration(community, memberPubkeys);

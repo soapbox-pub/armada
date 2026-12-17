@@ -119,4 +119,31 @@ public class NotificationRelayServiceAuthTest {
         JSONObject c = new JSONObject().put("kinds", new JSONArray().put(1059)).put("#p", new JSONArray().put("y"));
         assertFalse(NotificationRelayService.filtersWithoutSince(a).equals(NotificationRelayService.filtersWithoutSince(c)));
     }
+
+    @Test
+    public void filtersSignatureIgnoresUntilAsTheCursorMoves() throws Exception {
+        JSONObject a = new JSONObject().put("kinds", new JSONArray().put(1059)).put("until", 100).put("limit", 10);
+        JSONObject b = new JSONObject().put("kinds", new JSONArray().put(1059)).put("until", 900).put("limit", 10);
+        assertEquals(NotificationRelayService.filtersWithoutSince(a), NotificationRelayService.filtersWithoutSince(b));
+    }
+
+    @Test
+    public void concordLateFilterTakesTheAddressesBelowTheCursor() throws Exception {
+        long now = 1_000_000_000L;
+        JSONArray authors = new JSONArray().put("pkA").put("pkB");
+        JSONObject late = NotificationRelayService.concordLateFilter(authors, now - 300, now);
+        assertEquals(1059, late.getJSONArray("kinds").getInt(0));
+        assertEquals(2, late.getJSONArray("authors").length());
+        assertEquals(now - 2 * 24 * 3600 - 3600, late.getLong("since"));
+        assertEquals(now - 301, late.getLong("until"));
+        assertEquals(NotificationRelayService.CONCORD_LATE_REPLAY_LIMIT, late.getInt("limit"));
+    }
+
+    @Test
+    public void concordLateFilterIsLeftOutWhenTheCursorReachesPastTheWindow() throws Exception {
+        long now = 1_000_000_000L;
+        JSONArray authors = new JSONArray().put("pkA");
+        assertNull(NotificationRelayService.concordLateFilter(authors, now - 6 * 24 * 3600, now));
+        assertNull(NotificationRelayService.concordLateFilter(new JSONArray(), now - 300, now));
+    }
 }

@@ -41,7 +41,16 @@ function mergeReadState(a: ReadStateMap, b: ReadStateMap): ReadStateMap {
   return mergeReadStates(a, b, nowSecs());
 }
 
-const SYNC_DEBOUNCE_MS = 4000;
+/** A read publishes once reading pauses this long… */
+const SYNC_QUIET_MS = 1000;
+/** …or this long after the first unpublished read, however steadily reads keep coming. */
+const SYNC_MAX_WAIT_MS = 4000;
+/**
+ * …but never sooner than this after the last publish: an open channel stamps every
+ * incoming message, and each publish is a sign plus a decrypt on every other device.
+ * Hiding the window publishes regardless.
+ */
+const SYNC_MIN_GAP_MS = 15_000;
 
 /**
  * Per-conversation last-read timestamps: localStorage cache plus two debounced
@@ -110,6 +119,8 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
   }, [doc?.readState, recentDoc?.readState]);
 
   const flushTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flushDeadline = useRef<number | undefined>(undefined);
+  const lastPublishAt = useRef(-Infinity);
   const pendingSync = useRef<ReadStateMap | null>(null);
 
   const [readState, setReadState] = useState<ReadStateMap>(() =>
@@ -121,38 +132,71 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
     // Never publish one account's read-state into another's settings.
     pendingSync.current = null;
     if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = undefined;
+    flushDeadline.current = undefined;
   }, [pubkey]);
+
+  const flushSync = useCallback(() => {
+    if (flushTimer.current) clearTimeout(flushTimer.current);
+    flushTimer.current = undefined;
+    flushDeadline.current = undefined;
+    const next = pendingSync.current;
+    if (!next || !automaticSettingsSync || !hasNip44Support) return;
+    // Never publish before this device knows the account's copies: each is
+    // replaced wholesale, which is only safe once hydration has folded them in.
+    if (!isFetchedRef.current || !knownRef.current) return;
+    pendingSync.current = null;
+    lastPublishAt.current = Date.now();
+    const plan = planReadStatePublish(next, baseRef.current, recentRef.current);
+    const publish = plan.kind === "recent"
+      ? updateRecent({ readState: plan.readState })
+      : plan.kind === "rollover"
+        // Base first: clearing the delta before the base lands would lose its entries.
+        ? update({ readState: next }).then(() => updateRecent({ readState: {} }))
+        : undefined;
+    publish?.catch((err) => console.warn("Read-state sync failed:", err));
+  }, [automaticSettingsSync, hasNip44Support, update, updateRecent]);
 
   const scheduleSync = useCallback(
     (map: ReadStateMap) => {
       pendingSync.current = map;
       if (!automaticSettingsSync || !hasNip44Support) return;
+      // Coalesced, but never pushed back past the deadline: an open busy channel
+      // stamps every incoming message, and a plain debounce would never fire.
+      const now = Date.now();
+      flushDeadline.current ??= now + SYNC_MAX_WAIT_MS;
       if (flushTimer.current) clearTimeout(flushTimer.current);
-      flushTimer.current = setTimeout(() => {
-        const next = pendingSync.current;
-        if (!next) return;
-        // Never publish before this device knows the account's copies: each is
-        // replaced wholesale, which is only safe once hydration has folded them in.
-        if (!isFetchedRef.current || !knownRef.current) return;
-        pendingSync.current = null;
-        const plan = planReadStatePublish(next, baseRef.current, recentRef.current);
-        const publish = plan.kind === "recent"
-          ? updateRecent({ readState: plan.readState })
-          : plan.kind === "rollover"
-            // Base first: clearing the delta before the base lands would lose its entries.
-            ? update({ readState: next }).then(() => updateRecent({ readState: {} }))
-            : undefined;
-        publish?.catch((err) => console.warn("Read-state sync failed:", err));
-      }, SYNC_DEBOUNCE_MS);
+      const due = Math.max(
+        Math.min(SYNC_QUIET_MS, flushDeadline.current - now),
+        lastPublishAt.current + SYNC_MIN_GAP_MS - now,
+      );
+      flushTimer.current = setTimeout(flushSync, Math.max(0, due));
     },
-    [automaticSettingsSync, hasNip44Support, update, updateRecent],
+    [automaticSettingsSync, hasNip44Support, flushSync],
   );
+
+  // Leaving the window is when the reader picks up another device: publish now.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden" && pendingSync.current) flushSync();
+    };
+    const onPageHide = () => {
+      if (pendingSync.current) flushSync();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [flushSync]);
 
   // Opt-out stops the debounce but keeps the local map for later re-enable.
   useEffect(() => {
     if (automaticSettingsSync) return;
     if (flushTimer.current) clearTimeout(flushTimer.current);
     flushTimer.current = undefined;
+    flushDeadline.current = undefined;
   }, [automaticSettingsSync]);
 
   useEffect(() => {

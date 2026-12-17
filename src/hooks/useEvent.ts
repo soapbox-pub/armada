@@ -247,8 +247,17 @@ export interface AddrCoords {
   identifier: string;
 }
 
-function isAddressableKind(kind: number): boolean {
-  return kind >= 30000 && kind < 40000;
+/**
+ * Whether an naddr of this kind resolves through a `#d` filter. Only
+ * replaceable kinds (0, 3, 10000-19999) are identified by kind + author alone
+ * and carry no `d` tag. Every other kind keeps the d-tag: addressable kinds, and
+ * regular kinds some clients address by naddr (Fanfares posts kind 1 with a
+ * `d`). Without `#d` those would resolve to the author's latest event of that
+ * kind.
+ */
+function addrUsesDTag(kind: number): boolean {
+  if (kind === 0 || kind === 3) return false;
+  return kind < 10000 || kind >= 20000;
 }
 
 export function useAddrEvent(addr: AddrCoords | undefined, relays?: string[]) {
@@ -260,7 +269,7 @@ export function useAddrEvent(addr: AddrCoords | undefined, relays?: string[]) {
     queryFn: async () => {
       if (!addr) return null;
       const baseFilter: NostrFilter = { kinds: [addr.kind], authors: [addr.pubkey], limit: 1 };
-      if (isAddressableKind(addr.kind)) {
+      if (addrUsesDTag(addr.kind)) {
         baseFilter["#d"] = [addr.identifier];
       }
       const filter: NostrFilter[] = [baseFilter];
@@ -286,7 +295,7 @@ export function useAddrEvent(addr: AddrCoords | undefined, relays?: string[]) {
 
       // A replaceable miss is usually a relay hiccup, not a deletion.
       const cacheFilter: NostrFilter = { kinds: [addr.kind], authors: [addr.pubkey] };
-      if (isAddressableKind(addr.kind)) {
+      if (addrUsesDTag(addr.kind)) {
         cacheFilter["#d"] = [addr.identifier];
       }
       const [cached] = await store.query([cacheFilter]);

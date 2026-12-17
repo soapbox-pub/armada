@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   live: [] as CommunityListEntry[],
   writer: [] as string[],
   duties: [] as string[],
+  rekey: [] as string[],
 }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubkey: "ab".repeat(32) } }) }));
 vi.mock("@/lib/bootGate", () => ({ useBootGateOpen: () => true }));
@@ -29,6 +30,10 @@ vi.mock("@/concord/hooks/useWriterAccess", () => ({ useWriterAccess: (c: { idHex
 vi.mock("@/concord/hooks/useAccessDuty", () => ({ useAccessDuty: (c: { idHex: string }) => void h.duties.push(c.idHex) }));
 vi.mock("@/concord/hooks/useChannelAccess", () => ({ useChannelAccess: () => {}, useHistoryAccess: () => {} }));
 vi.mock("@/concord/hooks/useRosterSettler", () => ({ useRosterSettler: () => {} }));
+vi.mock("@/concord/hooks/useRekey", () => ({
+  useRekeyWatch: (c: { idHex: string }) => void h.rekey.push(c.idHex),
+  useChannelRekeyWatch: () => {},
+}));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: () => {} }),
   useQuery: () => ({ data: true }),
@@ -48,4 +53,6 @@ it("collects writer keys for a pending join, and runs the duties only for listed
   await act(async () => void vi.advanceTimersByTime(5_000));
   expect(new Set(h.writer)).toEqual(new Set(["aa", "bb"]));
   expect(new Set(h.duties)).toEqual(new Set(["aa"]));
+  // Rotations are watched for every community, a pending join included (stranding is at the join).
+  expect(new Set(h.rekey)).toEqual(new Set(["aa", "bb"]));
 });

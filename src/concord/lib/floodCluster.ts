@@ -541,36 +541,58 @@ export function floodVerdict(
   return { flagged, trusted };
 }
 
-/** One batch's quarantine, keyed on the batch itself (see {@link quarantinedIn}). */
-const quarantineCache = new WeakMap<
-  readonly OpenedChat[],
-  { self: string | undefined; staff: FloodOptions["staff"]; policy: FloodPolicy; ids: Set<string> }
->();
+/** The store context a badge fold can add to its batch: what the timeline fold reads. */
+export interface QuarantineContext {
+  firstSeen?: ReadonlyMap<string, number>;
+  establishedSinceMs?: number;
+}
+
+interface QuarantineEntry {
+  self: string | undefined;
+  staff: FloodOptions["staff"];
+  policy: FloodPolicy;
+  firstSeen: ReadonlyMap<string, number> | undefined;
+  establishedSinceMs: number | undefined;
+  ids: Set<string>;
+}
+
+/** One batch's quarantines, keyed on the batch itself (see {@link quarantinedIn}); a few variants each. */
+const quarantineCache = new WeakMap<readonly OpenedChat[], QuarantineEntry[]>();
+const QUARANTINE_VARIANTS = 4;
 
 const SPEECH_KINDS: ReadonlySet<number> = new Set([KIND_MESSAGE, KIND_POLL, KIND_COMMENT]);
 
 /**
  * Flood quarantine for one channel's cached batch, memoized on the batch's
  * IDENTITY (the shared scan replaces a channel's array only when it changes), so
- * read-state changes are cache hits. The BADGE path: pure, no `firstSeen`; sorts
- * since the batch isn't ms-ordered. `staff` is part of the cache key and must be a
- * stable reference. Side events are dropped first: a reaction must not date its
- * author as present or count toward a wave's share.
+ * read-state changes are cache hits. The BADGE path; sorts since the batch isn't
+ * ms-ordered. Without `context.firstSeen` every author ARRIVES inside the batch,
+ * which the arrival rules can read as a cohort, so a verdict is only as good as
+ * its context. `staff` and `context.firstSeen` are cache keys and must be stable
+ * references. Side events are dropped first: a reaction must not date its author
+ * as present or count toward a wave's share.
  */
 export function quarantinedIn(
   rumors: readonly OpenedChat[],
   self?: string,
   staff?: FloodOptions["staff"],
   policy: FloodPolicy = DEFAULT_FLOOD_POLICY,
+  context: QuarantineContext = {},
 ): Set<string> {
-  const cached = quarantineCache.get(rumors);
-  if (cached && cached.self === self && cached.staff === staff && cached.policy === policy) return cached.ids;
+  const { firstSeen, establishedSinceMs } = context;
+  const entries = quarantineCache.get(rumors) ?? [];
+  const hit = entries.find((e) =>
+    e.self === self && e.staff === staff && e.policy === policy
+    && e.firstSeen === firstSeen && e.establishedSinceMs === establishedSinceMs);
+  if (hit) return hit.ids;
   const ids = floodClusters(rumors.filter((r) => SPEECH_KINDS.has(r.kind)).sort((a, b) => a.ms - b.ms), {
     ...(self !== undefined ? { self } : {}),
     ...(staff !== undefined ? { staff } : {}),
+    ...(firstSeen !== undefined ? { firstSeen } : {}),
+    ...(establishedSinceMs !== undefined ? { establishedSinceMs } : {}),
     policy,
   });
-  quarantineCache.set(rumors, { self, staff, policy, ids });
+  quarantineCache.set(rumors, [{ self, staff, policy, firstSeen, establishedSinceMs, ids }, ...entries].slice(0, QUARANTINE_VARIANTS));
   return ids;
 }
 

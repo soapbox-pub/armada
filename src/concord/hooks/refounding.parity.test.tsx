@@ -57,6 +57,7 @@ vi.mock("@/concord/hooks/useControlPlane", async (orig) => ({
   ...(await orig<typeof import("@/concord/hooks/useControlPlane")>()),
   useControlFold: () => ({ data: env.folded, isLoading: false, isFetching: false }),
   useDissolved: () => ({ data: undefined }),
+  dissolvedAt: async () => undefined,
 }));
 vi.mock("@/concord/hooks/useCommunityList", async (orig) => ({
   ...(await orig<typeof import("@/concord/hooks/useCommunityList")>()),

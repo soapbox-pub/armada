@@ -9,7 +9,7 @@ import { useWireScopes } from "@/wire/useWireScopes";
 import type { OpenedChat } from "@/concord/lib/chat";
 
 /** Newest rumors read per channel; sized for thread reconstruction. */
-const PER_CHANNEL = 200;
+export const PER_CHANNEL = 200;
 
 /**
  * The single shared read of a community's cached rumors, grouped by channel, for

@@ -116,6 +116,7 @@ import { useTypedRecently } from "@/hooks/useTypedRecently";
 import { useFollowSearch, useSearchProfiles, type SearchProfile } from "@/hooks/useSearchProfiles";
 import { concordInviteReadKey, dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { usePageCovered } from "@/lib/settingsOverlay";
+import { isReadingNow, onReadingResumed } from "@/lib/activeRooms";
 import { useNotifLevels, dmScopeKey, type NotifLevel } from "@/hooks/useNotifLevels";
 import { MuteDropdownItems } from "@/components/MuteMenu";
 import { useMuteStatus } from "@/hooks/useMuteStatus";
@@ -1020,11 +1021,10 @@ const Conversation = memo(function Conversation({
     const latest = latestAt;
     if (latest <= 0) return;
     const stamp = () => {
-      if (document.visibilityState === "visible") markRead(dmReadKey(conversation), latest);
+      if (isReadingNow()) markRead(dmReadKey(conversation), latest);
     };
     stamp();
-    document.addEventListener("visibilitychange", stamp);
-    return () => document.removeEventListener("visibilitychange", stamp);
+    return onReadingResumed(stamp);
   }, [messages, latestAt, conversation, markRead, covered]);
 
   const handleSubmit = useCallback(

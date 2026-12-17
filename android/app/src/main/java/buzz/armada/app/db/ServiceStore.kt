@@ -252,6 +252,13 @@ object ServiceStore {
         return Dm17.arrivalCounts(parsed.kind, parsed.tags, parsed.createdAt, at)
     }
 
+    /** Whether a Concord chat rumor that arrived at [at] is dated by it ([Concord.arrivalCounts]), for Java. */
+    @JvmStatic
+    fun concordArrivalCounts(rumor: JSONObject, at: Long): Boolean {
+        val parsed = Rumor.parse(rumor) ?: return false
+        return Concord.arrivalCounts(parsed.kind, parsed.createdAt, at)
+    }
+
     /** The participants a conversation key names — [Dm17.convPeers] for Java. */
     @JvmStatic
     fun dm17ConvPeers(convKey: String): List<String> = Dm17.convPeers(convKey)
@@ -382,6 +389,10 @@ object ServiceStore {
         rumor: JSONObject,
         /** The writer epoch of the address that opened it, at a restricted Channel's writer address. */
         wepoch: String? = null,
+        /** When it arrived, delivered live (unix s); its arrival fact is kept where it counts. */
+        arrivedAtSec: Long? = null,
+        self: String? = null,
+        channelIdHex: String? = null,
     ) {
         val opened = Rumor.parse(rumor) ?: return
         if (!Concord.storable(communityIdHex, sealKind, opened, System.currentTimeMillis() / 1000, wepoch)) {
@@ -390,7 +401,13 @@ object ServiceStore {
         }
 
         profiled("db.storeConcordRumor") { try {
-            ArmadaDb.get(context).event(Concord.tenant(communityIdHex), opened)
+            val db = ArmadaDb.get(context)
+            // Before the row, as the WebView records it before its write rings the channel.
+            if (arrivedAtSec != null && self != null && channelIdHex != null) {
+                val fact = Concord.arrivalFact(self, opened, channelIdHex, arrivedAtSec)
+                if (fact != null) db.kvSet(Concord.arrivalKey(self, opened.id), fact)
+            }
+            db.event(Concord.tenant(communityIdHex), opened)
         } catch (error: Throwable) {
             Log.w(TAG, "concord rumor write failed", error)
         } }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { isRoomActive, setActiveRooms } from "@/lib/activeRooms";
+import { isReadingNow, isRoomActive, onReadingResumed, setActiveRooms } from "@/lib/activeRooms";
 
 afterEach(() => {
   setActiveRooms([]);
@@ -43,5 +43,26 @@ describe("isRoomActive", () => {
     setActiveRooms(["dm:peer"]);
 
     expect(isRoomActive("dm:peer")).toBe(false);
+  });
+});
+
+describe("isReadingNow", () => {
+  it("counts a visible window behind another as not reading", () => {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    expect(isReadingNow()).toBe(false);
+    focus.mockReturnValue(true);
+    expect(isReadingNow()).toBe(true);
+  });
+
+  it("re-checks when the window regains focus, not only when it's shown", () => {
+    const cb = vi.fn();
+    const off = onReadingResumed(cb);
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(cb).toHaveBeenCalledTimes(2);
+    off();
+    window.dispatchEvent(new Event("focus"));
+    expect(cb).toHaveBeenCalledTimes(2);
   });
 });

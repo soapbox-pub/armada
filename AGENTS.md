@@ -1357,7 +1357,12 @@ exists for the check and for translators.
   ordered, counted unread and notified by its arrival (`dmAt`), recorded as a
   `dm17at:<self>:<rumorId>` KV fact by every writer of the tenant — the page,
   the service worker, `ServiceStore.storeDm17Rumor` and `NotifyStore.writeDm` —
-  whose shape all three ports must keep. Read stamps never run more than a
+  whose shape all three ports must keep. Concord chat follows the same rule for
+  unread: a message or thread reply that arrives live more than
+  `ARRIVAL_SKEW_SECS` off its date counts from its arrival, recorded as a
+  `c2at:<self>:<rumorId>` KV fact (`src/concord/lib/concordArrivals.ts`) by the
+  wire, the service worker, `ServiceStore.storeConcordRumor` and
+  `NotifyStore.writeConcord`. Read stamps never run more than a
   minute past now (`capReadStamp`).
 - Commit messages: concise, imperative, sentence case (see `git log`).
   Describe the technical change only — what was changed. Don't embed a

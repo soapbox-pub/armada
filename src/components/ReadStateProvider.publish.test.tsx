@@ -93,4 +93,52 @@ describe("publishing the read state", () => {
     expect(h.updateRecent).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
   });
+
+  it("publishes within the deadline while reads keep coming faster than the quiet window", async () => {
+    h.docs["read-state-recent"] = { doc: { readState: {} }, event: { id: "recent", created_at: 2, pubkey: DERIVED } };
+    const { markRead } = mount();
+    // An open busy channel stamping each incoming message, every 800ms.
+    for (let i = 0; i < 5; i++) {
+      markRead("c2:room", 100 + i);
+      await act(() => vi.advanceTimersByTimeAsync(800));
+    }
+    expect(h.updateRecent).toHaveBeenCalledTimes(1);
+    expect(h.updateRecent.mock.calls[0][0].readState["c2:room"]).toBeGreaterThanOrEqual(104);
+  });
+
+  it("publishes a busy open channel's reads at most every 15s", async () => {
+    h.docs["read-state-recent"] = { doc: { readState: {} }, event: { id: "recent", created_at: 2, pubkey: DERIVED } };
+    const { markRead } = mount();
+    // A message a second for a minute: each one stamped.
+    for (let i = 0; i < 60; i++) {
+      markRead("c2:room", 100 + i);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+    }
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(h.updateRecent.mock.calls.length).toBeLessThanOrEqual(5);
+    expect(h.updateRecent.mock.calls.at(-1)![0].readState["c2:room"]).toBe(159);
+  });
+
+  it("publishes a hidden window's reads at once, even inside the gap", async () => {
+    h.docs["read-state-recent"] = { doc: { readState: {} }, event: { id: "recent", created_at: 2, pubkey: DERIVED } };
+    const { markRead } = mount();
+    markRead("c2:room", 100);
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(h.updateRecent).toHaveBeenCalledTimes(1);
+    markRead("c2:room", 101);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(h.updateRecent).toHaveBeenLastCalledWith({ readState: { "c2:room": 101 } });
+    visibility.mockRestore();
+  });
+
+  it("publishes at once when the window is hidden", async () => {
+    h.docs["read-state-recent"] = { doc: { readState: {} }, event: { id: "recent", created_at: 2, pubkey: DERIVED } };
+    const { markRead } = mount();
+    markRead("c2:room", 100);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(h.updateRecent).toHaveBeenCalledWith({ readState: { "c2:room": 100 } });
+    visibility.mockRestore();
+  });
 });

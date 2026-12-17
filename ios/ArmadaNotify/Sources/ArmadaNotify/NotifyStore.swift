@@ -74,9 +74,15 @@ struct NotifyStore {
     /// a valid channel binding and have it served as a control edition —
     /// and nothing downstream would catch it, a stored rumor having no seal
     /// left whose form could be checked.
-    func writeConcord(_ opened: OpenedChat, communityId: String, now: Int) throws {
+    ///
+    /// `arrivedAt` is when a push delivered it, recorded first where the sender's
+    /// date put it elsewhere (`Concord.arrivalFact`), as the app records it.
+    func writeConcord(_ opened: OpenedChat, communityId: String, now: Int, self selfPubkey: String? = nil, arrivedAt: Int? = nil) throws {
         guard !Concord.planeKinds.contains(opened.kind) else { return }
         guard !Nip40.isExpired(opened.tags, now: now) else { return }
+        if let arrivedAt, let selfPubkey, let fact = Concord.arrivalFact(opened, self: selfPubkey, at: arrivedAt) {
+            try bridge.kvSet(key: Concord.arrivalKey(self: selfPubkey, rumorId: opened.rumorId), value: fact)
+        }
         let rumor: [String: Any] = [
             "id": opened.rumorId,
             "pubkey": opened.author,

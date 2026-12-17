@@ -20,13 +20,19 @@ import { openChatBatch } from "@/concord/lib/chat";
 import { channelsView, deletedChannels, signingStreams } from "@/concord/lib/community";
 import { concordScope, isScopeActivated, markScopeLive, nip29Scope, onActivation } from "@/wire/activation";
 import { readControlFold, type FoldedControl } from "@/concord/lib/control";
+import { quarantinedIn } from "@/concord/lib/floodCluster";
+import { activeFloodPolicy } from "@/concord/lib/floodPolicy";
+import { isStaff } from "@/concord/lib/roles";
+import { scanChannel, type ScanDeps } from "@/concord/hooks/useConcordUnread";
+import { PER_CHANNEL } from "@/concord/hooks/useCommunityRumors";
+import { establishedSince, readChannelFirstSeen } from "@/concord/hooks/useChannel";
+import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { channelGitRepositoryAttachments } from "@/concord/lib/types";
 import { heldChannelKeys, rehydrateCommunity, type CommunityListEntry } from "@/concord/lib/communityList";
 import { controlGroups } from "@/concord/lib/control";
 import { guestbookGroups } from "@/concord/lib/guestbook";
-import { isTitledPost } from "@/concord/lib/forum";
 import { forumAsChatIds, showsAsFeed } from "@/concord/lib/forumPresentation";
-import { KIND_MESSAGE } from "@/concord/lib/kinds";
+import { KIND_WRAP } from "@/concord/lib/kinds";
 import { warmupCommunities } from "@/concord/lib/loginWarmup";
 import { openPlaneWrapsChunked } from "@/concord/lib/planeSync";
 import { ackPendingWraps, peekPendingWraps, queryRumorsByChannel, writeOpened, writeRumors } from "@/concord/lib/rumorStore";
@@ -48,6 +54,7 @@ import { appEventStore } from "@/lib/db/mainEventStore";
 import { onFoldedWrite } from "@/lib/foldedCache";
 import { ArmadaNotification } from "@/lib/nativeNotifications";
 import { forgetDm17Arrivals } from "@/lib/nip17/dm17Store";
+import { readConcordArrivals, refreshConcordArrivals } from "@/concord/lib/concordArrivals";
 import { NIP29_PAGE_SIZE } from "@/lib/nip29Sync";
 import { hasNativeNotificationService, normalizeRelayUrl } from "@/lib/platform";
 import { onRelayReopened } from "@/lib/relayReopen";
@@ -61,11 +68,21 @@ import { verifyEventOnce } from "@/lib/verifyCache";
 import { bootLedgers, isLedgerFilter, partitionByLedger, recordLedger, type BootLedger } from "@/wire/bootLedger";
 import { filtersWiden, PROBE_FILTER, PROBE_TIMEOUT_MS, roundWatch, settleDue } from "@/wire/roundWatch";
 import { relayFrameAt } from "@/lib/relayActivity";
-import { buildWireSpec, stampRoundSince, type WireSpec } from "@/wire/spec";
+import {
+  buildWireSpec,
+  chatCommunitiesIn,
+  chatReplayProbe,
+  noteChatReplay,
+  replayWasCut,
+  stampRoundSince,
+  type ChatReplay,
+  type WireSpec,
+} from "@/wire/spec";
 import type { GitRepositoryWireInput } from "@/wire/spec";
 
 import type { GroupKey, StreamKeyView } from "@/concord/lib/derive";
 import type { Channel, Community } from "@/concord/lib/types";
+import type { OpenedChat } from "@/concord/lib/chat";
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { useWatchedAddresses } from "@/wire/watched";
@@ -76,6 +93,17 @@ const FRESH_LOOKBACK_SECONDS = 5 * 60;
 const MAX_CURSOR_AGE_SECONDS = 7 * 24 * 60 * 60;
 /** Overlap subtracted from a resumed cursor (clock skew / borderline events). */
 const CURSOR_OVERLAP_SECONDS = 60;
+/**
+ * Chat wraps a round's replay brings back at which it may have been cut short: a relay
+ * answers the unlimited chat filter from its own default (ditto-relay: 100), newest
+ * first across every community it carries, and the cursor then moves past the rest.
+ */
+const CHAT_REPLAY_TRUNCATION_FLOOR = 100;
+/** Per community: when a truncated replay last pulled its newest pages. */
+const replayCatchUpAt = new Map<string, number>();
+const REPLAY_CATCH_UP_COOLDOWN_MS = 10 * 60_000;
+/** How long the truncation probe may take before the catch-up runs regardless. */
+const REPLAY_PROBE_TIMEOUT_MS = 20_000;
 /**
  * Relays whose DM wrap replay already ran this session, so a loop restarted
  * by a spec change doesn't replay the first-round cap again.
@@ -123,10 +151,11 @@ function writeCursor(relay: string, createdAt: number): void {
 }
 
 /**
- * Newest rumors scanned per channel for the dot. Smaller than the rail's 200,
- * so a miss only keeps a community syncing (the safe direction).
+ * Newest rumors scanned per channel for the dot: the rail's own window. The flood
+ * fold only folds an author carrying enough rows in its batch, so a smaller window
+ * dots a raid the rail folds and takes the community off the wire.
  */
-const DOT_SCAN_WINDOW = 50;
+const DOT_SCAN_WINDOW = PER_CHANNEL;
 
 /**
  * Deferred scopes (`c2:<idHex>`, `nip29:<relay>`), persisted: the per-relay
@@ -144,6 +173,7 @@ const catchUpsInFlight = new Set<string>();
 interface DotContext {
   pubkey: string | undefined;
   readState: Record<string, number>;
+  mutedPubkeys: ReadonlySet<string>;
   isMuted: (protocol: "c2", communityId: string, channelIdHex: string) => boolean;
   /**
    * Whether a channel's resolved level (`all`/`mentions`) would ever fire. Only
@@ -154,10 +184,18 @@ interface DotContext {
 }
 
 /**
- * Whether the community's rail dot is lit, judged like the rail
- * (useConcordUnread + mute rule; mentions light it regardless of mute).
+ * Whether the community's rail dot is lit, judged by the badge's own scan
+ * (`scanChannel`): bans, held posts, self-deletes and flood folds don't light it,
+ * nor author mutes; a muted channel lights it only with a mention. Its flood fold
+ * reads only this window, so it errs toward NOT dotted, keeping the community live.
  */
-async function communityDotted(communityIdHex: string, channels: Channel[], ctx: DotContext): Promise<boolean> {
+async function communityDotted(
+  communityIdHex: string,
+  channels: Channel[],
+  ctx: DotContext,
+  folded: FoldedControl | undefined,
+  heldRoots: Community["heldRoots"],
+): Promise<boolean> {
   if (!ctx.pubkey || channels.length === 0) return false;
   const byChannel = await queryRumorsByChannel(
     communityIdHex,
@@ -166,18 +204,38 @@ async function communityDotted(communityIdHex: string, channels: Channel[], ctx:
   );
   const asChat = forumAsChatIds();
   const feedOnly = new Set(channels.filter((c) => showsAsFeed(c, asChat)).map((c) => c.idHex));
-  for (const [idHex, rumors] of byChannel) {
+  const staff = (author: string) => Boolean(folded && isStaff(folded.roster, author, folded.ownerHex));
+  const policy = activeFloodPolicy();
+  const deps: ScanDeps = {
+    pubkey: ctx.pubkey,
+    mutedPubkeys: ctx.mutedPubkeys,
+    banned: folded?.banned ?? new Set<string>(),
+    canMentionEveryone: undefined,
+    pingsByRole: undefined,
+    holdsPost: (author, channelIdHex) => {
+      const posters = restrictedPostersIn(folded, channelIdHex);
+      return posters !== undefined && !posters.includes(author);
+    },
+    joinedAtMs: undefined,
+    communityIdHex,
+    memoryRev: 0,
+    quarantineFor: (_idHex, rumors) => quarantinedIn(rumors, ctx.pubkey, staff, policy),
+    arrivals: await readConcordArrivals(ctx.pubkey),
+  };
+  const dots = (idHex: string, rumors: OpenedChat[], scanDeps: ScanDeps) => {
     const lastRead = ctx.readState[concordReadKey(idHex)] ?? 0;
-    const muted = ctx.isMuted("c2", communityIdHex, idHex);
-    const titledOnly = feedOnly.has(idHex);
-    for (const r of rumors) {
-      if (r.kind !== KIND_MESSAGE) continue;
-      if (titledOnly && !isTitledPost(r)) continue;
-      if (r.author === ctx.pubkey) continue;
-      if (r.createdAt <= lastRead) continue;
-      if (!muted) return true;
-      if (r.tags.some(([name, value]) => name === "p" && value === ctx.pubkey)) return true;
-    }
+    const scan = scanChannel(idHex, rumors, undefined, scanDeps, feedOnly.has(idHex));
+    if (scan.latest <= lastRead) return false;
+    return !ctx.isMuted("c2", communityIdHex, idHex) || scan.latestMention > lastRead;
+  };
+  for (const [idHex, rumors] of byChannel) {
+    if (!dots(idHex, rumors, deps)) continue;
+    // A window of only a raid has no precedent to judge it by: confirm with the
+    // channel's first-seen, as the rail's badge does, before taking it off the wire.
+    const firstSeen = await readChannelFirstSeen(communityIdHex, idHex);
+    const context = { firstSeen, establishedSinceMs: establishedSince(heldRoots, firstSeen) };
+    const informed: ScanDeps = { ...deps, quarantineFor: (_id, batch) => quarantinedIn(batch, ctx.pubkey, staff, policy, context) };
+    if (dots(idHex, rumors, informed)) return true;
   }
   return false;
 }
@@ -198,6 +256,62 @@ function catchUpCommunity(
     .catch(() => undefined)
     .finally(() => {
       catchUpsInFlight.delete(idHex);
+    });
+}
+
+/**
+ * After a replay that may have been truncated, catch up every community whose chat
+ * this relay's filters carry: its newest page per channel restores what the cursor skipped.
+ */
+function catchUpReplayedCommunities(
+  nostr: Parameters<typeof warmupCommunities>[0],
+  relay: string,
+  filters: NostrFilter[],
+  spec: WireSpec,
+  joined: readonly CommunityListEntry[],
+  replayed: number,
+): void {
+  const now = Date.now();
+  const ids = new Set<string>();
+  // One catch-up reads every relay of the community, so another relay's truncated
+  // replay within the cooldown has nothing left to restore.
+  for (const id of chatCommunitiesIn(filters, spec)) {
+    if (now - (replayCatchUpAt.get(id) ?? -Infinity) < REPLAY_CATCH_UP_COOLDOWN_MS) continue;
+    replayCatchUpAt.set(id, now);
+    ids.add(id);
+  }
+  if (ids.size === 0) return;
+  logSync("wire", `${relay}: replay brought ${replayed} chat wraps, maybe cut short — pulling newest pages for ${ids.size} communit${ids.size === 1 ? "y" : "ies"}`);
+  for (const entry of joined) if (ids.has(entry.community_id)) catchUpCommunity(nostr, entry, entry.community_id);
+}
+
+/**
+ * A replay of FLOOR+ chat wraps may have been cut short by the relay's own limit, or
+ * may simply have been a busy gap. One small read below its oldest wrap tells them
+ * apart; only a cut replay costs the communities a catch-up. An unanswered probe
+ * catches up anyway: a skipped catch-up loses messages, an extra one only reads.
+ */
+function probeReplayThenCatchUp(
+  nostr: Parameters<typeof warmupCommunities>[0],
+  relay: string,
+  filters: NostrFilter[],
+  since: number,
+  spec: WireSpec,
+  joinedRef: { readonly current: readonly CommunityListEntry[] },
+  seen: ChatReplay,
+): void {
+  const probe = chatReplayProbe(filters, spec, since, seen);
+  if (probe.length === 0) return;
+  void nostr
+    .relay(relay)
+    .query(probe, { signal: AbortSignal.timeout(REPLAY_PROBE_TIMEOUT_MS) })
+    .then((found) => {
+      if (replayWasCut(found, seen)) return true;
+      logSync("wire", `${relay}: replay brought ${seen.ids.size} chat wraps and nothing older — no catch-up`);
+      return false;
+    }, () => true)
+    .then((cut) => {
+      if (cut) catchUpReplayedCommunities(nostr, relay, filters, spec, joinedRef.current, seen.ids.size);
     });
 }
 
@@ -285,9 +399,11 @@ function useWireConcordChannels(): WireConcordChannel[] {
 
   // Via a ref so read-state churn doesn't rebuild the spec; the 2-minute
   // refetch catches dot changes that matter.
-  const dotCtxRef = useRef<DotContext>({ pubkey: undefined, readState: {}, isMuted: () => false, notifies: () => true });
+  const { mutedPubkeys } = useMutedPubkeys();
+  const dotCtxRef = useRef<DotContext>({ pubkey: undefined, readState: {}, mutedPubkeys: new Set(), isMuted: () => false, notifies: () => true });
   dotCtxRef.current = {
     pubkey: user?.pubkey,
+    mutedPubkeys,
     get readState() {
       return readStateNow();
     },
@@ -386,7 +502,7 @@ function useWireConcordChannels(): WireConcordChannel[] {
             clearFlag();
             catchUpCommunity(nostr, entry, community.idHex);
           }
-        } else if (!notifies && await communityDotted(community.idHex, channels, dotCtxRef.current)) {
+        } else if (!notifies && await communityDotted(community.idHex, channels, dotCtxRef.current, folded, community.heldRoots)) {
           defer();
           continue;
         } else if (wasDeferred) {
@@ -750,6 +866,9 @@ function WireSyncInner() {
   const { knownPeers: dmKnownPeers } = useKnownDmPeers();
   const { relays: publishedDmRelays } = useDmRelayList();
   const concord = useWireConcordChannels();
+  const joinedCommunities = useJoinedCommunities();
+  const joinedRef = useRef(joinedCommunities);
+  joinedRef.current = joinedCommunities;
   const concordControl = useWireConcordControl();
   const concordGuestbook = useWireConcordGuestbook();
   const concordWatch = useWatchedAddresses();
@@ -916,6 +1035,7 @@ function WireSyncInner() {
           let eosed = false;
           let lastMsgAt = started;
           let ingested = 0;
+          const replayedChat: ChatReplay = { ids: new Set(), oldest: Infinity, atOldest: 0 };
           let rotated = false;
           let probing = false;
           const watchdog = setInterval(() => {
@@ -982,6 +1102,9 @@ function WireSyncInner() {
                   await flushReplay();
                   eosed = true;
                   replayDone = true;
+                  if (replayedChat.ids.size >= CHAT_REPLAY_TRUNCATION_FLOOR) {
+                    probeReplayThenCatchUp(nostr, relay, filters, since, specRef.current, joinedRef, replayedChat);
+                  }
                   replayedRelays.add(relay);
                   // Marked only at EOSE, so a torn-down replay retries.
                   for (const f of pending) bootstrappedRef.current.add(bootKey(f));
@@ -1000,6 +1123,7 @@ function WireSyncInner() {
                     ingested += 1;
                     writeCursor(relay, event.created_at);
                   } else {
+                    if (event.kind === KIND_WRAP && specRef.current.concordByPk.has(event.pubkey)) noteChatReplay(replayedChat, event, since);
                     replay.push(event);
                     if (replay.length >= REPLAY_BATCH_MAX) await flushReplay();
                   }
@@ -1140,11 +1264,15 @@ function WireSyncInner() {
       if (draining) return; // resume + mount can overlap; pages are sequential
       draining = true;
       try {
-        // The service recorded DM arrivals while this page slept.
+        // The service recorded DM and Concord arrivals while this page slept.
         forgetDm17Arrivals();
+        let drained = false;
         while (!cancelled) {
           const { events, ids, relay } = await ArmadaNotification.drainEvents();
           if (events.length === 0) break;
+          // Merged in, not dropped: a channel re-scans only for a fact it gained.
+          if (!drained) refreshConcordArrivals();
+          drained = true;
           await ingest(events, false, relay);
           if (cancelled) break;
           await ArmadaNotification.ackDrain({ ids, relay });

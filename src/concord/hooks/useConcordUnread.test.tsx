@@ -10,7 +10,9 @@
  * the room unread for every member but its author until someone else posted.)
  */
 
-import { act, renderHook } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KIND_DELETE, KIND_MESSAGE } from "@/concord/lib/kinds";
@@ -29,6 +31,7 @@ const h = vi.hoisted(() => ({
   everyoneAuthors: new Set<string>(),
   joinedAtMs: undefined as number | undefined,
   posters: undefined as Set<string> | undefined,
+  arrivals: new Map<string, { at: number; sent: number; channel: string }>(),
 }));
 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubkey: ME } }) }));
@@ -37,6 +40,8 @@ vi.mock("@/concord/hooks/useCommunityRumors", () => ({
   useCommunityRumors: () => ({ byChannel: new Map([[CH, h.rumors]]), isLoading: false }),
 }));
 vi.mock("@/concord/hooks/useChannel", () => ({
+  channelFirstSeenQuery: (c: string | undefined, ch: string) => ({ queryKey: ["first-seen", c, ch], queryFn: () => new Map() }),
+  establishedSince: () => undefined,
   useChatModeration: () => ({
     banned: h.banned,
     canDelete: () => false,
@@ -48,6 +53,12 @@ vi.mock("@/concord/hooks/useCommunityList", () => ({
   useCommunityEntry: () => (h.joinedAtMs === undefined ? undefined : { added_at: h.joinedAtMs }),
 }));
 vi.mock("@/concord/lib/floodCluster", () => ({ quarantinedIn: () => new Set<string>() }));
+vi.mock("@/concord/lib/concordArrivals", async (orig) => ({
+  ...(await orig<typeof import("@/concord/lib/concordArrivals")>()),
+  concordArrivalsRevision: () => 0,
+  subscribeConcordArrivals: () => () => undefined,
+  readConcordArrivals: async () => h.arrivals,
+}));
 vi.mock("@/concord/lib/quarantineMemory", () => ({
   quarantineMemoryRevision: () => 0,
   recallQuarantined: () => undefined,
@@ -66,6 +77,10 @@ vi.mock("@/hooks/useReadState", () => ({
 }));
 
 const { useConcordUnread } = await import("@/concord/hooks/useConcordUnread");
+
+function wrapper({ children }: { children: ReactNode }) {
+  return createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, children);
+}
 
 /** Minimal OpenedChat row (only the fields the unread scan reads). */
 function row(
@@ -89,10 +104,10 @@ function row(
 }
 
 const render = () =>
-  renderHook(() => useConcordUnread({ idHex: "cc".repeat(32) } as never, [{ idHex: CH } as never]));
+  renderHook(() => useConcordUnread({ idHex: "cc".repeat(32) } as never, [{ idHex: CH } as never]), { wrapper });
 
 const renderForum = () =>
-  renderHook(() => useConcordUnread({ idHex: "cc".repeat(32) } as never, [{ idHex: CH, view: "forum" } as never]));
+  renderHook(() => useConcordUnread({ idHex: "cc".repeat(32) } as never, [{ idHex: CH, view: "forum" } as never]), { wrapper });
 
 beforeEach(() => {
   localStorage.clear();
@@ -102,6 +117,7 @@ beforeEach(() => {
   h.posters = undefined;
   h.everyoneAuthors = new Set<string>();
   h.joinedAtMs = undefined;
+  h.arrivals = new Map();
 });
 
 describe("useConcordUnread — @everyone", () => {
@@ -233,5 +249,24 @@ describe("useConcordUnread — forum channels", () => {
     expect(view.result.current.byChannel[CH]).toBeUndefined();
     act(() => toggleForumAsChat(CH));
     expect(view.result.current.byChannel[CH]).toEqual({ latest: 200, mention: false });
+  });
+});
+
+describe("useConcordUnread — a message counts from when it arrived", () => {
+  it("badges a message dated under the read stamp that arrived live after it", async () => {
+    // Read up to 200; a sender's clock 3 minutes slow dated this one 20, and it came in at 380.
+    h.rumors = [row("A", X, KIND_MESSAGE, 150), row("SLOW", Y, KIND_MESSAGE, 20)];
+    h.readState[`c2:${CH}`] = 200;
+    h.arrivals = new Map([["SLOW", { at: 380, sent: 20, channel: CH }]]);
+    const { result } = render();
+    await waitFor(() => expect(result.current.byChannel[CH]).toEqual({ latest: 380, mention: false }));
+  });
+
+  it("leaves a message with no recorded arrival dated by its sender", async () => {
+    h.rumors = [row("SLOW", Y, KIND_MESSAGE, 20)];
+    h.readState[`c2:${CH}`] = 200;
+    const { result } = render();
+    await act(async () => undefined);
+    expect(result.current.byChannel[CH]).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import { openChatBatch } from "@/concord/lib/chat";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
 import { clockNowMs } from "@/lib/relayClock";
+import { noteConcordArrivals } from "@/concord/lib/concordArrivals";
 import { rolePings, type HeldRoleMention } from "@/concord/lib/roleMentions";
 import { KIND_MESSAGE, KIND_REACTION } from "@/concord/lib/kinds";
 import type { StreamKeyView } from "@/concord/lib/derive";
@@ -207,6 +208,8 @@ export async function ingestWireEvents(
     if (unseen.length === 0) continue;
     const opened = await openChatBatch(unseen, channel);
     if (opened.length === 0) continue;
+    // Recorded before the write rings `c2:`, so the badge reads it with the rows.
+    if (opts?.live && self) await noteConcordArrivals(self, opened, Math.floor(clockNowMs() / 1000), { notify: false });
     // No community mapping means the spec changed underneath: skip rather than
     // guess a tenant; the next sweep re-ingests.
     const communityIdHex = spec?.concordCommunityByChannel.get(channel.idHex);

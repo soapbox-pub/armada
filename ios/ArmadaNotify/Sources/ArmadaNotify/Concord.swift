@@ -57,6 +57,32 @@ enum Concord {
     /// having no seal left whose form could be checked.
     static let planeKinds: Set<Int> = [3308, 3306, 3309, 3312, 3314, 3315, 3303]
 
+    /// KV prefix of the arrival facts, `c2at:<self>:<rumorId>` — the port of
+    /// `CONCORD_ARRIVAL_PREFIX` (`src/concord/lib/concordArrivals.ts`). A chat message
+    /// that arrived live is counted unread by when it arrived, where its sender's date
+    /// is more than `Dm17.arrivalSkewSecs` away; the app reads the fact this writes.
+    static let arrivalPrefix = "c2at:"
+
+    /// Messages (9) and thread replies (1111): the port of `concordArrivalCounts`.
+    static func arrivalCounts(kind: Int, createdAt: Int, at: Int) -> Bool {
+        (kind == 9 || kind == 1111) && abs(at - createdAt) > Dm17.arrivalSkewSecs
+    }
+
+    static func arrivalKey(self selfPubkey: String, rumorId: String) -> String {
+        "\(arrivalPrefix)\(selfPubkey):\(rumorId)"
+    }
+
+    /// The fact recorded for `opened` arriving at `at`, or nil where none is:
+    /// `{ at, sent, channel }`, the shape `ConcordArrival` reads. Never the viewer's
+    /// own message, the port of `concordArrivalFact`: its gap is the send's latency.
+    static func arrivalFact(_ opened: OpenedChat, self selfPubkey: String, at: Int) -> String? {
+        guard !selfPubkey.isEmpty, opened.author != selfPubkey,
+              arrivalCounts(kind: opened.kind, createdAt: opened.createdAt, at: at) else { return nil }
+        let fact: [String: Any] = ["at": at, "sent": opened.createdAt, "channel": opened.channelIdHex]
+        guard let data = try? JSONSerialization.data(withJSONObject: fact, options: [.sortedKeys]) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     /// Open a chat wrap under the stream key that claims it.
     ///
     /// Routing is by `wrap.pubkey`. The seal's Schnorr signature is verified
