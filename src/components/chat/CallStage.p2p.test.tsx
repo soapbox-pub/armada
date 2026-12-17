@@ -44,6 +44,7 @@ vi.mock("@/components/chat/VoiceBar", () => ({
 vi.mock("@/components/VoiceUserContextMenu", () => ({
   VoiceUserContextMenu: ({ children }: { children: React.ReactNode }) => children,
   VolumeSliderRow: () => null,
+  PlaybackVolumeValue: () => null,
 }));
 vi.mock("@/components/DisplayName", () => ({
   DisplayName: ({ name }: { name?: string }) => <>{name}</>,
