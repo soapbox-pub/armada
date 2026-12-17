@@ -40,7 +40,9 @@ describe("EmbeddedEventCard for a NIP-34 repository", () => {
     expect(screen.queryByText("personal-fork")).toBeNull();
     expect(screen.getByText(`nostr://${NPUB}/relay.ngit.dev/armada`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy clone URL" })).toBeInTheDocument();
-    expect(screen.getByText("View on gitworkshop.dev")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /View on gitworkshop\.dev/ });
+    expect(link).toHaveAttribute("href", `https://gitworkshop.dev/${NPUB}/relay.ngit.dev/armada/`);
+    expect(link).toHaveAttribute("target", "_blank");
   });
 
   it("falls back to the identifier when the announcement names nothing", () => {
