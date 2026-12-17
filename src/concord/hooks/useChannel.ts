@@ -10,7 +10,7 @@ import { timeoutRunning } from "@/concord/lib/guestbook";
 import { heldRoleMentions, pingableRoles, rolePings } from "@/concord/lib/roleMentions";
 import { canScrub, scrubbedDeleteExpiry, scrubOwnWraps, sendWrapOwner } from "@/concord/lib/wrapScrub";
 import { useAccountSecret } from "@/hooks/useAccountSecret";
-import { channelRules, mayHideIn, reactsIn, restrictedPostersIn } from "@/concord/lib/channelJudges";
+import { channelRules, mayHideIn, postHolder, reactsIn } from "@/concord/lib/channelJudges";
 import { persistTimelineSnapshot, prewarmTimelineSnapshot, takeSnapshotSeed } from "@/concord/hooks/timelineSnapshot";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKeyedMemo } from "@/hooks/useKeyedMemo";
@@ -290,14 +290,6 @@ export function useChatModeration(
   const reader = useCurrentUser().user?.pubkey;
   const heldRoles = useMemo(() => (folded && reader ? heldRoleMentions(folded.roster, reader) : []), [folded, reader]);
   return useMemo(() => {
-    const posters = new Map<string, ReadonlySet<string> | undefined>();
-    const postersIn = (channelIdHex: string) => {
-      if (!posters.has(channelIdHex)) {
-        const list = restrictedPostersIn(folded, channelIdHex);
-        posters.set(channelIdHex, list && new Set(list));
-      }
-      return posters.get(channelIdHex);
-    };
     return {
       ready: folded !== undefined,
       banned: folded?.banned ?? new Set<string>(),
@@ -323,10 +315,7 @@ export function useChatModeration(
       mentionRolesFor: (author: string) => (folded ? pingableRoles(folded.roster, author, folded.ownerHex) : []),
       pingsByRole: (author: string, content: string, tags: string[][]) =>
         Boolean(folded && heldRoles.length > 0 && rolePings(content, tags, heldRoles, isAuthorized(folded.roster, author, folded.ownerHex, Permissions.MENTION_EVERYONE))),
-      holdsPost: (author: string, channelIdHex: string) => {
-        const list = postersIn(channelIdHex);
-        return list !== undefined && !list.has(author);
-      },
+      holdsPost: postHolder(folded, community?.id),
     };
   }, [folded, community, dissolvedAtMs, heldRoles]);
 }

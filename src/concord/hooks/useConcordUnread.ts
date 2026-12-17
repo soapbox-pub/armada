@@ -15,7 +15,7 @@ import {
 } from "@/concord/lib/quarantineMemory";
 import { KIND_DELETE, KIND_MESSAGE } from "@/concord/lib/kinds";
 import { FUTURE_HOLD_MS, FUTURE_HORIZON_MS } from "@/concord/lib/stream";
-import type { OpenedChat } from "@/concord/lib/chat";
+import type { ChatModeration, OpenedChat } from "@/concord/lib/chat";
 import type { Channel, Community } from "@/concord/lib/types";
 import { channelFirstSeenQuery, establishedSince, useChatModeration } from "@/concord/hooks/useChannel";
 import {
@@ -267,7 +267,7 @@ export interface ScanDeps {
   banned: ReadonlySet<string>;
   canMentionEveryone: ((author: string, channelIdHex: string) => boolean) | undefined;
   pingsByRole: ((author: string, content: string, tags: string[][]) => boolean) | undefined;
-  holdsPost: ((author: string, channelIdHex: string) => boolean) | undefined;
+  holdsPost: ChatModeration["holdsPost"];
   /** When this membership began (ms); nothing earlier is a mention. */
   joinedAtMs: number | undefined;
   communityIdHex: string | undefined;
@@ -341,7 +341,7 @@ export function scanChannel(
     // ...nor from a banned one: the fold drops their events entirely.
     if (banned.has(r.author)) continue;
     // ...nor a post a restricted Channel holds (CORD-03 §1).
-    if (holdsPost?.(r.author, idHex)) continue;
+    if (holdsPost?.(r, idHex)) continue;
     // ...nor a message its author has since deleted (same reasoning).
     if (selfDeleted.has(r.rumorId)) continue;
     if (quarantined.has(r.rumorId)) continue;

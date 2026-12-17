@@ -1,5 +1,5 @@
 import { App as CapacitorApp } from "@capacitor/app";
-import { reactionGateIn, restrictedPostersIn, restrictedWritersIn, sendDeniedIn } from "@/concord/lib/channelJudges";
+import { reactionGateIn, restrictedPostersIn, restrictedWritersIn, sendDeniedIn, postHolder } from "@/concord/lib/channelJudges";
 import { storedGuestbookExtras, type GuestbookExtras } from "@/concord/lib/guestbookExtras";
 import { accountClockRelays, CLOCK_RESYNC_MS, nowSecs, syncClock } from "@/lib/relayClock";
 import { drainWrapScrubs, purgeDeletedChannel, queuedWrapScrubs } from "@/concord/lib/channelPurge";
@@ -190,12 +190,12 @@ interface DotContext {
  * reads only this window, so it errs toward NOT dotted, keeping the community live.
  */
 async function communityDotted(
-  communityIdHex: string,
+  community: Community,
   channels: Channel[],
   ctx: DotContext,
   folded: FoldedControl | undefined,
-  heldRoots: Community["heldRoots"],
 ): Promise<boolean> {
+  const { idHex: communityIdHex, heldRoots } = community;
   if (!ctx.pubkey || channels.length === 0) return false;
   const byChannel = await queryRumorsByChannel(
     communityIdHex,
@@ -212,10 +212,7 @@ async function communityDotted(
     banned: folded?.banned ?? new Set<string>(),
     canMentionEveryone: undefined,
     pingsByRole: undefined,
-    holdsPost: (author, channelIdHex) => {
-      const posters = restrictedPostersIn(folded, channelIdHex);
-      return posters !== undefined && !posters.includes(author);
-    },
+    holdsPost: postHolder(folded, community.id),
     joinedAtMs: undefined,
     communityIdHex,
     memoryRev: 0,
@@ -502,7 +499,7 @@ function useWireConcordChannels(): WireConcordChannel[] {
             clearFlag();
             catchUpCommunity(nostr, entry, community.idHex);
           }
-        } else if (!notifies && await communityDotted(community.idHex, channels, dotCtxRef.current, folded, community.heldRoots)) {
+        } else if (!notifies && await communityDotted(community, channels, dotCtxRef.current, folded)) {
           defer();
           continue;
         } else if (wasDeferred) {

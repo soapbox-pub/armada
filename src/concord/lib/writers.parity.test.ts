@@ -8,7 +8,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { describe, expect, it, vi } from "vitest";
 
-import { channelRules, restrictedPostersIn, restrictedWritersIn, ruledOut, timelineRules, writerJudge } from "@/concord/lib/channelJudges";
+import { channelRules, postHolder, restrictedPostersIn, restrictedWritersIn, ruledOut, timelineRules, writerJudge } from "@/concord/lib/channelJudges";
 import { buildConcordSubs } from "@/concord/lib/concordNotifications";
 import { foldTimeline, type OpenedChat } from "@/concord/lib/chat";
 import { channelsView } from "@/concord/lib/community";
@@ -157,6 +157,17 @@ describe("what a restricted Channel's timeline shows", () => {
     expect(ruledOut(rules, post(c.owner, ch, T0 + 21 * MIN, { tags: [["wepoch", "1"]] }))).toBe(false);
     // Another Channel has no ledger, so nothing is held there.
     expect(ruledOut(channelRules(folded, hexKey(), c.id, new Map(), undefined, T0 + 30 * MIN), post(hexKey(), ch, T0 + 20 * MIN))).toBe(false);
+  });
+
+  it("gives the unread scans the timeline's verdict: a writer's post at the writer address badges", () => {
+    const { c, ch, folded } = restricted();
+    const holds = postHolder(folded, c.id);
+    const writer = post(hexKey(), ch, T0 + 20 * MIN, { tags: [["wepoch", "1"]] });
+    const stray = post(hexKey(), ch, T0 + 20 * MIN);
+    const rules = channelRules(folded, ch, c.id, new Map(), undefined, T0 + 30 * MIN);
+    for (const m of [writer, stray]) expect(holds(m, ch)).toBe(ruledOut(rules, m));
+    expect(holds(writer, ch)).toBe(false);
+    expect(holds(stray, ch)).toBe(true);
   });
 });
 

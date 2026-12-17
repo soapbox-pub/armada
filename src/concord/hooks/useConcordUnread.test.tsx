@@ -46,7 +46,7 @@ vi.mock("@/concord/hooks/useChannel", () => ({
     banned: h.banned,
     canDelete: () => false,
     canMentionEveryone: (author: string) => h.everyoneAuthors.has(author),
-    holdsPost: (author: string) => h.posters !== undefined && !h.posters.has(author),
+    holdsPost: (m: { author: string }) => h.posters !== undefined && !h.posters.has(m.author),
   }),
 }));
 vi.mock("@/concord/hooks/useCommunityList", () => ({

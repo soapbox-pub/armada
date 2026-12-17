@@ -275,6 +275,23 @@ export function writerJudge(
 }
 
 /**
+ * Whether a Channel's timeline holds a post, for scans that run without its Guestbook
+ * (unread badges, the rail dot): the timeline's {@link writerJudge}, not the read-address
+ * posters, since a writer's post at the writer address stands and must badge.
+ */
+export function postHolder(
+  control: FoldedControl | undefined,
+  communityId: Uint8Array | undefined,
+): (m: JudgedWrite, channelIdHex: string) => boolean {
+  const judges = new Map<string, ReturnType<typeof writerJudge>>();
+  return (m, channelIdHex) => {
+    if (!judges.has(channelIdHex)) judges.set(channelIdHex, writerJudge(control, channelIdHex, communityId));
+    const judge = judges.get(channelIdHex);
+    return judge !== undefined && !judge.stands(m);
+  };
+}
+
+/**
  * The timeline's rules for a Channel: posts the Roster collapses stay openable, and a
  * restricted Channel's posts its ledger doesn't stand behind are held from every
  * reader, managers included.

@@ -526,8 +526,8 @@ export interface ChatModeration {
   mentionRolesFor?: (author: string) => { id: string; name: string }[];
   /** Whether a message's Role mentions ping this reader (CORD-04 §8); the banned are dropped before. */
   pingsByRole?: (author: string, content: string, tags: string[][]) => boolean;
-  /** Whether a post by `author` at this Channel's read address is held: restricted, and nobody vouches for them (CORD-03 §1). */
-  holdsPost?: (author: string, channelIdHex: string) => boolean;
+  /** Whether a restricted Channel holds this post: its ledger doesn't stand behind it (CORD-03 §1). */
+  holdsPost?: (m: Pick<OpenedChat, "author" | "ms" | "kind" | "tags">, channelIdHex: string) => boolean;
 }
 
 /** A tallied reaction: reactors (pubkey→rumorId) plus the NIP-30 custom-emoji URL (if any). */
