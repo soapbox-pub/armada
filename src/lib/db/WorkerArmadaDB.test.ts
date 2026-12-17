@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { IDBFactory } from "fake-indexeddb";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { IDBDatabase as FakeIDBDatabase, IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openIndexedDBServer, type DbWorkerRequest, type DbWorkerResponse, type IndexedDBServer } from "./indexedDBServer";
 import { createWorkerArmadaDB } from "./WorkerArmadaDB";
@@ -126,5 +126,27 @@ describe("WorkerArmadaDB", () => {
     await write;
     expect(FakeWorker.instances[0]!.terminated).toBe(true);
     expect(await db.tenant("main").query([{ ids: [rumor.id] }])).toHaveLength(1);
+  });
+
+  it("runs a kvOps burst as one transaction, in order", async () => {
+    const server = openIndexedDBServer(name(), []);
+    await server.call("kvSet", { key: "warm", value: "1" }); // the cold open, outside the count
+    const ops = [
+      { op: "get", key: "a" },
+      { op: "set", key: "a", value: JSON.stringify({ n: 1 }) },
+      { op: "get", key: "a" },
+      { op: "set", key: "b", value: "2" },
+      { op: "delete", key: "a" },
+      { op: "get", key: "a" },
+      { op: "list", prefix: "b" },
+    ];
+    const transaction = vi.spyOn(FakeIDBDatabase.prototype, "transaction");
+    try {
+      const { results } = (await server.call("kvOps", { ops: JSON.stringify(ops) })) as { results: string };
+      expect(JSON.parse(results)).toEqual([null, null, JSON.stringify({ n: 1 }), null, null, null, [{ key: "b", value: "2" }]]);
+      expect(transaction).toHaveBeenCalledTimes(1);
+    } finally {
+      transaction.mockRestore();
+    }
   });
 });

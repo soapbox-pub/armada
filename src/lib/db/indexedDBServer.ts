@@ -89,25 +89,20 @@ export function openIndexedDBServer(name: string, fixedTenants: readonly string[
   /** A tenant's store with its derived-term policy: functions can't cross to here. */
   const storeFor = (id: string) => db.tenant(id, tenantOptsFor(id));
 
-  /** In order, for read-your-writes within a coalesced burst. */
+  /**
+   * Issued together, in order, so the KV runs the burst as ONE transaction (its
+   * requests execute in order, keeping read-your-writes). Awaiting each op gave
+   * every op a transaction and a task hop of its own.
+   */
   async function kvOps(ops: WireKvOp[]): Promise<WireKvResult[]> {
-    const results: WireKvResult[] = [];
-    for (const op of ops) {
-      if (op.op === "get") {
-        const value = await db.kv.get<unknown>(op.key);
-        results.push(value === undefined ? null : toWire(value));
-      } else if (op.op === "set") {
-        await db.kv.set(op.key, JSON.parse(op.value) as unknown);
-        results.push(null);
-      } else if (op.op === "delete") {
-        await db.kv.delete(op.key);
-        results.push(null);
-      } else {
-        const { op: _op, limit, reverse, ...selector } = op;
-        results.push(await kvList(db.kv, selector, { limit, reverse }));
-      }
-    }
-    return results;
+    const kv = db.kv;
+    return await Promise.all(ops.map((op): Promise<WireKvResult> => {
+      if (op.op === "get") return kv.get<unknown>(op.key).then((value) => (value === undefined ? null : toWire(value)));
+      if (op.op === "set") return kv.set(op.key, JSON.parse(op.value) as unknown).then(() => null);
+      if (op.op === "delete") return kv.delete(op.key).then(() => null);
+      const { op: _op, limit, reverse, ...selector } = op;
+      return kvList(kv, selector, { limit, reverse });
+    }));
   }
 
   const handlers: Record<string, (payload: Record<string, unknown>) => Promise<unknown>> = {
