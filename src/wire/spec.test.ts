@@ -3,7 +3,7 @@ import { matchFilter, matchFilters } from "nostr-tools";
 
 import { MAX_WRAP_BACKDATE_SECS } from "@/lib/nip17/protocol";
 
-import { CONCORD_LATE_REPLAY_LIMIT, GIT_ROOT_FILTER_CHUNK_SIZE, WATCH_REPLAY_LIMIT, buildWireSpec, chatCommunitiesIn, chatReplayProbe, noteChatReplay, replayWasCut, stampRoundSince, type ChatReplay } from "./spec";
+import { CONCORD_LATE_REPLAY_LIMIT, GIT_ROOT_FILTER_CHUNK_SIZE, WATCH_LATE_REPLAY_LIMIT, WATCH_REPLAY_LIMIT, buildWireSpec, chatCommunitiesIn, chatReplayProbe, noteChatReplay, replayWasCut, stampRoundSince, type ChatReplay } from "./spec";
 
 import type { GroupKey } from "@/concord/lib/derive";
 import type { Channel } from "@/concord/lib/types";
@@ -349,7 +349,7 @@ describe("stampRoundSince", () => {
     expect(stamped[0].limit).toBeUndefined();
   });
 
-  it("adds one capped late-arrival filter below the cursor for every Concord wrap address", () => {
+  it("adds a capped late-arrival filter below the cursor for every Concord wrap address, the watched ones replaying one wrap", () => {
     const stamped = stampRoundSince([
       { kinds: [1059], authors: ["chat2", "chat1"] },
       { kinds: [1059], authors: ["ctl1"] },
@@ -357,14 +357,10 @@ describe("stampRoundSince", () => {
       { kinds: [1059], "#p": [PUBKEY] },
       { kinds: [9], "#h": ["g1"] },
     ], SINCE, NOW);
-    expect(stamped).toHaveLength(6);
-    expect(stamped[5]).toEqual({
-      kinds: [1059],
-      authors: ["chat1", "chat2", "ctl1", "watch1"],
-      since: NOW - MAX_WRAP_BACKDATE_SECS - 3600,
-      until: SINCE - 1,
-      limit: CONCORD_LATE_REPLAY_LIMIT,
-    });
+    expect(stamped).toHaveLength(7);
+    const late = { kinds: [1059], since: NOW - MAX_WRAP_BACKDATE_SECS - 3600, until: SINCE - 1 };
+    expect(stamped[5]).toEqual({ ...late, authors: ["chat1", "chat2", "ctl1"], limit: CONCORD_LATE_REPLAY_LIMIT });
+    expect(stamped[6]).toEqual({ ...late, authors: ["watch1"], limit: WATCH_LATE_REPLAY_LIMIT });
   });
 
   it("delivers a live Concord wrap that reached the relay after the cursor passed its created_at", () => {

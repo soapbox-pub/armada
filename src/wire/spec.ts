@@ -125,6 +125,12 @@ export function replayWasCut(found: readonly { id: string }[], seen: ChatReplay)
  * sits just under the cursor, already ingested, so this only bounds the duplicates.
  */
 export const CONCORD_LATE_REPLAY_LIMIT = 10;
+/**
+ * The same for the watched addresses (`concordWatch`), as one filter of their own: an access
+ * plane's wraps are tens of KB and may be a flood, and its arrival only wakes a hook that reads
+ * the plane itself, so only the live match is wanted.
+ */
+export const WATCH_LATE_REPLAY_LIMIT = 1;
 
 /** A Git ticket CHILD filter, matched on the exact kind set so other `#e` filters aren't re-capped. */
 function isGitChildFilter(f: NostrFilter): boolean {
@@ -161,9 +167,11 @@ export function stampRoundSince(filters: NostrFilter[], since: number, now: numb
   // live events too, so the cursor `since` alone never delivers it live. This filter
   // takes those below the cursor, its replay capped; ingest dedupes by wrap id.
   if (since > wrapSince) {
-    const authors = [...new Set(filters.filter(isConcordWrapFilter).flatMap((f) => f.authors!))].sort();
-    if (authors.length > 0) {
-      out.push({ kinds: [KIND_WRAP], authors, since: wrapSince, until: since - 1, limit: CONCORD_LATE_REPLAY_LIMIT });
+    // Watched filters are the ones carrying their own replay cap ({@link WATCH_REPLAY_LIMIT}).
+    const keyed = new Set(filters.filter((f) => isConcordWrapFilter(f) && f.limit === undefined).flatMap((f) => f.authors!));
+    const watched = new Set(filters.filter((f) => isConcordWrapFilter(f) && f.limit !== undefined).flatMap((f) => f.authors!).filter((pk) => !keyed.has(pk)));
+    for (const [authors, limit] of [[keyed, CONCORD_LATE_REPLAY_LIMIT], [watched, WATCH_LATE_REPLAY_LIMIT]] as const) {
+      if (authors.size > 0) out.push({ kinds: [KIND_WRAP], authors: [...authors].sort(), since: wrapSince, until: since - 1, limit });
     }
   }
   return out;
