@@ -19,6 +19,8 @@
  * and that file has no Electron knowledge.
  */
 
+const path = require("node:path");
+
 // `electron-updater` is a dependency of `electron/`, not of the repo root, so
 // it is absent from the root `npm ci` the tests and web build use. The pure
 // functions tests import never reach `Provider`, so tolerate its absence at
@@ -123,8 +125,27 @@ class NostrReleaseProvider extends Provider {
     // Linux the cache name becomes the INSTALLED name, so the pair of this and
     // the extension-less URL from `downloadUrl()` is what keeps the user's
     // AppImage called Armada-v0.56.3.AppImage instead of 3f9ac2….AppImage.
-    return [{ url: new URL(url), info: updateInfo.files[0] }];
+    const file = updateInfo.files[0];
+    const name = installedFileName(file.url);
+    return [{ url: new URL(url), info: name === file.url ? file : { ...file, url: name } }];
   }
 }
 
-module.exports = { NostrReleaseProvider, updateInfoFrom };
+/**
+ * The name the downloaded update is cached, and on Linux installed, under.
+ *
+ * `AppImageUpdater.doInstall()` deletes the running AppImage and, when its name
+ * holds a version, moves the update in under the NEW file's name instead —
+ * leaving every launcher the user pointed at the old path (a KDE/GNOME menu
+ * entry, a script, a symlink) launching a file that no longer exists. It keeps
+ * the path only when the two names match, so name the update after the
+ * running AppImage ($APPIMAGE, the file itself, not its mount).
+ */
+function installedFileName(filename, { platform = process.platform, env = process.env } = {}) {
+  if (platform !== "linux" || env.FLATPAK_ID) return filename;
+  const appImage = String(env.APPIMAGE || "");
+  if (!path.isAbsolute(appImage) || appImage.includes("\0")) return filename;
+  return path.basename(appImage) || filename;
+}
+
+module.exports = { NostrReleaseProvider, installedFileName, updateInfoFrom };
