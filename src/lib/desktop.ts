@@ -229,6 +229,7 @@ interface ArmadaDesktopBridge {
   onDeepLink?: (handler: (path: string) => void) => () => void;
   armadaDb?: ArmadaDesktopDb;
   requestAttention?: () => void;
+  showWindow?: () => void;
   showNotification?: (input: DesktopNotification) => Promise<void>;
   openNotificationSettings?: () => Promise<boolean>;
   clearNotifications?: () => Promise<void>;
@@ -970,6 +971,19 @@ export function onDesktopDeepLink(handler: (path: string) => void): () => void {
 export function requestDesktopAttention(): void {
   try {
     desktop()?.requestAttention?.();
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Restore, show and focus the desktop window (minimized or hidden to the tray),
+ * for an explicit user action such as a notification click. No-op on
+ * web/older shells.
+ */
+export function showDesktopWindow(): void {
+  try {
+    desktop()?.showWindow?.();
   } catch {
     // ignore
   }

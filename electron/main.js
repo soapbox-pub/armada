@@ -1976,6 +1976,9 @@ function installIpc() {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused()) return;
     mainWindow.flashFrame(true);
   });
+  // The user clicked one of the renderer's OS notifications: bring the window
+  // back from the tray or the taskbar, the same way the tray icon does.
+  onFromMainWindow("armada:show-window", () => showWindow());
   ipcMain.handle("armada:platform", () => ({
     platform: process.platform,
     version: app.getVersion(),

@@ -6,6 +6,7 @@ import {
   desktopScreenCaptureAccessStatus,
   onDesktopWebUpdateReady,
   openDesktopScreenCaptureSettings,
+  showDesktopWindow,
   signalDesktopWebReady,
   stopDesktopHevcScreenShare,
 } from "@/lib/desktop";
@@ -640,5 +641,23 @@ describe("desktop web update notice", () => {
 
     window.armadaDesktop = bridge;
     expect(() => onDesktopWebUpdateReady(handler)()).not.toThrow();
+  });
+});
+
+describe("showDesktopWindow", () => {
+  it("asks the shell to raise its window", () => {
+    const bridge = installBridge();
+    const showWindow = vi.fn();
+    window.armadaDesktop = { ...bridge, showWindow };
+
+    showDesktopWindow();
+
+    expect(showWindow).toHaveBeenCalledOnce();
+  });
+
+  it("is a no-op on the web and on shells without the bridge method", () => {
+    expect(() => showDesktopWindow()).not.toThrow();
+    installBridge();
+    expect(() => showDesktopWindow()).not.toThrow();
   });
 });
