@@ -12,6 +12,7 @@ import { channelView } from "@/concord/lib/channelView";
 import type { FoldedControl } from "@/concord/lib/control";
 import type { CoalescedMember } from "@/concord/lib/guestbook";
 import { sentDuringMembership } from "@/concord/lib/membershipFloor";
+import { clockNowMs } from "@/lib/relayClock";
 
 /**
  * The Channel joins are announced in: the welcome Channel while approval to post is
@@ -41,12 +42,15 @@ export function joinAnnouncements(
   coalesced: ReadonlyMap<string, CoalescedMember>,
   folded: Pick<FoldedControl, "banned" | "ownerHex">,
   viewerJoinedMs: number | undefined,
+  nowMs: number = clockNowMs(),
 ): MemberJoinedTimelineEntry[] {
   const out: MemberJoinedTimelineEntry[] = [];
   for (const m of coalesced.values()) {
     if (m.state !== "join" || m.fromSnapshot || m.pubkey === folded.ownerHex || folded.banned.has(m.pubkey)) continue;
     if (!sentDuringMembership(m.ms, viewerJoinedMs)) continue;
-    out.push({ type: "member-joined", id: `member-joined:${m.rumorId}`, createdAt: Math.floor(m.ms / 1000), members: [m.pubkey] });
+    // A Join may be dated up to an hour ahead (the Guestbook's skew allowance); its line
+    // goes no later than now, or it would sit under every message until then.
+    out.push({ type: "member-joined", id: `member-joined:${m.rumorId}`, createdAt: Math.floor(Math.min(m.ms, nowMs) / 1000), members: [m.pubkey] });
   }
   return out;
 }

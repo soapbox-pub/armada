@@ -465,13 +465,12 @@ async function concordCoverage(communityId: string, channelIds: string[]) {
  * Membership: the folded cache the list boots from, and a real fragment.
  * `communities` in rail order.
  */
-async function writeMembership(community: Community | Community[], sk: Uint8Array, self: string, sinceAgoSec?: number): Promise<void> {
+async function writeMembership(community: Community | Community[], sk: Uint8Array, self: string): Promise<void> {
   const communities = Array.isArray(community) ? community : [community];
-  const base = sinceAgoSec === undefined ? Date.now() : Date.now() - sinceAgoSec * 1000;
   const list: CommunityList = {
     entries: communities.map((c, i) => {
       const jm = toJoinMaterial(c, { relays: c.relays });
-      return { community_id: c.idHex, seed: jm, current: jm, added_at: base - (communities.length - i) * 1000 };
+      return { community_id: c.idHex, seed: jm, current: jm, added_at: Date.now() - (communities.length - i) * 1000 };
     }),
     tombstones: [],
   };
@@ -518,8 +517,6 @@ export interface ScriptedCommunity {
   /** Server-scope roles, highest authority first; `members` are pubkeys (hex). */
   roles?: Array<{ name: string; color: string; members: string[]; hoist?: boolean }>;
   messages: ScriptedMessage[];
-  /** Guestbook Joins (CORD-02 §5), each signed by the joiner: hex secret key, seconds before now. */
-  joins?: Array<{ sk: string; agoSec: number }>;
 }
 
 export interface ScriptedSeedPayload {
@@ -527,8 +524,6 @@ export interface ScriptedSeedPayload {
   sk: string;
   /** Rail order; the first is the one the screenshots open. */
   communities: ScriptedCommunity[];
-  /** How long ago the viewer joined every community (their vault's `added_at`); now unless given. */
-  memberSinceAgoSec?: number;
 }
 
 export interface ScriptedSeedResult {
@@ -639,22 +634,11 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
     }
     await writeRumors(community.idHex, batch);
 
-    if (spec.joins?.length) {
-      const group = currentGuestbookGroup(community);
-      const wraps = await Promise.all(spec.joins.map(async (j) => {
-        const joinerSk = hexToBytes(j.sk);
-        const joiner = finalizeEvent({ kind: 1, content: "", tags: [], created_at: 0 }, joinerSk).pubkey;
-        const rumor = buildJoinRumor(joiner, nowMs - j.agoSec * 1000);
-        return sealGuestbook(rumor, group, { signEvent: async (t: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(t, joinerSk) });
-      }));
-      await writeOpened(community.idHex, openPlaneWraps(wraps, [group]), "guestbook");
-    }
-
     minted.push(community);
     results.push({ communityId: community.idHex, channelIds: channelIds.map(bytesToHex) });
   }
 
-  await writeMembership(minted, sk, self, p.memberSinceAgoSec);
+  await writeMembership(minted, sk, self);
   return { communities: results };
 }
 

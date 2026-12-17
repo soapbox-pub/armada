@@ -88,6 +88,12 @@ describe("joinAnnouncements floor", () => {
     const entries = joinAnnouncements(coalesced, { banned: new Set(), ownerHex: hexKey() }, NOW + 900);
     expect(entries.map((e) => e.members[0])).toEqual([me, later]);
   });
+
+  it("dates a Join from ahead of the clock no later than now", () => {
+    const ahead = hexKey();
+    const coalesced = new Map([[ahead, { pubkey: ahead, state: "join" as const, ms: NOW + 30 * 60_000, rumorId: "r", fromSnapshot: false }]]);
+    expect(joinAnnouncements(coalesced, { banned: new Set(), ownerHex: hexKey() }, undefined, NOW)[0].createdAt).toBe(NOW / 1000);
+  });
 });
 
 describe("groupMemberJoins", () => {
