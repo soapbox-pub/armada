@@ -197,6 +197,26 @@ describe("MessageTimeline reading anchor", () => {
     await waitFor(() => expect(screen.getByText("chat:m69")).toBeInTheDocument());
   });
 
+  it("listens on the window for a scrollbar drag only while one is under way", async () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    try {
+      const { scroller } = await mountedTimeline(100);
+      const moves = (spy: { mock: { calls: unknown[][] } }) =>
+        spy.mock.calls.filter(([type]) => type === "pointermove").length;
+      expect(moves(add)).toBe(0);
+
+      mousePointer(scroller, "pointerdown", 1);
+      expect(moves(add)).toBe(1);
+
+      mousePointer(window, "pointerup", 0);
+      expect(moves(remove)).toBe(1);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
   it("requests the next older page while loaded rows are still hidden above the window", async () => {
     const loadOlder = vi.fn<() => Promise<number>>(async () => 0);
     const messages = Array.from({ length: 100 }, (_, index) => message(index));

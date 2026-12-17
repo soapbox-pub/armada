@@ -1210,44 +1210,51 @@ export function MessageTimeline({
       touchDownRef.current = false;
       armTouchIdle();
     };
-    // A primary mouse press on the scroller itself, not a row: its scrollbar (or padding).
-    const thumbDown = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" || event.button !== 0 || event.target !== el) return;
-      thumbDragRef.current = true;
-      if (touchIdleRef.current != null) clearTimeout(touchIdleRef.current);
-      touchIdleRef.current = null;
-    };
     // The release can land anywhere, and some engines don't dispatch it after a
-    // scrollbar drag, so any later sign the button is up ends the hold too.
-    const thumbUp = () => {
-      if (!thumbDragRef.current) return;
-      thumbDragRef.current = false;
-      armTouchIdle();
-    };
+    // scrollbar drag, so any later sign the button is up ends the hold too. These
+    // window listeners live only for the drag: every kept timeline mounts this.
     const thumbMove = (event: PointerEvent | MouseEvent) => {
       if ((event.buttons & 1) === 0) thumbUp();
     };
-    el.addEventListener("touchstart", down, { passive: true });
-    el.addEventListener("touchend", up, { passive: true });
-    el.addEventListener("touchcancel", up, { passive: true });
-    el.addEventListener("pointerdown", thumbDown, { passive: true });
-    window.addEventListener("pointerup", thumbUp, true);
-    window.addEventListener("mouseup", thumbUp, true);
-    window.addEventListener("pointercancel", thumbUp, true);
-    window.addEventListener("pointermove", thumbMove, { capture: true, passive: true });
-    window.addEventListener("mousemove", thumbMove, { capture: true, passive: true });
-    window.addEventListener("blur", thumbUp);
-    return () => {
-      el.removeEventListener("touchstart", down);
-      el.removeEventListener("touchend", up);
-      el.removeEventListener("touchcancel", up);
-      el.removeEventListener("pointerdown", thumbDown);
+    const unwatchThumb = () => {
       window.removeEventListener("pointerup", thumbUp, true);
       window.removeEventListener("mouseup", thumbUp, true);
       window.removeEventListener("pointercancel", thumbUp, true);
       window.removeEventListener("pointermove", thumbMove, true);
       window.removeEventListener("mousemove", thumbMove, true);
       window.removeEventListener("blur", thumbUp);
+    };
+    const thumbUp = () => {
+      if (!thumbDragRef.current) return;
+      thumbDragRef.current = false;
+      unwatchThumb();
+      armTouchIdle();
+    };
+    // A primary mouse press on the scroller itself, not a row: its scrollbar (or padding).
+    const thumbDown = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.button !== 0 || event.target !== el) return;
+      if (!thumbDragRef.current) {
+        window.addEventListener("pointerup", thumbUp, true);
+        window.addEventListener("mouseup", thumbUp, true);
+        window.addEventListener("pointercancel", thumbUp, true);
+        window.addEventListener("pointermove", thumbMove, { capture: true, passive: true });
+        window.addEventListener("mousemove", thumbMove, { capture: true, passive: true });
+        window.addEventListener("blur", thumbUp);
+      }
+      thumbDragRef.current = true;
+      if (touchIdleRef.current != null) clearTimeout(touchIdleRef.current);
+      touchIdleRef.current = null;
+    };
+    el.addEventListener("touchstart", down, { passive: true });
+    el.addEventListener("touchend", up, { passive: true });
+    el.addEventListener("touchcancel", up, { passive: true });
+    el.addEventListener("pointerdown", thumbDown, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", down);
+      el.removeEventListener("touchend", up);
+      el.removeEventListener("touchcancel", up);
+      el.removeEventListener("pointerdown", thumbDown);
+      unwatchThumb();
       thumbDragRef.current = false;
     };
   }, [listVisible, armTouchIdle]);
