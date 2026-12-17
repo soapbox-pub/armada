@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -190,6 +191,30 @@ export function ReadStateProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("pagehide", onPageHide);
     };
   }, [flushSync]);
+
+  // On native, focus follows Capacitor's appStateChange (App.tsx), which fires where the
+  // WebView's visibility events don't: backgrounding the app publishes at once too.
+  useEffect(() => {
+    return focusManager.subscribe(() => {
+      if (!focusManager.isFocused()) {
+        if (pendingSync.current) flushSync();
+      } else if (pendingSync.current) scheduleSync(pendingSync.current);
+    });
+  }, [flushSync, scheduleSync]);
+
+  // Reads this device kept locally but never published (a session that ended
+  // inside the debounce) go out once the account's copies are known. Only over a
+  // doc that exists: an empty read may be a store that hasn't caught up yet.
+  const reconciledFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!pubkey || !automaticSettingsSync || !isFetched || !known || reconciledFor.current === pubkey) return;
+    if (!doc && !recentDoc) return;
+    reconciledFor.current = pubkey;
+    if (pendingSync.current) return; // already scheduled, and a superset of this
+    // From storage, not state: on an account switch the state still holds the last account's.
+    const local = loadLocal(pubkey);
+    if (planReadStatePublish(local, baseRef.current, recentRef.current).kind !== "none") scheduleSync(local);
+  }, [pubkey, automaticSettingsSync, isFetched, known, doc, recentDoc, scheduleSync]);
 
   // Opt-out stops the debounce but keeps the local map for later re-enable.
   useEffect(() => {
