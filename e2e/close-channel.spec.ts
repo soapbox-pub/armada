@@ -57,7 +57,7 @@ test("Esc closes the channel, and the community reopens with none open", async (
   const { communityId } = await boot(page);
 
   // A draft in the composer keeps Esc for itself.
-  const composer = page.getByRole("textbox").last();
+  const composer = page.getByRole("textbox", { name: "Message #general" });
   await composer.click();
   await composer.fill("half a thought");
   await page.keyboard.press("Escape");

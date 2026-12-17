@@ -45,11 +45,14 @@ export function ThemePreviewBar() {
 
   useEffect(() => {
     if (!preview) return;
+    // Captured and claimed, so a page-level Escape (closing the channel) yields to it.
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") clearThemePreview();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      clearThemePreview();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [preview]);
 
   if (!config) return null;

@@ -2440,11 +2440,14 @@ export function CallStage({
   }, [hasVideoTracks, isDesktop, stageDocked, open]);
   useEffect(() => {
     if (!theater) return;
+    // Captured and claimed, so a page-level Escape (closing the channel) yields to it.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setTheater(false);
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setTheater(false);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [theater]);
   useAndroidBack(() => {
     setTheater(false);
