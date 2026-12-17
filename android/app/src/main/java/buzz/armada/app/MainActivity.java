@@ -194,12 +194,6 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Cover the WebView with the branded crest (same background + mark as the
-     * launch splash) until the web layer reports it has navigated for the
-     * deep link, or GATE_MAX_MS passes. Added before super.onNewIntent so it
-     * is part of the first resumed frame this activity draws.
-     */
-    /**
      * Below Android 11 the WebView's env(safe-area-inset-*) carries only the display
      * cutout, never the status or navigation bar, yet the safe-area plugin trusts env()
      * on any WebView >= 140, so content drew under the 3-button bar. There, take the
@@ -223,6 +217,12 @@ public class MainActivity extends BridgeActivity {
         ViewCompat.requestApplyInsets(decor);
     }
 
+    /**
+     * Cover the WebView with the branded crest (same background + mark as the
+     * launch splash) until the web layer reports it has navigated for the
+     * deep link, or GATE_MAX_MS passes. Added before super.onNewIntent so it
+     * is part of the first resumed frame this activity draws.
+     */
     private void showDeepLinkGate() {
         if (deepLinkGate == null) {
             FrameLayout gate = new FrameLayout(this);
