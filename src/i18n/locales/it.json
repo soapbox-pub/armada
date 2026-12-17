@@ -4724,6 +4724,7 @@
   "termsGate.continue": "Continua",
   "termsGate.title": "prima di iniziare",
   "termsPage.title": "Termini di servizio",
+  "textAttachment.hidePreview": "Nascondi anteprima",
   "textAttachment.showAll": "Mostra {count, plural, one {# riga} other {tutte le # righe}}",
   "textAttachment.showLess": "Mostra meno",
   "textAttachment.showPreview": "Mostra anteprima",

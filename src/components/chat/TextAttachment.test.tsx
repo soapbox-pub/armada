@@ -31,10 +31,16 @@ afterEach(() => {
 });
 
 describe("text attachments", () => {
-  it("shows the file's first lines under its download row, and the rest on request", async () => {
+  it("opens collapsed, shows the first lines on the chevron, and the rest on request", async () => {
     const text = lines(30);
     fetchMock.mockResolvedValue(new Response(text));
     render(<FileAttachment url={URL_} name="notes.txt" size={text.length} />);
+
+    expect(screen.getByText("notes.txt")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const chevron = screen.getByRole("button", { name: "Show preview" });
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(chevron);
 
     expect(await screen.findByText(/line 12/)).toBeInTheDocument();
     expect(screen.queryByText(/line 13/)).toBeNull();
@@ -47,11 +53,18 @@ describe("text attachments", () => {
     expect(screen.getByText(/line 30/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show less" }));
     expect(screen.queryByText(/line 30/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide preview" }));
+    expect(screen.queryByText(/line 1/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    expect(screen.getByText(/line 12/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("stays a download row when the bytes aren't text", async () => {
     fetchMock.mockResolvedValue(new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00])));
     render(<FileAttachment url={URL_} name="data.json" />);
+    fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await waitFor(() => expect(document.querySelector("pre")).toBeNull());
     expect(screen.getByText("data.json")).toBeInTheDocument();
@@ -61,11 +74,12 @@ describe("text attachments", () => {
     render(<FileAttachment url={URL_} name="big.log" size={10 * 1024 * 1024} />);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByText("big.log")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show preview" })).toBeNull();
   });
 
-  it("waits for a tap while the message's media is held", async () => {
+  it("fetches nothing until opened", async () => {
     fetchMock.mockResolvedValue(new Response("hello"));
-    render(<FileAttachment url={URL_} name="hi.md" previewHeld />);
+    render(<FileAttachment url={URL_} name="hi.md" />);
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Show preview" }));
     expect(await screen.findByText("hello")).toBeInTheDocument();

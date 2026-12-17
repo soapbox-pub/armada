@@ -43,8 +43,6 @@ interface FileAttachmentProps {
   /** Always the plain download row (e.g. the pin bar). */
   compact?: boolean;
   torrentHeld?: boolean;
-  /** The message's media is held: a text file's preview loads only on a tap. */
-  previewHeld?: boolean;
   className?: string;
 }
 
@@ -74,7 +72,7 @@ function typeLabel(name: string, mime: string | undefined): string | null {
  * Previews read only torrent metainfo or draw models into a canvas without
  * loading outside resources (`modelRenderer`).
  */
-export function FileAttachment({ url, mime, name, size, encryption, fallbacks, thumbnail, compact, torrentHeld, previewHeld, className }: FileAttachmentProps) {
+export function FileAttachment({ url, mime, name, size, encryption, fallbacks, thumbnail, compact, torrentHeld, className }: FileAttachmentProps) {
   const intl = useIntl();
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [viewing3d, setViewing3d] = useState(false);
@@ -221,7 +219,6 @@ export function FileAttachment({ url, mime, name, size, encryption, fallbacks, t
         encryption={encryption}
         fallbacks={fallbacks}
         size={size}
-        held={previewHeld}
         downloadRow={row}
         className={className}
       />

@@ -1,9 +1,9 @@
-import { ChevronDown, Eye, Loader2 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { CodeBlock } from "@/components/chat/Markdown";
 import { useRoutedCandidates } from "@/hooks/useBlossomCandidates";
-import { FormattedMessage } from "@/i18n";
+import { FormattedMessage, useIntl } from "@/i18n";
 import { decryptBuffer, fetchCapped, verifyPlaintextHash } from "@/lib/encryptedMedia";
 import { decodeTextPreview, MAX_TEXT_PREVIEW_BYTES, textPreviewHead } from "@/lib/textAttachment";
 import { cn } from "@/lib/utils";
@@ -23,24 +23,27 @@ interface Props {
   fallbacks?: string[];
   /** Sender-declared; a file declared too large isn't fetched for a preview. */
   size?: number;
-  /** The message's media is held: fetch only on a tap. */
-  held?: boolean;
   downloadRow: ReactNode;
   className?: string;
 }
 
 /**
- * A text file's contents under its download row, as a code block. The bytes are
- * decoded as UTF-8 and shown as text only; a file that isn't text, is too large
- * or fails to load stays a plain download row.
+ * A text file's contents under its download row, as a code block, collapsed
+ * until the chevron opens it; nothing is fetched before that, held media or not.
+ * The bytes are decoded as UTF-8 and shown as text only; a file that isn't text,
+ * is too large or fails to load stays a plain download row.
  */
-export function TextAttachment({ url, lang, encryption, fallbacks, size, held, downloadRow, className }: Props) {
+export function TextAttachment({ url, lang, encryption, fallbacks, size, downloadRow, className }: Props) {
+  const intl = useIntl();
+  const panelId = useId();
   const { sources } = useRoutedCandidates(url, fallbacks);
-  const [allowed, setAllowed] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Once fetched, the text is kept through a collapse.
+  const [opened, setOpened] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [loaded, setLoaded] = useState<{ sources: string[]; text: string | null }>();
   const tooLarge = size !== undefined && size > MAX_TEXT_PREVIEW_BYTES;
-  const shouldLoad = !tooLarge && (!held || allowed);
+  const shouldLoad = !tooLarge && opened;
   const text = shouldLoad && loaded?.sources === sources ? loaded.text : undefined;
 
   useEffect(() => {
@@ -61,14 +64,9 @@ export function TextAttachment({ url, lang, encryption, fallbacks, size, held, d
 
   if (tooLarge || !sources.length || text === null || text === "") return downloadRow;
 
-  let body: ReactNode;
-  if (!shouldLoad) {
-    body = (
-      <button type="button" className={toggleClass} onClick={() => setAllowed(true)}>
-        <Eye className="size-3.5" aria-hidden />
-        <FormattedMessage id="textAttachment.showPreview" defaultMessage="Show preview" />
-      </button>
-    );
+  let body: ReactNode = null;
+  if (!open) {
+    // Collapsed: the panel stays empty.
   } else if (text === undefined) {
     body = (
       <div className="flex min-h-16 items-center justify-center clip-corner-lg bg-muted/50">
@@ -77,20 +75,20 @@ export function TextAttachment({ url, lang, encryption, fallbacks, size, held, d
     );
   } else {
     const { head, truncated } = textPreviewHead(text, COLLAPSED_LINES);
-    const open = expanded && truncated;
+    const all = expanded && truncated;
     body = (
       <>
         <CodeBlock
-          code={open ? text : head}
+          code={all ? text : head}
           copyValue={text}
           lang={lang || undefined}
           className="my-0"
-          preClassName={open ? "max-h-[32rem] overflow-y-auto" : undefined}
+          preClassName={all ? "max-h-[32rem] overflow-y-auto" : undefined}
         />
         {truncated && (
-          <button type="button" className={toggleClass} aria-expanded={open} onClick={() => setExpanded(!open)}>
-            <ChevronDown className={cn("size-3.5", open && "rotate-180")} aria-hidden />
-            {open ? (
+          <button type="button" className={toggleClass} aria-expanded={all} onClick={() => setExpanded(!all)}>
+            <ChevronDown className={cn("size-3.5", all && "rotate-180")} aria-hidden />
+            {all ? (
               <FormattedMessage id="textAttachment.showLess" defaultMessage="Show less" />
             ) : (
               <FormattedMessage
@@ -107,8 +105,27 @@ export function TextAttachment({ url, lang, encryption, fallbacks, size, held, d
 
   return (
     <div className={cn("my-1.5 w-full max-w-xl space-y-1", className)} onClick={(e) => e.stopPropagation()}>
-      {downloadRow}
-      {body}
+      <div className="relative [&>button:first-child]:pr-12">
+        {downloadRow}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          aria-label={open
+            ? intl.formatMessage({ id: "textAttachment.hidePreview", defaultMessage: "Hide preview" })
+            : intl.formatMessage({ id: "textAttachment.showPreview", defaultMessage: "Show preview" })}
+          onClick={() => {
+            setOpened(true);
+            setOpen(!open);
+          }}
+          className="absolute inset-y-1 right-1 flex w-10 touch:w-11 items-center justify-center clip-corner-lg text-muted-foreground hover:bg-background/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
+        </button>
+      </div>
+      <div id={panelId} hidden={!open} className="space-y-1">
+        {body}
+      </div>
     </div>
   );
 }

@@ -4724,6 +4724,7 @@
   "termsGate.continue": "続ける",
   "termsGate.title": "はじめる前に",
   "termsPage.title": "利用規約",
+  "textAttachment.hidePreview": "プレビューを非表示",
   "textAttachment.showAll": "{count, plural, other {全#行を表示}}",
   "textAttachment.showLess": "折りたたむ",
   "textAttachment.showPreview": "プレビューを表示",

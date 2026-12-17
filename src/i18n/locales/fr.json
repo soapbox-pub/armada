@@ -4724,6 +4724,7 @@
   "termsGate.continue": "Continuer",
   "termsGate.title": "avant de commencer",
   "termsPage.title": "Conditions d’utilisation",
+  "textAttachment.hidePreview": "Masquer l’aperçu",
   "textAttachment.showAll": "Afficher {count, plural, one {# ligne} other {les # lignes}}",
   "textAttachment.showLess": "Afficher moins",
   "textAttachment.showPreview": "Afficher l’aperçu",
