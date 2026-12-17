@@ -1,5 +1,5 @@
 import { useNostrLogin } from "@nostrify/react/login";
-import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { KeyRound, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
 import { LoginArea } from "@/components/auth/LoginArea";
@@ -7,9 +7,13 @@ import { AccountStandingDialog } from "@/components/settings/AccountStandingDial
 import { KeyBackupSettings } from "@/components/settings/KeyBackupSettings";
 import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSection";
 import { SyncSettings } from "@/components/settings/SyncSettings";
+import { Switch } from "@/components/ui/switch";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIntl } from "@/i18n";
+import { setNsecMemoryOnly, useNsecMemoryOnly } from "@/lib/memoryOnlyNsec";
+import { secureStorage } from "@/lib/secureStorage";
+import { LOGIN_STORAGE_KEY } from "@/lib/switchAccount";
 
 const RequestToVanishDialog = lazy(() =>
   import("@/components/RequestToVanishDialog").then((m) => ({ default: m.RequestToVanishDialog })),
@@ -23,8 +27,15 @@ export function AccountSettings() {
   const { config, updateConfig } = useAppContext();
   const [standingOpen, setStandingOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const nsecMemoryOnly = useNsecMemoryOnly();
   // Only nsec logins have a key this client can show/back up.
   const activeLogin = logins[0];
+
+  /** Rewrite the stored list now, so the key leaves (or returns to) disk without a re-login. */
+  const toggleNsecMemoryOnly = (on: boolean) => {
+    setNsecMemoryOnly(on);
+    void secureStorage.setItem(LOGIN_STORAGE_KEY, JSON.stringify(logins));
+  };
 
   /** Retire Account Standing's nag on open (not close). */
   const openStanding = () => {
@@ -45,6 +56,22 @@ export function AccountSettings() {
       >
         <SettingsRow>
           <LoginArea className="w-full flex" />
+        </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup
+        id="keyStorage"
+        footer={intl.formatMessage({
+          id: "accountSettings.nsecMemoryOnlyFooter",
+          defaultMessage: "Applies to secret key (nsec) logins on this device. The key is never written to storage, so a reload, a restart or switching accounts logs you out and you must paste it again. Background notifications can't decrypt messages for these accounts. Extension, bunker and signer app logins are unaffected.",
+        })}
+      >
+        <SettingsRow
+          icon={KeyRound}
+          label={intl.formatMessage({ id: "accountSettings.nsecMemoryOnly", defaultMessage: "Keep secret keys in memory only" })}
+          description={intl.formatMessage({ id: "accountSettings.nsecMemoryOnlyDescription", defaultMessage: "Safer on a shared or untrusted device, but you are logged out on every reload." })}
+        >
+          <Switch checked={nsecMemoryOnly} onCheckedChange={toggleNsecMemoryOnly} />
         </SettingsRow>
       </SettingsGroup>
 
