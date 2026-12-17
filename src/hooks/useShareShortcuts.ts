@@ -44,6 +44,8 @@ interface Candidate {
   /** A room name only the sending page knew (see `shareTargets`). */
   label?: string;
   iconUrl?: string;
+  /** The room's community, named by the monogram (see `shareTargets`). */
+  space?: string;
 }
 
 /**
@@ -106,6 +108,7 @@ export function useShareShortcuts(): void {
           id: route,
           label: entry.label,
           iconUrl: entry.iconUrl,
+          space: entry.space,
           sentAt: entry.sentAt,
         });
       }
@@ -149,7 +152,7 @@ export function useShareShortcuts(): void {
         shortcuts.push({ id: c.id, label, monogram, ...(iconUrl ? { iconUrl } : {}) });
       } else if (c.label) {
         const iconUrl = mediaSrc(c.iconUrl ?? concordIconThumb(c.id), mediaPolicyRef.current);
-        const monogram = shareMonogram(c.label, "room");
+        const monogram = shareMonogram(c.space ?? c.label, "room");
         shortcuts.push({ id: c.id, label: c.label, monogram, ...(iconUrl ? { iconUrl } : {}) });
       }
     }
