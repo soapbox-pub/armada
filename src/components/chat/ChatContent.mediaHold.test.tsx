@@ -7,7 +7,8 @@ import type { NostrEvent } from "@nostrify/nostrify";
 
 /**
  * A held author's media is not in the DOM at all — no <img>, no <video>, no
- * blurhash, no sender emoji — until the reader opens its card.
+ * blurhash — until the reader opens its card. Custom emoji are exempt, except a
+ * blocked author's.
  */
 
 vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }));
@@ -80,21 +81,22 @@ function renderWith(
 }
 
 describe("ChatContent media hold", () => {
-  it("renders nothing fetchable for a held author until the card is opened", () => {
+  it("renders a held author's media only once the card is opened, but their emoji always", () => {
     const { container } = renderWith((pk) => pk === STRANGER);
-    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("img[src*='x.jpg']")).toBeNull();
     expect(container.querySelector("canvas")).toBeNull();
     expect(screen.getByText("Image from a new member")).toBeInTheDocument();
-    expect(container.textContent).toContain(":wave:");
+    expect(container.querySelector(`img[src="${EMOJI}"]`)).not.toBeNull();
 
     fireEvent.click(card("Image from a new member"));
     expect(card("Image from a new member")).toHaveAttribute("aria-expanded", "true");
-    expect(container.querySelector(`img[src="${EMOJI}"]`)).not.toBeNull();
+    expect(container.querySelector("img[src*='x.jpg']")).not.toBeNull();
     expect(screen.queryByRole("button", { name: /Always load from/ })).toBeNull();
 
     fireEvent.click(card("Image from a new member"));
     expect(card("Image from a new member")).toHaveAttribute("aria-expanded", "false");
-    expect(container.querySelector(`img[src="${EMOJI}"]`)).toBeNull();
+    expect(container.querySelector("img[src*='x.jpg']")).toBeNull();
+    expect(container.querySelector(`img[src="${EMOJI}"]`)).not.toBeNull();
   });
 
   it("keeps a loaded message loaded when it mounts again", () => {
@@ -121,6 +123,7 @@ describe("ChatContent media hold", () => {
       </QueryClientProvider>,
     );
     expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain(":wave:");
     expect(screen.getByText("Image from someone you blocked")).toBeInTheDocument();
 
     fireEvent.click(card("Image from someone you blocked"));

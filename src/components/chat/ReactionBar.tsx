@@ -94,21 +94,21 @@ export function ReactionGlyph({
 }
 
 /**
- * The custom-emoji image to show for a tally, and whose reaction named it. Under a
- * media hold (`mediaHold.ts`) only an unheld reactor's image counts, so a stranger
- * can't paint a shortcode regulars use; none left = the `:shortcode:` text.
+ * The custom-emoji image to show for a tally, and whose reaction named it. Emoji are
+ * exempt from the sender media hold (`mediaHold.ts`), but an unheld reactor's image
+ * is preferred so a stranger can't repaint a shortcode regulars use.
  */
 function useShownEmoji(tally: ReactionTally): { url?: string; source?: string } {
   const hold = useContext(MediaHoldContext);
-  if (!hold) return { url: tally.url, source: tally.pubkeys[0] };
-  if (!tally.urls) {
-    return tally.url && tally.pubkeys.some((pk) => !hold.media(pk)) ? { url: tally.url, source: tally.pubkeys[0] } : {};
-  }
+  if (!hold || !tally.urls) return { url: tally.url, source: tally.pubkeys[0] };
+  let fallback: { url: string; source: string } | undefined;
   for (let i = 0; i < tally.pubkeys.length; i++) {
     const url = tally.urls[i];
-    if (url && !hold.media(tally.pubkeys[i])) return { url, source: tally.pubkeys[i] };
+    if (!url) continue;
+    if (!hold.media(tally.pubkeys[i])) return { url, source: tally.pubkeys[i] };
+    fallback ??= { url, source: tally.pubkeys[i] };
   }
-  return {};
+  return fallback ?? {};
 }
 
 function ReactorRow({ pubkey }: { pubkey: string }) {

@@ -1026,8 +1026,8 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
   const { emojis: viewerEmojis } = useCustomEmojis();
   // `#channel` → local channel, else a Ditto hashtag link.
   const channelNav = useChannelNav();
-  // Held media (mediaHold.ts) is never fetched: no sender emoji images, no previews,
-  // until the reader loads this message's media.
+  // Held media (mediaHold.ts) is never fetched: no images, no previews, until the
+  // reader loads this message's media.
   const mediaHeld = useMediaHeld(event.pubkey);
   const authorBlocked = useAuthorBlocked(event.pubkey);
   const mediaLoaded = useMessageRevealed(event.id);
@@ -1054,15 +1054,17 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
       </HeldMedia>
     );
 
+  // Custom emoji are exempt from the sender hold; only a blocked author's stay text.
+  const holdEmoji = authorBlocked && !mediaLoaded;
   const emojiMap = useMemo(() => {
-    const map = holdMedia ? new Map<string, string>() : buildEmojiMap(event.tags);
+    const map = holdEmoji ? new Map<string, string>() : buildEmojiMap(event.tags);
     for (const e of viewerEmojis) {
       if (!map.has(e.shortcode)) {
         map.set(e.shortcode, e.url);
       }
     }
     return map;
-  }, [event.tags, viewerEmojis, holdMedia]);
+  }, [event.tags, viewerEmojis, holdEmoji]);
 
   // A NIP-17 kind 15 carries its file's metadata (and decryption key, and webxdc
   // topic) in top-level tags, as the tokenizer reads it; the renderer needs it too.

@@ -7,9 +7,9 @@ import { ReactionBar } from "./ReactionBar";
 import type { ReactInput, ReactionTally } from "@/hooks/useReactions";
 
 /**
- * A custom-emoji pill shows the image a TRUSTED reactor named, never a held
- * one's — so a stranger can't paint a shortcode regulars use — and joining the
- * pill signs only the shown image.
+ * A custom-emoji pill prefers the image a TRUSTED reactor named — so a stranger
+ * can't repaint a shortcode regulars use — else shows a held one's, and joining
+ * the pill signs the shown image.
  */
 
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: undefined }) }));
@@ -46,15 +46,14 @@ describe("ReactionBar media hold", () => {
     expect(container.querySelector("img")?.getAttribute("data-url")).toBe(ANA_URL);
   });
 
-  it("falls back to the shortcode when only held reactors named an image, and never re-signs it", () => {
+  it("shows a held reactor's image when no trusted reactor named one, and joins with it", () => {
     const onReact = vi.fn();
     const { container } = renderPill(
       { key: ":heart:", url: SPAM_URL, count: 1, pubkeys: [SPAM], urls: [SPAM_URL], mine: false },
       onReact,
     );
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.textContent).toContain(":heart:");
+    expect(container.querySelector("img")?.getAttribute("data-url")).toBe(SPAM_URL);
     fireEvent.click(screen.getByRole("button", { name: /:heart:/ }));
-    expect(onReact).toHaveBeenCalledWith(expect.objectContaining({ key: ":heart:", emojiUrl: undefined }));
+    expect(onReact).toHaveBeenCalledWith(expect.objectContaining({ key: ":heart:", emojiUrl: SPAM_URL }));
   });
 });
