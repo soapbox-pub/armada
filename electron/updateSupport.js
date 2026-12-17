@@ -73,8 +73,42 @@ function configureAutoUpdater(autoUpdater) {
   autoUpdater.disableWebInstaller = true;
 }
 
+/**
+ * Take the single-instance lock, waiting for it when this launch is the
+ * updated AppImage electron-updater started. AppImageUpdater.doInstall spawns
+ * the new file (with APPIMAGE_SILENT_INSTALL) before the old process has quit,
+ * so the lock is still held and the update would otherwise exit as a second
+ * instance. APPIMAGE_EXIT_AFTER_INSTALL marks the install-on-quit run, where
+ * the old process waits on this one, so that one never waits.
+ */
+async function acquireSingleInstanceLock({
+  requestLock,
+  env = {},
+  timeoutMs = 30_000,
+  intervalMs = 500,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  if (requestLock()) return true;
+  if (env.APPIMAGE_SILENT_INSTALL !== "true" || env.APPIMAGE_EXIT_AFTER_INSTALL) return false;
+  for (let waited = 0; waited < timeoutMs; waited += intervalMs) {
+    await sleep(intervalMs);
+    if (requestLock()) return true;
+  }
+  return false;
+}
+
+/**
+ * Arguments for app.relaunch(). The AppImage runtime unmounts `execPath` once
+ * this process exits, so it relaunches $APPIMAGE, the file itself.
+ */
+function relaunchOptions({ platform, env = {} }) {
+  return platform === "linux" && env.APPIMAGE ? { execPath: env.APPIMAGE } : undefined;
+}
+
 module.exports = {
+  acquireSingleInstanceLock,
   configureAutoUpdater,
   hasDeveloperIdUpdateSignature,
+  relaunchOptions,
   supportsSelfUpdate,
 };

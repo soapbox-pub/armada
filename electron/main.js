@@ -75,8 +75,10 @@ const {
   internalAppLinkPath,
 } = require("./appOrigin");
 const {
+  acquireSingleInstanceLock,
   configureAutoUpdater,
   hasDeveloperIdUpdateSignature,
+  relaunchOptions,
   supportsSelfUpdate,
 } = require("./updateSupport");
 const { integrateAppImage } = require("./desktopIntegration");
@@ -206,6 +208,14 @@ function watchBundleBoot() {
   }, BUNDLE_BOOT_GRACE_MS).unref();
 }
 
+// A quit rather than app.exit(), so will-quit closes the database before the
+// relauncher, which waits for this process to exit, starts the next one.
+function relaunchApp() {
+  isQuitting = true;
+  app.relaunch(relaunchOptions({ platform: process.platform, env: process.env }));
+  app.quit();
+}
+
 function installBundleIpc() {
   // Sent by the renderer after React has painted a real frame. Only a message
   // from the window we loaded counts; a subframe cannot vouch for the app.
@@ -228,9 +238,7 @@ function installBundleIpc() {
       return;
     }
     if (pendingWebSite === null) return;
-    isQuitting = true;
-    app.relaunch();
-    app.exit(0);
+    relaunchApp();
   });
 
   // The renderer reports its App Links host (PUBLIC_WEB_ORIGIN's hostname)
@@ -2045,12 +2053,7 @@ function installIpc() {
     }
     return webUpdateState();
   });
-  handleFromMainWindow("armada:relaunch", () => {
-    isQuitting = true;
-    // The AppImage runtime unmounts `execPath` once this process exits; $APPIMAGE is the file itself.
-    app.relaunch(process.platform === "linux" && process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : undefined);
-    app.quit();
-  });
+  handleFromMainWindow("armada:relaunch", () => relaunchApp());
   handleFromMainWindow("armada:set-video-encoder-mode", (_event, mode) => {
     try {
       const saved = writeLinuxVideoEncoderMode(mode, { userDataPath: app.getPath("userData") });
@@ -2163,11 +2166,20 @@ function installIpc() {
 
 // ── App lifecycle ────────────────────────────────────────────────────────────
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on("second-instance", () => showWindow());
+void acquireSingleInstanceLock({
+  requestLock: () => app.requestSingleInstanceLock(),
+  env: process.env,
+}).then((gotLock) => {
+  if (!gotLock) {
+    app.quit();
+    return;
+  }
+  // Not inherited by anything this instance launches or relaunches.
+  delete process.env.APPIMAGE_SILENT_INSTALL;
+  // A quitting instance must not reopen its window for an updated one waiting on the lock.
+  app.on("second-instance", () => {
+    if (!isQuitting) showWindow();
+  });
 
   app.whenReady().then(async () => {
     if (DEV_URL) {
@@ -2288,4 +2300,4 @@ if (!gotLock) {
   app.on("window-all-closed", () => {
     if (!closeToTraySupported) app.quit();
   });
-}
+});

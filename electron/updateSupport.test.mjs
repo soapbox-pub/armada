@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 const {
+  acquireSingleInstanceLock,
   configureAutoUpdater,
   hasDeveloperIdUpdateSignature,
+  relaunchOptions,
   supportsSelfUpdate,
 } = require("./updateSupport.js");
 
@@ -84,5 +86,62 @@ describe("automatic update policy", () => {
       disableDifferentialDownload: true,
       disableWebInstaller: true,
     });
+  });
+});
+
+describe("single-instance lock after an AppImage update", () => {
+  const lockFreeAfter = (failures) => {
+    let calls = 0;
+    const requestLock = () => ++calls > failures;
+    return { requestLock, calls: () => calls };
+  };
+  const sleep = () => Promise.resolve();
+
+  it("takes a free lock at once", async () => {
+    const lock = lockFreeAfter(0);
+    await expect(acquireSingleInstanceLock({ requestLock: lock.requestLock, env: {}, sleep })).resolves.toBe(true);
+    expect(lock.calls()).toBe(1);
+  });
+
+  it("leaves an ordinary second launch to the running instance", async () => {
+    const lock = lockFreeAfter(1);
+    await expect(acquireSingleInstanceLock({ requestLock: lock.requestLock, env: { APPIMAGE: "/a" }, sleep })).resolves.toBe(false);
+    expect(lock.calls()).toBe(1);
+  });
+
+  it("waits for the old instance to quit when started by the updater", async () => {
+    const lock = lockFreeAfter(4);
+    const env = { APPIMAGE: "/a", APPIMAGE_SILENT_INSTALL: "true" };
+    await expect(acquireSingleInstanceLock({ requestLock: lock.requestLock, env, sleep })).resolves.toBe(true);
+    expect(lock.calls()).toBe(5);
+  });
+
+  it("gives up once the old instance outlasts the timeout", async () => {
+    const lock = lockFreeAfter(Infinity);
+    const env = { APPIMAGE_SILENT_INSTALL: "true" };
+    await expect(
+      acquireSingleInstanceLock({ requestLock: lock.requestLock, env, timeoutMs: 2000, intervalMs: 500, sleep }),
+    ).resolves.toBe(false);
+    expect(lock.calls()).toBe(5);
+  });
+
+  it("never waits in the install-on-quit run, which the old instance waits on", async () => {
+    const lock = lockFreeAfter(1);
+    const env = { APPIMAGE_SILENT_INSTALL: "true", APPIMAGE_EXIT_AFTER_INSTALL: "true" };
+    await expect(acquireSingleInstanceLock({ requestLock: lock.requestLock, env, sleep })).resolves.toBe(false);
+    expect(lock.calls()).toBe(1);
+  });
+});
+
+describe("relaunch target", () => {
+  it("relaunches the AppImage file, not its unmounted executable", () => {
+    expect(relaunchOptions({ platform: "linux", env: { APPIMAGE: "/home/u/Armada.AppImage" } })).toEqual({
+      execPath: "/home/u/Armada.AppImage",
+    });
+  });
+
+  it("relaunches the running executable everywhere else", () => {
+    expect(relaunchOptions({ platform: "linux", env: {} })).toBeUndefined();
+    expect(relaunchOptions({ platform: "win32", env: { APPIMAGE: "/x" } })).toBeUndefined();
   });
 });
