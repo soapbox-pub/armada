@@ -228,7 +228,6 @@
   "src/concord/lib/streamAuth.ts#relayAuth": "unreviewed",
   "src/concord/lib/writerKeys.ts#undecryptedListeners": "one entry per mounted useUndecryptedWriterKey (the open Channel's composer), removed on unmount",
   "src/concord/lib/writers.ts#certVerdicts": "Capped at 32,768 verdicts under 16-byte digest keys (~3 MB full), FIFO; booleans about public certificates.",
-  "src/concord/pages/ConcordPage.tsx#lastAllPaneCommunities": "unreviewed",
   "src/contexts/ChatImageMenuContext.ts#COPYABLE_PROTOCOLS": "unreviewed",
   "src/contexts/MutedPubkeysContext.ts#NO_MUTES": "unreviewed",
   "src/contexts/PaneCoveredContext.ts#covered": "unreviewed",
