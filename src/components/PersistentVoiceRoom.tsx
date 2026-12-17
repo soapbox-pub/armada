@@ -8,6 +8,7 @@ import {
   AudioPresets,
   BaseKeyProvider,
   ConnectionState,
+  DeviceUnsupportedError,
   DisconnectReason,
   LocalAudioTrack,
   ParticipantEvent,
@@ -15,6 +16,7 @@ import {
   RoomEvent,
   Track,
   VideoPresets,
+  isE2EESupported,
   type RemoteParticipant,
   type LocalTrack,
   type RoomOptions,
@@ -630,7 +632,7 @@ function LoadingBar({ placeBar, label }: { placeBar: PlaceBar; label: React.Reac
 function ErrorBar({ placeBar, error, onLeave }: { placeBar: PlaceBar; error: unknown; onLeave: () => void }) {
   return placeBar(
     <div className="flex items-center gap-2 px-3 py-2 clip-corner-lg bg-chrome-deep min-h-12 shadow-lg">
-      <span className="text-sm text-destructive flex-1 min-w-0 truncate">
+      <span className="text-sm text-destructive flex-1 min-w-0 break-words py-0.5">
         {error instanceof Error ? (
           <FormattedMessage
             id="persistentVoiceRoom.joinFailedDetail"
@@ -1000,16 +1002,30 @@ class SharedKeyProvider extends BaseKeyProvider {
   }
 }
 
+function e2eeUnsupportedError(): Error {
+  return new Error(
+    t({
+      id: "persistentVoiceRoom.e2eeUnsupported",
+      defaultMessage:
+        "this browser can’t encrypt call media. WebRTC may be turned off (as in Tor Browser); try another browser.",
+    }),
+  );
+}
+
 /**
- * Build the E2EE worker + Room. Worker construction is guarded (404'd chunk
- * after deploy, CSP, unsupported module workers) so the caller renders a
- * leavable error; E2EE rooms must never fall back to plaintext.
+ * Build the E2EE worker + Room. Nothing here may throw: it runs during render, and
+ * a throw takes the whole app down to the root error boundary. A missing WebRTC
+ * (Tor Browser), a 404'd worker chunk, CSP or unsupported module workers all
+ * become a returned error the caller renders as leavable; E2EE rooms never fall
+ * back to plaintext. Exported for tests.
  */
-function buildE2eeRoom(keyProvider: BaseKeyProvider): {
+export function buildE2eeRoom(keyProvider: BaseKeyProvider): {
   room: Room | null;
   worker: Worker | null;
   error?: unknown;
 } {
+  // LiveKit's Room constructor throws DeviceUnsupportedError without insertable streams or script transforms.
+  if (!isE2EESupported()) return { room: null, worker: null, error: e2eeUnsupportedError() };
   let worker: Worker;
   try {
     worker = new Worker(new URL("livekit-client/e2ee-worker", import.meta.url), {
@@ -1040,7 +1056,13 @@ function buildE2eeRoom(keyProvider: BaseKeyProvider): {
       screenShareEncoding: VideoPresets.h1080.encoding,
     },
   };
-  return { room: new Room(opts), worker };
+  try {
+    return { room: new Room(opts), worker };
+  } catch (err) {
+    console.error("voice: E2EE room failed to start", err);
+    worker.terminate();
+    return { room: null, worker: null, error: err instanceof DeviceUnsupportedError ? e2eeUnsupportedError() : err };
+  }
 }
 
 /** How long a LiveKit room may take to connect after its token before the call goes peer to peer. */
@@ -1110,13 +1132,30 @@ function ConcordVoiceRoom({
     [channel.voice.room.pk, broker, communityBrokers],
   );
 
-  const { data: tokenData, error, isLoading } = useAvToken(channel, broker ?? undefined, true, fallbackBrokers);
+  // Concord media MUST be E2EE: without it (no WebRTC, a failed worker) LiveKit is skipped,
+  // and the call goes peer to peer or renders a leavable error.
+  const e2ee = useMemo((): {
+    room: Room | null;
+    keyProvider: SenderKeyProvider;
+    worker: Worker | null;
+    error?: unknown;
+  } => {
+    const keyProvider = new SenderKeyProvider();
+    return { keyProvider, ...buildE2eeRoom(keyProvider) };
+  }, []);
+
+  const { data: tokenData, error, isLoading } = useAvToken(
+    channel,
+    broker ?? undefined,
+    Boolean(e2ee.room),
+    fallbackBrokers,
+  );
   // LiveKit gave up on us after a token: the room never connected, or dropped for good.
   const [sfuLost, setSfuLost] = useState(false);
   const sfuLostRef = useRef(false);
   // No LiveKit server answered, none would mint, or the room never came up: the call goes on
   // peer to peer (CORD-07 §8).
-  const sfuFailed = !broker || sfuLost || (!isLoading && (Boolean(error) || !tokenData));
+  const sfuFailed = !broker || !e2ee.room || sfuLost || (!isLoading && (Boolean(error) || !tokenData));
 
   // Raise-hand/reactions ride additive tags on the encrypted presence rumor (Armada extension).
   const [handRaised, setHandRaised] = useState(false);
@@ -1183,16 +1222,6 @@ function ConcordVoiceRoom({
   const noRecord = useSyncExternalStore(subscribeNoRecord, getNoRecord);
   // What the call shows of this member, carried on its presence (CORD-07 §4); set below off the room.
   const [localMedia, setLocalMedia] = useState({ muted: false, screen: false, camera: false });
-  // Concord media MUST be E2EE; a failed worker renders a leavable error.
-  const e2ee = useMemo((): {
-    room: Room | null;
-    keyProvider: SenderKeyProvider;
-    worker: Worker | null;
-    error?: unknown;
-  } => {
-    const keyProvider = new SenderKeyProvider();
-    return { keyProvider, ...buildE2eeRoom(keyProvider) };
-  }, []);
   e2eeRoomRef.current = e2ee.room;
 
   // The peer-to-peer half: Vector members, and anyone whose LiveKit failed, heard over iroh.
@@ -1965,12 +1994,18 @@ function ConcordVoiceRoom({
     warnedP2pOnly.current = true;
     toast({
       title: t({ id: "persistentVoiceRoom.p2pOnly.title", defaultMessage: "Joined peer to peer" }),
-      description: t({
-        id: "persistentVoiceRoom.p2pOnly.description",
-        defaultMessage: "Couldn't connect to a voice server, so you hear the others over direct links instead.",
-      }),
+      description: e2ee.room
+        ? t({
+            id: "persistentVoiceRoom.p2pOnly.description",
+            defaultMessage: "Couldn't connect to a voice server, so you hear the others over direct links instead.",
+          })
+        : t({
+            id: "persistentVoiceRoom.p2pOnly.noE2ee",
+            defaultMessage:
+              "This browser can’t make encrypted calls through a voice server, so you hear the others over direct links instead.",
+          }),
     });
-  }, [sfuFailed, iroh.status]);
+  }, [sfuFailed, iroh.status, e2ee.room]);
 
   // Others render as members only under a sole fresh presence claim (§4).
   const resolveIdentity = useCallback<VoiceIdentityResolver>(
@@ -2042,8 +2077,6 @@ function ConcordVoiceRoom({
       </VoiceModerationContext.Provider>
     );
   }
-  if (isLoading) return <>{<LoadingBar placeBar={placeBar} label={<FormattedMessage id="persistentVoiceRoom.requestingAccess" defaultMessage="Requesting voice access…" />} />}</>;
-  if (error || !tokenData) return <>{<ErrorBar placeBar={placeBar} error={error} onLeave={onLeave} />}</>;
   // Never join Concord without E2EE; show a leavable error instead.
   const room = e2ee.room;
   if (e2ee.error || !room) {
@@ -2058,6 +2091,8 @@ function ConcordVoiceRoom({
           );
     return <>{<ErrorBar placeBar={placeBar} error={e2eeError} onLeave={onLeave} />}</>;
   }
+  if (isLoading) return <>{<LoadingBar placeBar={placeBar} label={<FormattedMessage id="persistentVoiceRoom.requestingAccess" defaultMessage="Requesting voice access…" />} />}</>;
+  if (error || !tokenData) return <>{<ErrorBar placeBar={placeBar} error={error} onLeave={onLeave} />}</>;
 
   const label = (
     <ConcordCallLabel community={community.name} channel={channel.name} onFocus={goToChannel} />
