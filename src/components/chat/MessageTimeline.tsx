@@ -568,10 +568,17 @@ export function MessageTimeline({
   // iOS momentum overrides scrollTop writes, so the anchor restore a row prepended
   // above would need is lost and the reader is thrown back by the new rows' height.
   // Prepends wait for it to end; `touchSettle` re-runs what was held.
+  // A mouse drag of the scrollbar thumb is held the same way: the browser maps the
+  // pointer to an offset from where the drag began, so a prepend (and our restore)
+  // pulls the thumb out from under the pointer and the next move throws it elsewhere.
   const touchDownRef = useRef(false);
+  const thumbDragRef = useRef(false);
   const touchIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [touchSettle, setTouchSettle] = useState(0);
-  const touchScrolling = useCallback(() => touchDownRef.current || touchIdleRef.current != null, []);
+  const touchScrolling = useCallback(
+    () => touchDownRef.current || thumbDragRef.current || touchIdleRef.current != null,
+    [],
+  );
 
   const listVisible = !isLoading && !transientEmpty && timelineEntries.length > 0;
   // The scroller remounts at `scrollTop: 0` after the skeleton, so the next
@@ -1203,13 +1210,45 @@ export function MessageTimeline({
       touchDownRef.current = false;
       armTouchIdle();
     };
+    // A primary mouse press on the scroller itself, not a row: its scrollbar (or padding).
+    const thumbDown = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.button !== 0 || event.target !== el) return;
+      thumbDragRef.current = true;
+      if (touchIdleRef.current != null) clearTimeout(touchIdleRef.current);
+      touchIdleRef.current = null;
+    };
+    // The release can land anywhere, and some engines don't dispatch it after a
+    // scrollbar drag, so any later sign the button is up ends the hold too.
+    const thumbUp = () => {
+      if (!thumbDragRef.current) return;
+      thumbDragRef.current = false;
+      armTouchIdle();
+    };
+    const thumbMove = (event: PointerEvent | MouseEvent) => {
+      if ((event.buttons & 1) === 0) thumbUp();
+    };
     el.addEventListener("touchstart", down, { passive: true });
     el.addEventListener("touchend", up, { passive: true });
     el.addEventListener("touchcancel", up, { passive: true });
+    el.addEventListener("pointerdown", thumbDown, { passive: true });
+    window.addEventListener("pointerup", thumbUp, true);
+    window.addEventListener("mouseup", thumbUp, true);
+    window.addEventListener("pointercancel", thumbUp, true);
+    window.addEventListener("pointermove", thumbMove, { capture: true, passive: true });
+    window.addEventListener("mousemove", thumbMove, { capture: true, passive: true });
+    window.addEventListener("blur", thumbUp);
     return () => {
       el.removeEventListener("touchstart", down);
       el.removeEventListener("touchend", up);
       el.removeEventListener("touchcancel", up);
+      el.removeEventListener("pointerdown", thumbDown);
+      window.removeEventListener("pointerup", thumbUp, true);
+      window.removeEventListener("mouseup", thumbUp, true);
+      window.removeEventListener("pointercancel", thumbUp, true);
+      window.removeEventListener("pointermove", thumbMove, true);
+      window.removeEventListener("mousemove", thumbMove, true);
+      window.removeEventListener("blur", thumbUp);
+      thumbDragRef.current = false;
     };
   }, [listVisible, armTouchIdle]);
   useEffect(
