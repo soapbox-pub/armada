@@ -4,6 +4,58 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.69.20] - 2026-12-17
+
+Community calls can run peer to peer without a voice server, messages you read
+sync to your other devices even when you close Armada right away, and
+communities reopen on the channel you last had open. Late-arriving messages now
+badge and notify properly, desktop notifications bring the window forward, and
+Armada works better in Tor Browser and on older Android phones.
+
+### Added
+- A Voice setting to run community calls peer to peer instead of through a voice server
+- Close the open channel with Esc or the header's close button
+- Right-click text on desktop for cut, copy, paste, select all and spelling suggestions
+- Boost a call participant's volume up to 400%
+- A community's About card in the community menu, with its description, owner and channel count
+- Linked Nostr videos show as cards with title, preview and description
+- Desktop users can see and clear the old database left behind by earlier versions
+
+### Changed
+- Communities reopen on the channel you last had open
+- Messages you read sync to your other devices even after closing or backgrounding Armada
+- The open community's messages load before other communities', and channels open faster after restarting the web app
+- Text and code file previews stay collapsed until you open them
+- Search results, Mentions and Threads show the date beside the time when message times are on
+- A group DM's no-inbox warning names who has no inbox
+- Changing someone's staff role from Manage community › Members asks for confirmation first
+- Screen-share audio is no longer turned down while a priority speaker talks
+- Repo cards open GitWorkshop directly instead of the share sheet
+- Clicking a direct message notification opens that conversation
+
+### Fixed
+- Channel messages that reach a relay late not showing unread badges or notifications
+- Channels being marked read when messages arrived while the app was loading
+- Restricted channels' posts from writers not badging as unread
+- False "didn't reach their inbox" notices on direct messages that did arrive
+- Posting in a restricted channel getting stuck when the signer failed or timed out on a writer key, with clearer messages and a retry
+- Desktop notifications not bringing a hidden or minimized window forward
+- Calls on macOS slowing down or cutting out in the background
+- Voice crashing Armada in Tor Browser and other browsers without WebRTC
+- Avatars and emoji loading at full size in Tor Browser
+- Emoji showing as hollow outlines on Linux
+- The Android app sitting behind the navigation bar on Android 10 and older
+- Long-pressing avatars freezing the Android app, and avatar loading stalling it
+- Android back from a channel list not leaving the app
+- The Linux AppImage not restarting after an update, or changing its file name
+- Notifications for channel posts from people you muted
+- Members who left a community staying in its member list
+- Locked channels showing nothing newer than the lock after a reset
+- Messages you just sent missing from All messages
+- The chat scrollbar jumping away from the mouse while dragging it
+- Closing a message's right-click menu also opening the link under the pointer
+- Hidden posts appearing in the HTML history export
+
 ## [0.69.19] - 2026-12-11
 
 Armada no longer locks up for minutes at a time in large or long-running
