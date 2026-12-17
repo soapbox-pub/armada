@@ -193,9 +193,9 @@ export const MessageRow = memo(function MessageRow({
   const toolbar = actions && actionsArmed ? (
     <div data-message-actions className={cn(
       "absolute right-2.5 z-20 flex flex-nowrap items-center gap-0.5 vessel p-1 select-none opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto transition-opacity",
-      // Its bottom edge meets the top of the body (below the byline when there is
-      // one), so it covers the gap above the text rather than the text itself.
-      continuation ? "bottom-full" : "bottom-0",
+      // With a byline its bottom edge meets the body, so it sits on the name line;
+      // a continuation row straddles its top edge, as Discord's does.
+      continuation ? "-top-4" : "bottom-0",
     )}>
       {actions}
     </div>
