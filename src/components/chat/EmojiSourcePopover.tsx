@@ -46,6 +46,7 @@ export function EmojiSourcePopover({ name, url, imgClassName, authorPubkey }: Em
             name={name}
             url={url}
             className={cn("inline object-contain", "h-8 w-8")}
+            animate
           />
           <span className="truncate text-xs font-medium">:{name}:</span>
         </div>

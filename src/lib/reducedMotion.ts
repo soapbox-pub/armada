@@ -9,7 +9,9 @@ import { isTrayResting, onTrayRest } from "@/lib/trayRest";
  *
  * - `motion`: animations, transitions, smooth scrolling (`data-reduce-motion`
  *   on `<html>`, read by `index.css`; JS reads {@link reducedMotion}).
- * - `media`: animated images show their first frame, GIFs play on hover or tap.
+ * - `media`: animated images and emoji show their first frame and play on hover;
+ *   GIFs play on hover or tap. Also switchable on its own: stored "1", it
+ *   applies with the master off.
  * - `blur`: `data-reduce-blur` drops backdrop blur.
  * - `flair`: Ultra avatar halos and profile effects are hidden.
  *
@@ -57,6 +59,8 @@ let master = read(REDUCE_EFFECTS_KEY) === "1";
 const excluded = new Set<EffectPart>(
   (Object.keys(PART_KEYS) as EffectPart[]).filter((part) => read(PART_KEYS[part]) === "0"),
 );
+/** Media held still on its own, whatever the master says. */
+let mediaPinned = read(PART_KEYS.media) === "1";
 let system = media?.matches ?? false;
 /** Bumped on every change, so snapshot hooks re-render once per change. */
 let revision = 0;
@@ -96,7 +100,7 @@ export function reducedMotion(): boolean {
 
 /** Whether animated images and GIFs hold still. */
 export function stillMedia(): boolean {
-  return part("media");
+  return mediaPinned || part("media");
 }
 
 /** Whether backdrop blur is off. */
@@ -124,9 +128,24 @@ export function setReduceEffects(on: boolean): void {
 /** Include or leave out one part while the master is on. */
 export function setEffectPart(p: EffectPart, on: boolean): void {
   if (on === !excluded.has(p)) return;
+  if (p === "media") mediaPinned = false;
   if (on) excluded.delete(p);
   else excluded.add(p);
   write(PART_KEYS[p], on ? undefined : "0");
+  changed();
+}
+
+/**
+ * Hold media still, or let it play, with or without the master. Off under the
+ * master leaves the part out; off without it forgets the choice, so turning
+ * the master on later includes media like every other part.
+ */
+export function setStillMedia(on: boolean): void {
+  if (on === stillMedia()) return;
+  mediaPinned = on;
+  if (on) excluded.delete("media");
+  else if (enabled()) excluded.add("media");
+  write(PART_KEYS.media, on ? "1" : enabled() ? "0" : undefined);
   changed();
 }
 
