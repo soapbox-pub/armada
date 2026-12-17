@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {Denied in this category} other {Denied in this channel}}",
   "channelEditor.rule.deny": "Deny",
   "channelEditor.rule.inherit": "Inherit",
+  "channelEditor.rule.inheritResolves": "Inherit ({allowed, select, yes {allowed} other {denied}})",
   "channelEditor.rule.notHeld": "You don't hold this permission",
   "channelEditor.rule.outOfReach": "You can only set permissions for roles and members beneath you.",
   "channelEditor.rule.sealed": "Hidden while the channel is private",

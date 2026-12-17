@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {Negato in questa categoria} other {Negato in questo canale}}",
   "channelEditor.rule.deny": "Nega",
   "channelEditor.rule.inherit": "Eredita",
+  "channelEditor.rule.inheritResolves": "Eredita ({allowed, select, yes {consentito} other {negato}})",
   "channelEditor.rule.notHeld": "Non hai questo permesso",
   "channelEditor.rule.outOfReach": "Puoi impostare permessi solo per ruoli e membri sotto di te.",
   "channelEditor.rule.sealed": "Nascosto finché il canale è privato",

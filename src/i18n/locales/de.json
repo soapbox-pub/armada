@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {In dieser Kategorie verweigert} other {In diesem Kanal verweigert}}",
   "channelEditor.rule.deny": "Verweigern",
   "channelEditor.rule.inherit": "Übernehmen",
+  "channelEditor.rule.inheritResolves": "Übernehmen ({allowed, select, yes {erlaubt} other {verweigert}})",
   "channelEditor.rule.notHeld": "Du hast diese Berechtigung nicht",
   "channelEditor.rule.outOfReach": "Du kannst Berechtigungen nur für Rollen und Mitglieder unter dir festlegen.",
   "channelEditor.rule.sealed": "Verborgen, solange der Kanal privat ist",

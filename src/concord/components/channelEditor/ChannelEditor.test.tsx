@@ -203,6 +203,19 @@ describe("a channel's permissions (CORD-04 §8)", () => {
     ]);
   });
 
+  it("tints Inherit toward what it comes to, after @everyone's rule", () => {
+    env.overwrites.push({ scope: CHANNEL, target: { kind: "everyone" }, allow: Permissions.SEND_MESSAGES, deny: 0n });
+    env.overwrites.push({ scope: CHANNEL, target: { kind: "role", id: ROLE }, allow: Permissions.ATTACH_FILES, deny: 0n });
+    pane(channel({ tab: "permissions" }));
+    const inherit = (name: string) => within(screen.getByRole("group", { name })).getByRole("button", { name: "Inherit" });
+    expect(inherit("Add reactions")).toHaveAttribute("title", "Inherit (denied)");
+    expect(inherit("Add reactions")).toHaveClass("bg-destructive/15");
+    fireEvent.click(screen.getByRole("button", { name: /Mods/ }));
+    expect(inherit("Send messages")).toHaveAttribute("title", "Inherit (allowed)");
+    expect(inherit("Send messages")).toHaveClass("bg-success/15");
+    expect(inherit("Add reactions")).toHaveClass("bg-destructive/15");
+  });
+
   it("shows an existing rule's target and clears it", async () => {
     env.overwrites.push({ scope: CHANNEL, target: { kind: "role", id: ROLE }, allow: Permissions.SEND_MESSAGES, deny: 0n });
     pane(channel({ tab: "permissions" }));

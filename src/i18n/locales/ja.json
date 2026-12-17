@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {このカテゴリーで拒否} other {このチャンネルで拒否}}",
   "channelEditor.rule.deny": "拒否",
   "channelEditor.rule.inherit": "継承",
+  "channelEditor.rule.inheritResolves": "継承({allowed, select, yes {許可} other {拒否}})",
   "channelEditor.rule.notHeld": "この権限を持っていません",
   "channelEditor.rule.outOfReach": "権限を設定できるのは、あなたより下のロールとメンバーだけです。",
   "channelEditor.rule.sealed": "チャンネルが非公開の間は表示されません",

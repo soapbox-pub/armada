@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {Refusé dans cette catégorie} other {Refusé dans ce salon}}",
   "channelEditor.rule.deny": "Refuser",
   "channelEditor.rule.inherit": "Hériter",
+  "channelEditor.rule.inheritResolves": "Hériter ({allowed, select, yes {autorisé} other {refusé}})",
   "channelEditor.rule.notHeld": "Tu n'as pas cette permission",
   "channelEditor.rule.outOfReach": "Tu ne peux définir des permissions que pour les rôles et les membres en dessous de toi.",
   "channelEditor.rule.sealed": "Masqué tant que le salon est privé",

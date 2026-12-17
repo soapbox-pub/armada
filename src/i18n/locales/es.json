@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {Denegado en esta categoría} other {Denegado en este canal}}",
   "channelEditor.rule.deny": "Denegar",
   "channelEditor.rule.inherit": "Heredar",
+  "channelEditor.rule.inheritResolves": "Heredar ({allowed, select, yes {permitido} other {denegado}})",
   "channelEditor.rule.notHeld": "No tienes este permiso",
   "channelEditor.rule.outOfReach": "Solo puedes establecer permisos para roles y miembros por debajo de ti.",
   "channelEditor.rule.sealed": "Oculto mientras el canal sea privado",

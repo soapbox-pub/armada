@@ -709,6 +709,7 @@
   "channelEditor.rule.denied": "{scope, select, category {Geweigerd in deze categorie} other {Geweigerd in dit kanaal}}",
   "channelEditor.rule.deny": "Weigeren",
   "channelEditor.rule.inherit": "Overnemen",
+  "channelEditor.rule.inheritResolves": "Overnemen ({allowed, select, yes {toegestaan} other {geweigerd}})",
   "channelEditor.rule.notHeld": "Je hebt dit recht niet",
   "channelEditor.rule.outOfReach": "Je kunt alleen rechten instellen voor rollen en leden onder je.",
   "channelEditor.rule.sealed": "Verborgen zolang het kanaal privé is",

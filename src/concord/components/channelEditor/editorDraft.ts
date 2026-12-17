@@ -1,6 +1,6 @@
 import { nip19 } from "nostr-tools";
 
-import { OVERWRITABLE, Permissions, type OverwriteTarget } from "@/concord/lib/roles";
+import { ALL_PERMISSIONS, OVERWRITABLE, Permissions, roleById, rolesOf, type CommunityRoles, type OverwriteTarget } from "@/concord/lib/roles";
 import type { ChannelView } from "@/concord/lib/types";
 
 export type RuleState = "allow" | "inherit" | "deny";
@@ -87,6 +87,43 @@ function popcount(v: bigint): number {
 /** What a target row says of its rule: whether it can view, and how many other bits it sets. */
 export function summarize(rule: Rule): { view: RuleState; others: number } {
   return { view: ruleState(rule, Permissions.VIEW_CHANNEL), others: popcount((rule.allow | rule.deny) & ~Permissions.VIEW_CHANNEL) };
+}
+
+/**
+ * The bits a target holds in the scope with its own rule left out: what "Inherit"
+ * comes to, resolved in `channelPermissions`' order (CORD-04 §8) over the rules
+ * being edited. Each bit stands alone, so a denied View Channel doesn't clear the rest.
+ */
+export function inheritedBits(
+  roster: CommunityRoles,
+  ownerHex: string | undefined,
+  scopeHex: string,
+  isPrivate: boolean,
+  key: string,
+  ruleFor: (key: string) => Rule,
+): bigint {
+  const target = targetOf(key);
+  let p = roster.everyone ?? 0n;
+  if (target.kind === "everyone") return isPrivate ? p & ~Permissions.VIEW_CHANNEL : p;
+  if (target.kind === "member" && target.id === ownerHex) return ALL_PERMISSIONS;
+  const held = target.kind === "role" ? [roleById(roster, target.id)].filter((r) => r !== undefined) : rolesOf(roster, target.id);
+  p = held.reduce((acc, r) => acc | r.permissions, p);
+  const created = target.kind === "member" && (p & Permissions.MANAGE_CHANNELS) !== 0n && roster.creators?.[scopeHex] === target.id;
+  const everyone = ruleFor(EVERYONE);
+  p = (p & ~everyone.deny) | everyone.allow;
+  if (isPrivate) p &= ~Permissions.VIEW_CHANNEL;
+  if (target.kind === "member") {
+    let deny = 0n;
+    let allow = 0n;
+    for (const r of held) {
+      const rule = ruleFor(targetKey({ kind: "role", id: r.roleId }));
+      deny |= rule.deny;
+      allow |= rule.allow;
+    }
+    p = (p & ~deny) | allow;
+    if (created) p |= Permissions.VIEW_CHANNEL;
+  }
+  return p;
 }
 
 /** A scope as the control fold has it. */
