@@ -7,6 +7,7 @@ import { ThreadPanel } from "@/components/chat/ThreadPanel";
 import { ThreadPanelSlot } from "@/components/chat/ThreadPanelSlot";
 import type { ChatMsg, ChatTransport } from "@/components/chat/transport";
 import { DisplayName } from "@/components/DisplayName";
+import { withoutSealedEmoji } from "@/concord/lib/emojiSet";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
@@ -609,9 +610,13 @@ function TicketHeader({ ticket, status, actions }: { ticket: GitTicket; status: 
   );
 }
 
-/** The composer's own `h`; everything else it derives (imeta, emoji, mentions) belongs on the comment too. */
+/**
+ * The composer's tags for a public comment: not its own `h`, nor a Community's emoji,
+ * whose keys ride only inside its encryption (CORD-04 §11); everything else it derives
+ * (imeta, emoji, mentions) belongs on the comment too.
+ */
 function commentTags(tags: string[][]): string[][] {
-  return tags.filter((tag) => tag[0] !== "h");
+  return withoutSealedEmoji(tags.filter((tag) => tag[0] !== "h"));
 }
 
 function failed(title: string) {

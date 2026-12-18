@@ -10,6 +10,7 @@ import {
   parseEmojiSetContent,
   readRumorEmoji,
   withEditedEmoji,
+  withoutSealedEmoji,
   EMOJI_PER_MESSAGE_MAX,
 } from "@/concord/lib/emojiSet";
 
@@ -154,5 +155,18 @@ describe("an edit's emoji (CORD-04 §11)", () => {
     const tags = withEditedEmoji(emojiTags(party), [["e", "target"], ["p", "f".repeat(64)], ...emojiTags(wave), ["imeta", "url https://f.example/x.jpg"]]);
     expect(tags.filter((t) => t[0] !== "emoji" && t[0] !== "imeta")).toEqual([]);
     expect(tags.filter((t) => t[0] === "imeta").map((t) => t[1])).toEqual([`url ${ptr(2).url}`]);
+  });
+});
+
+describe("an event leaving the Community (CORD-04 §11)", () => {
+  it("drops every emoji an imeta describes, keys and all, and keeps plain emoji and attachments", () => {
+    const attachment = ["imeta", "url https://f.example/cat.jpg", "m image/jpeg", `decryption-key ${"d".repeat(64)}`];
+    const [tag, imeta] = emojiTags({ shortcode: "party", image: ptr(1), m: "image/png" });
+    const plain = ["emoji", "wave", "https://example.com/wave.png"];
+    // Ambiguous, so not drawn, but its imeta still carries keys.
+    const twice = emojiTags({ shortcode: "lgtm", image: ptr(2), m: "image/png" });
+    const tags = [["p", "f".repeat(64)], tag, imeta, plain, attachment, ...twice, twice[1]];
+    expect(withoutSealedEmoji(tags)).toEqual([["p", "f".repeat(64)], plain, attachment]);
+    expect(JSON.stringify(withoutSealedEmoji(tags))).not.toContain("decryption-key " + "a".repeat(64));
   });
 });

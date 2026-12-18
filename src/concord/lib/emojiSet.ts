@@ -243,6 +243,20 @@ export function emojiImetaUrls(tags: readonly string[][]): Set<string> {
 }
 
 /**
+ * `tags` for an event leaving a Community's encryption: every emoji an `imeta`
+ * describes goes, with that `imeta`, since its keys ride only inside the Community
+ * (CORD-04 §11), and an ambiguous one may carry them too. Its text stays, as the
+ * shortcode; plain NIP-30 emoji and attachments are kept.
+ */
+export function withoutSealedEmoji(tags: readonly string[][]): string[][] {
+  const named = new Set(tags.filter((t) => t[0] === "emoji" && t[2]).map((t) => t[2]));
+  const urlOf = (t: readonly string[]) => imetaFields(t).get("url") ?? "";
+  const keyed = new Set(tags.filter((t) => t[0] === "imeta" && named.has(urlOf(t))).map(urlOf));
+  if (keyed.size === 0) return [...tags];
+  return tags.filter((t) => !(t[0] === "emoji" && keyed.has(t[2])) && !(t[0] === "imeta" && keyed.has(urlOf(t))));
+}
+
+/**
  * A message's tags once an edit applies. An edit carrying emoji tags names every emoji
  * of its text, so those and the `imeta` describing them replace the original's; one
  * carrying none, as from a client that edits text only, leaves the original's. Nothing
