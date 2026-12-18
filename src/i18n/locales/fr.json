@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "Cette communauté a été dissoute par son propriétaire et ne peut plus être rejointe.",
   "useCommunityActions.duplicatePartial": "Le salon a été créé, mais tout n’a pas été copié : {reason}",
   "useCommunityActions.fileNeedsPermission": "Classer un salon dans une catégorie nécessite l’autorisation Gérer les salons.",
+  "useCommunityActions.forgedInvite": "Les clés de cette invitation n’appartiennent pas à la communauté qu’elle nomme, elle ne peut donc pas servir à la rejoindre.",
   "useCommunityActions.inviteDidntWork": "L’invitation n’a pas fonctionné.",
   "useCommunityActions.inviteNotFound": "Invitation introuvable sur ses relais.",
   "useCommunityActions.joinAbandoned.description": "Armada a cessé de réessayer. Demandez une nouvelle invitation pour réessayer.",

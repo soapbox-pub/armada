@@ -4,10 +4,12 @@
  * slice of the plane a reader holds without signing or wrapping anything.
  */
 import { bytesToHex as nobleHex, hexToBytes } from "@noble/hashes/utils.js";
+import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
+import { buildMetadataEdition, currentControlWriteGroup, sealEdition } from "@/concord/lib/control";
 import { banlistLocator, editionBinding, everyoneLocator, grantLocator, hex32, random32, tenureLocator } from "@/concord/lib/derive";
 import { buildEditionRumor, parseEdition, type AuthorityCitation, type ParsedEdition } from "@/concord/lib/edition";
-import { KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
+import { KIND_SEAL_PLAINTEXT, KIND_WRAP } from "@/concord/lib/kinds";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 import { EVERYONE_DEFAULT } from "@/concord/lib/roles";
 import type { OpenedEvent } from "@/concord/lib/stream";
@@ -149,6 +151,21 @@ export function heldCommunity(c: TestCommunity, privateChannels: PrivateChannelK
     relays: ["wss://relay.test"],
     name: "",
   };
+}
+
+/**
+ * The owner's genesis metadata edition, sealed and wrapped at `community`'s
+ * Control Plane: what authenticates an invite's root before a join (CORD-05 §1).
+ */
+export async function genesisWrap(community: Community, ownerSk: Uint8Array): Promise<NostrEvent> {
+  const rumor = buildMetadataEdition(community.id, { name: community.name, relays: community.relays }, { actorPubkey: getPublicKey(ownerSk), version: 1n });
+  return sealEdition(rumor, currentControlWriteGroup(community), { signEvent: async (t) => finalizeEvent(t, ownerSk) });
+}
+
+/** A fake relay's answer: `genesis` to a read of wraps, paged by `until`, and `otherwise` to anything else. */
+export function answerWithGenesis(filters: NostrFilter[], genesis: NostrEvent, otherwise: NostrEvent[]): NostrEvent[] {
+  if (!filters.some((f) => f.kinds?.includes(KIND_WRAP))) return otherwise;
+  return filters.some((f) => f.until !== undefined && genesis.created_at > f.until) ? [] : [genesis];
 }
 
 /**

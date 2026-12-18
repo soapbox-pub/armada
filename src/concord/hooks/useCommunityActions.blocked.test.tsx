@@ -11,7 +11,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReactNode } from "react";
 
+import type { NostrFilter } from "@nostrify/nostrify";
+
 import { mintCommunity } from "@/concord/lib/community";
+import { answerWithGenesis, genesisWrap } from "@/test/concordEditions";
 import { bytesToHex } from "@/concord/lib/derive";
 import {
   buildBundleEvent,
@@ -96,8 +99,9 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 /** A live invite to a freshly minted community, and a pool that vends its bundle. */
-async function liveInvite(ownerPubkey: string) {
-  const { community } = mintCommunity("Fleet", ownerPubkey, [RELAY]);
+async function liveInvite() {
+  const ownerSk = generateSecretKey();
+  const { community } = mintCommunity("Fleet", getPublicKey(ownerSk), [RELAY]);
   const bundle: InviteBundle = {
     community_id: community.idHex,
     owner: community.owner,
@@ -112,10 +116,11 @@ async function liveInvite(ownerPubkey: string) {
   const token = mintToken();
   const link = mintLinkSigner();
   const event = await buildBundleEvent(bundle, token, link.sk);
+  const genesis = await genesisWrap(community, ownerSk);
   const invite = parseInviteLink(buildInviteUrl("https://armada.test", link.pk, token, [RELAY]))!;
   h.nostr = {
     relay: () => ({
-      query: async () => [event],
+      query: async (filters: NostrFilter[]) => answerWithGenesis(filters, genesis, [event]),
       event: async () => undefined,
     }),
   };
@@ -133,7 +138,7 @@ beforeEach(() => {
 describe("a blocked community can't be previewed or joined", () => {
   it("preview refreshes the list, then refuses", async () => {
     h.user = signer();
-    const { invite, bundle } = await liveInvite(signer().pubkey);
+    const { invite, bundle } = await liveInvite();
     h.blocked.add(bundle.community_id);
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });
@@ -143,7 +148,7 @@ describe("a blocked community can't be previewed or joined", () => {
 
   it("join refuses and records nothing", async () => {
     h.user = signer();
-    const { invite, bundle } = await liveInvite(signer().pubkey);
+    const { invite, bundle } = await liveInvite();
     h.blocked.add(bundle.community_id);
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });
@@ -153,7 +158,7 @@ describe("a blocked community can't be previewed or joined", () => {
 
   it("the optimistic join refuses a bundle previewed before the block", async () => {
     h.user = signer();
-    const { invite, bundle } = await liveInvite(signer().pubkey);
+    const { invite, bundle } = await liveInvite();
     h.blocked.add(bundle.community_id);
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });
@@ -167,7 +172,7 @@ describe("a blocked community can't be previewed or joined", () => {
 
   it("leaves other communities alone", async () => {
     h.user = signer();
-    const { invite } = await liveInvite(signer().pubkey);
+    const { invite } = await liveInvite();
     h.blocked.add("11".repeat(32));
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });

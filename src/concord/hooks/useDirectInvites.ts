@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { catchUpIsManual, catchUpIsRefused, catchUpVerdictsVersion, subscribeCatchUpVerdicts } from "@/concord/lib/catchUpVerdicts";
 
-import { assertNotBanned, assertNotBlocked, assertNotDissolved, bundleToEntry } from "@/concord/hooks/useCommunityActions";
+import { assertJoinable, assertNotBlocked, assertNotDissolved, bundleToEntry } from "@/concord/hooks/useCommunityActions";
 import { useCommunityList, useUpdateCommunityList } from "@/concord/hooks/useCommunityList";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
@@ -493,10 +493,11 @@ export function useAcceptDirectInvite() {
         const seat = entry.current.channels.filter((c) => gaps.has(c.id.toLowerCase()));
         entry = { ...heldEntry, current: { ...heldEntry.current, channels: seat } };
       }
-      // A banned npub must not accept (CORD-04 §4) — catch-ups included, since the
-      // sender is seal-verified but never rank-checked.
+      // Its root must be the Community's own (CORD-05 §1), and a banned npub must not
+      // accept (CORD-04 §4), catch-ups included: the sender is seal-verified but never
+      // rank-checked.
       const community = rehydrateCommunity(entry);
-      if (community) await assertNotBanned(nostr, community, user.pubkey);
+      if (community) await assertJoinable(nostr, community, user.pubkey);
       // The merge takes the higher epoch's whole snapshot, base included; safe only
       // because a catch-up is pinned to the held base (so it adds channel keys only).
       await updateList({ type: "add", entry });

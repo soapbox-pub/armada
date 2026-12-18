@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "このコミュニティはオーナーによって解散されたため、参加できません。",
   "useCommunityActions.duplicatePartial": "チャンネルは作成されましたが、すべてはコピーされませんでした: {reason}",
   "useCommunityActions.fileNeedsPermission": "チャンネルをカテゴリに入れるには「チャンネルの管理」権限が必要です。",
+  "useCommunityActions.forgedInvite": "この招待の鍵は示されたコミュニティのものではないため、参加に使用できません。",
   "useCommunityActions.inviteDidntWork": "招待が機能しませんでした。",
   "useCommunityActions.inviteNotFound": "その招待がリレー上に見つかりませんでした。",
   "useCommunityActions.joinAbandoned.description": "Armada は再試行を停止しました。もう一度試すには新しい招待を依頼してください。",

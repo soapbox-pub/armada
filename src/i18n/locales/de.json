@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "Diese Community wurde von ihrem Eigentümer aufgelöst und kann nicht mehr betreten werden.",
   "useCommunityActions.duplicatePartial": "Der Kanal wurde erstellt, aber nicht alles wurde übernommen: {reason}",
   "useCommunityActions.fileNeedsPermission": "Um einen Kanal einzuordnen, brauchst du die Berechtigung „Kanäle verwalten“.",
+  "useCommunityActions.forgedInvite": "Die Schlüssel dieser Einladung gehören nicht zu der Community, die sie nennt, daher kann sie nicht zum Beitreten verwendet werden.",
   "useCommunityActions.inviteDidntWork": "Die Einladung hat nicht funktioniert.",
   "useCommunityActions.inviteNotFound": "Diese Einladung wurde auf ihren Relays nicht gefunden.",
   "useCommunityActions.joinAbandoned.description": "Armada hat die Versuche eingestellt. Bitte um eine neue Einladung, um es erneut zu versuchen.",

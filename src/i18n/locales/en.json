@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "This community was dissolved by its owner and can no longer be joined.",
   "useCommunityActions.duplicatePartial": "The channel was made, but not everything was copied onto it: {reason}",
   "useCommunityActions.fileNeedsPermission": "Filing a channel needs the Manage-channels permission.",
+  "useCommunityActions.forgedInvite": "This invite's keys don't belong to the community it names, so it can't be used to join.",
   "useCommunityActions.inviteDidntWork": "The invite didn't work.",
   "useCommunityActions.inviteNotFound": "Couldn't find that invite on its relays.",
   "useCommunityActions.joinAbandoned.description": "Armada stopped retrying. Ask for a new invite to try again.",

@@ -16,7 +16,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ReactNode } from "react";
 
+import type { NostrFilter } from "@nostrify/nostrify";
+
 import { mintCommunity } from "@/concord/lib/community";
+import { answerWithGenesis, genesisWrap } from "@/test/concordEditions";
 import { bytesToHex } from "@/concord/lib/derive";
 import {
   buildBundleEvent,
@@ -99,8 +102,9 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-async function liveInvite(ownerPubkey: string) {
-  const { community } = mintCommunity("Fleet", ownerPubkey, [RELAY]);
+async function liveInvite() {
+  const ownerSk = generateSecretKey();
+  const { community } = mintCommunity("Fleet", getPublicKey(ownerSk), [RELAY]);
   const bundle: InviteBundle = {
     community_id: community.idHex,
     owner: community.owner,
@@ -115,10 +119,11 @@ async function liveInvite(ownerPubkey: string) {
   const token = mintToken();
   const link = mintLinkSigner();
   const event = await buildBundleEvent(bundle, token, link.sk);
+  const genesis = await genesisWrap(community, ownerSk);
   const invite = parseInviteLink(buildInviteUrl("https://armada.test", link.pk, token, [RELAY]))!;
   h.nostr = {
     relay: () => ({
-      query: async () => [event],
+      query: async (filters: NostrFilter[]) => answerWithGenesis(filters, genesis, [event]),
       event: async () => {
         h.published += 1;
       },
@@ -137,7 +142,7 @@ beforeEach(() => {
 async function joinUntilVaultWrite(leaveMidway: boolean) {
   const me = signer();
   h.user = me;
-  const { invite, bundle } = await liveInvite(signer().pubkey);
+  const { invite, bundle } = await liveInvite();
   const addStarted = new Promise<void>((resolve) => (h.addStarted = resolve));
 
   const { result } = renderHook(() => useCommunityActions(), { wrapper });
@@ -171,7 +176,7 @@ describe("a pending join resumed after a restart", () => {
   async function resume() {
     const me = signer();
     h.user = me;
-    const { invite, bundle } = await liveInvite(signer().pubkey);
+    const { invite, bundle } = await liveInvite();
     // The earlier launch recorded the click, then was closed mid-chain.
     await persistPendingJoin(me.pubkey, { ...bundleToEntry(bundle, { inviteRef: inviteRefOf(invite) }), added_at: CLICK });
     const addStarted = new Promise<void>((resolve) => (h.addStarted = resolve));

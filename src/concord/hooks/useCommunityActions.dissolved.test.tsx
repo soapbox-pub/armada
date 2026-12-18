@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { mintCommunity } from "@/concord/lib/community";
+import { answerWithGenesis, genesisWrap } from "@/test/concordEditions";
 import { bytesToHex } from "@/concord/lib/derive";
 import {
   buildBundleEvent,
@@ -31,7 +32,7 @@ import {
 
 import { DissolvedCommunityError, useCommunityActions, useCommunityManagement } from "./useCommunityActions";
 
-import type { NostrEvent } from "@nostrify/nostrify";
+import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
 const h = vi.hoisted(() => ({
   user: undefined as unknown,
@@ -96,8 +97,9 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 /** A live invite to a freshly minted community, and a pool that vends its bundle. */
-async function liveInvite(ownerPubkey: string) {
-  const { community } = mintCommunity("Fleet", ownerPubkey, [RELAY]);
+async function liveInvite() {
+  const ownerSk = generateSecretKey();
+  const { community } = mintCommunity("Fleet", getPublicKey(ownerSk), [RELAY]);
   const bundle: InviteBundle = {
     community_id: community.idHex,
     owner: community.owner,
@@ -112,10 +114,11 @@ async function liveInvite(ownerPubkey: string) {
   const token = mintToken();
   const link = mintLinkSigner();
   const event = await buildBundleEvent(bundle, token, link.sk);
+  const genesis = await genesisWrap(community, ownerSk);
   const invite = parseInviteLink(buildInviteUrl("https://armada.test", link.pk, token, [RELAY]))!;
   h.nostr = {
     relay: () => ({
-      query: async () => [event],
+      query: async (filters: NostrFilter[]) => answerWithGenesis(filters, genesis, [event]),
       event: async () => undefined,
     }),
   };
@@ -194,7 +197,7 @@ describe("dissolve — ordering", () => {
 describe("a dissolved community can't be previewed or joined", () => {
   it("preview refuses with DissolvedCommunityError", async () => {
     h.user = signer();
-    const { invite } = await liveInvite(signer().pubkey);
+    const { invite } = await liveInvite();
     h.graveAt = Date.now();
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });
@@ -203,7 +206,7 @@ describe("a dissolved community can't be previewed or joined", () => {
 
   it("join refuses with DissolvedCommunityError and records nothing", async () => {
     h.user = signer();
-    const { invite } = await liveInvite(signer().pubkey);
+    const { invite } = await liveInvite();
     h.graveAt = Date.now();
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });
@@ -213,7 +216,7 @@ describe("a dissolved community can't be previewed or joined", () => {
 
   it("a live community previews and joins", async () => {
     h.user = signer();
-    const { invite, bundle } = await liveInvite(signer().pubkey);
+    const { invite, bundle } = await liveInvite();
 
     const { result } = renderHook(() => useCommunityActions(), { wrapper });
     const preview = await result.current.preview({ invite });

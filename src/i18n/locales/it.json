@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "Questa community è stata sciolta dal suo proprietario e non è più possibile unirsi.",
   "useCommunityActions.duplicatePartial": "Il canale è stato creato, ma non tutto è stato copiato: {reason}",
   "useCommunityActions.fileNeedsPermission": "Per spostare un canale in una categoria serve il permesso Gestisci canali.",
+  "useCommunityActions.forgedInvite": "Le chiavi di questo invito non appartengono alla community che indica, quindi non può essere usato per unirsi.",
   "useCommunityActions.inviteDidntWork": "L’invito non ha funzionato.",
   "useCommunityActions.inviteNotFound": "Invito non trovato sui suoi relay.",
   "useCommunityActions.joinAbandoned.description": "Armada ha smesso di riprovare. Chiedi un nuovo invito per riprovare.",

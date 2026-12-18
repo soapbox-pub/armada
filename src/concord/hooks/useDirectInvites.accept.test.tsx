@@ -34,7 +34,7 @@ vi.mock("@/concord/hooks/useCommunityList", () => ({
   useUpdateCommunityList: () => ({ mutateAsync: updateList }),
 }));
 vi.mock("@/concord/hooks/useCommunityActions", () => ({
-  assertNotBanned: async () => undefined,
+  assertJoinable: async () => undefined,
   assertNotBlocked: async () => undefined,
   assertNotDissolved: async () => undefined,
   bundleToEntry: (b: InviteBundle) => ({ community_id: b.community_id, current: b }),

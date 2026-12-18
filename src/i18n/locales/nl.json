@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "Deze community is door de eigenaar opgeheven en kan niet meer worden betreden.",
   "useCommunityActions.duplicatePartial": "Het kanaal is gemaakt, maar niet alles is overgenomen: {reason}",
   "useCommunityActions.fileNeedsPermission": "Voor het indelen van een kanaal in een categorie is het recht Kanalen beheren nodig.",
+  "useCommunityActions.forgedInvite": "De sleutels van deze uitnodiging horen niet bij de community die ze noemt, dus je kunt er geen lid mee worden.",
   "useCommunityActions.inviteDidntWork": "De uitnodiging werkte niet.",
   "useCommunityActions.inviteNotFound": "Kon die uitnodiging niet vinden op de relays.",
   "useCommunityActions.joinAbandoned.description": "Armada is gestopt met opnieuw proberen. Vraag om een nieuwe uitnodiging om het opnieuw te proberen.",

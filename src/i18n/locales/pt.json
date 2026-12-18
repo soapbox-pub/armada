@@ -5141,6 +5141,7 @@
   "useCommunityActions.dissolved": "Esta comunidade foi dissolvida pelo dono e não aceita mais entradas.",
   "useCommunityActions.duplicatePartial": "O canal foi criado, mas nem tudo foi copiado: {reason}",
   "useCommunityActions.fileNeedsPermission": "Arquivar um canal em uma categoria exige a permissão Gerenciar canais.",
+  "useCommunityActions.forgedInvite": "As chaves deste convite não pertencem à comunidade que ele indica, então ele não pode ser usado para entrar.",
   "useCommunityActions.inviteDidntWork": "O convite não funcionou.",
   "useCommunityActions.inviteNotFound": "Não foi possível encontrar esse convite nos relays dele.",
   "useCommunityActions.joinAbandoned.description": "O Armada parou de tentar. Peça um novo convite para tentar de novo.",
