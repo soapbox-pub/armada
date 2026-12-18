@@ -328,9 +328,10 @@ export function channelRules(
 
 /**
  * Whether a community-wide pane (All messages, Threads, Mentions, Search) leaves a
- * post out: what its Channel holds or collapses. The reader's own posts are never collapsed.
+ * post out: what its Channel holds or collapses. The reader's own posts are never left
+ * out, as {@link foldTimeline} keeps them.
  */
 export function ruledOut(rules: ReturnType<typeof timelineRules>, m: OpenedChat, self?: string): boolean {
-  if (rules.hold?.(m)) return true;
-  return m.author !== self && Boolean(rules.collapse?.(m));
+  if (m.author === self) return false;
+  return Boolean(rules.hold?.(m) || rules.collapse?.(m));
 }
