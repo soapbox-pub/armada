@@ -126,6 +126,39 @@ export interface PrivatePackTemplate {
   privateTags: string[][];
 }
 
+/** The `d` the portal gives a private pack: random, as all of it shows. */
+const PRIVATE_PACK_D = /^pack-[0-9a-f]{12}$/;
+/** NIP-30: a shortcode is letters, digits and underscores. */
+const SHORTCODE = /^[A-Za-z0-9_]{1,64}$/;
+const MAX_PACK_EMOJI = 500;
+
+/**
+ * What of a portal's pack the owner's client publishes, or null when it is not
+ * the private pack it claims to be: the event is built here, so the portal
+ * chooses only the random `d` and the tags that go inside the encryption, and
+ * those are only a pack's own (title, name, cover, `https` emoji).
+ */
+export function readPrivatePackTemplate(pack: PrivatePackTemplate): { identifier: string; privateTags: string[][] } | null {
+  const { template, privateTags } = pack;
+  if (template?.kind !== 30030 || !Array.isArray(template.tags) || template.tags.length !== 1) return null;
+  const [name, identifier, ...rest] = template.tags[0] ?? [];
+  if (name !== "d" || rest.length > 0 || typeof identifier !== "string" || !PRIVATE_PACK_D.test(identifier)) return null;
+  if (!Array.isArray(privateTags)) return null;
+  const https = (v: unknown) => typeof v === "string" && v.length <= 2048 && v.startsWith("https://") && URL.canParse(v);
+  let emoji = 0;
+  for (const tag of privateTags) {
+    if (!Array.isArray(tag) || !tag.every((v) => typeof v === "string")) return null;
+    const [kind, a, b] = tag;
+    const ok =
+      kind === "emoji" ? tag.length === 3 && SHORTCODE.test(a) && https(b) && ++emoji <= MAX_PACK_EMOJI
+      : kind === "title" || kind === "name" ? tag.length === 2 && a.length <= 256
+      : kind === "image" || kind === "picture" ? tag.length === 2 && https(a)
+      : false;
+    if (!ok) return null;
+  }
+  return emoji > 0 ? { identifier, privateTags: privateTags.map((t) => [...t]) } : null;
+}
+
 export type ImportState =
   | "previewed"
   | "awaiting_sigs"
@@ -171,10 +204,13 @@ export const prepareImport = (
     body: JSON.stringify(body),
   });
 
-export const confirmImport = (importId: string, signedEvents: unknown[], emojiPacks: unknown[] = []) =>
+// The emoji packs are not handed over: the owner's client publishes them to the
+// owner's own relays, where the portal would put an owner-signed event on the
+// community's relays beside its import and tie the two together.
+export const confirmImport = (importId: string, signedEvents: unknown[]) =>
   bridgeApi<{ ok: true }>(`/api/imports/${importId}/confirm`, {
     method: "POST",
-    body: JSON.stringify({ signedEvents, emojiPacks }),
+    body: JSON.stringify({ signedEvents }),
   });
 
 export const retryImport = (importId: string) =>

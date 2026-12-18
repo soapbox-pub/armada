@@ -1,5 +1,6 @@
 import type { NostrEvent } from "@nostrify/nostrify";
 import { AlertTriangle, Check, Hash, Loader2, Lock, Plus, Volume2, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -12,7 +13,14 @@ import { Input } from "@/components/ui/input";
 import { useCommunityActions } from "@/concord/hooks/useCommunityActions";
 import { parseInviteLink } from "@/concord/lib/invite";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useAddEmojiPack } from "@/hooks/useEmojiPacks";
+import {
+  KIND_EMOJI_SET,
+  seedEmojiPackCaches,
+  useAddEmojiPack,
+  type EmojiPackRef,
+  type Nip44Signer,
+} from "@/hooks/useEmojiPacks";
+import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { toast } from "@/hooks/useToast";
 import {
   BridgeApiError,
@@ -22,6 +30,7 @@ import {
   getImportStatus,
   prepareImport,
   previewImport,
+  readPrivatePackTemplate,
   retryImport,
   bridgeToken,
   type BridgeMe,
@@ -30,6 +39,7 @@ import {
   type ImportStatus,
   type PrivatePackTemplate,
 } from "@/lib/bridgeApi";
+import { mergePrivatePackTags } from "@/lib/emojiPackEvent";
 import { sanitizeUrl } from "@/lib/sanitizeUrl";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -68,6 +78,11 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
   // The server's emoji go into the owner's emoji list only on this opt-in, as a new pack's do.
   const [addEmoji, setAddEmoji] = useState(true);
   const { mutateAsync: addPack } = useAddEmojiPack();
+  const { mutateAsync: publishEvent } = useNostrPublish();
+  const queryClient = useQueryClient();
+  // How many of the server's emoji were saved to the owner's packs.
+  const [emojiSaved, setEmojiSaved] = useState(0);
+  const canEncrypt = Boolean((user?.signer as Nip44Signer | undefined)?.nip44);
 
   const [signingStep, setSigningStep] = useState("");
   const [status, setStatus] = useState<ImportStatus | null>(null);
@@ -176,12 +191,12 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
         );
         signed.push(await user.signer.signEvent(prep.templates[i].template));
       }
-      const emojiPacks = await savePacksPrivately(prep.emojiPacks ?? []);
 
       setSigningStep("");
-      await confirmImport(importId, signed, emojiPacks);
-      if (addEmoji) await addToMyEmojis(emojiPacks);
+      await confirmImport(importId, signed);
       setStep(3);
+      // The checkbox is locked while busy, so this is the choice the import was started with.
+      void saveServerEmoji(prep.emojiPacks ?? [], addEmoji);
     } catch (e) {
       setSigningStep("");
       setError(errText(e));
@@ -191,38 +206,43 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
   }
 
   /**
-   * The server's custom emoji, saved as the owner's private packs: encrypted to
-   * them, so only their own Armada reads them. A login that can't encrypt, or a
-   * refusal, saves none, and the import goes on without them.
+   * The server's custom emoji, saved as the owner's private packs and published
+   * by their own client to their own relays, as a pack made here is: encrypted
+   * to them, so only their Armada reads them. Runs once the import is under way;
+   * a login that can't encrypt, or a refusal, saves none and the import goes on.
    */
-  async function savePacksPrivately(packs: PrivatePackTemplate[]): Promise<NostrEvent[]> {
-    if (!user || packs.length === 0) return [];
-    try {
-      const nip44 = user.signer.nip44;
-      if (!nip44) throw new Error("no NIP-44");
-      const saved: NostrEvent[] = [];
+  async function saveServerEmoji(templates: PrivatePackTemplate[], addToMine: boolean) {
+    if (!user || templates.length === 0) return;
+    const nip44 = (user.signer as Nip44Signer).nip44;
+    const packs = templates.map(readPrivatePackTemplate).filter((p) => p !== null);
+    const saved: EmojiPackRef[] = [];
+    let count = 0;
+    // A pack that isn't the private pack it claims to be is dropped, and a refusal stops the rest.
+    let unsaved = !nip44 || packs.length < templates.length;
+    if (nip44) {
       for (const pack of packs) {
-        setSigningStep(t({ id: "discordImportWizard.savingEmoji", defaultMessage: "Saving the server's emoji privately…" }));
-        const content = await nip44.encrypt(user.pubkey, JSON.stringify(pack.privateTags));
-        saved.push(await user.signer.signEvent({ ...pack.template, content }));
+        try {
+          const content = await nip44.encrypt(user.pubkey, JSON.stringify(pack.privateTags));
+          const event = await publishEvent({ kind: KIND_EMOJI_SET, content, tags: [["d", pack.identifier]] });
+          seedEmojiPackCaches(queryClient, mergePrivatePackTags(event, pack.privateTags), user.pubkey, true);
+          saved.push({ pubkey: user.pubkey, identifier: pack.identifier });
+          count += pack.privateTags.filter(([name]) => name === "emoji").length;
+        } catch {
+          unsaved = true;
+          break;
+        }
       }
-      return saved;
-    } catch {
+    }
+    if (unsaved) {
       toast({
         title: t({ id: "discordImportWizard.emojiNotSaved", defaultMessage: "Custom emoji not saved" }),
-        description: t({ id: "discordImportWizard.emojiNotSavedDescription", defaultMessage: "Your login couldn't encrypt them. The rest of the import goes ahead." }),
+        description: t({ id: "discordImportWizard.emojiNotSavedDescription", defaultMessage: "They couldn't be encrypted and signed. The rest of the import goes ahead." }),
       });
-      return [];
     }
-  }
-
-  async function addToMyEmojis(packs: NostrEvent[]) {
-    if (!user) return;
+    setEmojiSaved(count);
+    if (!addToMine || saved.length === 0) return;
     try {
-      for (const pack of packs) {
-        const identifier = pack.tags.find(([name]) => name === "d")?.[1];
-        if (identifier) await addPack({ pubkey: user.pubkey, identifier });
-      }
+      await addPack(saved);
     } catch {
       toast({
         title: t({ id: "discordImportWizard.emojiNotAdded", defaultMessage: "Couldn't add the server's emoji to yours" }),
@@ -352,6 +372,7 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
           newRelayValid={newRelayValid}
           consent={consent}
           addEmoji={addEmoji}
+          canEncrypt={canEncrypt}
           busy={busy}
           signingStep={signingStep}
           signedIn={Boolean(user)}
@@ -397,6 +418,7 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
           publishedCount={published.length}
           wiredCount={wired.length}
           historyCount={historyCount}
+          emojiSaved={emojiSaved}
           joining={joining}
           onOpen={() => void openCommunity()}
         />
@@ -614,6 +636,7 @@ function ReviewStep(props: {
   newRelayValid: boolean;
   consent: boolean;
   addEmoji: boolean;
+  canEncrypt: boolean;
   busy: boolean;
   signingStep: string;
   signedIn: boolean;
@@ -673,14 +696,28 @@ function ReviewStep(props: {
         {plan.emojis.length > 0 && (
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">
-              <FormattedMessage id="discordImportWizard.review.emoji" defaultMessage="{count} custom emoji will be saved as a private emoji pack that only you can see." values={{ count: plan.emojis.length }} />
+              {props.canEncrypt ? (
+                <FormattedMessage
+                  id="discordImportWizard.review.emoji"
+                  defaultMessage="{count, plural, one {# custom emoji will be saved privately, so only you can see it.} other {# custom emoji will be saved privately, so only you can see them.}}"
+                  values={{ count: plan.emojis.length }}
+                />
+              ) : (
+                <FormattedMessage
+                  id="discordImportWizard.review.emojiNoEncryption"
+                  defaultMessage="{count, plural, one {# custom emoji won't be saved: your login can't encrypt it.} other {# custom emoji won't be saved: your login can't encrypt them.}}"
+                  values={{ count: plan.emojis.length }}
+                />
+              )}
             </p>
-            <label className="flex cursor-pointer items-center gap-2.5">
-              <Checkbox checked={props.addEmoji} onCheckedChange={(v) => props.onSetAddEmoji(v === true)} />
-              <span className="text-xs text-muted-foreground">
-                <FormattedMessage id="discordImportWizard.review.emojiAdd" defaultMessage="Add them to my emojis" />
-              </span>
-            </label>
+            {props.canEncrypt && (
+              <label className="flex cursor-pointer items-center gap-2.5">
+                <Checkbox checked={props.addEmoji} disabled={props.busy} onCheckedChange={(v) => props.onSetAddEmoji(v === true)} />
+                <span className="text-xs text-muted-foreground">
+                  <FormattedMessage id="discordImportWizard.review.emojiAdd" defaultMessage="Add them to my emojis" />
+                </span>
+              </label>
+            )}
           </div>
         )}
         {plan.channels.some((c) => c.private) && (
@@ -944,6 +981,7 @@ function DoneStep({
   publishedCount,
   wiredCount,
   historyCount,
+  emojiSaved,
   joining,
   onOpen,
 }: {
@@ -952,6 +990,7 @@ function DoneStep({
   publishedCount: number;
   wiredCount: number;
   historyCount: number;
+  emojiSaved: number;
   joining: boolean;
   onOpen: () => void;
 }) {
@@ -970,8 +1009,8 @@ function DoneStep({
     historyCount > 0
       ? intl.formatMessage({ id: "discordImportWizard.done.history", defaultMessage: "{count, plural, one {# history message} other {# history messages}}" }, { count: historyCount })
       : null,
-    plan && plan.emojis.length > 0 && plan.checkpoints?.emojiPackAddress
-      ? intl.formatMessage({ id: "discordImportWizard.done.emoji", defaultMessage: "{count} custom emoji" }, { count: plan.emojis.length })
+    emojiSaved > 0
+      ? intl.formatMessage({ id: "discordImportWizard.done.emoji", defaultMessage: "{count, plural, one {# custom emoji} other {# custom emoji}}" }, { count: emojiSaved })
       : null,
   ].filter(Boolean);
 

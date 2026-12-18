@@ -165,4 +165,52 @@ describe('connectDiscord', () => {
     expect(claimCall).toBeTruthy();
     expect(JSON.parse(claimCall![1].body as string)).toEqual({ nonce });
   });
+
+  it('confirms an import with the seals alone: the emoji packs never go to the portal', async () => {
+    const { confirmImport } = await load();
+    const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await confirmImport('imp-1', [{ id: 'x' }]);
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${PORTAL}/api/imports/imp-1/confirm`);
+    expect(JSON.parse(init.body as string)).toEqual({ signedEvents: [{ id: 'x' }] });
+  });
+});
+
+describe('readPrivatePackTemplate', () => {
+  // The shape the portal's `private_emoji_packs` hands over.
+  const pack = (over: { tags?: string[][]; kind?: number; privateTags?: string[][] } = {}) => ({
+    template: { kind: over.kind ?? 30030, content: '', tags: over.tags ?? [['d', 'pack-0123456789ab']], created_at: 1 },
+    privateTags: over.privateTags ?? [
+      ['title', 'Guild emoji'],
+      ['name', 'Guild emoji'],
+      ['image', 'https://cdn.discordapp.com/icons/1/a.png'],
+      ['picture', 'https://cdn.discordapp.com/icons/1/a.png'],
+      ['emoji', 'party_blob', 'https://cdn.discordapp.com/emojis/2.png'],
+    ],
+  });
+
+  it("takes the portal's pack: its random d, and the tags that go inside the encryption", async () => {
+    const { readPrivatePackTemplate } = await load();
+    const read = readPrivatePackTemplate(pack());
+    expect(read?.identifier).toBe('pack-0123456789ab');
+    expect(read?.privateTags).toEqual(pack().privateTags);
+  });
+
+  it('refuses anything that would publish more than a private pack', async () => {
+    const { readPrivatePackTemplate } = await load();
+    const refused = [
+      pack({ kind: 3 }), // a follow list, not a pack
+      pack({ tags: [['d', 'pack-0123456789ab'], ['title', 'Guild emoji']] }), // a title in the open
+      pack({ tags: [['d', 'guild-emoji']] }), // a d that names the server
+      pack({ tags: [] }),
+      pack({ privateTags: [['p', 'f'.repeat(64)]] }), // not a pack's own tag
+      pack({ privateTags: [['emoji', 'bad name', 'https://cdn.discordapp.com/emojis/2.png']] }),
+      pack({ privateTags: [['emoji', 'blob', 'http://127.0.0.1/x.png']] }), // not https
+      pack({ privateTags: [['title', 'Guild emoji']] }), // no emoji at all
+    ];
+    for (const p of refused) expect(readPrivatePackTemplate(p)).toBeNull();
+  });
 });

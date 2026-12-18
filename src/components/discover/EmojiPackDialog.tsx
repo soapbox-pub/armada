@@ -2,7 +2,7 @@ import { AlertTriangle, GripVertical, ImagePlus, Loader2, Smile, X } from "lucid
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNostr } from "@nostrify/react";
-import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { Button } from "@/components/ui/button";
@@ -14,12 +14,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
-  emojiPackCoord,
   KIND_EMOJI_SET,
   readOwnEmojiPack,
   readPrivatePackTags,
+  seedEmojiPackCaches,
   useAddEmojiPack,
-  type MyEmojiPack,
   type Nip44Signer,
 } from "@/hooks/useEmojiPacks";
 import { useEventStore } from "@/hooks/useEventStore";
@@ -444,7 +443,7 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
         tags,
         prev: prev ?? undefined,
       });
-      seedCaches(queryClient, payload ? mergePrivatePackTags(event, payload) : event, user.pubkey, !!payload);
+      seedEmojiPackCaches(queryClient, payload ? mergePrivatePackTags(event, payload) : event, user.pubkey, !!payload);
 
       // Explicit opt-in. A failure here must not read as a failed publish.
       if (addToMine && !isEditMode) {
@@ -829,53 +828,4 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
       </div>
     </div>
   );
-}
-
-/**
- * Put a just-published pack into the caches that show it. Seeded rather than refetched: an
- * immediate refetch races relay indexing and can return LESS than is on screen. The stale
- * mark lets the next fetch reconcile.
- */
-/** `event` is what the user sees; a private pack's (`isPrivate`) is its view, kept out of Discover. */
-function seedCaches(
-  queryClient: ReturnType<typeof useQueryClient>,
-  event: NostrRumor,
-  pubkey: string,
-  isPrivate = false,
-) {
-  const d = event.tags.find(([n]) => n === "d")?.[1] ?? "";
-  const coord = emojiPackCoord(event.pubkey, d);
-  const sameCoord = (e: NostrRumor) =>
-    e.kind === event.kind && e.pubkey === event.pubkey && e.tags.find(([n]) => n === "d")?.[1] === d;
-
-  // Key: ["discover", "emoji-packs", relays, authorFilter, q]. An edited pack replaces its
-  // old version wherever it is listed; a new one joins only the unsearched feeds.
-  type Feed = InfiniteData<{ events: NostrRumor[] }>;
-  for (const [key, data] of isPrivate ? [] : queryClient.getQueriesData<Feed>({ queryKey: ["discover", "emoji-packs"] })) {
-    if (!data?.pages.length) continue;
-    let found = false;
-    const pages = data.pages.map((page) => ({
-      ...page,
-      events: page.events.map((e) => {
-        if (!sameCoord(e)) return e;
-        found = true;
-        return event;
-      }),
-    }));
-    if (!found) {
-      if (key[4] !== "") continue;
-      pages[0] = { ...pages[0], events: [event, ...pages[0].events] };
-    }
-    queryClient.setQueryData<Feed>(key, { ...data, pages });
-  }
-  void queryClient.invalidateQueries({ queryKey: ["discover", "emoji-packs"], refetchType: "none" });
-
-  queryClient.setQueryData<MyEmojiPack[]>(["my-published-packs", pubkey], (prev) =>
-    prev && [{ coord, event, isPrivate, privateReadable: true }, ...prev.filter((p) => p.coord !== coord)],
-  );
-  void queryClient.invalidateQueries({ queryKey: ["my-published-packs"], refetchType: "none" });
-
-  // The list and palette resolve packs from the local store, which already holds this event.
-  void queryClient.invalidateQueries({ queryKey: ["my-emoji-packs"] });
-  void queryClient.invalidateQueries({ queryKey: ["custom-emojis"] });
 }

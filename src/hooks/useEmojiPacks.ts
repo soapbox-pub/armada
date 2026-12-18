@@ -3,6 +3,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type InfiniteData,
   type UseMutationResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
@@ -115,16 +116,21 @@ export function useHasEmojiPack(coord: string | undefined): boolean {
   return !!coord && (data?.includes(coord) ?? false);
 }
 
+/** A pack to put on the user's emoji list. */
+export interface EmojiPackRef {
+  pubkey: string;
+  identifier: string;
+  relay?: string;
+}
+
 /**
- * Add a NIP-30 pack to the user's kind-10030 list (read-modify-write append of its
- * `a` coordinate). Refuses to publish when the read failed but a list is known to exist —
- * an empty base would replace the user's list everywhere.
+ * Add NIP-30 packs to the user's kind-10030 list (read-modify-write append of their
+ * `a` coordinates). Several go in ONE edition: two replaceable writes in the same
+ * second are settled by id (NIP-01), so the second pack would be dropped half the time.
+ * Refuses to publish when the read failed but a list is known to exist — an empty base
+ * would replace the user's list everywhere.
  */
-export function useAddEmojiPack(): UseMutationResult<
-  void,
-  Error,
-  { pubkey: string; identifier: string; relay?: string }
-> {
+export function useAddEmojiPack(): UseMutationResult<void, Error, EmojiPackRef | EmojiPackRef[]> {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
@@ -133,10 +139,11 @@ export function useAddEmojiPack(): UseMutationResult<
   const publish = useNostrPublish();
 
   return useMutation({
-    mutationFn: async ({ pubkey, identifier, relay }) => {
+    mutationFn: async (packs) => {
       if (!user) throw new Error(t({ id: "useEmojiPacks.signInToAdd", defaultMessage: "Sign in to add an emoji pack." }));
 
-      const coord = emojiPackCoord(pubkey, identifier);
+      const refs = (Array.isArray(packs) ? packs : [packs]).map((p) => ({ ...p, coord: emojiPackCoord(p.pubkey, p.identifier) }));
+      if (refs.length === 0) return;
       const store = await eventStore;
 
       const { event: prev, conclusive } = await readEmojiList(
@@ -167,9 +174,15 @@ export function useAddEmojiPack(): UseMutationResult<
 
       const tags: string[][] = base ? base.tags.map((t) => [...t]) : [];
 
-      if (tags.some((t) => t[0] === "a" && t[1] === coord)) return;
-
-      tags.push(relay ? ["a", coord, relay] : ["a", coord]);
+      const listed = new Set(tags.filter((t) => t[0] === "a").map((t) => t[1]));
+      let added = 0;
+      for (const r of refs) {
+        if (listed.has(r.coord)) continue;
+        listed.add(r.coord);
+        tags.push(r.relay ? ["a", r.coord, r.relay] : ["a", r.coord]);
+        added++;
+      }
+      if (added === 0) return;
 
       await publish.mutateAsync({
         kind: KIND_USER_EMOJIS,
@@ -492,4 +505,53 @@ export function emojiPackPicture(event: NostrRumor): string | undefined {
     event.tags.find((t) => t[0] === "picture")?.[1] ||
     undefined
   );
+}
+
+/**
+ * Put a just-published pack into the caches that show it. Seeded rather than refetched: an
+ * immediate refetch races relay indexing and can return LESS than is on screen. The stale
+ * mark lets the next fetch reconcile.
+ */
+/** `event` is what the user sees; a private pack's (`isPrivate`) is its view, kept out of Discover. */
+export function seedEmojiPackCaches(
+  queryClient: ReturnType<typeof useQueryClient>,
+  event: NostrRumor,
+  pubkey: string,
+  isPrivate = false,
+) {
+  const d = event.tags.find(([n]) => n === "d")?.[1] ?? "";
+  const coord = emojiPackCoord(event.pubkey, d);
+  const sameCoord = (e: NostrRumor) =>
+    e.kind === event.kind && e.pubkey === event.pubkey && e.tags.find(([n]) => n === "d")?.[1] === d;
+
+  // Key: ["discover", "emoji-packs", relays, authorFilter, q]. An edited pack replaces its
+  // old version wherever it is listed; a new one joins only the unsearched feeds.
+  type Feed = InfiniteData<{ events: NostrRumor[] }>;
+  for (const [key, data] of isPrivate ? [] : queryClient.getQueriesData<Feed>({ queryKey: ["discover", "emoji-packs"] })) {
+    if (!data?.pages.length) continue;
+    let found = false;
+    const pages = data.pages.map((page) => ({
+      ...page,
+      events: page.events.map((e) => {
+        if (!sameCoord(e)) return e;
+        found = true;
+        return event;
+      }),
+    }));
+    if (!found) {
+      if (key[4] !== "") continue;
+      pages[0] = { ...pages[0], events: [event, ...pages[0].events] };
+    }
+    queryClient.setQueryData<Feed>(key, { ...data, pages });
+  }
+  void queryClient.invalidateQueries({ queryKey: ["discover", "emoji-packs"], refetchType: "none" });
+
+  queryClient.setQueryData<MyEmojiPack[]>(["my-published-packs", pubkey], (prev) =>
+    prev && [{ coord, event, isPrivate, privateReadable: true }, ...prev.filter((p) => p.coord !== coord)],
+  );
+  void queryClient.invalidateQueries({ queryKey: ["my-published-packs"], refetchType: "none" });
+
+  // The list and palette resolve packs from the local store, which already holds this event.
+  void queryClient.invalidateQueries({ queryKey: ["my-emoji-packs"] });
+  void queryClient.invalidateQueries({ queryKey: ["custom-emojis"] });
 }

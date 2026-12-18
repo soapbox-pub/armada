@@ -157,6 +157,30 @@ describe("useAddEmojiPack (kind 10030 read-modify-write)", () => {
     expect(tags).toContainEqual(["a", COORD]);
   });
 
+  it("adds several packs in ONE edition, skipping any already on the list", async () => {
+    // Two replaceable writes landing in the same second are settled by id (NIP-01),
+    // which would drop the second pack's reference half the time.
+    h.req.mockImplementation(
+      reqConclusive([listEvent({ createdAt: 100, tags: [["a", OTHER_COORD]] })]),
+    );
+
+    const result = renderAdd();
+    await act(async () => {
+      await result.current.mutateAsync([
+        { pubkey: PACK_PK, identifier: "mypack" },
+        { pubkey: PACK_PK, identifier: "mypack-animated" },
+        { pubkey: PACK_PK, identifier: "other" },
+      ]);
+    });
+
+    expect(h.publish).toHaveBeenCalledTimes(1);
+    expect(publishedTags().filter(([n]) => n === "a")).toEqual([
+      ["a", OTHER_COORD],
+      ["a", COORD],
+      ["a", emojiPackCoord(PACK_PK, "mypack-animated")],
+    ]);
+  });
+
   it("REFUSES to publish when the read failed and a list is known to exist (the wipe)", async () => {
     h.req.mockImplementation(reqFailed());
     const { client, wrapper } = makeWrapper();

@@ -32,6 +32,7 @@ import { toast } from "@/hooks/useToast";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { parseAddr } from "@/lib/parseAddr";
 
 const EmojiPackDialog = lazy(() =>
   import("@/components/discover/EmojiPackDialog").then((m) => ({ default: m.EmojiPackDialog })),
@@ -208,9 +209,11 @@ function PackRow({
 
   // An own pack not on the list, as one saved by a Discord import: nothing else adds it.
   const onAdd = async () => {
-    const [, pubkey = "", identifier = ""] = pack.coord.split(":");
+    // A `d` may itself hold ":" (NIP-01), so the coordinate is parsed, not split.
+    const addr = parseAddr(pack.coord);
+    if (!addr) return;
     try {
-      await addPack({ pubkey, identifier });
+      await addPack({ pubkey: addr.pubkey, identifier: addr.identifier });
       setAdded(true);
       setRemoved(false);
       toast({ title: t({ id: "emojiPackSettings.addedToast", defaultMessage: "{name} was added to your emojis" }, { name }) });
@@ -226,7 +229,7 @@ function PackRow({
   const onShare = async () => {
     setConfirmShare(false);
     try {
-      await sharePack({ identifier: pack.coord.split(":")[2] ?? "" });
+      await sharePack({ identifier: parseAddr(pack.coord)?.identifier ?? "" });
       toast({ title: t({ id: "emojiPackSettings.shared", defaultMessage: "Emoji pack published" }), description: name });
     } catch (e) {
       toast({
