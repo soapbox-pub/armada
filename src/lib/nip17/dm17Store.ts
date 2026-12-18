@@ -34,11 +34,13 @@ import {
 import {
   dmAt,
   DM_RUMOR_KINDS,
+  foldDmPins,
   DM_THREAD_KINDS,
   isExpired,
   KIND_DM_CHAT,
   KIND_DM_DELETE,
   KIND_DM_FILE,
+  KIND_DM_PIN,
   KIND_DM_TIMER,
   KIND_DM_WEBXDC,
   type OpenedDm,
@@ -421,6 +423,42 @@ export async function queryDm17Timer(
   if (raw === undefined) return undefined;
   const secs = Number(raw);
   return Number.isFinite(secs) && secs >= 0 ? Math.floor(secs) : undefined;
+}
+
+/** Pin-state rumors read per conversation: far more than any thread keeps pinned. */
+const PIN_PAGE = 500;
+
+/**
+ * A pinned message, resolved: the message's own row (so the removal and ban
+ * scrubs of cached queries find it by `rumorId`), plus who pinned it and when.
+ */
+export type Dm17PinnedMessage = OpenedDm & { pinnedBy: string; pinnedAt: number };
+
+/**
+ * The conversation's pinned messages, newest pin first. Separate read: a pin can
+ * name a message long out of the thread window. A target deleted, expired or
+ * not stored on this device is left out, its pin kept.
+ */
+export async function queryDm17Pins(
+  self: string,
+  peers: readonly string[],
+  opts: { signal?: AbortSignal } = {},
+): Promise<Dm17PinnedMessage[]> {
+  const key = dmConvKey(peers);
+  const events = await dm17Store(self).query(
+    conversationFilters(self, peers, { limit: PIN_PAGE }).map((f) => ({ ...f, kinds: [KIND_DM_PIN] })),
+    { signal: opts.signal },
+  );
+  const pins = foldDmPins(events.filter((ev) => !isExpired(ev.tags) && dmConvKeyOf(ev, self) === key));
+  if (pins.length === 0) return [];
+  const messages = await queryDm17Messages(self, peers, pins.map((p) => p.targetId), opts);
+  const byId = new Map(messages.map((m) => [m.rumorId, m]));
+  const out: Dm17PinnedMessage[] = [];
+  for (const pin of pins) {
+    const message = byId.get(pin.targetId);
+    if (message) out.push({ ...message, pinnedBy: pin.by, pinnedAt: pin.pinnedAt });
+  }
+  return out;
 }
 
 /** App-state rumors per session read; matches Concord. */

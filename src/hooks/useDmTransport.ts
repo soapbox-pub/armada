@@ -5,13 +5,14 @@ import { KIND_DM, useDirectMessages } from "@/hooks/useDirectMessages";
 import { useDm17Thread } from "@/hooks/useDm17";
 import { useDmProtocolPref } from "@/hooks/useDmProtocolPref";
 import { reactionContentKey } from "@/hooks/useReactions";
-import { dmOrderTimes, dmTimerSeconds, KIND_DM_CHAT } from "@/lib/nip17/protocol";
+import { dmOrderTimes, dmTimerSeconds, KIND_DM_CHAT, KIND_DM_FILE } from "@/lib/nip17/protocol";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 import type { ChannelTimelineEntry } from "@/components/chat/channelTimeline";
 import type { ChatMsg, ChatTransport, MessageReactions, ReactInput, ReactionTally, SendStatus } from "@/components/chat/transport";
 import type { DecryptedDM } from "@/hooks/useDirectMessages";
 import type { InboxMiss } from "@/lib/nip17/inboxDelivery";
+import type { Dm17PinnedMessage } from "@/lib/nip17/dm17Store";
 import type { OpenedDm } from "@/lib/nip17/protocol";
 import { t } from "@/i18n";
 
@@ -116,6 +117,10 @@ export function useDmTransport(
    * (local read only) so the timeline says "Catching up…".
    */
   syncing: boolean;
+  /** Pinned messages, newest pin first; NIP-17 plane only. */
+  pins: Dm17PinnedMessage[];
+  /** Pin or unpin by id, loaded or not (the pinned bar's Unpin). */
+  setPin: (targetId: string, pinned: boolean) => void;
   /** Timer in seconds (0 = off); NIP-17 plane only. */
   disappearingTimer: number;
   /** The timer for something sent now, waiting for it rather than assuming off. */
@@ -381,6 +386,18 @@ export function useDmTransport(
     await dm17WritersRef.current.editMessage(original.id, content);
   }, []);
 
+  const pinnedIds = useMemo(() => new Set(dm17.pins.map((p) => p.rumorId)), [dm17.pins]);
+  const isPinned = useCallback((id: string) => pinnedIds.has(id), [pinnedIds]);
+  const dm17SetPinRef = useRef(dm17.setPin);
+  dm17SetPinRef.current = dm17.setPin;
+  const pinnedIdsRef = useRef(pinnedIds);
+  pinnedIdsRef.current = pinnedIds;
+  // Chat and file rumors only: kind 4 has nothing to carry a pin, and other rows aren't messages.
+  const togglePin = useCallback((event: ChatMsg) => {
+    if (!dm17IdsRef.current.has(event.id) || (event.kind !== KIND_DM_CHAT && event.kind !== KIND_DM_FILE)) return;
+    dm17SetPinRef.current(event.id, !pinnedIdsRef.current.has(event.id));
+  }, []);
+
   const dm17LoadOlder = dm17.loadOlder;
   const loadOlder = useCallback(async () => {
     const [a, b] = await Promise.all([loadOlderKind4(), dm17LoadOlder()]);
@@ -436,8 +453,10 @@ export function useDmTransport(
       reactionsFor: dm17Enabled || talliesById.size > 0 ? reactionsFor : undefined,
       deleteMessage: dm17Enabled ? deleteMessage : undefined,
       editMessage: dm17Enabled ? editMessage : undefined,
+      isPinned,
+      togglePin: dm17Enabled ? togglePin : undefined,
     }),
-    [chatMessages, isLoadingMerged, loadOlder, hasMore, isLoadingOlder, sendStatusFor, retryById, discard, reactionsFor, deleteMessage, editMessage, dm17Enabled, talliesById.size],
+    [chatMessages, isLoadingMerged, loadOlder, hasMore, isLoadingOlder, sendStatusFor, retryById, discard, reactionsFor, deleteMessage, editMessage, isPinned, togglePin, dm17Enabled, talliesById.size],
   );
 
   return {
@@ -445,6 +464,8 @@ export function useDmTransport(
     entries,
     latestAt,
     syncing,
+    pins: dm17.pins,
+    setPin: dm17.setPin,
     disappearingTimer: dm17.timer ?? 0,
     resolveDisappearingTimer: dm17.resolveTimer,
     setDisappearingTimer: dm17.setTimer,

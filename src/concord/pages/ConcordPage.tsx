@@ -503,7 +503,7 @@ const ConcordChatMessage = memo(function ConcordChatMessage({
       onDelete={onDelete}
       isPinned={isPinned}
       // A poll is a row but no pin can carry it (CORD-04 §7).
-      onTogglePin={isPinnableKind(event.kind) ? onTogglePin : undefined}
+      onTogglePin={canModerate && isPinnableKind(event.kind) ? onTogglePin : undefined}
       // Only a failed row gets Retry/Discard closures (keeps ChatMessage's memo).
       onRetry={sendStatus === "failed" && onRetry ? () => onRetry(event) : undefined}
       onDiscard={sendStatus === "failed" && onDiscard ? () => onDiscard(event.id) : undefined}

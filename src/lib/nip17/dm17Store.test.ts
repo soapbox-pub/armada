@@ -15,6 +15,7 @@ import {
   peekDm17Muted,
   queryDm17Conversations,
   queryDm17Messages,
+  queryDm17Pins,
   queryDm17Rumor,
   queryDm17Thread,
   queryDm17Timer,
@@ -37,12 +38,14 @@ import {
   dmAt,
   dmChatTags,
   dmDeleteTags,
+  dmPinTags,
   dmReactionTags,
   dmTimerTags,
   dmWebxdcTags,
   KIND_DM_CHAT,
   KIND_DM_DELETE,
   KIND_DM_FILE,
+  KIND_DM_PIN,
   KIND_DM_REACTION,
   KIND_DM_TIMER,
   KIND_DM_WEBXDC,
@@ -580,6 +583,39 @@ describe("dm17Store disappearing messages", () => {
     // A timer set on one conversation never leaks into another.
     expect(await queryDm17Timer(self, [bob])).toBeUndefined();
   });
+
+  it("reads pins newest first, whichever side set them, and leaves out deleted targets", async () => {
+    const viewer = getPublicKey(generateSecretKey());
+    const dave = getPublicKey(generateSecretKey());
+    const erin = getPublicKey(generateSecretKey());
+    const msg = (author: string, content: string): OpenedDm =>
+      ({ ...opened({ author, peer: dave, content, tags: dmChatTags([author === viewer ? dave : viewer]) }), peers: [dave] });
+    const pin = (author: string, target: OpenedDm, content: "pin" | "unpin", peer = dave): OpenedDm => ({
+      ...opened({ author, peer, kind: KIND_DM_PIN, content, tags: dmPinTags([author === viewer ? peer : viewer], target.rumorId) }),
+      peers: [peer],
+    });
+    const first = msg(dave, "first");
+    const second = msg(viewer, "second");
+    const doomed = msg(dave, "doomed");
+    await writeDm17Rumors(viewer, [first, second, doomed]);
+    expect(await queryDm17Pins(viewer, [dave])).toEqual([]);
+
+    await writeDm17Rumors(viewer, [pin(viewer, first, "pin"), pin(dave, second, "pin"), pin(dave, doomed, "pin")]);
+    expect((await queryDm17Pins(viewer, [dave])).map((p) => p.content)).toEqual(["doomed", "second", "first"]);
+    expect((await queryDm17Pins(viewer, [dave]))[1].pinnedBy).toBe(dave);
+
+    // The other side unpins the viewer's pin; the newer state wins. A deleted target drops out.
+    await writeDm17Rumors(viewer, [
+      pin(dave, first, "unpin"),
+      opened({ author: dave, peer: dave, kind: KIND_DM_DELETE, content: "", tags: dmDeleteTags([viewer], doomed.rumorId, KIND_DM_CHAT) }),
+    ]);
+    expect((await queryDm17Pins(viewer, [dave])).map((p) => p.content)).toEqual(["second"]);
+
+    // Pins never leak into another conversation, nor do they spend the thread's page.
+    await writeDm17Rumors(viewer, [pin(erin, first, "pin", erin)]);
+    expect(await queryDm17Pins(viewer, [erin])).toEqual([]);
+    expect((await queryDm17Thread(viewer, [dave], { limit: 50 })).some((r) => r.kind === KIND_DM_PIN)).toBe(false);
+  });
 });
 
 describe("dm17Store relay cursors", () => {
@@ -917,8 +953,9 @@ describe("Mini App state", () => {
     // the messages left over. It is stored, and read by its own session query.
     const [filter] = conversationFilters(viewer, [friend], { limit: 50 });
     expect(filter.kinds).not.toContain(KIND_DM_WEBXDC);
+    expect(filter.kinds).not.toContain(KIND_DM_PIN);
     expect(filter.kinds).toEqual([...DM_THREAD_KINDS]);
-    expect([...DM_RUMOR_KINDS].sort()).toEqual([...DM_THREAD_KINDS, KIND_DM_WEBXDC].sort());
+    expect([...DM_RUMOR_KINDS].sort()).toEqual([...DM_THREAD_KINDS, KIND_DM_PIN, KIND_DM_WEBXDC].sort());
   });
 
   it("reads one session's state, oldest first, and nobody else's", async () => {
