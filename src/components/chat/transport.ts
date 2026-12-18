@@ -4,6 +4,7 @@
  * Optional capabilities: a control renders only when its callback exists.
  */
 
+import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import type { ReactInput, ReactionTally } from "@/hooks/useReactions";
 import type { SendStatus } from "@/hooks/useSendStatusMap";
 import type { CalendarEvent, RsvpStatus, RsvpTally } from "@/lib/calendar";
@@ -29,6 +30,13 @@ export type ChatMsg = NostrRumor & {
 };
 
 /** Distinct authors, most recent first (ranks `user`-argument pickers). */
+function sameSealed(a: SealedEmoji | undefined, b: SealedEmoji | undefined): boolean {
+  if (!a || !b) return a === b;
+  const p = a.pointer;
+  const q = b.pointer;
+  return a.shortcode === b.shortcode && a.m === b.m && p.url === q.url && p.key === q.key && p.nonce === q.nonce && p.hash === q.hash;
+}
+
 export function authorsByRecency(messages: ChatMsg[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -151,7 +159,10 @@ export function sameReactionTallies(a: readonly ReactionTally[], b: readonly Rea
       && t.pubkeys.length === u.pubkeys.length
       && t.pubkeys.every((pk, k) => pk === u.pubkeys[k])
       && t.urls?.length === u.urls?.length
-      && (t.urls ?? []).every((url, k) => url === u.urls![k]);
+      && (t.urls ?? []).every((url, k) => url === u.urls![k])
+      && t.sealed?.length === u.sealed?.length
+      // By value: each fold reads the pointers afresh, and a new object must not re-render the row.
+      && (t.sealed ?? []).every((s, k) => sameSealed(s, u.sealed![k]));
   });
 }
 

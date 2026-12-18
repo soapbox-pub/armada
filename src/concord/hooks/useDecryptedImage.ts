@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { decryptImagePointer } from "@/concord/lib/image";
+import { decryptImagePointer, type ImageReadOptions } from "@/concord/lib/image";
 import type { ImagePointer } from "@/concord/lib/types";
 import { useBlossomServers } from "@/hooks/useBlossomServers";
 import { useMediaPolicy } from "@/hooks/useMediaPolicy";
@@ -20,8 +20,9 @@ const resolved = new Map<string, string>();
 /** Mounted hooks showing each image; one in use is never revoked. */
 const users = new Map<string, number>();
 
+// The hash too: a pointer naming another image's hash must not reuse its success.
 function cacheKey(image: ImagePointer): string {
-  return `${image.url}\n${image.key}\n${image.nonce}`;
+  return `${image.url}\n${image.key}\n${image.nonce}\n${image.hash}`;
 }
 
 /** Most recently used last, so eviction walks from the front. */
@@ -67,6 +68,7 @@ export function resolveDecryptedImage(
   image: ImagePointer,
   servers?: readonly string[],
   policy?: MediaPolicy,
+  opts?: ImageReadOptions,
 ): Promise<string> {
   const ck = cacheKey(image);
   const ready = resolved.get(ck);
@@ -77,7 +79,7 @@ export function resolveDecryptedImage(
 
   let promise = cache.get(ck);
   if (!promise) {
-    const pending = decryptImagePointer(image, undefined, servers, policy);
+    const pending = decryptImagePointer(image, undefined, servers, policy, opts);
     promise = pending;
     cache.set(ck, pending);
     pending
@@ -110,19 +112,29 @@ export function decryptedImagesHeld(): { resolved: number; inUse: number } {
 }
 
 /** Returns the decrypted object URL, or null while loading / on failure. */
-export function useDecryptedImage(image: ImagePointer | undefined): string | null {
+export function useDecryptedImage(image: ImagePointer | undefined, opts?: ImageReadOptions): string | null {
+  return useDecryptedImageState(image, opts).src;
+}
+
+/**
+ * {@link useDecryptedImage}, telling a read that failed from one still under way, so a
+ * caller can show its fallback rather than hold an empty place for good.
+ */
+export function useDecryptedImageState(image: ImagePointer | undefined, opts?: ImageReadOptions): { src: string | null; failed: boolean } {
   const url = image?.url;
   const key = image?.key;
   const nonce = image?.nonce;
+  const hash = image?.hash;
   const servers = useBlossomServers();
   const policy = useMediaPolicy();
-  const [src, setSrc] = useState<string | null>(() =>
-    image ? resolved.get(cacheKey(image)) ?? null : null,
-  );
+  const [state, setState] = useState<{ src: string | null; failed: boolean }>(() => ({
+    src: image ? resolved.get(cacheKey(image)) ?? null : null,
+    failed: false,
+  }));
 
   useEffect(() => {
     if (!image || !url || !key || !nonce) {
-      setSrc(null);
+      setState({ src: null, failed: false });
       return;
     }
     const ck = cacheKey(image);
@@ -131,73 +143,93 @@ export function useDecryptedImage(image: ImagePointer | undefined): string | nul
     const ready = resolved.get(ck);
     if (ready) {
       touch(ck, ready);
-      setSrc(ready);
+      setState({ src: ready, failed: false });
       return () => release(ck);
     }
 
     let cancelled = false;
-    setSrc(null);
-    resolveDecryptedImage(image, servers, policy)
+    setState({ src: null, failed: false });
+    resolveDecryptedImage(image, servers, policy, opts)
       .then((u) => {
-        if (!cancelled) setSrc(u);
+        if (!cancelled) setState({ src: u, failed: false });
       })
       .catch(() => {
-        if (!cancelled) setSrc(null);
+        if (!cancelled) setState({ src: null, failed: true });
       });
     return () => {
       cancelled = true;
       release(ck);
     };
-    // Server list and policy are read once per resolve, not re-applied to icons on screen.
+    // Server list, policy and options are read once per resolve, not re-applied to icons on screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, key, nonce]);
+  }, [url, key, nonce, hash]);
 
-  return src;
+  return state;
 }
 
 const NO_SRCS: ReadonlyMap<string, string> = new Map();
 /** How many images {@link useDecryptedImages} fetches at once. */
 const MANY_CONCURRENCY = 6;
 
+/** How long one picker image may take before the grid gives up on it. */
+const MANY_IMAGE_TIMEOUT_MS = 8_000;
+/** When the grid shows with what has decrypted so far, the rest left out until the next open. */
+const MANY_SETTLE_MS = 3_000;
+
 /**
  * {@link useDecryptedImage} for a whole grid (a picker's community emoji): each image is
  * held while mounted, and `settled` turns true once every one has decrypted or failed,
- * so a caller that can't take them one by one renders the grid once.
+ * or by {@link MANY_SETTLE_MS} with those that have, so a caller that can't take them
+ * one by one renders the grid once; images already decrypted are there from the start.
  */
-export function useDecryptedImages(images: readonly ImagePointer[]): { srcs: ReadonlyMap<string, string>; settled: boolean } {
+export function useDecryptedImages(images: readonly ImagePointer[], opts?: ImageReadOptions): { srcs: ReadonlyMap<string, string>; settled: boolean } {
   const servers = useBlossomServers();
   const policy = useMediaPolicy();
-  const [state, setState] = useState<{ srcs: ReadonlyMap<string, string>; settled: boolean }>({ srcs: NO_SRCS, settled: images.length === 0 });
+  const [state, setState] = useState<{ srcs: ReadonlyMap<string, string>; settled: boolean }>(() => held(images));
 
   useEffect(() => {
-    if (images.length === 0) {
-      setState({ srcs: NO_SRCS, settled: true });
-      return;
-    }
+    const start = held(images);
+    setState(start);
+    if (start.settled) return;
     let cancelled = false;
+    let settled = false;
     const keys = images.map(cacheKey);
     for (const ck of keys) retain(ck);
-    const srcs = new Map<string, string>();
-    const queue = [...images];
-    let left = images.length;
+    const srcs = new Map(start.srcs);
+    const queue = images.filter((image) => !srcs.has(image.url));
+    const settle = () => {
+      if (cancelled || settled) return;
+      settled = true;
+      setState({ srcs, settled: true });
+    };
     const lane = async () => {
-      for (let image = queue.shift(); image && !cancelled; image = queue.shift()) {
-        const u = await resolveDecryptedImage(image, servers, policy).catch(() => undefined);
-        if (u) srcs.set(image.url, u);
-        left--;
+      for (let image = queue.shift(); image && !cancelled && !settled; image = queue.shift()) {
+        const gaveUp = new Promise<undefined>((resolve) => setTimeout(resolve, MANY_IMAGE_TIMEOUT_MS, undefined));
+        const u = await Promise.race([resolveDecryptedImage(image, servers, policy, opts).catch(() => undefined), gaveUp]);
+        if (u && !settled) srcs.set(image.url, u);
       }
     };
-    setState({ srcs: NO_SRCS, settled: false });
-    void Promise.all(Array.from({ length: Math.min(MANY_CONCURRENCY, images.length) }, lane)).then(() => {
-      if (!cancelled && left === 0) setState({ srcs, settled: true });
-    });
+    const deadline = setTimeout(settle, MANY_SETTLE_MS);
+    void Promise.all(Array.from({ length: Math.min(MANY_CONCURRENCY, queue.length) }, lane)).then(settle);
     return () => {
       cancelled = true;
+      clearTimeout(deadline);
       for (const ck of keys) release(ck);
     };
-    // Server list and policy are read once per resolve, as in useDecryptedImage.
+    // Server list, policy and options are read once per resolve, as in useDecryptedImage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [images]);
 
   return state;
+}
+
+/** What of `images` is already decrypted, settled when that is all of them. */
+function held(images: readonly ImagePointer[]): { srcs: ReadonlyMap<string, string>; settled: boolean } {
+  if (images.length === 0) return { srcs: NO_SRCS, settled: true };
+  const srcs = new Map<string, string>();
+  for (const image of images) {
+    const ready = resolved.get(cacheKey(image));
+    if (ready) srcs.set(image.url, ready);
+  }
+  return { srcs: srcs.size > 0 ? srcs : NO_SRCS, settled: srcs.size === images.length };
 }

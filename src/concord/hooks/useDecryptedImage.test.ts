@@ -9,7 +9,16 @@ vi.mock("@/concord/lib/image", () => ({
 vi.mock("@/hooks/useBlossomServers", () => ({ useBlossomServers: () => [] }));
 vi.mock("@/hooks/useMediaPolicy", () => ({ useMediaPolicy: () => undefined }));
 
-import { clearDecryptedImages, decryptedImagesHeld, resolveDecryptedImage, useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
+import {
+  clearDecryptedImages,
+  decryptedImagesHeld,
+  resolveDecryptedImage,
+  useDecryptedImage,
+  useDecryptedImageState,
+  useDecryptedImages,
+} from "@/concord/hooks/useDecryptedImage";
+import { EMOJI_IMAGE_READ } from "@/concord/lib/emojiSet";
+import { decryptImagePointer } from "@/concord/lib/image";
 import type { ImagePointer } from "@/concord/lib/types";
 
 const pointer = (i: number) => ({ url: `https://blossom.test/${i}`, key: "k", nonce: `n${i}` }) as unknown as ImagePointer;
@@ -52,5 +61,53 @@ describe("decrypted image cache", () => {
     clearDecryptedImages();
     expect(revoked).toContain(url);
     expect(decryptedImagesHeld().resolved).toBe(0);
+  });
+});
+
+describe("decrypted images for emoji", () => {
+  const decrypt = vi.mocked(decryptImagePointer);
+  afterEach(() => {
+    clearDecryptedImages();
+    decrypt.mockReset().mockImplementation(async () => `blob:test/${++minted}`);
+    vi.useRealTimers();
+  });
+
+  it("tells a read that failed from one still under way", async () => {
+    decrypt.mockRejectedValueOnce(new Error("image format not allowed"));
+    const { result } = renderHook(() => useDecryptedImageState(pointer(2000), EMOJI_IMAGE_READ));
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.src).toBeNull();
+    // The emoji's limits reach the read: its cap, no lasting copy, four formats.
+    expect(decrypt).toHaveBeenCalledWith(pointer(2000), undefined, [], undefined, EMOJI_IMAGE_READ);
+  });
+
+  it("never takes another image's success for a pointer naming another hash", async () => {
+    const a = { ...pointer(2100), hash: "a".repeat(64) } as ImagePointer;
+    const b = { ...a, hash: "b".repeat(64) } as ImagePointer;
+    const first = await resolveDecryptedImage(a);
+    decrypt.mockRejectedValueOnce(new Error("image integrity check failed"));
+    await expect(resolveDecryptedImage(b)).rejects.toThrow();
+    expect(await resolveDecryptedImage(a)).toBe(first);
+  });
+
+  it("shows a picker's grid by its deadline with what decrypted, one hung image left out", async () => {
+    vi.useFakeTimers();
+    decrypt.mockImplementation(async (p) => ((p as ImagePointer).url.endsWith("/2201") ? new Promise<string>(() => {}) : `blob:test/${++minted}`));
+    const images = [pointer(2200), pointer(2201)];
+    const { result } = renderHook(() => useDecryptedImages(images, EMOJI_IMAGE_READ));
+    expect(result.current.settled).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(result.current.settled).toBe(true);
+    expect([...result.current.srcs.keys()]).toEqual([pointer(2200).url]);
+  });
+
+  it("starts a picker's grid from images already decrypted, settled at once", async () => {
+    const images = [pointer(2300), pointer(2301)];
+    await Promise.all(images.map((p) => resolveDecryptedImage(p)));
+    const { result } = renderHook(() => useDecryptedImages(images));
+    expect(result.current.settled).toBe(true);
+    expect(result.current.srcs.size).toBe(2);
   });
 });

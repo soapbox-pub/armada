@@ -32,7 +32,7 @@ import { channelsView, visibleChannels } from "@/concord/lib/community";
 import { bytesToHex, dissolvedGroupKey, editionBinding, grantLocator, hex32 } from "@/concord/lib/derive";
 import { markEdition, type AuthorityCitation } from "@/concord/lib/edition";
 import { KIND_WRAP } from "@/concord/lib/kinds";
-import { markControlPlaneStale, openPlaneWraps, mergeOpened, sweepControl } from "@/concord/lib/planeSync";
+import { markControlPlaneStale, notePlaneWrapsSeen, openPlaneWraps, mergeOpened, sweepControl } from "@/concord/lib/planeSync";
 import { countPlane, queryDissolvedGraves, queryPlane, readControlSnapshot, writeOpened } from "@/concord/lib/rumorStore";
 import { prioritizeFold, readFolded, readFoldedShared, writeFolded } from "@/lib/foldedCache";
 import { STORE_READ } from "@/lib/storeQuery";
@@ -1245,6 +1245,8 @@ export async function publishEdition(
     await writeOpened(community.idHex, [openWrap(wrap, control)], "control", {
       refounded: community.rootEpoch > 0n,
     });
+    // Seen, so the relay's echo of it is not processed and rung a second time.
+    notePlaneWrapsSeen([wrap.id]);
     // A store-only re-read: a fold resting on its snapshot reads the plane again only on this ring.
     emitWireScopes([`c2ctl:${community.idHex}`]);
   } catch {

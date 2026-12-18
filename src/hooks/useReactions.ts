@@ -1,3 +1,4 @@
+import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import { useNostr } from "@nostrify/react";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -30,6 +31,8 @@ export interface ReactionTally {
    * Lets the media hold show a trusted reactor's image rather than whoever was first.
    */
   urls?: (string | undefined)[];
+  /** Per reactor, parallel to {@link pubkeys}: the community emoji their reaction carried, keys and all. */
+  sealed?: (SealedEmoji | undefined)[];
   mine: boolean;
   /** The user's reaction event id for this key (to retract it). */
   mineEventId?: string;

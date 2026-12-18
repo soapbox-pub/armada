@@ -15,6 +15,7 @@ import { ChestIcon } from "@/components/icons/ChestIcon";
 import { CalendarEventMessageCard } from "@/components/chat/CalendarEventCard";
 import { BannedTombstone } from "@/components/chat/BannedTombstone";
 import { ChatContent } from "@/components/chat/ChatContent";
+import { PublicNoteContext } from "@/components/chat/publicNote";
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { EmbeddedGitEventCard } from "@/components/chat/EmbeddedGitEventCard";
 import { EmojiPackCard } from "@/components/chat/EmojiPackCard";
@@ -426,7 +427,9 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
         ) : (
           <EmbedTruncatedBody>
             {title && <p className="text-sm font-semibold leading-snug mb-0.5 line-clamp-2">{title}</p>}
-            <ChatContent event={event} className="text-sm leading-relaxed" disableNoteEmbeds />
+            <PublicNoteContext.Provider value>
+              <ChatContent event={event} className="text-sm leading-relaxed" disableNoteEmbeds />
+            </PublicNoteContext.Provider>
           </EmbedTruncatedBody>
         )}
 
@@ -1122,7 +1125,9 @@ function EmbeddedHighlightCard({ event }: { event: NostrRumor }) {
     <EmbedTruncatedBody>
       <div className="space-y-1.5 min-w-0">
         {comment && (
-          <ChatContent event={event} contentOverride={comment} className="text-sm leading-relaxed" disableNoteEmbeds />
+          <PublicNoteContext.Provider value>
+            <ChatContent event={event} contentOverride={comment} className="text-sm leading-relaxed" disableNoteEmbeds />
+          </PublicNoteContext.Provider>
         )}
         {excerpt && (
           <blockquote className="border-l-2 border-primary/60 pl-2.5 text-sm italic leading-relaxed text-foreground/90 whitespace-pre-wrap break-words">

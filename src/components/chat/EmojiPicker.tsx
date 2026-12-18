@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useDecryptedImages } from "@/concord/hooks/useDecryptedImage";
+import { EMOJI_IMAGE_READ } from "@/concord/lib/emojiSet";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -106,7 +107,7 @@ export function EmojiPicker({ onSelect, customEmojis, onBrowsePacks, packsLinkIn
   // emoji-mart loads every `src` itself, so a community emoji is handed its decrypted
   // image, and the section joins once all have settled: one rebuild, not one per image.
   const sealedPointers = useMemo(() => (customEmojis ?? []).flatMap((e) => (e.sealed ? [e.sealed.pointer] : [])), [customEmojis]);
-  const { srcs: sealedSrcs, settled: sealedSettled } = useDecryptedImages(sealedPointers);
+  const { srcs: sealedSrcs, settled: sealedSettled } = useDecryptedImages(sealedPointers, EMOJI_IMAGE_READ);
 
   // One custom category PER SOURCE PACK (like Discord per server).
   const customCategories = useMemo(() => {

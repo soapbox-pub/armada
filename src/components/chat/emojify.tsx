@@ -1,5 +1,6 @@
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { EmojiSourcePopover } from "@/components/chat/EmojiSourcePopover";
+import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 
 import type { ReactNode } from "react";
@@ -9,7 +10,8 @@ const SHORTCODE_REGEX = /:([a-zA-Z0-9_-]+):/g;
 /**
  * Replace `:shortcode:` with custom emoji images. `clickable` opens the source
  * pack popover (off for compact previews). `authorPubkey` lets an unknown pack
- * resolve over the author's relays (see `useEmojiSource`).
+ * resolve over the author's relays (see `useEmojiSource`). `sealed`: the community
+ * emoji the message itself carries, drawn with its own keys (CORD-04 §11).
  */
 export function emojify(
   text: string,
@@ -17,6 +19,7 @@ export function emojify(
   imgClassName?: string,
   clickable = false,
   authorPubkey?: string,
+  sealed?: ReadonlyMap<string, SealedEmoji>,
 ): ReactNode[] {
   if (emojiMap.size === 0) return [text];
 
@@ -31,6 +34,7 @@ export function emojify(
     const url = emojiMap.get(shortcode);
 
     if (!url) continue;
+    const carried = sealed?.get(shortcode);
 
     if (match.index > lastIndex) {
       result.push(text.substring(lastIndex, match.index));
@@ -38,7 +42,7 @@ export function emojify(
 
     result.push(
       // A community emoji has no public pack to look up or add (CORD-04 §11).
-      clickable && !sealedEmojiFor(url) ? (
+      clickable && !carried && !sealedEmojiFor(url) ? (
         <EmojiSourcePopover
           key={`emoji-${match.index}`}
           name={shortcode}
@@ -52,6 +56,7 @@ export function emojify(
           name={shortcode}
           url={url}
           className={imgClassName}
+          sealed={carried}
         />
       ),
     );

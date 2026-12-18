@@ -1,3 +1,5 @@
+import { emojiTags } from "@/concord/lib/emojiSet";
+import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import type { EventTemplate, NostrEvent } from "nostr-tools/pure";
 import { describe, expect, it, vi } from "vitest";
@@ -295,6 +297,22 @@ describe("chat plane (CORD-03)", () => {
     expect([...tally.keys()].sort()).toEqual([":catJAM:", ":pepe:"]);
     expect(tally.get(":catJAM:")?.url).toBeUndefined();
     expect(tally.get(":pepe:")?.url).toBe("https://x/pepe.png");
+  });
+
+  it("keeps each reactor's community emoji keys on its own reaction, teaching nothing else (CORD-04 §11)", async () => {
+    const channel = makeChannel();
+    const alice = signer();
+    const bob = signer();
+    const msg = chatRumor(alice, KIND_MESSAGE, "react to me", 1000);
+    const image = (key: string) => ({ url: "https://blossom.test/lgtm", key: key.repeat(64), nonce: "b".repeat(32), hash: "c".repeat(64) });
+    const sealedTags = (key: string) => [["e", msg.id], ...emojiTags({ shortcode: "lgtm", image: image(key), m: "image/png" })];
+    // Bob's keys are wrong: they draw only his own reaction, never Alice's, nor anyone's message.
+    const reactions = [chatRumor(alice, KIND_REACTION, ":lgtm:", 1100, sealedTags("a")), chatRumor(bob, KIND_REACTION, ":lgtm:", 1200, sealedTags("d"))];
+    const wraps = await Promise.all([wrapChat(msg, channel, alice), wrapChat(reactions[0], channel, alice), wrapChat(reactions[1], channel, bob)]);
+    const entry = foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!.get(":lgtm:")!;
+    expect(entry.sealed?.get(alice.pubkey)?.pointer.key).toBe("a".repeat(64));
+    expect(entry.sealed?.get(bob.pubkey)?.pointer.key).toBe("d".repeat(64));
+    expect(sealedEmojiFor("https://blossom.test/lgtm")).toBeUndefined();
   });
 
   it("removes a reaction when its rumor is deleted in-batch (kind-5 self-delete)", async () => {

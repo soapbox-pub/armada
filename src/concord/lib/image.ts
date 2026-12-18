@@ -111,6 +111,16 @@ export async function clearCommunityImageCache(): Promise<void> {
   await caches.delete(CACHE_NAME);
 }
 
+/** How an image may be read: a community emoji is small, one of four formats, and never stored. */
+export interface ImageReadOptions {
+  /** The most ciphertext fetched. */
+  maxBytes?: number;
+  /** Write the plaintext to the content-addressed cache for later launches (default true). */
+  persist?: boolean;
+  /** Sniffed formats accepted; any other fails the read. */
+  mimes?: readonly string[];
+}
+
 /**
  * Fetch + decrypt an {@link ImagePointer} to an object URL (caller revokes).
  * Verifies SHA-256; content-addressed Cache Storage skips re-fetch across reloads.
@@ -120,10 +130,9 @@ export async function decryptImagePointer(
   signal?: AbortSignal,
   servers?: readonly string[],
   policy?: MediaPolicy,
+  opts: ImageReadOptions = {},
 ): Promise<string> {
-  const cached = await readCached(pointer.hash);
-  if (cached) return URL.createObjectURL(cached);
-  const { bytes, mime } = await decryptImageBytes(pointer, signal, servers, policy);
+  const { bytes, mime } = await decryptImageBytes(pointer, signal, servers, policy, opts.maxBytes, opts);
   return URL.createObjectURL(new Blob([buf(bytes)], { type: mime }));
 }
 
@@ -138,11 +147,15 @@ export async function decryptImageBytes(
   servers: readonly string[] = APP_BLOSSOM_SERVERS,
   policy: MediaPolicy = defaultMediaPolicy(),
   maxBytes: number = MAX_IMAGE_BYTES,
+  { persist = true, mimes }: Pick<ImageReadOptions, "persist" | "mimes"> = {},
 ): Promise<{ bytes: Uint8Array; mime: string }> {
+  const allowed = (mime: string) => !mimes || mimes.includes(mime);
   const cached = await readCached(pointer.hash);
   if (cached) {
     const bytes = new Uint8Array(await cached.arrayBuffer());
-    return { bytes, mime: cached.type || sniffImageMime(bytes) };
+    const mime = cached.type || sniffImageMime(bytes);
+    if (!allowed(mime)) throw new Error("image format not allowed");
+    return { bytes, mime };
   }
 
   // Runs unprompted (incl. in the push worker), so cap the read.
@@ -159,7 +172,8 @@ export async function decryptImageBytes(
     throw new Error("image integrity check failed");
   }
   const mime = sniffImageMime(plaintext);
-  void writeCached(pointer.hash, plaintext, mime);
+  if (!allowed(mime)) throw new Error("image format not allowed");
+  if (persist) void writeCached(pointer.hash, plaintext, mime);
   return { bytes: plaintext, mime };
 }
 

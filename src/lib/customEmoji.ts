@@ -43,6 +43,8 @@ export function collectEmojiTags(
   const emojiMap = new Map(emojis.filter((e) => opts.sealed || !e.sealed).map((e) => [e.shortcode, e]));
   const shortcodeRegex = /:([a-zA-Z0-9_-]+):/g;
   const used = new Set<string>();
+  // One `imeta` per image: two for one URL read as ambiguous, and every emoji on it as text.
+  const described = new Set<string>();
   const tags: string[][] = [];
   let match;
   while ((match = shortcodeRegex.exec(content)) !== null) {
@@ -50,8 +52,16 @@ export function collectEmojiTags(
     const emoji = emojiMap.get(shortcode);
     if (emoji && !used.has(shortcode)) {
       used.add(shortcode);
-      if (emoji.sealed) tags.push(...emojiTags({ shortcode, image: emoji.sealed.pointer, m: emoji.sealed.m }));
-      else tags.push(["emoji", shortcode, emoji.url]);
+      if (emoji.sealed) {
+        const [tag, ...imeta] = emojiTags({ shortcode, image: emoji.sealed.pointer, m: emoji.sealed.m });
+        tags.push(tag);
+        if (!described.has(emoji.sealed.pointer.url)) {
+          described.add(emoji.sealed.pointer.url);
+          tags.push(...imeta);
+        }
+      } else {
+        tags.push(["emoji", shortcode, emoji.url]);
+      }
     }
   }
   return tags;

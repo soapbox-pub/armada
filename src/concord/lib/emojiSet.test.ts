@@ -9,6 +9,7 @@ import {
   parseEmojiList,
   parseEmojiSetContent,
   readRumorEmoji,
+  EMOJI_PER_MESSAGE_MAX,
 } from "@/concord/lib/emojiSet";
 
 const ptr = (n: number) => ({
@@ -97,10 +98,33 @@ describe("emoji in a rumor (CORD-04 §11)", () => {
     for (const tags of cases) {
       const read = readRumorEmoji(tags);
       expect(read.sealed.size + read.plain.size).toBe(0);
+      expect([...read.rejected]).toEqual(["party-parrot"]);
     }
+  });
+
+  it("leaves text, not a plain emoji, where an imeta names the URL without its encryption", () => {
+    // Loaded as plain, the blob would be fetched from every viewer as an image.
+    const tags = [["emoji", "lgtm", ptr(3).url], ["imeta", `url ${ptr(3).url}`, "m image/png"]];
+    const read = readRumorEmoji(tags);
+    expect(read.plain.size + read.sealed.size).toBe(0);
+    expect(read.rejected.has("lgtm")).toBe(true);
+  });
+
+  it("reads a shortcode outside §11's alphabet, and emoji past one message's cap, as text", () => {
+    const named = (shortcode: string, n: number) => emojiTags({ shortcode, image: ptr(n), m: "image/png" as const });
+    expect(readRumorEmoji(named("has.dot", 1)).rejected.has("has.dot")).toBe(true);
+    const many = Array.from({ length: EMOJI_PER_MESSAGE_MAX + 1 }, (_, i) => named(`e${i}`, i + 1)).flat();
+    const read = readRumorEmoji(many);
+    expect(read.sealed.size).toBe(EMOJI_PER_MESSAGE_MAX);
+    expect(read.rejected.has(`e${EMOJI_PER_MESSAGE_MAX}`)).toBe(true);
   });
 
   it("names the imeta URLs that are emoji, not attachments", () => {
     expect([...emojiImetaUrls([...emojiTags(sealed), ["imeta", "url https://f.example/doc.pdf"]])]).toEqual([ptr(7).url]);
+  });
+
+  it("names no URL for an emoji that doesn't read as encrypted, so it can't hide an attachment", () => {
+    const tags = [["emoji", "doc", "https://f.example/doc.pdf"], ["imeta", "url https://f.example/doc.pdf", "m application/pdf"]];
+    expect(emojiImetaUrls(tags).size).toBe(0);
   });
 });

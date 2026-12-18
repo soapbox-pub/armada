@@ -1,3 +1,4 @@
+import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import { SmilePlus } from "lucide-react";
 import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 
@@ -66,10 +67,13 @@ function focusAfter(from: HTMLElement, skip: HTMLElement) {
 export function ReactionGlyph({
   emojiKey,
   url,
+  sealed,
   className,
 }: {
   emojiKey: string;
   url?: string;
+  /** The community emoji the shown reaction carried, keys and all (CORD-04 §11). */
+  sealed?: SealedEmoji;
   className?: string;
 }) {
   // Junk keys (e.g. a raw URL) render as a placeholder, not a line of text.
@@ -87,6 +91,7 @@ export function ReactionGlyph({
         url={url}
         className={cn("inline object-contain", className ?? "h-5 w-5")}
         fallback={glyphText}
+        sealed={sealed}
       />
     );
   }
@@ -98,15 +103,19 @@ export function ReactionGlyph({
  * exempt from the sender media hold (`mediaHold.ts`), but an unheld reactor's image
  * is preferred so a stranger can't repaint a shortcode regulars use.
  */
-function useShownEmoji(tally: ReactionTally): { url?: string; source?: string } {
+function useShownEmoji(tally: ReactionTally): { url?: string; source?: string; sealed?: SealedEmoji } {
   const hold = useContext(MediaHoldContext);
-  if (!hold || !tally.urls) return { url: tally.url, source: tally.pubkeys[0] };
-  let fallback: { url: string; source: string } | undefined;
+  if (!hold || !tally.urls) {
+    // A community emoji is drawn with the keys of the reaction whose image it shows.
+    const at = tally.url ? tally.urls?.indexOf(tally.url) ?? -1 : -1;
+    return { url: tally.url, source: tally.pubkeys[0], sealed: at >= 0 ? tally.sealed?.[at] : undefined };
+  }
+  let fallback: { url: string; source: string; sealed?: SealedEmoji } | undefined;
   for (let i = 0; i < tally.pubkeys.length; i++) {
     const url = tally.urls[i];
     if (!url) continue;
-    if (!hold.media(tally.pubkeys[i])) return { url, source: tally.pubkeys[i] };
-    fallback ??= { url, source: tally.pubkeys[i] };
+    if (!hold.media(tally.pubkeys[i])) return { url, source: tally.pubkeys[i], sealed: tally.sealed?.[i] };
+    fallback ??= { url, source: tally.pubkeys[i], sealed: tally.sealed?.[i] };
   }
   return fallback ?? {};
 }
@@ -137,7 +146,7 @@ function ReactionDetail({ tally }: { tally: ReactionTally }) {
   return (
     <>
       <div className="flex items-center gap-2 border-b border-chrome px-3 py-2">
-        <ReactionGlyph emojiKey={tally.key} url={shown.url} className="h-6 w-6 text-xl" />
+        <ReactionGlyph emojiKey={tally.key} url={shown.url} sealed={shown.sealed} className="h-6 w-6 text-xl" />
         <span className="text-xs text-muted-foreground">
           <FormattedMessage
             id="reactionBar.count"
@@ -219,7 +228,8 @@ function ReactionPill({
     if (!canReact) return;
     // The shown image, so joining a pill never re-signs a held reactor's URL.
     const input = { ...toggleInput(tally.key, shown.url, [tally]), emojiUrl: shown.url };
-    if (!input.mineEventId) recordReaction(user?.pubkey, input.key, input.emojiUrl);
+    // A community emoji means nothing outside its Community, and the frequent list syncs everywhere.
+    if (!input.mineEventId) recordReaction(user?.pubkey, input.key, input.emojiUrl, undefined, Boolean(shown.sealed));
     onReact(input);
   };
 
@@ -309,7 +319,7 @@ function ReactionPill({
           }}
           ref={pillRef}
         >
-          <ReactionGlyph emojiKey={tally.key} url={shown.url} className="h-5 w-5 text-base" />
+          <ReactionGlyph emojiKey={tally.key} url={shown.url} sealed={shown.sealed} className="h-5 w-5 text-base" />
           <span className="tabular-nums font-medium">{tally.count}</span>
         </button>
       </PopoverAnchor>

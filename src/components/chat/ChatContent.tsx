@@ -38,8 +38,9 @@ import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { CASHU_TOKEN_PATTERN, parseCashuToken } from "@/lib/cashu";
 import { isCharacterCardCandidate, sniffCharacterCard } from "@/lib/characterCard";
-import { emojiImetaUrls, readRumorEmoji } from "@/concord/lib/emojiSet";
-import { rememberSealedEmoji } from "@/concord/lib/sealedEmoji";
+import { emojiImetaUrls, readRumorEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
+import { PublicNoteContext } from "@/components/chat/publicNote";
+import { ChatScopeContext } from "@/contexts/ChatScopeContext";
 import { canCopyImages, writeClipboardImage, writeClipboardText } from "@/lib/clipboard";
 import { dittoHashtagUrl, dittoNip19Url } from "@/lib/dittoUrl";
 import { getDisplayName } from "@/lib/getDisplayName";
@@ -380,16 +381,19 @@ function applyEveryoneMentions(tokens: ContentToken[]): ContentToken[] {
   return out;
 }
 
+const NO_SEALED_EMOJI: ReadonlyMap<string, SealedEmoji> = new Map();
+
 function highlightText(
   text: string,
   term: string | undefined,
   emojiMap: Map<string, string>,
   imgClassName?: string,
   authorPubkey?: string,
+  sealed?: ReadonlyMap<string, SealedEmoji>,
 ): ReactNode[] {
   // Inline emojis are clickable (open their source pack); the author is passed
   // so an unknown pack resolves over their relays.
-  if (!term || !term.trim()) return emojify(text, emojiMap, imgClassName, true, authorPubkey);
+  if (!term || !term.trim()) return emojify(text, emojiMap, imgClassName, true, authorPubkey, sealed);
 
   const needle = term.trim().toLowerCase();
   const out: ReactNode[] = [];
@@ -400,13 +404,13 @@ function highlightText(
   for (;;) {
     const idx = hay.indexOf(needle, from);
     if (idx === -1) {
-      out.push(...emojify(text.slice(from), emojiMap, imgClassName, true, authorPubkey));
+      out.push(...emojify(text.slice(from), emojiMap, imgClassName, true, authorPubkey, sealed));
       break;
     }
-    if (idx > from) out.push(...emojify(text.slice(from, idx), emojiMap, imgClassName, true, authorPubkey));
+    if (idx > from) out.push(...emojify(text.slice(from, idx), emojiMap, imgClassName, true, authorPubkey, sealed));
     out.push(
       <mark key={`hl-${key++}`} className="bg-primary/30 text-foreground rounded-[2px]">
-        {emojify(text.slice(idx, idx + needle.length), emojiMap, imgClassName, true, authorPubkey)}
+        {emojify(text.slice(idx, idx + needle.length), emojiMap, imgClassName, true, authorPubkey, sealed)}
       </mark>,
     );
     from = idx + needle.length;
@@ -1068,23 +1072,36 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     [event.kind, event.pubkey, event.tags],
   );
 
-  const emojiMap = useMemo(() => {
+  // A community emoji is read only from a Concord rumor (CORD-04 §11): in a DM, a NIP-29
+  // group or a public note it stays text, as no member stands behind it there.
+  const chatScope = useContext(ChatScopeContext);
+  const inPublicNote = useContext(PublicNoteContext);
+  const sealedAllowed = chatScope?.kind === "concord" && !inPublicNote;
+  const { emojiMap, sealedEmoji } = useMemo(() => {
     const map = new Map<string, string>();
+    let carried: ReadonlyMap<string, SealedEmoji> = NO_SEALED_EMOJI;
+    // Shortcodes the rumor claims but that stay text, so the viewer's own palette doesn't fill them.
+    const asWritten = new Set<string>();
     if (!holdEmoji) {
       // The rumor's own emoji: encrypted ones with every key, plain NIP-30 ones, never
-      // a malformed one (CORD-04 §11). Learning the keys lets the emoji decrypt.
-      const { sealed, plain } = readRumorEmoji(event.tags);
-      rememberSealedEmoji(sealed.values());
-      for (const [code, e] of sealed) map.set(code, e.pointer.url);
+      // a malformed one (CORD-04 §11), each drawn with the keys this rumor carries.
+      const { sealed, plain, rejected } = readRumorEmoji(event.tags);
+      if (sealedAllowed) {
+        carried = sealed;
+        for (const [code, e] of sealed) map.set(code, e.pointer.url);
+      } else {
+        for (const code of sealed.keys()) asWritten.add(code);
+      }
+      for (const code of rejected) asWritten.add(code);
       for (const [code, url] of plain) map.set(code, url);
     }
     for (const e of viewerEmojis) {
-      if (!map.has(e.shortcode)) {
+      if (!map.has(e.shortcode) && !asWritten.has(e.shortcode)) {
         map.set(e.shortcode, e.url);
       }
     }
-    return map;
-  }, [event.tags, viewerEmojis, holdEmoji]);
+    return { emojiMap: map, sealedEmoji: carried };
+  }, [event.tags, viewerEmojis, holdEmoji, sealedAllowed]);
 
   // A NIP-17 kind 15 carries its file's metadata (and decryption key, and webxdc
   // topic) in top-level tags, as the tokenizer reads it; the renderer needs it too.
@@ -1225,7 +1242,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
   const emojiImgClass = isEmojiOnly
     ? cn("inline object-contain align-text-bottom", isSingleEmoji ? "h-12 w-12" : "h-10 w-10")
     : undefined;
-  const renderLeaf = (leaf: string) => highlightText(leaf, highlight, emojiMap, emojiImgClass, event.pubkey);
+  const renderLeaf = (leaf: string) => highlightText(leaf, highlight, emojiMap, emojiImgClass, event.pubkey, sealedEmoji);
 
   /**
    * Render a token list. Runs of spannable tokens are parsed for inline

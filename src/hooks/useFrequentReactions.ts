@@ -91,10 +91,12 @@ export function recordReaction(
   key: string,
   url?: string,
   pickerId?: string,
+  sealed = false,
 ): void {
   if (!pubkey || !key) return;
   // A community emoji means nothing outside its Community, and this list syncs everywhere.
-  if (sealedEmojiFor(url)) return;
+  // `sealed` for one the reaction itself carried; the Set's own are known by URL.
+  if (sealed || sealedEmojiFor(url)) return;
   const now = nowSecs();
   const prev = load(pubkey);
   const existing = prev.find((e) => e.key === key);

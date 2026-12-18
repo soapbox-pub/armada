@@ -1,8 +1,10 @@
 /**
  * Which emoji URLs are encrypted, and the keys to them (CORD-04 §11), learned from the
- * Emoji Set and from the rumors that carry them, so whatever draws an emoji by its URL
- * (a reaction chip, the composer, a picker) can decrypt it. The keys open community
- * images, so the map is bounded and cleared on logout.
+ * open Community's Emoji Set only, for what draws an emoji by its URL alone (the
+ * composer, a picker, a reaction sent from the palette). A message's emoji are drawn
+ * with the keys that message carries: learned from messages, any member, or a stranger
+ * in a DM, could repaint a set's emoji for everyone. The keys open community images,
+ * so the map is bounded and cleared on logout.
  */
 
 import { useSyncExternalStore } from "react";
@@ -10,7 +12,12 @@ import { useSyncExternalStore } from "react";
 import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import { BoundedMap } from "@/lib/boundedMap";
 
-const sealedByUrl = new BoundedMap<string, SealedEmoji>({ name: "sealedEmoji", max: 4096 });
+const sealedByUrl = new BoundedMap<string, SealedEmoji>({
+  name: "sealedEmoji",
+  max: 4096,
+  maxSize: 2_000_000,
+  sizeOf: (e) => e.pointer.url.length + e.shortcode.length + 200,
+});
 const listeners = new Set<() => void>();
 let notifyQueued = false;
 
@@ -24,12 +31,12 @@ function notify(): void {
   });
 }
 
+/** From an Emoji Set the user holds; set again each time, so the open set is the last evicted. */
 export function rememberSealedEmoji(emoji: Iterable<SealedEmoji>): void {
   let added = false;
   for (const e of emoji) {
-    if (sealedByUrl.peek(e.pointer.url)) continue;
+    added ||= !sealedByUrl.peek(e.pointer.url);
     sealedByUrl.set(e.pointer.url, e);
-    added = true;
   }
   if (added) notify();
 }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { readRumorEmoji } from "@/concord/lib/emojiSet";
+
 import { collectEmojiTags, isRenderableReactionKey } from "./customEmoji";
 
 describe("isRenderableReactionKey", () => {
@@ -51,5 +53,14 @@ describe("collectEmojiTags with a community emoji (CORD-04 §11)", () => {
 
   it("leaves it out of anything else, such as a public status", () => {
     expect(collectEmojiTags("hi :party: :wave:", [sealed, plain])).toEqual([["emoji", "wave", plain.url]]);
+  });
+
+  it("describes an image two shortcodes share once, so a reader doesn't call it ambiguous", () => {
+    const alias = { ...sealed, shortcode: "tada", sealed: { ...sealed.sealed, shortcode: "tada" } };
+    const tags = collectEmojiTags(":party: :tada:", [sealed, alias], { sealed: true });
+    expect(tags.filter((t) => t[0] === "emoji").map((t) => t[1])).toEqual(["party", "tada"]);
+    expect(tags.filter((t) => t[0] === "imeta")).toHaveLength(1);
+    const read = readRumorEmoji(tags);
+    expect([...read.sealed.keys()]).toEqual(["party", "tada"]);
   });
 });

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
 import { useEmojiSet, useEmojiSetActions } from "@/concord/hooks/useEmojiSet";
-import { EMOJI_MIMES, EMOJI_SET_CAP, isEmojiShortcode, type EmojiEntry } from "@/concord/lib/emojiSet";
+import { EMOJI_IMAGE_READ, EMOJI_MIMES, EMOJI_SET_CAP, isEmojiShortcode, type EmojiEntry } from "@/concord/lib/emojiSet";
 import type { Community } from "@/concord/lib/types";
 import { useConfirm } from "@/hooks/useConfirm";
 import { useStableCallback } from "@/hooks/useStableCallback";
@@ -230,7 +230,7 @@ const EmojiRow = memo(function EmojiRow({
   onRemove: (entry: EmojiEntry) => void;
 }) {
   const intl = useIntl();
-  const src = useDecryptedImage(entry.image);
+  const src = useDecryptedImage(entry.image, EMOJI_IMAGE_READ);
   const [draft, setDraft] = useState(entry.shortcode);
   useEffect(() => setDraft(entry.shortcode), [entry.shortcode]);
   const valid = isEmojiShortcode(draft);

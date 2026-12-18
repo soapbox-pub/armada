@@ -265,6 +265,7 @@ export function useTransport(
           count: reactors.length,
           pubkeys: reactors,
           ...(entry.urls ? { urls: reactors.map((pk) => entry.urls!.get(pk)) } : {}),
+          ...(entry.sealed ? { sealed: reactors.map((pk) => entry.sealed!.get(pk)) } : {}),
           mine,
           mineEventId: mine ? entry.reactors.get(user!.pubkey) : undefined,
         });

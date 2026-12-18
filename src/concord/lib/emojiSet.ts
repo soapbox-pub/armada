@@ -4,6 +4,7 @@
  * blob, so the Control Plane stays small however many emoji there are.
  */
 
+import type { ImageReadOptions } from "@/concord/lib/image";
 import type { ImagePointer } from "@/concord/lib/types";
 
 /** A reader keeps the first 500 entries that stand. */
@@ -19,6 +20,13 @@ export const EMOJI_LIST_MAX_BYTES = 512 * 1024;
 /** Reader caps, on the blob as fetched. */
 export const EMOJI_IMAGE_READ_MAX = 512 * 1024;
 export const EMOJI_LIST_READ_MAX = 1024 * 1024;
+
+/**
+ * How a community emoji's image is read: within the reader cap, as one of §11's four
+ * formats, and kept for the session only. Messages carry them from any member, so the
+ * icon's cap and the lasting content-addressed cache would let one message fill both.
+ */
+export const EMOJI_IMAGE_READ: ImageReadOptions = { maxBytes: EMOJI_IMAGE_READ_MAX, persist: false, mimes: EMOJI_MIMES };
 
 const SHORTCODE = /^[0-9A-Za-z_-]{1,32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -175,19 +183,25 @@ function imetaFields(tag: string[]): Map<string, string> {
   return fields;
 }
 
+/** At most this many encrypted emoji are read from one message; the rest stay text. */
+export const EMOJI_PER_MESSAGE_MAX = 64;
+const EMOJI_URL_MAX = 2048;
+
 /**
- * A rumor's emoji by shortcode. One whose URL a single `imeta` describes with every field
- * is sealed; one no `imeta` describes, or one claiming no encryption, is plain NIP-30;
- * any other stays text.
+ * A rumor's emoji by shortcode. One whose URL no `imeta` describes is plain NIP-30;
+ * one a single `imeta` describes with every field is sealed; any other an `imeta`
+ * names is `rejected` and stays the text as written (CORD-04 §11), so a reader
+ * must not fill it from elsewhere either.
  */
-export function readRumorEmoji(tags: readonly string[][]): { sealed: Map<string, SealedEmoji>; plain: Map<string, string> } {
+export function readRumorEmoji(tags: readonly string[][]): { sealed: Map<string, SealedEmoji>; plain: Map<string, string>; rejected: Set<string> } {
   const sealed = new Map<string, SealedEmoji>();
   const plain = new Map<string, string>();
+  const rejected = new Set<string>();
   let described: Map<string, Map<string, string>[]> | undefined;
   for (const tag of tags) {
     if (tag[0] !== "emoji") continue;
     const [, shortcode, url] = tag;
-    if (!shortcode || !url || sealed.has(shortcode) || plain.has(shortcode)) continue;
+    if (!shortcode || !url || sealed.has(shortcode) || plain.has(shortcode) || rejected.has(shortcode)) continue;
     if (!described) {
       described = new Map();
       for (const t of tags) {
@@ -202,23 +216,28 @@ export function readRumorEmoji(tags: readonly string[][]): { sealed: Map<string,
       plain.set(shortcode, url);
       continue;
     }
-    if (metas.length !== 1) continue;
-    const f = metas[0];
-    if (!f.has("encryption-algorithm") && !f.has("decryption-key")) {
-      plain.set(shortcode, url);
-      continue;
-    }
-    const pointer = { url, key: f.get("decryption-key") ?? "", nonce: f.get("decryption-nonce") ?? "", hash: f.get("ox") ?? "" };
-    const m = f.get("m");
-    if (f.get("encryption-algorithm") !== "aes-gcm" || !isEmojiMime(m) || !isEmojiPointer(pointer)) continue;
-    sealed.set(shortcode, { shortcode, pointer, m });
+    const f = metas.length === 1 ? metas[0] : undefined;
+    const pointer = { url, key: f?.get("decryption-key") ?? "", nonce: f?.get("decryption-nonce") ?? "", hash: f?.get("ox") ?? "" };
+    const m = f?.get("m");
+    const whole =
+      f !== undefined &&
+      f.get("encryption-algorithm") === "aes-gcm" &&
+      isEmojiMime(m) &&
+      isEmojiPointer(pointer) &&
+      SHORTCODE.test(shortcode) &&
+      url.length <= EMOJI_URL_MAX &&
+      sealed.size < EMOJI_PER_MESSAGE_MAX;
+    if (whole) sealed.set(shortcode, { shortcode, pointer, m });
+    else rejected.add(shortcode);
   }
-  return { sealed, plain };
+  return { sealed, plain, rejected };
 }
 
-/** The URLs of a rumor's `imeta` tags that describe its emoji: never attachments (CORD-04 §11). */
+/**
+ * The URLs a rumor's encrypted emoji are fetched from: an `imeta` describing one is
+ * never an attachment (CORD-04 §11). Only emoji that read as encrypted count, or an
+ * emoji tag could hide a real attachment by naming its URL.
+ */
 export function emojiImetaUrls(tags: readonly string[][]): Set<string> {
-  const urls = new Set<string>();
-  for (const t of tags) if (t[0] === "emoji" && t[2]) urls.add(t[2]);
-  return urls;
+  return new Set([...readRumorEmoji(tags).sealed.values()].map((e) => e.pointer.url));
 }
