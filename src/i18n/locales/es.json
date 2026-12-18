@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "El portal del puente no tiene nada que firmar para esta comunidad con esa cuenta de Discord. Vuelve a intentarlo con la cuenta que la importó.",
   "verifyInvites.notOwner": "Solo el propietario de esta comunidad puede firmar sus datos.",
   "verifyInvitesBanner.dialog.confirm": "Firmar",
-  "verifyInvitesBanner.dialog.description": "Las apps que comprueban una invitación con el propietario de su comunidad, Vector entre ellas, no dejarán que nadie se una con las invitaciones de esta comunidad hasta que firmes sus datos. Nada más cambia. El puente con Discord publica tu firma, así que es posible que se te pida iniciar sesión en Discord.",
+  "verifyInvitesBanner.dialog.description": "Las apps que comprueban una invitación con el propietario de su comunidad no dejarán que nadie se una con las invitaciones de esta comunidad hasta que firmes sus datos. Nada más cambia. El puente con Discord publica tu firma, así que es posible que se te pida iniciar sesión en Discord.",
   "verifyInvitesBanner.dialog.title": "¿Verificar las invitaciones de esta comunidad?",
   "verifyInvitesBanner.dismiss": "Descartar",
   "verifyInvitesBanner.done.description": "Ya se puede unir a esta comunidad con sus invitaciones.",

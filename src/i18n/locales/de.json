@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "Das Bridge-Portal hat für diese Community unter diesem Discord-Konto nichts zu signieren. Versuche es mit dem Konto erneut, das sie importiert hat.",
   "verifyInvites.notOwner": "Nur der Eigentümer dieser Community kann ihre Angaben signieren.",
   "verifyInvitesBanner.dialog.confirm": "Signieren",
-  "verifyInvitesBanner.dialog.description": "Apps, die eine Einladung anhand des Eigentümers ihrer Community prüfen, darunter Vector, lassen niemanden über die Einladungen dieser Community beitreten, bis du ihre Angaben signierst. Sonst ändert sich nichts. Die Discord-Bridge veröffentlicht deine Signatur, daher wirst du eventuell gebeten, dich bei Discord anzumelden.",
+  "verifyInvitesBanner.dialog.description": "Apps, die eine Einladung anhand des Eigentümers ihrer Community prüfen, lassen niemanden über die Einladungen dieser Community beitreten, bis du ihre Angaben signierst. Sonst ändert sich nichts. Die Discord-Bridge veröffentlicht deine Signatur, daher wirst du eventuell gebeten, dich bei Discord anzumelden.",
   "verifyInvitesBanner.dialog.title": "Einladungen dieser Community verifizieren?",
   "verifyInvitesBanner.dismiss": "Ausblenden",
   "verifyInvitesBanner.done.description": "Über die Einladungen dieser Community kann man jetzt beitreten.",

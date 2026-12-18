@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "Het bridgeportaal heeft voor deze community niets te ondertekenen onder dat Discord-account. Probeer het opnieuw met het account dat haar heeft geïmporteerd.",
   "verifyInvites.notOwner": "Alleen de eigenaar van deze community kan de gegevens ervan ondertekenen.",
   "verifyInvitesBanner.dialog.confirm": "Ondertekenen",
-  "verifyInvitesBanner.dialog.description": "Apps die een uitnodiging controleren aan de hand van de eigenaar van de community, waaronder Vector, laten niemand via de uitnodigingen van deze community lid worden totdat je de gegevens ervan ondertekent. Verder verandert er niets. De Discord-bridge publiceert je handtekening, dus mogelijk word je gevraagd in te loggen bij Discord.",
+  "verifyInvitesBanner.dialog.description": "Apps die een uitnodiging controleren aan de hand van de eigenaar van de community, laten niemand via de uitnodigingen van deze community lid worden totdat je de gegevens ervan ondertekent. Verder verandert er niets. De Discord-bridge publiceert je handtekening, dus mogelijk word je gevraagd in te loggen bij Discord.",
   "verifyInvitesBanner.dialog.title": "Uitnodigingen van deze community verifiëren?",
   "verifyInvitesBanner.dismiss": "Verbergen",
   "verifyInvitesBanner.done.description": "Via de uitnodigingen van deze community kun je nu lid worden.",

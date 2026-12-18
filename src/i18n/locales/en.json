@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "The bridge portal has nothing to sign for this community under that Discord account. Try again with the account that imported it.",
   "verifyInvites.notOwner": "Only this community's owner can sign its details.",
   "verifyInvitesBanner.dialog.confirm": "Sign",
-  "verifyInvitesBanner.dialog.description": "Apps that check an invite against its community's owner, Vector among them, won't let anyone join through this community's invites until you sign its details. Nothing else changes. The Discord bridge publishes your signature, so you may be asked to sign in to Discord.",
+  "verifyInvitesBanner.dialog.description": "Apps that check an invite against its community's owner won't let anyone join through this community's invites until you sign its details. Nothing else changes. The Discord bridge publishes your signature, so you may be asked to sign in to Discord.",
   "verifyInvitesBanner.dialog.title": "Verify this community's invites?",
   "verifyInvitesBanner.dismiss": "Dismiss",
   "verifyInvitesBanner.done.description": "People can join through this community's invites now.",

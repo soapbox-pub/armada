@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "この Discord アカウントでは、ブリッジポータルにこのコミュニティで署名するものはありません。インポートしたアカウントでもう一度お試しください。",
   "verifyInvites.notOwner": "このコミュニティの詳細に署名できるのはオーナーだけです。",
   "verifyInvitesBanner.dialog.confirm": "署名する",
-  "verifyInvitesBanner.dialog.description": "招待をそのコミュニティのオーナーと照合するアプリ（Vector など）では、あなたがコミュニティの詳細に署名するまで、このコミュニティの招待から誰も参加できません。それ以外は何も変わりません。署名は Discord ブリッジが公開するため、Discord へのログインを求められる場合があります。",
+  "verifyInvitesBanner.dialog.description": "招待をそのコミュニティのオーナーと照合するアプリでは、あなたがコミュニティの詳細に署名するまで、このコミュニティの招待から誰も参加できません。それ以外は何も変わりません。署名は Discord ブリッジが公開するため、Discord へのログインを求められる場合があります。",
   "verifyInvitesBanner.dialog.title": "このコミュニティの招待を検証しますか？",
   "verifyInvitesBanner.dismiss": "閉じる",
   "verifyInvitesBanner.done.description": "このコミュニティの招待から参加できるようになりました。",

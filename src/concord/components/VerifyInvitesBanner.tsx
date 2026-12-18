@@ -134,7 +134,7 @@ export function VerifyInvitesBanner({ community }: { community: Community }) {
             <AlertDialogDescription>
               <FormattedMessage
                 id="verifyInvitesBanner.dialog.description"
-                defaultMessage="Apps that check an invite against its community's owner, Vector among them, won't let anyone join through this community's invites until you sign its details. Nothing else changes. The Discord bridge publishes your signature, so you may be asked to sign in to Discord."
+                defaultMessage="Apps that check an invite against its community's owner won't let anyone join through this community's invites until you sign its details. Nothing else changes. The Discord bridge publishes your signature, so you may be asked to sign in to Discord."
               />
             </AlertDialogDescription>
           </AlertDialogHeader>

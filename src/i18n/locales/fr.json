@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "Le portail de la passerelle n’a rien à signer pour cette communauté avec ce compte Discord. Réessayez avec le compte qui l’a importée.",
   "verifyInvites.notOwner": "Seul le propriétaire de cette communauté peut signer ses informations.",
   "verifyInvitesBanner.dialog.confirm": "Signer",
-  "verifyInvitesBanner.dialog.description": "Les applications qui vérifient une invitation auprès du propriétaire de sa communauté, dont Vector, ne laisseront personne rejoindre cette communauté par ses invitations tant que vous n’aurez pas signé ses informations. Rien d’autre ne change. Le pont Discord publie votre signature, il se peut donc qu’on vous demande de vous connecter à Discord.",
+  "verifyInvitesBanner.dialog.description": "Les applications qui vérifient une invitation auprès du propriétaire de sa communauté ne laisseront personne rejoindre cette communauté par ses invitations tant que vous n’aurez pas signé ses informations. Rien d’autre ne change. Le pont Discord publie votre signature, il se peut donc qu’on vous demande de vous connecter à Discord.",
   "verifyInvitesBanner.dialog.title": "Vérifier les invitations de cette communauté ?",
   "verifyInvitesBanner.dismiss": "Ignorer",
   "verifyInvitesBanner.done.description": "On peut désormais rejoindre cette communauté par ses invitations.",

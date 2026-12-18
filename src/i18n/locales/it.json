@@ -5499,7 +5499,7 @@
   "verifyInvites.notFound": "Il portale bridge non ha nulla da firmare per questa community con quell’account Discord. Riprova con l’account che l’ha importata.",
   "verifyInvites.notOwner": "Solo il proprietario di questa community può firmarne i dettagli.",
   "verifyInvitesBanner.dialog.confirm": "Firma",
-  "verifyInvitesBanner.dialog.description": "Le app che verificano un invito con il proprietario della sua community, tra cui Vector, non lasceranno entrare nessuno con gli inviti di questa community finché non ne firmi i dettagli. Nient’altro cambia. Il bridge Discord pubblica la tua firma, quindi potrebbe esserti chiesto di accedere a Discord.",
+  "verifyInvitesBanner.dialog.description": "Le app che verificano un invito con il proprietario della sua community non lasceranno entrare nessuno con gli inviti di questa community finché non ne firmi i dettagli. Nient’altro cambia. Il bridge Discord pubblica la tua firma, quindi potrebbe esserti chiesto di accedere a Discord.",
   "verifyInvitesBanner.dialog.title": "Verificare gli inviti di questa community?",
   "verifyInvitesBanner.dismiss": "Ignora",
   "verifyInvitesBanner.done.description": "Ora ci si può unire a questa community con i suoi inviti.",
