@@ -853,6 +853,15 @@ async function handlePush(
     return;
   }
 
+  // An event in hand that no plane claims (a stream address the config no
+  // longer holds, a wrap not addressed to us) is nothing this account reads:
+  // a generic "New message" for it would say nothing true.
+  if (data.event !== undefined && !data.scope) {
+    await quietSync(mustShow);
+    await markSeen(data, { outcome: "suppressed" });
+    return;
+  }
+
   // No key/event: show the gateway wake-up exactly once. Prefer an
   // event-stable tag so later enrichment can update this same entry without a
   // second alert; fall back to the subscription tag only when no event exists.

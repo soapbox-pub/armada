@@ -1827,6 +1827,33 @@ describe("napp.push.payload", () => {
     expect(opts.tag).toBe("w1");
   });
 
+  it("shows nothing for an event no plane claims where the runtime allows silence", async () => {
+    const worker = loadWorker({
+      runtime: { preparePush: vi.fn(async () => undefined), pushScope: () => undefined },
+      pushConfig: { self: "me" },
+      ...SILENCE_ALLOWED,
+    });
+
+    await worker.pushPayload(payload({ event: wrapEvent }));
+
+    expect(worker.showNotification).not.toHaveBeenCalled();
+  });
+
+  it("shows the quiet sync, not a generic message, for an event no plane claims where one is required", async () => {
+    const worker = loadWorker({
+      runtime: { preparePush: vi.fn(async () => undefined), pushScope: () => undefined },
+      pushConfig: { self: "me" },
+      pushEndpoint: "napp:push",
+      userVisibleOnly: true,
+    });
+
+    await worker.pushPayload(payload({ event: wrapEvent }));
+
+    expect(worker.showNotification).toHaveBeenCalledTimes(1);
+    const [, opts] = worker.showNotification.mock.calls[0] as unknown as [string, Record<string, unknown>];
+    expect(opts).toMatchObject({ body: "Messages synced", silent: true });
+  });
+
   it("names the plane in the fallback when the bundle can't open the event", async () => {
     const worker = loadWorker({
       runtime: { preparePush: vi.fn(async () => undefined), pushScope: () => "dm" },
