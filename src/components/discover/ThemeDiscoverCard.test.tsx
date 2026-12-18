@@ -12,7 +12,7 @@ const ME = "a".repeat(64);
 const CREATOR = "c".repeat(64);
 const KEEPER = "b".repeat(64);
 
-const h = vi.hoisted(() => ({ publishEvent: vi.fn(), toast: vi.fn() }));
+const h = vi.hoisted(() => ({ publishEvent: vi.fn(), toast: vi.fn(), canSend: true }));
 
 vi.mock("@/hooks/useNostrPublish", () => ({
   useNostrPublish: () => ({ mutateAsync: h.publishEvent, isPending: false }),
@@ -29,6 +29,7 @@ vi.mock("@/components/ui/avatar", () => ({
 vi.mock("@/hooks/useMediaPolicy", () => ({ useMediaSrc: () => undefined }));
 vi.mock("@/hooks/useNaddrLink", () => ({ useNaddrLink: () => ({ naddr: undefined, copied: false, copy: vi.fn() }) }));
 vi.mock("@/hooks/useToast", () => ({ toast: h.toast }));
+vi.mock("@/hooks/useSendPrivateItem", () => ({ useCanSendPrivately: () => h.canSend, useSendPrivateItem: () => vi.fn() }));
 vi.mock("@/components/chat/ProfilePreviewCard", () => ({
   ProfilePreviewCard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -40,11 +41,11 @@ function rumor(pubkey: string, template: ReturnType<typeof buildThemeDefinitionE
   return { ...template, id: `${pubkey}-event`, pubkey, created_at: 1 } as NostrRumor;
 }
 
-function renderCard(event: NostrRumor) {
+function renderCard(event: NostrRumor, privateCopy = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <ThemeDiscoverCard event={event} />
+        <ThemeDiscoverCard event={event} privateCopy={privateCopy} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -78,5 +79,28 @@ describe("ThemeDiscoverCard save", () => {
     expect(tags).toContainEqual(["a", `${THEME_DEFINITION_KIND}:${CREATOR}:dusk`]);
     expect(tags).toContainEqual(["p", CREATOR]);
     expect(tags).not.toContainEqual(["p", KEEPER]);
+  });
+});
+
+describe("ThemeDiscoverCard private copies", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("offers sending a published theme privately", () => {
+    renderCard(rumor(CREATOR, buildThemeDefinitionEvent("Dusk", COLORS, "dusk")));
+    expect(screen.getByRole("button", { name: "Send privately" })).toBeInTheDocument();
+  });
+
+  it("offers nothing that would publish or link a privately sent theme", () => {
+    renderCard(rumor(CREATOR, buildThemeDefinitionEvent("Dusk", COLORS, "dusk")), true);
+    expect(screen.getByText("Private theme")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try this theme" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save to my themes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send privately" })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("hides editing on the sender's own private copy", () => {
+    renderCard(rumor(ME, buildThemeDefinitionEvent("Dusk", COLORS, "dusk")), true);
+    expect(screen.queryByRole("button", { name: "Edit theme" })).toBeNull();
   });
 });

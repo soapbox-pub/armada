@@ -14,6 +14,8 @@ vi.mock("@/hooks/useEmojiPacks", async (importOriginal) => ({
   useAddEmojiPack: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useRemoveEmojiPack: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+const h = vi.hoisted(() => ({ canSend: false }));
+vi.mock("@/hooks/useSendPrivateItem", () => ({ useCanSendPrivately: () => h.canSend, useSendPrivateItem: () => vi.fn() }));
 vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: undefined }) }));
 vi.mock("@/hooks/useNaddrLink", () => ({

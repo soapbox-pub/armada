@@ -87,6 +87,7 @@ import { cacheTokens, TOKEN_CACHE } from "@/components/chat/tokenCache";
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
 import type { Key, ReactNode } from "react";
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { findPrivateItem, parsePrivateItems } from "@/lib/privateItem";
 import { MotionImg } from "@/components/ui/MotionImg";
 
 interface ChatContentProps {
@@ -1057,6 +1058,13 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
 
   // Custom emoji are exempt from the sender hold; only a blocked author's stay text.
   const holdEmoji = authorBlocked && !mediaLoaded;
+
+  // Themes and sticker packs sent privately ride on the message itself.
+  const privateItems = useMemo(
+    () => parsePrivateItems({ kind: event.kind, pubkey: event.pubkey, tags: event.tags }),
+    [event.kind, event.pubkey, event.tags],
+  );
+
   const emojiMap = useMemo(() => {
     const map = holdEmoji ? new Map<string, string>() : buildEmojiMap(event.tags);
     for (const e of viewerEmojis) {
@@ -1577,7 +1585,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
                 {token.url}
               </a>
             )}
-            <EmbeddedNaddr addr={token.addr} relays={token.relays} />
+            <EmbeddedNaddr addr={token.addr} relays={token.relays} inline={findPrivateItem(privateItems, token.addr)} />
           </span>
         );
       }

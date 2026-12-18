@@ -1,16 +1,18 @@
-import { BookmarkPlus, Check, Link2, Loader2, Palette, Pencil } from "lucide-react";
+import { BookmarkPlus, Check, Link2, Loader2, Lock, Palette, Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
+import { SendPrivatelyDialog } from "@/components/SendPrivatelyDialog";
 import { ThemeCreatorDialog } from "@/components/discover/ThemeCreatorDialog";
 import { Button } from "@/components/ui/button";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMediaSrc } from "@/hooks/useMediaPolicy";
 import { useNaddrLink } from "@/hooks/useNaddrLink";
+import { useCanSendPrivately } from "@/hooks/useSendPrivateItem";
 import { useTheme } from "@/hooks/useTheme";
 import { useThemeLibrary } from "@/hooks/useThemeLibrary";
 import { useUserThemes } from "@/hooks/useUserThemes";
@@ -27,10 +29,12 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 
 interface ThemeDiscoverCardProps {
   event: NostrRumor;
+  /** Sent privately in a DM: no link, and nothing that would publish it. */
+  privateCopy?: boolean;
   className?: string;
 }
 
-export function ThemeDiscoverCard({ event, className }: ThemeDiscoverCardProps) {
+export function ThemeDiscoverCard({ event, privateCopy = false, className }: ThemeDiscoverCardProps) {
   const intl = useIntl();
   const theme = useMemo(() => parseDittoTheme(event), [event]);
   const { customTheme, theme: mode } = useTheme();
@@ -44,7 +48,11 @@ export function ThemeDiscoverCard({ event, className }: ThemeDiscoverCardProps) 
   const displayName = getDisplayName(metadata, creator);
   const [justSaved, setJustSaved] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const { naddr, copied, copy } = useNaddrLink(event);
+  const [sendOpen, setSendOpen] = useState(false);
+  const canSendPrivately = useCanSendPrivately();
+  const { naddr: publicNaddr, copied, copy } = useNaddrLink(event);
+  // A private copy is on no relay, so a link to it would lead nowhere.
+  const naddr = privateCopy ? undefined : publicNaddr;
   const backgroundSrc = useMediaSrc(theme?.background?.url);
 
   const tokens = useMemo(() => (theme ? coreToTokens(theme.colors) : null), [theme]);
@@ -52,7 +60,11 @@ export function ThemeDiscoverCard({ event, className }: ThemeDiscoverCardProps) 
   if (!theme || !tokens) return null;
 
   const isOwn = !!user && event.pubkey === user.pubkey;
-  const config = themeEventToConfig(event);
+  const adopted = themeEventToConfig(event);
+  // A private copy's own coordinate names no published event, so its sender is credited by key alone.
+  const config = privateCopy && adopted?.source?.pubkey === event.pubkey
+    ? { ...adopted, source: { pubkey: event.pubkey } }
+    : adopted;
   const savedCopy = !isOwn && config?.source
     ? userThemes?.find((t) =>
       t.source?.pubkey === config.source?.pubkey && t.source?.identifier === config.source?.identifier)
@@ -144,7 +156,16 @@ export function ThemeDiscoverCard({ event, className }: ThemeDiscoverCardProps) 
               isActive ? "bg-success/15 text-success" : "bg-secondary text-muted-foreground",
             )}
           >
-            {isActive ? <FormattedMessage id="themeDiscoverCard.applied" defaultMessage="Applied" /> : <FormattedMessage id="themeDiscoverCard.theme" defaultMessage="Theme" />}
+            {isActive ? (
+              <FormattedMessage id="themeDiscoverCard.applied" defaultMessage="Applied" />
+            ) : privateCopy ? (
+              <span className="inline-flex items-center gap-0.5">
+                <Lock className="size-2.5" />
+                <FormattedMessage id="themeDiscoverCard.privateTheme" defaultMessage="Private theme" />
+              </span>
+            ) : (
+              <FormattedMessage id="themeDiscoverCard.theme" defaultMessage="Theme" />
+            )}
           </span>
         </div>
 
@@ -187,7 +208,7 @@ export function ThemeDiscoverCard({ event, className }: ThemeDiscoverCardProps) 
               <FormattedMessage id="themeDiscoverCard.tryTheme" defaultMessage="Try this theme" />
             </Button>
           )}
-          {isOwn ? (
+          {privateCopy ? null : isOwn ? (
             <Button
               variant="secondary"
               className="shrink-0 clip-corner-lg"
@@ -226,8 +247,23 @@ export function ThemeDiscoverCard({ event, className }: ThemeDiscoverCardProps) 
               {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
             </Button>
           )}
+          {!privateCopy && canSendPrivately && (
+            <Button
+              variant="secondary"
+              className="shrink-0 clip-corner-lg"
+              onClick={() => setSendOpen(true)}
+              aria-label={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
+              title={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
+            >
+              <Lock className="size-4" />
+            </Button>
+          )}
         </div>
       </div>
+
+      {sendOpen && (
+        <SendPrivatelyDialog open={sendOpen} onOpenChange={setSendOpen} item={event} noun="theme" />
+      )}
 
       {isOwn && editOpen && (
         <ThemeCreatorDialog open={editOpen} onOpenChange={setEditOpen} editing={{ ...theme, event }} />
