@@ -173,6 +173,28 @@ export const retryImport = (importId: string) =>
 export const rerunImportHistory = (importId: string) =>
   bridgeApi<{ ok: true }>(`/api/imports/${importId}/rerun-history`, { method: "POST" });
 
+/** An import whose owner still owes the signed community details its invites are verified by (CORD-05 §1). */
+export interface AnchorOwed {
+  importId: string;
+  communityName: string;
+  communityId?: string;
+}
+
+export const getAnchorsOwed = () => bridgeApi<{ imports: AnchorOwed[] }>("/api/imports/anchors-owed");
+
+/** The owner's metadata edition to sign, or `anchored` once nothing is owed. */
+export const getAnchorTemplate = (importId: string) =>
+  bridgeApi<{ template?: OwnerSignTemplate["template"]; anchored?: boolean }>(`/api/imports/${importId}/anchor`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+
+export const deliverAnchor = (importId: string, signed: unknown) =>
+  bridgeApi<{ anchored: true }>(`/api/imports/${importId}/anchor`, {
+    method: "POST",
+    body: JSON.stringify({ signed }),
+  });
+
 /**
  * Sign in to the portal with Discord in a popup. Discord's COOP severs
  * `window.opener`, so the reliable channel is polling `/api/auth/claim` with a

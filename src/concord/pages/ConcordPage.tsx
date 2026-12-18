@@ -203,6 +203,7 @@ import { useChannels, useControlFold, useDissolved } from "@/concord/hooks/useCo
 import { PAUSE_DURATIONS, useCommunityPause } from "@/concord/hooks/usePause";
 import { CommunityPauseBanner } from "@/concord/components/CommunityPauseBanner";
 import { LegacyControlBanner } from "@/concord/components/LegacyControlBanner";
+import { VerifyInvitesBanner } from "@/concord/components/VerifyInvitesBanner";
 import { PendingJoinNotice } from "@/concord/components/PendingJoinNotice";
 import { usePendingGuestbookJoin } from "@/concord/hooks/usePendingGuestbookJoin";
 import { usePins } from "@/concord/hooks/usePins";
@@ -3626,6 +3627,7 @@ function ConcordCommunityPage() {
             {/* It opens Safety, so only for those who can open it. */}
             {moderationAccess.safety && <SuspiciousActivityBanner community={community} channels={channels} folded={folded} onOpen={() => selectPane("safety")} />}
             {offerUpgrade && <LegacyControlBanner key={community.idHex} communityIdHex={community.idHex} onUpgrade={openRotateKeys} />}
+            {!dissolved && <VerifyInvitesBanner key={community.idHex} community={community} />}
             <button
               type="button"
               onClick={() => {
