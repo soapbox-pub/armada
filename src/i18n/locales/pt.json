@@ -4955,7 +4955,7 @@
   "timeTravelers.rank.temporalTourist": "Turista temporal",
   "timelineFocus.notFound": "Não foi possível encontrar a mensagem",
   "timelineFocus.notFoundDescription": "Ela pode ter sido apagada ou ser mais antiga que o histórico carregado aqui. Role para cima para carregar mais e tente de novo.",
-  "titleBarSettings.description": "Desenha a barra de título da janela com o seu tema. Desative para usar a barra de título do sistema.",
+  "titleBarSettings.description": "Desenha a barra de título da janela com o seu tema em vez da do sistema.",
   "titleBarSettings.label": "Barra de título com tema",
   "titleBarSettings.restart": "Vale quando o Armada reiniciar.",
   "titleBarSettings.restartNow": "Reiniciar",

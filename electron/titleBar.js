@@ -1,38 +1,40 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Armada's own title bar: the OS frame is hidden and the page draws a themed,
-// draggable bar (src/components/DesktopTitleBar.tsx). The window controls stay
-// native: Electron's Window Controls Overlay on Windows and Linux, the traffic
-// lights on macOS, so they still work when the page is blank or crashed.
-// Settings › Desktop can go back to the system title bar; the frame is fixed
+// Armada's own title bar, opt-in from Settings › Desktop: the OS frame is hidden
+// and the page draws a themed, draggable bar (src/components/DesktopTitleBar.tsx).
+// The window controls stay native: Electron's Window Controls Overlay on Windows
+// and Linux, the traffic lights on macOS, so they still work when the page is
+// blank or crashed. The system title bar is the default, since a hidden frame
+// changes how a window manager snaps, tiles and maximizes it. The frame is fixed
 // when the window is created, so a change applies from the next launch.
 
-const FILE = "system-title-bar";
+/** Present (`on`) only once the user chose Armada's title bar. */
+const FILE = "custom-title-bar";
 /** CSS pixels; the overlay's buttons and the page's bar share it. */
 const TITLE_BAR_HEIGHT = 32;
 const PLATFORMS = new Set(["win32", "linux", "darwin"]);
 const HEX = /^#[0-9a-f]{6}$/i;
 
-function systemTitleBarPath(userDataPath) {
+function customTitleBarPath(userDataPath) {
   return path.join(userDataPath, FILE);
 }
 
-/** Whether the user chose the system title bar. */
+/** Whether the window keeps the system title bar: true unless Armada's was chosen. */
 function readSystemTitleBar({ userDataPath, fsImpl = fs } = {}) {
-  if (!userDataPath) return false;
+  if (!userDataPath) return true;
   try {
-    return fsImpl.readFileSync(systemTitleBarPath(userDataPath), "utf8").trim() === "on";
+    return fsImpl.readFileSync(customTitleBarPath(userDataPath), "utf8").trim() !== "on";
   } catch {
-    return false;
+    return true;
   }
 }
 
 function writeSystemTitleBar(on, { userDataPath, fsImpl = fs } = {}) {
   if (!userDataPath) return false;
   fsImpl.mkdirSync(userDataPath, { recursive: true });
-  if (on) fsImpl.writeFileSync(systemTitleBarPath(userDataPath), "on\n", { mode: 0o600 });
-  else fsImpl.rmSync(systemTitleBarPath(userDataPath), { force: true });
+  if (on) fsImpl.rmSync(customTitleBarPath(userDataPath), { force: true });
+  else fsImpl.writeFileSync(customTitleBarPath(userDataPath), "on\n", { mode: 0o600 });
   return true;
 }
 
@@ -82,8 +84,8 @@ module.exports = {
   TITLE_BAR_HEIGHT,
   customTitleBar,
   overlayColors,
+  customTitleBarPath,
   readSystemTitleBar,
-  systemTitleBarPath,
   titleBarLayout,
   titleBarWindowOptions,
   writeSystemTitleBar,

@@ -4955,7 +4955,7 @@
   "timeTravelers.rank.temporalTourist": "Touriste temporel",
   "timelineFocus.notFound": "Message introuvable",
   "timelineFocus.notFoundDescription": "Il a peut-être été supprimé, ou il est plus ancien que l’historique chargé ici. Faites défiler vers le haut pour en charger davantage, puis réessayez.",
-  "titleBarSettings.description": "Dessine la barre de titre de la fenêtre aux couleurs de ton thème. Désactive-la pour utiliser la barre de titre du système.",
+  "titleBarSettings.description": "Dessine la barre de titre de la fenêtre avec ton thème au lieu de celle de ton système.",
   "titleBarSettings.label": "Barre de titre au thème",
   "titleBarSettings.restart": "S’applique au redémarrage d’Armada.",
   "titleBarSettings.restartNow": "Redémarrer",

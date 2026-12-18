@@ -36,7 +36,7 @@ export function TitleBarSettings() {
           ? intl.formatMessage({ id: "titleBarSettings.restart", defaultMessage: "Takes effect when Armada restarts." })
           : intl.formatMessage({
             id: "titleBarSettings.description",
-            defaultMessage: "Draws the window's title bar in your theme. Turn off to use your system's title bar.",
+            defaultMessage: "Draws the window's title bar in your theme instead of your system's.",
           })
       }
     >

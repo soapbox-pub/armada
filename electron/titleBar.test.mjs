@@ -27,14 +27,15 @@ describe("title bar choice", () => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  it("is Armada's until the system one is chosen, and back by removing its file", () => {
+  it("is the system's until Armada's is chosen, and back by removing its file", () => {
     const userDataPath = dir();
-    expect(readSystemTitleBar({ userDataPath })).toBe(false);
-    writeSystemTitleBar(true, { userDataPath });
-    expect(readFileSync(join(userDataPath, "system-title-bar"), "utf8")).toBe("on\n");
     expect(readSystemTitleBar({ userDataPath })).toBe(true);
     writeSystemTitleBar(false, { userDataPath });
+    expect(readFileSync(join(userDataPath, "custom-title-bar"), "utf8")).toBe("on\n");
     expect(readSystemTitleBar({ userDataPath })).toBe(false);
+    writeSystemTitleBar(true, { userDataPath });
+    expect(readSystemTitleBar({ userDataPath })).toBe(true);
+    expect(readSystemTitleBar({})).toBe(true);
   });
 });
 
