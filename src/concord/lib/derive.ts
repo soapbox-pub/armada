@@ -42,6 +42,7 @@ const LABEL_ACL = "concord/acl";
 const LABEL_SYNC = "concord/sync";
 const LABEL_WRITERS = "concord/writers";
 const LABEL_EDITION_BINDING = "concord/edition-binding";
+const LABEL_EMOJI = "concord/emoji";
 const LABEL_WRAP_OWNER = "concord/wrap-owner";
 // A.7: plain SHA-256 scopes, outside the hkdf shape.
 const LABEL_WRITER_SCOPE = "concord/writer-scope";
@@ -433,6 +434,12 @@ export function pinsLocator(communityId: Uint8Array, channelId: Uint8Array): Uin
 export function banlistLocator(communityId: Uint8Array): Uint8Array {
   assert32("communityId", communityId);
   return hkdf32(communityId, buildInfo(LABEL_BANLIST, ZERO32));
+}
+
+/** The community-wide Emoji Set coordinate (CORD-04 §11). */
+export function emojiLocator(communityId: Uint8Array): Uint8Array {
+  assert32("communityId", communityId);
+  return hkdf32(communityId, buildInfo(LABEL_EMOJI, ZERO32));
 }
 
 /** The `@everyone` Role's coordinate (CORD-04 §2); an owner edition here moves a Community to vsk 13. */

@@ -25,12 +25,14 @@ import { buildBundleEvent, buildInviteUrl, type InviteBundle } from "@/concord/l
 import { toJoinMaterial, communityListFoldKey, type CommunityList } from "@/concord/lib/communityList";
 import {
   buildChannelEdition,
+  buildEmojiSetEdition,
   buildGrantEdition,
   buildMetadataEdition,
   buildRoleEdition,
   currentControlWriteGroup,
   sealEdition,
 } from "@/concord/lib/control";
+import { emojiTags, encodeEmojiList, type EmojiEntry } from "@/concord/lib/emojiSet";
 import { buildJoinRumor, buildTimeoutRumor, currentGuestbookGroup, sealGuestbook } from "@/concord/lib/guestbook";
 import { encryptImageBlob } from "@/concord/lib/image";
 import { openPlaneWraps } from "@/concord/lib/planeSync";
@@ -504,6 +506,8 @@ export interface ScriptedMessage {
   /** A reaction's target, or a thread reply's parent, by key. */
   target?: string;
   tags?: string[][];
+  /** Shortcodes from the community's `emoji` this rumor shows, tagged with their keys (CORD-04 §11). */
+  emoji?: string[];
 }
 
 export interface ScriptedCommunity {
@@ -523,6 +527,8 @@ export interface ScriptedCommunity {
    * owner then never signed them, and invites can't be verified (CORD-05 §1).
    */
   metadataBy?: string;
+  /** The community's Emoji Set (CORD-04 §11), each drawn from SVG into a 128px PNG (see `seedEmojiSet`). */
+  emoji?: Array<{ shortcode: string; svg: string }>;
   messages: ScriptedMessage[];
 }
 
@@ -554,6 +560,37 @@ async function seedIcon(svg: string): Promise<ImagePointer> {
   const cache = await caches.open("concord-images");
   await cache.put(`/${hash}`, new Response(blob, { headers: { "Content-Type": "image/svg+xml" } }));
   return { url: `https://blossom.invalid/${hash}`, key, nonce, hash };
+}
+
+/** SVG markup drawn into a 128px PNG, the shape an Emoji Set image takes. */
+async function svgToPng(svg: string): Promise<Blob> {
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  canvas.getContext("2d")!.drawImage(img, 0, 0, 128, 128);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob"))), "image/png"));
+}
+
+/**
+ * An Emoji Set behind real encrypted pointers, the list's and each image's, with
+ * every plaintext already in the cache `decryptImageBytes` reads first (as
+ * `seedIcon`), so the app opens them through the production path.
+ */
+async function seedEmojiSet(emoji: Array<{ shortcode: string; svg: string }>): Promise<{ content: string; entries: EmojiEntry[] }> {
+  const cache = await caches.open("concord-images");
+  const entries: EmojiEntry[] = [];
+  for (const e of emoji) {
+    const png = await svgToPng(e.svg);
+    const { key, nonce, hash } = await encryptImageBlob(png);
+    await cache.put(`/${hash}`, new Response(png, { headers: { "Content-Type": "image/png" } }));
+    entries.push({ shortcode: e.shortcode, image: { url: `https://blossom.invalid/${hash}`, key, nonce, hash }, m: "image/png", raw: {} });
+  }
+  const list = new Blob([encodeEmojiList({ entries, raw: {} })], { type: "application/octet-stream" });
+  const { key, nonce, hash } = await encryptImageBlob(list);
+  await cache.put(`/${hash}`, new Response(list, { headers: { "Content-Type": "application/octet-stream" } }));
+  return { content: JSON.stringify({ set: { url: `https://blossom.invalid/${hash}`, key, nonce, hash } }), entries };
 }
 
 async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult> {
@@ -621,6 +658,9 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
       ...roles.map(({ role }) => buildRoleEdition(role, common)),
       ...[...grants].map(([member, roleIds]) => buildGrantEdition(community.id, { member, roleIds }, common)),
     ];
+    const emojiSet = spec.emoji?.length ? await seedEmojiSet(spec.emoji) : undefined;
+    if (emojiSet) genesis.push(buildEmojiSetEdition(community.id, emojiSet.content, common));
+    const emojiByCode = new Map((emojiSet?.entries ?? []).map((e) => [e.shortcode, e]));
     const opened = await Promise.all(genesis.map(async (r) => openWrap(await sealEdition(r, control, signer), control)));
     if (operatorSk && operator) {
       // The operator's edition cites the Grant it acts under.
@@ -655,6 +695,11 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
         tags.push(["q", parent.id, "", parent.pubkey]);
       }
       if (m.tags) tags.push(...m.tags);
+      for (const code of m.emoji ?? []) {
+        const entry = emojiByCode.get(code);
+        if (!entry) throw new Error(`unknown emoji ${code}`);
+        tags.push(...emojiTags(entry));
+      }
       const ms = nowMs - m.agoSec * 1000;
       const rumor = buildRumor({ kind, content: m.content, tags, pubkey: m.author, ms });
       if (m.key) byKey.set(m.key, rumor);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isRenderableReactionKey } from "./customEmoji";
+import { collectEmojiTags, isRenderableReactionKey } from "./customEmoji";
 
 describe("isRenderableReactionKey", () => {
   it("renders unicode emoji", () => {
@@ -27,5 +27,29 @@ describe("isRenderableReactionKey", () => {
     expect(isRenderableReactionKey("")).toBe(false);
     expect(isRenderableReactionKey("this is not an emoji")).toBe(false);
     expect(isRenderableReactionKey("looooooooong")).toBe(false);
+  });
+});
+
+describe("collectEmojiTags with a community emoji (CORD-04 §11)", () => {
+  const sealed = {
+    shortcode: "party",
+    url: "https://blossom.example/party",
+    sealed: {
+      shortcode: "party",
+      pointer: { url: "https://blossom.example/party", key: "a".repeat(64), nonce: "b".repeat(32), hash: "c".repeat(64) },
+      m: "image/png" as const,
+    },
+  };
+  const plain = { shortcode: "wave", url: "https://example.com/wave.png" };
+
+  it("carries its keys only when the event stays inside the Community's encryption", () => {
+    const inside = collectEmojiTags("hi :party: :wave:", [sealed, plain], { sealed: true });
+    expect(inside).toContainEqual(["emoji", "party", sealed.url]);
+    expect(inside.find((t) => t[0] === "imeta")).toContain(`decryption-key ${"a".repeat(64)}`);
+    expect(inside).toContainEqual(["emoji", "wave", plain.url]);
+  });
+
+  it("leaves it out of anything else, such as a public status", () => {
+    expect(collectEmojiTags("hi :party: :wave:", [sealed, plain])).toEqual([["emoji", "wave", plain.url]]);
   });
 });

@@ -16,6 +16,7 @@ import { forgetTokenizedContent } from "@/components/chat/tokenCache";
 import { forgetRenderedPlaintext } from "@/hooks/dmRenderCache";
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { KvPrefixCache } from "@/lib/db/kvCache";
+import { emojiImetaUrls } from "@/concord/lib/emojiSet";
 import { evictMessageMedia, mediaRefs } from "@/lib/evictMessageMedia";
 import { blobHashOf } from "@/lib/mediaCache";
 import { otherUsersOfMedia } from "@/lib/removeMessageFromDevice";
@@ -91,7 +92,10 @@ export async function purgeDeletedChannel(
     evictMessageMedia(r.tags, r.content, kept);
     if (r.author !== self) continue;
     const inUse = new Set(kept.flatMap((k) => [...mediaRefs(k.tags, k.content).hashes]));
+    // An emoji a message shows was uploaded to the Emoji Set, not there (CORD-03 §2).
+    const emoji = emojiImetaUrls(r.tags);
     for (const url of mediaRefs(r.tags, "").urls) {
+      if (emoji.has(url)) continue;
       const hash = blobHashOf(url);
       if (hash && !inUse.has(hash)) uploads.add(url);
     }

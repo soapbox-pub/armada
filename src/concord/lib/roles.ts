@@ -20,8 +20,10 @@ export const Permissions = {
   // 1<<7 RETIRED (was MANAGE_INVITES).
   VIEW_AUDIT_LOG: 1n << 8n,
   MENTION_EVERYONE: 1n << 9n,
+  /** Edit the Community's Emoji Set (CORD-04 §11). */
+  MANAGE_EMOJI: 1n << 10n,
   PIN_MESSAGES: 1n << 11n,
-  // Reserved: MANAGE_EMOJI=1<<10, MANAGE_EVENTS=1<<12.
+  // Reserved: MANAGE_EVENTS=1<<12.
   // Channel permissions (CORD-04 §3, §8): what a member may do IN a Channel.
   VIEW_CHANNEL: 1n << 13n,
   SEND_MESSAGES: 1n << 14n,
@@ -96,7 +98,8 @@ export const ADMIN_ALL =
   Permissions.CREATE_INVITE |
   Permissions.VIEW_AUDIT_LOG |
   Permissions.MENTION_EVERYONE |
-  Permissions.PIN_MESSAGES;
+  Permissions.PIN_MESSAGES |
+  Permissions.MANAGE_EMOJI;
 
 /** Management bits (everything but the purely-social MENTION_EVERYONE). */
 export const MANAGEMENT_MASK = ADMIN_ALL & ~Permissions.MENTION_EVERYONE;
@@ -111,7 +114,8 @@ export const STAFF_MASK =
   Permissions.MANAGE_METADATA |
   Permissions.BAN |
   Permissions.CREATE_INVITE |
-  Permissions.PIN_MESSAGES;
+  Permissions.PIN_MESSAGES |
+  Permissions.MANAGE_EMOJI;
 
 /** Protocol-wide name cap: 64 bytes of UTF-8 (roles, channels, community name). */
 export const NAME_MAX_BYTES = 64;
@@ -196,6 +200,15 @@ export const PERMISSION_LABELS: Array<{
     },
     get hint() {
       return t({ id: "concordRoles.permission.pinMessages.hint", defaultMessage: "Pin messages so everyone sees them, including members who join later." });
+    },
+  },
+  {
+    bit: Permissions.MANAGE_EMOJI,
+    get label() {
+      return t({ id: "concordRoles.permission.manageEmoji.label", defaultMessage: "Manage emoji" });
+    },
+    get hint() {
+      return t({ id: "concordRoles.permission.manageEmoji.hint", defaultMessage: "Add, rename, and remove the community's custom emoji." });
     },
   },
   {

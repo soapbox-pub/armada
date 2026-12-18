@@ -38,7 +38,8 @@ export function StickerPicker({ customEmojis, onSelect, height = 350, autoFocus 
   }, [autoFocus]);
 
   const sections = useMemo(() => {
-    const all = paletteSections(customEmojis);
+    // A sticker is sent as a plain attachment, which would leave a community emoji's keys behind (CORD-04 §11).
+    const all = paletteSections(customEmojis.filter((e) => !e.sealed));
     const q = query.trim().toLowerCase();
     if (!q) return all;
     return all

@@ -4,6 +4,7 @@ import { Compass } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useDecryptedImages } from "@/concord/hooks/useDecryptedImage";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -77,17 +78,21 @@ export function EmojiPicker({ onSelect, customEmojis, onBrowsePacks, packsLinkIn
   const containerRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<InstanceType<typeof Picker> | null>(null);
   const onSelectRef = useRef(onSelect);
+  const customRef = useRef(customEmojis);
 
   onSelectRef.current = onSelect;
+  customRef.current = customEmojis;
 
   const handleSelect = useCallback((emoji: EmojiMartEmoji) => {
     const shortcode = shortcodeOfPickerId(emoji.id);
     if (shortcode !== undefined && emoji.src) {
-      if (recordUsage) recordReaction(user?.pubkey, `:${shortcode}:`, emoji.src, shortcode);
+      // A community emoji is drawn from a decrypted `blob:`; what is sent is its own URL.
+      const url = customRef.current?.find((e) => e.shortcode === shortcode)?.url ?? emoji.src;
+      if (recordUsage) recordReaction(user?.pubkey, `:${shortcode}:`, url, shortcode);
       onSelectRef.current({
         type: "custom",
         shortcode,
-        url: emoji.src,
+        url,
       });
     } else if (emoji.native) {
       if (recordUsage) recordReaction(user?.pubkey, emoji.native, undefined, emoji.id);
@@ -98,28 +103,31 @@ export function EmojiPicker({ onSelect, customEmojis, onBrowsePacks, packsLinkIn
     }
   }, [user?.pubkey, recordUsage]);
 
+  // emoji-mart loads every `src` itself, so a community emoji is handed its decrypted
+  // image, and the section joins once all have settled: one rebuild, not one per image.
+  const sealedPointers = useMemo(() => (customEmojis ?? []).flatMap((e) => (e.sealed ? [e.sealed.pointer] : [])), [customEmojis]);
+  const { srcs: sealedSrcs, settled: sealedSettled } = useDecryptedImages(sealedPointers);
+
   // One custom category PER SOURCE PACK (like Discord per server).
   const customCategories = useMemo(() => {
     if (!customEmojis || customEmojis.length === 0) return undefined;
 
     // No per-category `icon`: each would get its own nav button and overflow the
     // single-row nav. Without one, packs share the first's nav entry.
-    return paletteSections(customEmojis).map((section, i) => ({
-      id: customCategoryId(i),
-      name:
+    const categories = paletteSections(customEmojis).flatMap((section) => {
+      const emojis = section.emojis.flatMap((e): EmojiMartCustomEmoji[] => {
+        const src = e.sealed ? sealedSrcs.get(e.url) : e.url;
+        return src ? [{ id: customEmojiPickerId(e.shortcode), name: e.shortcode, keywords: [e.shortcode], skins: [{ src }] }] : [];
+      });
+      if (emojis.length === 0 || (section.source === "community" && !sealedSettled)) return [];
+      const name =
         section.source === "workspace"
           ? intl.formatMessage({ id: "emojiPicker.workspace", defaultMessage: "Workspace" })
-          : section.name ?? intl.formatMessage({ id: "emojiPicker.custom", defaultMessage: "Custom" }),
-      emojis: section.emojis.map(
-        (e): EmojiMartCustomEmoji => ({
-          id: customEmojiPickerId(e.shortcode),
-          name: e.shortcode,
-          keywords: [e.shortcode],
-          skins: [{ src: e.url }],
-        }),
-      ),
-    }));
-  }, [customEmojis, intl]);
+          : section.name ?? intl.formatMessage({ id: "emojiPicker.custom", defaultMessage: "Custom" });
+      return [{ name, emojis }];
+    });
+    return categories.length > 0 ? categories.map((c, i) => ({ id: customCategoryId(i), ...c })) : undefined;
+  }, [customEmojis, intl, sealedSrcs, sealedSettled]);
 
   useEffect(() => {
     const container = containerRef.current;

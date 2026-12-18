@@ -1,5 +1,6 @@
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
 import { parseImetaMap, type ImetaEntry } from "@/lib/imeta";
+import { emojiImetaUrls } from "@/concord/lib/emojiSet";
 import { isLocalNetworkUrl, sanitizeUrl } from "@/lib/sanitizeUrl";
 
 /**
@@ -33,7 +34,9 @@ export function pinAttachmentEntries(content: string, tags: string[][]): ImetaEn
     const thumbnail = e.thumbnail ? sanitizeUrl(e.thumbnail) : undefined;
     return { ...e, url, thumbnail: thumbnail && !isLocalNetworkUrl(thumbnail) ? thumbnail : undefined };
   };
+  const emoji = emojiImetaUrls(tags);
   const entries: ImetaEntry[] = [...parseImetaMap(tags).values()]
+    .filter((e) => !emoji.has(e.url)) // an emoji is no attachment (CORD-04 §11)
     .map(safe)
     .filter((e): e is ImetaEntry => e !== undefined);
   if (entries.length === 0) {

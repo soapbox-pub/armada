@@ -1,5 +1,6 @@
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { EmojiSourcePopover } from "@/components/chat/EmojiSourcePopover";
+import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 
 import type { ReactNode } from "react";
 
@@ -36,7 +37,8 @@ export function emojify(
     }
 
     result.push(
-      clickable ? (
+      // A community emoji has no public pack to look up or add (CORD-04 §11).
+      clickable && !sealedEmojiFor(url) ? (
         <EmojiSourcePopover
           key={`emoji-${match.index}`}
           name={shortcode}

@@ -38,9 +38,11 @@ export const VSK_CATEGORY = "15";
 export const VSK_TENURE = "16";
 export const VSK_SYNC = "17";
 export const VSK_WRITERS = "18";
+/** The Emoji Set (CORD-04 §11). */
+export const VSK_EMOJI = "19";
 
 /** Kinds no older client wrote: marked in every Community, so an unmarked one is refused (CORD-04 §1). */
-export const ALWAYS_MARKED_VSKS: ReadonlySet<string> = new Set([VSK_RANKED_ROLE, VSK_ACL, VSK_CATEGORY, VSK_TENURE, VSK_SYNC, VSK_WRITERS]);
+export const ALWAYS_MARKED_VSKS: ReadonlySet<string> = new Set([VSK_RANKED_ROLE, VSK_ACL, VSK_CATEGORY, VSK_TENURE, VSK_SYNC, VSK_WRITERS, VSK_EMOJI]);
 
 /** The most Channels a switching `@everyone` lists (CORD-04 §2). */
 export const MAX_LEGACY_CHANNELS = 256;

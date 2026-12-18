@@ -38,7 +38,8 @@ import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { CASHU_TOKEN_PATTERN, parseCashuToken } from "@/lib/cashu";
 import { isCharacterCardCandidate, sniffCharacterCard } from "@/lib/characterCard";
-import { buildEmojiMap } from "@/lib/customEmoji";
+import { emojiImetaUrls, readRumorEmoji } from "@/concord/lib/emojiSet";
+import { rememberSealedEmoji } from "@/concord/lib/sealedEmoji";
 import { canCopyImages, writeClipboardImage, writeClipboardText } from "@/lib/clipboard";
 import { dittoHashtagUrl, dittoNip19Url } from "@/lib/dittoUrl";
 import { getDisplayName } from "@/lib/getDisplayName";
@@ -518,6 +519,8 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     const imetaByUrl = isMediaImetaKind
       ? parseImetaMap(event.tags)
       : new Map<string, ImetaEntry>();
+    // An emoji's `imeta` describes no attachment (CORD-04 §11).
+    for (const url of emojiImetaUrls(event.tags)) imetaByUrl.delete(url);
     // NIP-17 kind-15 has no imeta: URL is the content, metadata in top-level
     // tags. Synthesize an imeta entry.
     if (event.kind === KIND_DM_FILE && !imetaByUrl.has(text.trim())) {
@@ -1066,7 +1069,15 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
   );
 
   const emojiMap = useMemo(() => {
-    const map = holdEmoji ? new Map<string, string>() : buildEmojiMap(event.tags);
+    const map = new Map<string, string>();
+    if (!holdEmoji) {
+      // The rumor's own emoji: encrypted ones with every key, plain NIP-30 ones, never
+      // a malformed one (CORD-04 §11). Learning the keys lets the emoji decrypt.
+      const { sealed, plain } = readRumorEmoji(event.tags);
+      rememberSealedEmoji(sealed.values());
+      for (const [code, e] of sealed) map.set(code, e.pointer.url);
+      for (const [code, url] of plain) map.set(code, url);
+    }
     for (const e of viewerEmojis) {
       if (!map.has(e.shortcode)) {
         map.set(e.shortcode, e.url);

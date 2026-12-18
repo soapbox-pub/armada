@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 
+import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 import { customEmojiPickerId } from "@/lib/customEmoji";
 import type { QuickReaction } from "@/lib/quickReactions";
 import { nowSecs } from "@/lib/relayClock";
@@ -92,6 +93,8 @@ export function recordReaction(
   pickerId?: string,
 ): void {
   if (!pubkey || !key) return;
+  // A community emoji means nothing outside its Community, and this list syncs everywhere.
+  if (sealedEmojiFor(url)) return;
   const now = nowSecs();
   const prev = load(pubkey);
   const existing = prev.find((e) => e.key === key);

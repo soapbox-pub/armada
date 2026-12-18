@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  EMOJI_SET_CAP,
+  emojiImetaUrls,
+  emojiTags,
+  encodeEmojiList,
+  encodeEmojiSetContent,
+  parseEmojiList,
+  parseEmojiSetContent,
+  readRumorEmoji,
+} from "@/concord/lib/emojiSet";
+
+const ptr = (n: number) => ({
+  url: `https://blossom.example/${n.toString(16).padStart(64, "0")}`,
+  key: "a".repeat(64),
+  nonce: "b".repeat(32),
+  hash: n.toString(16).padStart(64, "c"),
+});
+
+describe("Emoji Set content (CORD-04 §11)", () => {
+  it("reads the list's pointer and keeps fields it doesn't know", () => {
+    const parsed = parseEmojiSetContent(JSON.stringify({ set: ptr(1), future: [1] }));
+    expect(parsed.set).toEqual(ptr(1));
+    expect(JSON.parse(encodeEmojiSetContent(parsed.raw, ptr(2)))).toEqual({ set: ptr(2), future: [1] });
+    expect(JSON.parse(encodeEmojiSetContent(parsed.raw, undefined))).toEqual({ future: [1] });
+  });
+
+  it.each([
+    ["not JSON", "{"],
+    ["not an object", "[]"],
+    ["no set", "{}"],
+    ["a set that isn't a pointer", JSON.stringify({ set: { ...ptr(1), key: "A".repeat(64) } })],
+    ["a short nonce", JSON.stringify({ set: { ...ptr(1), nonce: "b".repeat(24) } })],
+  ])("reads %s as an empty set", (_name, content) => {
+    expect(parseEmojiSetContent(content).set).toBeUndefined();
+  });
+});
+
+describe("Emoji Set list (CORD-04 §11)", () => {
+  const entry = (shortcode: string, n: number, m = "image/png") => ({ shortcode, image: ptr(n), m });
+
+  it("drops a misshapen entry alone and keeps the first of a repeated shortcode", () => {
+    const list = parseEmojiList(JSON.stringify({
+      emoji: [
+        entry("party-parrot", 1, "image/gif"),
+        entry("bad code", 2),
+        entry("svg", 3, "image/svg+xml"),
+        "nope",
+        entry("party-parrot", 4),
+        entry("x".repeat(33), 5),
+        entry("blob_wave", 6),
+      ],
+    }));
+    expect(list.entries.map((e) => [e.shortcode, e.image.url])).toEqual([
+      ["party-parrot", ptr(1).url],
+      ["blob_wave", ptr(6).url],
+    ]);
+  });
+
+  it("keeps the first 500 entries that remain", () => {
+    const emoji = Array.from({ length: EMOJI_SET_CAP + 5 }, (_, i) => entry(`e${i}`, i));
+    expect(parseEmojiList(JSON.stringify({ emoji })).entries).toHaveLength(EMOJI_SET_CAP);
+  });
+
+  it.each([["not JSON", "x"], ["an array", "[]"], ["no emoji array", "{\"emoji\":{}}"]])("reads %s as empty", (_n, text) => {
+    expect(parseEmojiList(text).entries).toEqual([]);
+  });
+
+  it("round-trips unknown fields on the list, each entry and each image", () => {
+    const text = JSON.stringify({ v: 2, emoji: [{ ...entry("blob", 1), alt: "a blob", image: { ...ptr(1), ext: "png" } }] });
+    expect(JSON.parse(encodeEmojiList(parseEmojiList(text)))).toEqual(JSON.parse(text));
+  });
+});
+
+describe("emoji in a rumor (CORD-04 §11)", () => {
+  const sealed = { shortcode: "party-parrot", image: ptr(7), m: "image/gif" as const };
+
+  it("reads back what emojiTags writes", () => {
+    const { sealed: got, plain } = readRumorEmoji(emojiTags(sealed));
+    expect(plain.size).toBe(0);
+    expect(got.get("party-parrot")).toEqual({ shortcode: "party-parrot", pointer: ptr(7), m: "image/gif" });
+  });
+
+  it("reads a tag no imeta describes as plain NIP-30", () => {
+    expect(readRumorEmoji([["emoji", "soapbox", "https://example.com/s.png"]]).plain.get("soapbox")).toBe("https://example.com/s.png");
+  });
+
+  it("leaves text when the imeta is ambiguous, incomplete or of another type", () => {
+    const [tag, imeta] = emojiTags(sealed);
+    const cases = [
+      [tag, imeta, imeta],
+      [tag, imeta.filter((f) => !f.startsWith("ox "))],
+      [tag, imeta.map((f) => (f === "m image/gif" ? "m image/svg+xml" : f))],
+      [tag, imeta.map((f) => (f.startsWith("encryption-algorithm") ? "encryption-algorithm xchacha20" : f))],
+    ];
+    for (const tags of cases) {
+      const read = readRumorEmoji(tags);
+      expect(read.sealed.size + read.plain.size).toBe(0);
+    }
+  });
+
+  it("names the imeta URLs that are emoji, not attachments", () => {
+    expect([...emojiImetaUrls([...emojiTags(sealed), ["imeta", "url https://f.example/doc.pdf"]])]).toEqual([ptr(7).url]);
+  });
+});

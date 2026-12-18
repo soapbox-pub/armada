@@ -141,6 +141,7 @@ function foldedWith(input: { grants?: CommunityRoles["grants"]; foreignLinks?: s
     registriesByCreator: registries,
     pinLists: new Map(),
     signals: new Map(),
+    emojiSet: null,
     heads: new Map(),
     headEditions: new Map(),
     incomplete: [],

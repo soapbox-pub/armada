@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 
 import { emojify } from "@/components/chat/emojify";
+import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
+import { useSealedEmoji } from "@/concord/lib/sealedEmoji";
 import { useImageFallback } from "@/hooks/useBlossomCandidates";
 import { buildEmojiMap } from "@/lib/customEmoji";
 import { isLocalNetworkUrl } from "@/lib/sanitizeUrl";
@@ -21,6 +23,7 @@ interface CustomEmojiImgProps {
 /**
  * A NIP-30 custom emoji; pixelated scaling at ≤16×16 natural size. Loops for as
  * long as it is on screen, unlike an avatar (`AVATAR_LOOPS`): the animation is the content.
+ * A community emoji (CORD-04 §11) is fetched, decrypted and hash-checked, never shown by URL.
  */
 export function CustomEmojiImg({
   name,
@@ -30,8 +33,11 @@ export function CustomEmojiImg({
   animate = false,
 }: CustomEmojiImgProps) {
   const [pixelated, setPixelated] = useState(false);
+  const sealed = useSealedEmoji(url);
+  const decrypted = useDecryptedImage(sealed?.pointer);
   // Usually Blossom blobs: try the viewer's other servers first.
-  const { src, onError, failed } = useImageFallback(url);
+  const { src: plainSrc, onError, failed } = useImageFallback(sealed ? undefined : url);
+  const src = sealed ? decrypted ?? undefined : plainSrc;
 
   const handleLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
@@ -42,11 +48,13 @@ export function CustomEmojiImg({
 
   // Never render loopback/private URLs: they trigger Chrome's Local Network
   // Access prompt for every viewer. Policy-held emoji also show the fallback.
-  if (failed || !src || isLocalNetworkUrl(url)) return <>{fallback}</>;
+  // Still decrypting: hold the emoji's place rather than reflow the line when it lands.
+  if (sealed && !src) return <span aria-hidden className={className} />;
+  if ((!sealed && failed) || !src || isLocalNetworkUrl(url)) return <>{fallback}</>;
 
   const style = pixelated ? { imageRendering: "pixelated" as const } : undefined;
   if (animate) {
-    return <img src={src} alt={`:${name}:`} title={`:${name}:`} className={className} style={style} decoding="async" onLoad={handleLoad} onError={onError} />;
+    return <img src={src} alt={`:${name}:`} title={`:${name}:`} className={className} style={style} decoding="async" onLoad={handleLoad} onError={sealed ? undefined : onError} />;
   }
 
   return (
@@ -59,7 +67,7 @@ export function CustomEmojiImg({
       loading="lazy"
       decoding="async"
       onLoad={handleLoad}
-      onError={onError}
+      onError={sealed ? undefined : onError}
       originalWhilePending
     />
   );

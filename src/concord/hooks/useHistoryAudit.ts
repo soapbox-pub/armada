@@ -49,6 +49,7 @@ import type { Channel, Community } from "@/concord/lib/types";
 import { parseAuthorEvent } from "@/lib/authorCache";
 import { decryptBuffer, fetchCapped, verifyPlaintextHash } from "@/lib/encryptedMedia";
 import { parseImetaMap, type ImetaEntry } from "@/lib/imeta";
+import { emojiImetaUrls } from "@/concord/lib/emojiSet";
 import { routeMediaCandidates, type MediaPolicy } from "@/lib/mediaPolicy";
 import { sanitizeUrl } from "@/lib/sanitizeUrl";
 import { useMediaPolicy } from "@/hooks/useMediaPolicy";
@@ -205,7 +206,9 @@ function buildExportMessages(timeline: ReturnType<typeof foldTimeline>): {
       ? [...byEmoji.entries()].map(([emoji, entry]) => ({ emoji, count: entry.reactors.size }))
       : [];
     const attachments: ExportAttachment[] = [];
+    const emoji = emojiImetaUrls(m.tags);
     for (const entry of parseImetaMap(m.tags).values()) {
+      if (emoji.has(entry.url)) continue; // an emoji is no attachment (CORD-04 §11)
       const ref: ExportAttachment = { url: entry.url, ...(entry.mime ? { mime: entry.mime } : {}) };
       attachments.push(ref);
       if (isEmbeddableImage(entry)) pending.push({ ref, entry });

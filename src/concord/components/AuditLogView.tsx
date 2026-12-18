@@ -25,6 +25,7 @@ import {
   VSK_METADATA,
   VSK_ROLE,
 } from "@/concord/lib/kinds";
+import { VSK_EMOJI } from "@/concord/lib/roster";
 import {
   PERMISSION_LABELS,
   grantFromJSON,
@@ -392,6 +393,12 @@ function toRow(
         details: count !== undefined ? [intl.formatMessage({ id: "auditLogView.detail.liveLinks", defaultMessage: "{count, plural, one {# live link} other {# live links}}" }, { count })] : [],
       };
     }
+    case VSK_EMOJI:
+      return {
+        ...base,
+        action: intl.formatMessage({ id: "auditLogView.action.updatedEmoji", defaultMessage: "updated the community's emoji" }),
+        details: [],
+      };
     default:
       return {
         ...base,

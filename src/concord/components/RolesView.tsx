@@ -959,7 +959,7 @@ export function RoleEditor({
           <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
             <FormattedMessage
               id="rolesView.scopeBitsWarning"
-              defaultMessage="These bits are <b>community-wide</b>, not limited to #{channel}. The protocol has no channel-limited permissions. Ticking one of Manage roles, Manage channels, Manage community, Ban, Create invites or Pin messages also makes the holder staff and sends them the community's control key. For access alone, leave every box unchecked."
+              defaultMessage="These bits are <b>community-wide</b>, not limited to #{channel}. The protocol has no channel-limited permissions. Ticking one of Manage roles, Manage channels, Manage community, Ban, Create invites, Pin messages or Manage emoji also makes the holder staff and sends them the community's control key. For access alone, leave every box unchecked."
               values={{ channel: selectedChannel.name, b: (chunks) => <span className="font-medium">{chunks}</span> }}
             />
           </p>

@@ -19,6 +19,7 @@ import {
   VSK_METADATA,
   VSK_ROLE,
 } from "@/concord/lib/kinds";
+import { VSK_EMOJI } from "@/concord/lib/roster";
 import { Permissions, isAuthorized } from "@/concord/lib/roles";
 
 export type AuditValidity = "current" | "superseded" | "dropped" | "unknown";
@@ -75,6 +76,7 @@ const REQUIRED_PERMISSION: Record<string, bigint> = {
   [VSK_BANLIST]: Permissions.BAN,
   [VSK_INVITE_REGISTRY]: Permissions.CREATE_INVITE,
   [VSK_PINS]: Permissions.PIN_MESSAGES,
+  [VSK_EMOJI]: Permissions.MANAGE_EMOJI,
 };
 
 /** Plain-language label per edition kind, for the member-facing summary. */
@@ -86,6 +88,7 @@ export const ACTION_LABELS: Record<string, { one: string; many: string }> = {
   [VSK_BANLIST]: { one: "ban", many: "bans" },
   [VSK_INVITE_REGISTRY]: { one: "invite link change", many: "invite link changes" },
   [VSK_PINS]: { one: "pin change", many: "pin changes" },
+  [VSK_EMOJI]: { one: "emoji change", many: "emoji changes" },
   unrecognised: { one: "unrecognised event", many: "unrecognised events" },
 };
 

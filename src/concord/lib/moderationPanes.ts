@@ -1,4 +1,4 @@
-import { Flag, Hash, Info, LayoutDashboard, Link as LinkIcon, Plug, Radio, ScrollText, Settings, Shield, ShieldAlert, Users } from "lucide-react";
+import { Flag, Hash, Info, LayoutDashboard, Link as LinkIcon, Plug, Radio, ScrollText, Settings, Shield, ShieldAlert, Smile, Users } from "lucide-react";
 
 import type { PillTab } from "@/components/ui/pill-tabs";
 import { t } from "@/i18n/intl";
@@ -132,11 +132,12 @@ export function firstModerationPane(access: ModerationAccess): ModerationPane | 
 }
 
 /** The sections of Manage community › Settings: sub-rows in the sidebar, tabs on a phone. */
-export type CommunitySettingsTab = "overview" | "channels" | "integrations" | "relays";
+export type CommunitySettingsTab = "overview" | "channels" | "emoji" | "integrations" | "relays";
 
 export const COMMUNITY_SETTINGS_TABS: readonly PillTab<CommunitySettingsTab>[] = [
   { id: "overview", icon: Info, get label() { return t({ id: "communitySettingsView.tab.general", defaultMessage: "General" }); } },
   { id: "channels", icon: Hash, get label() { return t({ id: "communitySettingsView.tab.channels", defaultMessage: "Channels" }); } },
+  { id: "emoji", icon: Smile, get label() { return t({ id: "communitySettingsView.tab.emoji", defaultMessage: "Emoji" }); } },
   { id: "integrations", icon: Plug, get label() { return t({ id: "communitySettingsView.tab.integrations", defaultMessage: "Integrations" }); } },
   { id: "relays", icon: Radio, get label() { return t({ id: "communitySettingsView.tab.network", defaultMessage: "Network" }); } },
 ];

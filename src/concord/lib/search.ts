@@ -5,6 +5,7 @@
 
 import { getLocale, t } from "@/i18n/intl";
 import { parseImetaMap } from "@/lib/imeta";
+import { emojiImetaUrls } from "@/concord/lib/emojiSet";
 import { AUDIO_EXTS, IMAGE_URL_REGEX, VIDEO_EXTS } from "@/lib/mediaUrls";
 
 /** A media-attachment facet. `all` disables the media constraint. */
@@ -270,6 +271,8 @@ function mediaFlags(content: string, tags: string[][]): MediaFlags {
   let hasVideo = false;
   let hasAudio = false;
   const imeta = parseImetaMap(tags);
+  // An emoji's imeta is no attachment (CORD-04 §11).
+  for (const url of emojiImetaUrls(tags)) imeta.delete(url);
   for (const entry of imeta.values()) {
     const mime = entry.mime ?? "";
     if (mime.startsWith("image/") || IMAGE_URL_REGEX.test(entry.url)) hasImage = true;

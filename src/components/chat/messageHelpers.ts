@@ -1,4 +1,5 @@
 import { parseFileMessageTags, parseImetaMap } from "@/lib/imeta";
+import { emojiImetaUrls } from "@/concord/lib/emojiSet";
 import { IMAGE_URL_REGEX } from "@/lib/mediaUrls";
 import { KIND_DM_FILE } from "@/lib/nip17/protocol";
 import { inlineReplyQuoteId } from "@/lib/quoteReply";
@@ -41,7 +42,9 @@ export function firstImageRef(event: ChatMsg): EncryptedRef | undefined {
     }
   }
   const imeta = parseImetaMap(event.tags);
+  const emoji = emojiImetaUrls(event.tags);
   for (const entry of imeta.values()) {
+    if (emoji.has(entry.url)) continue; // an emoji is no attachment (CORD-04 §11)
     const isImage = entry.mime?.startsWith("image/") || IMAGE_URL_REGEX.test(entry.url);
     // A spoilered image gets no thumbnail.
     if (isImage) return entry.spoiler ? undefined : refOf(entry);

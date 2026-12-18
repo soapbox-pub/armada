@@ -1,3 +1,4 @@
+import { readRumorEmoji } from "@/concord/lib/emojiSet";
 import { KIND_DM_FILE } from "@/lib/nip17/protocol";
 
 /**
@@ -70,6 +71,7 @@ export function contentTagsFor(
   const out: string[][] = [];
   const seenUrls = new Set(skip?.urls);
   const seenShortcodes = new Set(skip?.shortcodes);
+  const sealed = readRumorEmoji(tags).sealed;
 
   for (const tag of tags) {
     if (tag[0] === "imeta") {
@@ -80,6 +82,8 @@ export function contentTagsFor(
     } else if (tag[0] === "emoji") {
       const [, shortcode, url] = tag;
       if (!shortcode || !url || seenShortcodes.has(shortcode)) continue;
+      // A community emoji's keys stay in its Community (CORD-04 §11): forwarded, it reads as text.
+      if (sealed.has(shortcode)) continue;
       if (!content.includes(`:${shortcode}:`)) continue;
       seenShortcodes.add(shortcode);
       out.push([...tag]);

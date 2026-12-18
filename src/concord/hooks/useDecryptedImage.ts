@@ -154,3 +154,50 @@ export function useDecryptedImage(image: ImagePointer | undefined): string | nul
 
   return src;
 }
+
+const NO_SRCS: ReadonlyMap<string, string> = new Map();
+/** How many images {@link useDecryptedImages} fetches at once. */
+const MANY_CONCURRENCY = 6;
+
+/**
+ * {@link useDecryptedImage} for a whole grid (a picker's community emoji): each image is
+ * held while mounted, and `settled` turns true once every one has decrypted or failed,
+ * so a caller that can't take them one by one renders the grid once.
+ */
+export function useDecryptedImages(images: readonly ImagePointer[]): { srcs: ReadonlyMap<string, string>; settled: boolean } {
+  const servers = useBlossomServers();
+  const policy = useMediaPolicy();
+  const [state, setState] = useState<{ srcs: ReadonlyMap<string, string>; settled: boolean }>({ srcs: NO_SRCS, settled: images.length === 0 });
+
+  useEffect(() => {
+    if (images.length === 0) {
+      setState({ srcs: NO_SRCS, settled: true });
+      return;
+    }
+    let cancelled = false;
+    const keys = images.map(cacheKey);
+    for (const ck of keys) retain(ck);
+    const srcs = new Map<string, string>();
+    const queue = [...images];
+    let left = images.length;
+    const lane = async () => {
+      for (let image = queue.shift(); image && !cancelled; image = queue.shift()) {
+        const u = await resolveDecryptedImage(image, servers, policy).catch(() => undefined);
+        if (u) srcs.set(image.url, u);
+        left--;
+      }
+    };
+    setState({ srcs: NO_SRCS, settled: false });
+    void Promise.all(Array.from({ length: Math.min(MANY_CONCURRENCY, images.length) }, lane)).then(() => {
+      if (!cancelled && left === 0) setState({ srcs, settled: true });
+    });
+    return () => {
+      cancelled = true;
+      for (const ck of keys) release(ck);
+    };
+    // Server list and policy are read once per resolve, as in useDecryptedImage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images]);
+
+  return state;
+}

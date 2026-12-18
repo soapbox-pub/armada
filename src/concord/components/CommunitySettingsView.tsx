@@ -101,6 +101,7 @@ import { cn } from "@/lib/utils";
 import { common, defineMessages, FormattedMessage, t, useIntl, type MessageDescriptor } from "@/i18n";
 import { ChannelGlyph } from "@/concord/components/ChannelGlyph";
 import { COMMUNITY_SETTINGS_TABS, type CommunitySettingsTab } from "@/concord/lib/moderationPanes";
+import { CommunityEmojiSection } from "@/concord/components/CommunityEmojiSection";
 import { SettingsGroup, SettingsHeading, SettingsRow } from "@/components/settings/SettingsSection";
 import { LIST_CARD } from "@/components/ui/list-card";
 import { channelGitRepositoryAttachments } from "@/concord/lib/types";
@@ -110,7 +111,7 @@ import { parseGitRepositoryAddress } from "@/lib/gitActivity";
 type SettingsTab = CommunitySettingsTab;
 
 /**
- * Community settings page (General, Channels, Integrations, Network), shown
+ * Community settings page (General, Channels, Emoji, Integrations, Network), shown
  * to everyone with inline editing per permission. Every fold re-checks
  * permissions (CORD-02/04), so UI gating is a convenience, not enforcement.
  */
@@ -462,6 +463,8 @@ export function CommunitySettingsView({
       {tab === "channels" && (
         <ChannelsSection community={community} canManage={canManageChannels} split={split} touch={touch} editorOps={editorOps} onNewChannel={onNewChannel} />
       )}
+
+      {tab === "emoji" && <CommunityEmojiSection community={community} />}
 
       {tab === "integrations" && (
         <div className="space-y-5">

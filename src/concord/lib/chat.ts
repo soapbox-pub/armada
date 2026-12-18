@@ -20,6 +20,8 @@ import { isSealedWrap } from "@/concord/lib/sealWalk";
 import { dmTimerSeconds, isExpired } from "@/lib/nip17/protocol";
 import { reactionContentKey } from "@/hooks/useReactions";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
+import { readRumorEmoji } from "@/concord/lib/emojiSet";
+import { rememberSealedEmoji } from "@/concord/lib/sealedEmoji";
 import type { RsvpVote } from "@/lib/calendar";
 import type { PollVote } from "@/lib/polls";
 import { verifyOnchainZapRumor, verifyZapRumor, type ZapEntry } from "@/lib/zaps";
@@ -744,6 +746,9 @@ export function foldTimeline(
       if (!entry) byEmoji.set(key, (entry = { reactors: new Map() }));
       entry.reactors.set(ev.author, ev.rumorId);
       if (url) {
+        // A community emoji's keys ride the reaction (CORD-04 §11): learn them so its chip decrypts.
+        const sealed = readRumorEmoji(ev.tags).sealed.get(code!);
+        if (sealed) rememberSealedEmoji([sealed]);
         if (!entry.url) entry.url = url;
         (entry.urls ??= new Map()).set(ev.author, url);
       }

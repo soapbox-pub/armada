@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
 
 import { useBuzzEmojiPalette } from "@/buzz/useBuzzEmojiPalette";
+import { useCommunityEmojiPalette } from "@/concord/hooks/useCommunityEmojiPalette";
+import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import { accountDataRelays } from "@/contexts/AppContext";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useChatScope } from "@/hooks/useChatScope";
@@ -23,6 +25,11 @@ export interface CustomEmoji {
   packName?: string;
   /** From a Buzz workspace's palette (any member's set), not the user's own list. */
   workspace?: boolean;
+  /**
+   * From the open Concord Community's Emoji Set (CORD-04 §11): the keys to its encrypted
+   * image, which ride only inside the Community's own encrypted rumors.
+   */
+  sealed?: SealedEmoji;
 }
 
 // The durable per-user palette lives in `@/lib/emojiPalette` (shared with `useEmojiPacks`).
@@ -176,20 +183,22 @@ function useCustomEmojisSource(): CustomEmojisResult {
   const scope = useChatScope();
   const scopeRelay = scope?.kind === "nip29" ? scope.relayUrl : undefined;
   const buzzPalette = useBuzzEmojiPalette(scopeRelay);
+  // A Concord Community's own emoji win instead: their shortcodes are its namespace there.
+  const communityPalette = useCommunityEmojiPalette(scope?.kind === "concord" ? scope.community : undefined);
 
   const emojis = useMemo(() => {
     const own = query.data ?? [];
-    if (buzzPalette.length === 0) return own;
-    const seen = new Set(own.map((e) => e.shortcode));
-    const merged = [...own];
-    for (const e of buzzPalette) {
+    if (buzzPalette.length === 0 && communityPalette.length === 0) return own;
+    const seen = new Set(communityPalette.map((e) => e.shortcode));
+    const merged = [...communityPalette];
+    for (const e of [...own, ...buzzPalette]) {
       if (!seen.has(e.shortcode)) {
         seen.add(e.shortcode);
         merged.push(e);
       }
     }
     return merged;
-  }, [query.data, buzzPalette]);
+  }, [query.data, buzzPalette, communityPalette]);
 
   return {
     emojis,

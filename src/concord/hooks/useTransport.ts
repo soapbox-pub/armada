@@ -13,6 +13,8 @@ import { AppContext } from "@/contexts/AppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { customEmojiReactionTags } from "@/hooks/useReactions";
+import { emojiTags } from "@/concord/lib/emojiSet";
+import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 import { KIND_CALENDAR_RSVP, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_REACTION, KIND_ZAP } from "@/concord/lib/kinds";
 import { markReactionDeleted, type OpenedChat } from "@/concord/lib/chat";
 import { expirationOf, timerNoticeSeconds } from "@/concord/lib/disappearing";
@@ -68,6 +70,13 @@ interface ConcordReactDeps {
   canReact: boolean;
 }
 
+/** A reaction's NIP-30 tag, plus the keys when it shows a community emoji (CORD-04 §11). */
+function concordEmojiReactionTags(content: string, emojiUrl: string | undefined): string[][] {
+  const tags = customEmojiReactionTags(content, emojiUrl);
+  const sealed = tags.length > 0 ? sealedEmojiFor(emojiUrl) : undefined;
+  return sealed ? emojiTags({ shortcode: tags[0][1], image: sealed.pointer, m: sealed.m }) : tags;
+}
+
 /**
  * A message's react fn, built OUTSIDE the hook: a closure made in a render shares
  * that render's context, so a cached one would pin the render's whole fold.
@@ -101,7 +110,7 @@ function concordReactFn(deps: { readonly current: ConcordReactDeps }, id: string
         target: id,
         targetKind: reacted?.kind,
         targetPubkey: reacted?.pubkey,
-        extraTags: customEmojiReactionTags(input.content, input.emojiUrl),
+        extraTags: concordEmojiReactionTags(input.content, input.emojiUrl),
       }).catch(() => {});
     }
   };

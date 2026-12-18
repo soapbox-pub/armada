@@ -892,18 +892,20 @@ describe("CORD-04 §3 — Permissions and Position", () => {
 
   it("O-28: there is no all-powerful bit — ADMIN_ALL does not inherit future bits", () => {
     // "a Role granted everything today does not inherit a permission added
-    // tomorrow." Still-RESERVED bits must not already be held. 1<<11 was
-    // reserved for PIN_MESSAGES and is now claimed (§7), so it belongs to the
-    // management union a NEW Admin is minted with — which grants nothing
-    // retroactively, since a published Role carries its own frozen bitmask.
-    expect(permsContain(ADMIN_ALL, 1n << 10n)).toBe(false); // MANAGE_EMOJI
+    // tomorrow." Still-RESERVED bits must not already be held. 1<<11 and 1<<10
+    // were reserved for PIN_MESSAGES and MANAGE_EMOJI and are now claimed (§7,
+    // §11), so they belong to the management union a NEW Admin is minted with —
+    // which grants nothing retroactively, since a published Role carries its
+    // own frozen bitmask.
     expect(permsContain(ADMIN_ALL, 1n << 12n)).toBe(false); // MANAGE_EVENTS
     expect(permsContain(ADMIN_ALL, 1n << 13n)).toBe(false);
-    // The claimed bit IS held by a fresh Admin, and a Role minted before it
+    // A claimed bit IS held by a fresh Admin, and a Role minted before it
     // existed still does not hold it.
-    expect(permsContain(ADMIN_ALL, Permissions.PIN_MESSAGES)).toBe(true);
-    const legacyAdmin = role("e".repeat(64), 1, ADMIN_ALL & ~Permissions.PIN_MESSAGES);
-    expect(permsContain(legacyAdmin.permissions, Permissions.PIN_MESSAGES)).toBe(false);
+    for (const claimed of [Permissions.PIN_MESSAGES, Permissions.MANAGE_EMOJI]) {
+      expect(permsContain(ADMIN_ALL, claimed)).toBe(true);
+      const legacyAdmin = role("e".repeat(64), 1, ADMIN_ALL & ~claimed);
+      expect(permsContain(legacyAdmin.permissions, claimed)).toBe(false);
+    }
   });
 
   it("O-28b: every ENFORCED permission is grantable — no bit without a checkbox", () => {

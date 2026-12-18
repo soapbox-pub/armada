@@ -483,5 +483,7 @@
   "src/wire/WireSync.tsx#replayedRelays": "unreviewed",
   "src/lib/gitEventKinds.ts#GIT_EVENT_CARD_KINDS": "Constant: the NIP-34 kinds with a card, fixed at module load.",
   "src/lib/hotAuthors.ts#holders": "one entry per mounted channel timeline (its stream addresses), removed on unmount",
-  "src/lib/hotAuthors.ts#idHolders": "one entry per by-id fetch under way for an open channel's sealed history, removed when it settles"
+  "src/lib/hotAuthors.ts#idHolders": "one entry per by-id fetch under way for an open channel's sealed history, removed when it settles",
+  "src/concord/hooks/useDecryptedImage.ts#NO_SRCS": "A shared empty map, never written.",
+  "src/concord/lib/sealedEmoji.ts#listeners": "One per mounted CustomEmojiImg, removed on unmount."
 }

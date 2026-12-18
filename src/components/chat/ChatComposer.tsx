@@ -1834,7 +1834,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       }
     }
 
-    const emojiTags = collectEmojiTags(finalContent, customEmojis);
+    // A community emoji's keys ride only inside its Community's encrypted rumors (CORD-04 §11).
+    const emojiTags = collectEmojiTags(finalContent, customEmojis, { sealed: appScope?.kind === "concord" });
     tags.push(...emojiTags);
 
     // NIP-92 imeta, matched by EXACT upload URL: Blossom names blobs by canonical
@@ -1862,7 +1863,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     if (forwardedContentTags.current.length) {
       const forwarded = contentTagsFor(forwardedContentTags.current, finalContent, {
         urls: processedUrls,
-        shortcodes: new Set(emojiTags.map(([, shortcode]) => shortcode)),
+        shortcodes: new Set(emojiTags.filter(([name]) => name === "emoji").map(([, shortcode]) => shortcode)),
       });
       for (const tag of forwarded) {
         if (tag[0] === "imeta") {

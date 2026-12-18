@@ -21,6 +21,7 @@ import {
   controlSignerGroupKey,
   dissolvedGroupKey,
   editionBinding,
+  emojiLocator,
   everyoneLocator,
   grantLocator,
   syncLocator,
@@ -78,6 +79,7 @@ import {
   VSK_CATEGORY,
   VSK_SYNC,
   VSK_WRITERS,
+  VSK_EMOJI,
   cutName,
   foldRankedRoster,
   isListed,
@@ -345,6 +347,17 @@ export function buildBanlistEdition(communityId: Uint8Array, banned: string[], o
   });
 }
 
+/** Emoji Set (vsk 19); eid = emoji_locator(cid). The list's pointer, replaced entire, always marked (CORD-04 §11). */
+export function buildEmojiSetEdition(communityId: Uint8Array, content: string, o: BuildCommon): NostrRumor {
+  return buildEditionRumor({
+    vsk: VSK_EMOJI,
+    entityId: emojiLocator(communityId),
+    content,
+    binding: editionBinding(communityId),
+    ...o,
+  });
+}
+
 /** Invite Registry (vsk 8); eid = invite_links_locator(cid, creator). Locators only. */
 export function buildRegistryEdition(communityId: Uint8Array, creatorHex: string, linkSigners: string[], o: BuildCommon): NostrRumor {
   return buildEditionRumor({
@@ -557,6 +570,11 @@ export interface FoldedControl {
    * coordinate-derived).
    */
   signals: Map<string, FoldedSignal>;
+  /**
+   * The Emoji Set's head (vsk 19, CORD-04 §11): its RAW content, which reads as an
+   * empty set when malformed (`parseEmojiSetContent`), or null when none stands.
+   */
+  emojiSet: { content: string; author: string } | null;
   /** Per-entity head version + hash, for chaining the next edition (key = eid hex). */
   heads: Map<string, EntityHead>;
   /** The chosen head EDITION per entity (eid hex), carrying the seal compaction republishes. */
@@ -611,6 +629,8 @@ export function isCurrentFoldedControl(value: unknown): value is FoldedControl {
   if (!(fold.pinLists instanceof Map)) return false;
   // Likewise `signals`, or pause enforcement throws on boot.
   if (!(fold.signals instanceof Map)) return false;
+  // And `emojiSet`, or an editor would build on an empty set it never read (CORD-04 §11).
+  if (fold.emojiSet === undefined) return false;
   for (const def of fold.channels.values()) {
     if (!def || typeof def.metadata !== "object" || def.metadata === null) return false;
   }
@@ -1449,9 +1469,15 @@ function foldOnce(
       [VSK_BANLIST]: Permissions.BAN,
       [VSK_INVITE_REGISTRY]: Permissions.CREATE_INVITE,
       [VSK_PINS]: Permissions.PIN_MESSAGES,
+      [VSK_EMOJI]: Permissions.MANAGE_EMOJI,
     })[vsk];
   const takenBy = (kind: string): Set<string> => {
-    const out = new Set([cidHex, bytesToHex(everyoneLocator(communityId)), bytesToHex(banlistLocator(communityId))]);
+    const out = new Set([
+      cidHex,
+      bytesToHex(everyoneLocator(communityId)),
+      bytesToHex(banlistLocator(communityId)),
+      bytesToHex(emojiLocator(communityId)),
+    ]);
     for (const [vsk, byEid] of byVsk) {
       const bit = claimBit(vsk);
       if (vsk === kind || bit === undefined) continue;
@@ -1609,6 +1635,12 @@ function foldOnce(
     if (!head) continue;
     pinLists.set(eid, { content: head.content, author: head.author });
   }
+
+  // 7b. The Emoji Set (vsk 19), gated by MANAGE_EMOJI and cited like a Pin List
+  // (CORD-04 §11); content carried verbatim, read as an empty set when malformed.
+  const emojiCands = candidatesOf(VSK_EMOJI, holders(Permissions.MANAGE_EMOJI)).get(bytesToHex(emojiLocator(communityId))) ?? [];
+  const emojiHead = pickHead(emojiCands, heads, headEditions, (p) => may(p, Permissions.MANAGE_EMOJI) && citationOk(p), rankOf);
+  const emojiSet = emojiHead ? { content: emojiHead.content, author: emojiHead.author } : null;
 
   // 8. Community Signals (vsk 12), gated per signal_id (CORD-04 §8). Only
   // SIGNAL_GATES tokens have a coordinate (looked up exactly), so unknown ones stay
@@ -1821,7 +1853,7 @@ function foldOnce(
   }
 
   const result: FoldedControl = {
-    roster, ownerHex, metadata, channels, banned, bannedAt, liveInviteLinks, registriesByCreator, pinLists, signals, heads, headEditions, incomplete,
+    roster, ownerHex, metadata, channels, banned, bannedAt, liveInviteLinks, registriesByCreator, pinLists, signals, emojiSet, heads, headEditions, incomplete,
     ...(!ranked && categories.size > 0 ? { categories } : {}),
     ...(ranked ? { rankedRoster: true, categories, tenure: sealed, writers, ledgerContents, everyoneServed, ...(rosterComplete !== undefined ? { rosterComplete } : {}) } : {}),
   };

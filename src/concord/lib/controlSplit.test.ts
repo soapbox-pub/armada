@@ -244,7 +244,7 @@ describe("the staff set (CORD-04 §3)", () => {
     color: 0,
   });
 
-  it("KICK and MANAGE_MESSAGES are not staff bits; the six Control-writing bits are", () => {
+  it("KICK and MANAGE_MESSAGES are not staff bits; the seven Control-writing bits are", () => {
     expect(STAFF_MASK & Permissions.KICK).toBe(0n);
     expect(STAFF_MASK & Permissions.MANAGE_MESSAGES).toBe(0n);
     for (const bit of [
@@ -254,6 +254,7 @@ describe("the staff set (CORD-04 §3)", () => {
       Permissions.BAN,
       Permissions.CREATE_INVITE,
       Permissions.PIN_MESSAGES,
+      Permissions.MANAGE_EMOJI,
     ]) {
       expect(STAFF_MASK & bit).toBe(bit);
     }

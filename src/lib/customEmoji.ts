@@ -1,5 +1,6 @@
 /** NIP-30 custom emoji helpers. */
 
+import { emojiTags, type SealedEmoji } from "@/concord/lib/emojiSet";
 import { parseAddr } from "@/lib/parseAddr";
 
 import type { CustomEmoji } from "@/hooks/useCustomEmojis";
@@ -28,22 +29,29 @@ export function getCustomEmojiUrl(shortcode: string, tags: string[][]): string |
   return emojiTag?.[2];
 }
 
-/** NIP-30 `["emoji", shortcode, url]` tags for each unique known `:shortcode:` in `content`. */
+/**
+ * NIP-30 `["emoji", shortcode, url]` tags for each unique known `:shortcode:` in `content`.
+ * A community emoji also carries the `imeta` with its keys (CORD-04 §11), only when
+ * `sealed` says the event stays inside its Community's encryption; elsewhere it is skipped.
+ */
 export function collectEmojiTags(
   content: string,
-  emojis: Array<{ shortcode: string; url: string }>,
+  emojis: Array<{ shortcode: string; url: string; sealed?: SealedEmoji }>,
+  opts: { sealed?: boolean } = {},
 ): string[][] {
   if (emojis.length === 0) return [];
-  const emojiMap = new Map(emojis.map((e) => [e.shortcode, e.url]));
+  const emojiMap = new Map(emojis.filter((e) => opts.sealed || !e.sealed).map((e) => [e.shortcode, e]));
   const shortcodeRegex = /:([a-zA-Z0-9_-]+):/g;
   const used = new Set<string>();
   const tags: string[][] = [];
   let match;
   while ((match = shortcodeRegex.exec(content)) !== null) {
     const shortcode = match[1];
-    if (emojiMap.has(shortcode) && !used.has(shortcode)) {
+    const emoji = emojiMap.get(shortcode);
+    if (emoji && !used.has(shortcode)) {
       used.add(shortcode);
-      tags.push(["emoji", shortcode, emojiMap.get(shortcode)!]);
+      if (emoji.sealed) tags.push(...emojiTags({ shortcode, image: emoji.sealed.pointer, m: emoji.sealed.m }));
+      else tags.push(["emoji", shortcode, emoji.url]);
     }
   }
   return tags;
@@ -60,10 +68,10 @@ export function buildEmojiMap(tags: string[][]): Map<string, string> {
 }
 
 export interface CustomEmojiSection {
-  /** `""` for list-inlined emojis, `"workspace"`, or the pack's coordinate. */
+  /** `""` for list-inlined emojis, `"workspace"`, `"community"`, or the pack's coordinate. */
   key: string;
-  source: "list" | "pack" | "workspace";
-  /** Set for a pack section only. */
+  source: "list" | "pack" | "workspace" | "community";
+  /** Set for a pack section, and a community's (its name). */
   name?: string;
   emojis: CustomEmoji[];
 }
@@ -75,11 +83,14 @@ export interface CustomEmojiSection {
 export function paletteSections(emojis: CustomEmoji[]): CustomEmojiSection[] {
   const sections = new Map<string, CustomEmojiSection>();
   for (const e of emojis) {
-    const source = e.workspace ? "workspace" : e.packCoord ? "pack" : "list";
-    const key = source === "workspace" ? "workspace" : (e.packCoord ?? "");
+    const source = e.sealed ? "community" : e.workspace ? "workspace" : e.packCoord ? "pack" : "list";
+    const key = source === "community" || source === "workspace" ? source : (e.packCoord ?? "");
     let section = sections.get(key);
     if (!section) {
-      const name = source === "pack" ? e.packName || parseAddr(key)?.identifier || undefined : undefined;
+      const name =
+        source === "pack" ? e.packName || parseAddr(key)?.identifier || undefined
+        : source === "community" ? e.packName || undefined
+        : undefined;
       sections.set(key, (section = { key, source, name, emojis: [] }));
     }
     section.emojis.push(e);
