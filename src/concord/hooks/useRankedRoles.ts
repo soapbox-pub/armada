@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useNostr } from "@nostrify/react";
 
 type NostrClient = ReturnType<typeof useNostr>["nostr"];
@@ -11,7 +11,9 @@ import { buildGrantEdition, type FoldedControl } from "@/concord/lib/control";
 import { bytesToHex, grantLocator, hex32 } from "@/concord/lib/derive";
 import {
   carryForward,
+  checkConversion,
   planActivation,
+  planConversionRepair,
   planCreateCategory,
   planCreateRole,
   planDeleteCategory,
@@ -387,6 +389,23 @@ export function useRankedRoles(community: Community | undefined) {
     onSuccess: done,
   });
 
+  /**
+   * Finish a switch cut short, on any device: what this device still holds of its own
+   * plan first, then whatever the plane read whole shows the carry never reached.
+   */
+  const finishSwitch = useMutation<void, Error, void>({
+    mutationFn: () => write(async () => {
+      const { user, community } = ready();
+      await activationPendingReady();
+      if (activationPending(user.pubkey, community.idHex)) await publishPendingActivation(nostr, community, user, progress);
+      const { folded } = await read(community, true);
+      await publish(community, planConversionRepair(folded, community.id, user.pubkey, community.privateChannels, citationFor(community, folded, user.pubkey)));
+    }),
+    onSuccess: done,
+  });
+
+  const conversionIssues = useMemo(() => checkConversion(held, community?.privateChannels ?? []), [held, community?.privateChannels]);
+
   return {
     folded: held,
     createRole: createRole.mutateAsync,
@@ -407,6 +426,10 @@ export function useRankedRoles(community: Community | undefined) {
     isActivating: activate.isPending,
     /** Editions of this owner's switch still unpublished (`activationPending.ts`). */
     activationLeft,
+    /** What the switch to ranked roles left undone, as the held fold shows it (`checkConversion`). */
+    conversionIssues,
+    finishSwitch: finishSwitch.mutateAsync,
+    isFinishing: finishSwitch.isPending,
     /** Editions the running write has published so far, of the `planned` it knows of. */
     published,
     planned,
