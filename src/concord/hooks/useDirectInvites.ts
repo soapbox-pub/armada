@@ -495,9 +495,10 @@ export function useAcceptDirectInvite() {
       }
       // Its root must be the Community's own (CORD-05 §1), and a banned npub must not
       // accept (CORD-04 §4), catch-ups included: the sender is seal-verified but never
-      // rank-checked.
+      // rank-checked. A catch-up seats keys on the root already held, which a join
+      // authenticated, so it asks only the ban.
       const community = rehydrateCommunity(entry);
-      if (community) await assertJoinable(nostr, community, user.pubkey);
+      if (community) await assertJoinable(nostr, community, user.pubkey, { checkRoot: !invite.catchUp });
       // The merge takes the higher epoch's whole snapshot, base included; safe only
       // because a catch-up is pinned to the held base (so it adds channel keys only).
       await updateList({ type: "add", entry });

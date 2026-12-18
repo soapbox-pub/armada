@@ -3627,7 +3627,7 @@ function ConcordCommunityPage() {
             {/* It opens Safety, so only for those who can open it. */}
             {moderationAccess.safety && <SuspiciousActivityBanner community={community} channels={channels} folded={folded} onOpen={() => selectPane("safety")} />}
             {offerUpgrade && <LegacyControlBanner key={community.idHex} communityIdHex={community.idHex} onUpgrade={openRotateKeys} />}
-            {!dissolved && <VerifyInvitesBanner key={community.idHex} community={community} />}
+            {!dissolved && <VerifyInvitesBanner key={community.idHex} community={community} folded={folded} />}
             <button
               type="button"
               onClick={() => {

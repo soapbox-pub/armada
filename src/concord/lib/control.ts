@@ -95,7 +95,7 @@ import {
 } from "@/concord/lib/roster";
 import { isRankKey } from "@/concord/lib/rankKey";
 import { ledgerExtends, parseLedger, type KeyCheck, type Ledger } from "@/concord/lib/writers";
-import { buildRumor, openWrap, sealRumor, wrapSeal, type OpenedEvent, type StreamSigner } from "@/concord/lib/stream";
+import { buildRumor, openWrap, openWrapFresh, sealRumor, wrapSeal, type OpenedEvent, type StreamSigner } from "@/concord/lib/stream";
 import { readFoldedShared } from "@/lib/foldedCache";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { openChannelSeal, sanitizeChannelFields } from "@/concord/lib/channelSeal";
@@ -223,6 +223,28 @@ export function openControlWraps(wraps: NostrEvent[], groups: StreamKeyView[]): 
     }
     rememberEdition(wrap.id, parsed);
     if (parsed) out.push(parsed);
+  }
+  return out;
+}
+
+/**
+ * {@link openControlWraps} without either memo, for a join's check of a bundle's
+ * keys (CORD-05 §1): both answer by wrap id and address, never by the key that
+ * opened the wrap, so a bundle naming a known `control_pk` beside a root of its
+ * own would read openings it never made, and a failure cached under another key
+ * would hide a genuine plane.
+ */
+export function openControlWrapsFresh(wraps: NostrEvent[], groups: StreamKeyView[]): ParsedEdition[] {
+  const byPk = new Map(groups.map((g) => [g.pk, g]));
+  const out: ParsedEdition[] = [];
+  for (const wrap of wraps) {
+    const group = byPk.get(wrap.pubkey);
+    if (!group) continue;
+    try {
+      out.push(parseEdition(openWrapFresh(wrap, group)));
+    } catch {
+      // Not an edition of this plane under these keys.
+    }
   }
   return out;
 }

@@ -333,7 +333,8 @@ function parseBridgePortalUrl(raw: string): string {
 
 /**
  * Discord bridge portal origin. OFF by default: every Discord UI affordance is
- * gated on it. Only used as a link target; nothing is dialed or sent.
+ * gated on it. The import wizard and Verify invites call its API with what the
+ * user signed there (lib/bridgeApi.ts); nothing else is dialed or sent.
  */
 export const BRIDGE_PORTAL_URL: string = parseBridgePortalUrl(
   config("BRIDGE_PORTAL_URL") ?? "",

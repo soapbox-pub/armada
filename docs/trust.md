@@ -91,8 +91,11 @@ way.
     server relays audio it can't decrypt.
   - **The nostr-push2 gateway** (public source) forwards still-encrypted
     events to your device. Your device decrypts them.
-  - **The Discord bridge portal** (`BRIDGE_PORTAL_URL`) is only the target of
-    links you click.
+  - **The Discord bridge portal** (`BRIDGE_PORTAL_URL`) runs a Discord import
+    and publishes what you sign for it: the new community's founding events,
+    and an imported community's details when you verify its invites. Armada
+    checks each template before your signer sees it, and signs nothing else
+    there.
 
   You can't verify which code any of these run. They are designed so that
   doesn't matter for what you say: none of them receives anything in a form

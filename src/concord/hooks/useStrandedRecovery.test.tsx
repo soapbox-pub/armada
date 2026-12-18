@@ -13,7 +13,9 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure
 import { getConversationKey, decrypt as nip44Decrypt, encrypt as nip44Encrypt } from "nostr-tools/nip44";
 import { describe, expect, it, vi } from "vitest";
 
-import { useAdoptListedKeys, useStrandedRecovery } from "./useCommunityActions";
+import { bundleToEntry, useAdoptListedKeys, useStrandedRecovery } from "./useCommunityActions";
+import { rehydrateCommunity } from "@/concord/lib/communityList";
+import { buildMetadataEdition, currentControlWriteGroup, sealEdition } from "@/concord/lib/control";
 import { mintCommunity } from "@/concord/lib/community";
 import { bytesToHex, random32 } from "@/concord/lib/derive";
 import {
@@ -108,8 +110,12 @@ function makeWrapper() {
   return { wrapper };
 }
 
-/** A community held at epoch 1, plus its live link whose bundle vends `bundleEpoch`. */
-async function setup(bundleEpoch: number) {
+/**
+ * A community held at epoch 1, plus its live link whose bundle vends `bundleEpoch`.
+ * `plane`: the new epoch's Control Plane carries the owner's metadata edition, as a
+ * real Refounding's does, so the bundle's root authenticates (CORD-05 §1).
+ */
+async function setup(bundleEpoch: number, { plane = false }: { plane?: boolean } = {}) {
   const ownerSk = generateSecretKey();
   const owner = getPublicKey(ownerSk);
   const { community: minted } = mintCommunity("Fleet", owner, [RELAY]);
@@ -132,6 +138,11 @@ async function setup(bundleEpoch: number) {
 
   const relay = new FakeRelay();
   relay.events = [await buildBundleEvent(bundle, token, link.sk)];
+  if (plane) {
+    const fresh = rehydrateCommunity(bundleToEntry(bundle))!;
+    const edition = buildMetadataEdition(fresh.id, { name: "Fleet", relays: [RELAY] }, { actorPubkey: owner, version: 1n });
+    relay.events.push(await sealEdition(edition, currentControlWriteGroup(fresh), { signEvent: async (t: EventTemplate) => finalizeEvent(t, ownerSk) }));
+  }
   h.pool = { relay: () => relay };
   h.user = makeUser();
   h.updateList = vi.fn(async () => {});
@@ -149,7 +160,7 @@ async function setup(bundleEpoch: number) {
 
 describe("useStrandedRecovery (stranded self-heal, CORD-05 §2)", () => {
   it("a refreshed bundle at a HIGHER epoch merges forward and keeps the link ref", async () => {
-    const { held, relay, inviteRef } = await setup(2);
+    const { held, relay, inviteRef } = await setup(2, { plane: true });
 
     const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useStrandedRecovery(held, true), { wrapper });
@@ -171,6 +182,15 @@ describe("useStrandedRecovery (stranded self-heal, CORD-05 §2)", () => {
     // No Join is posted here: the new epoch's Guestbook may already seed us, so the
     // Join is restored once it is read and holds no state of ours (CORD-02 §5, `useRestoreJoin`).
     expect(relay.published).toEqual([]);
+  });
+
+  it("never merges a higher-epoch bundle whose root its plane doesn't authenticate", async () => {
+    // The link's creator can post any bundle: one under a root of their own opens no plane.
+    const { held } = await setup(2);
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useStrandedRecovery(held, true), { wrapper });
+    expect(await result.current.checkNow()).toBe(false);
+    expect(h.updateList).not.toHaveBeenCalled();
   });
 
   it("a bundle still vending my epoch (or older) is a no-op", async () => {

@@ -423,7 +423,9 @@
   "status": "todo"
  },
  "community/v2/service.rs::accept_bundle::err::you are banned from this community": {
-  "status": "todo"
+  "status": "covered",
+  "test": "src/concord/hooks/assertJoinable.test.ts",
+  "title": "never remembers a failing check"
  },
  "community/v2/service.rs::fetch_bundle_on::err::this invite link has been revoked": {
   "status": "todo"

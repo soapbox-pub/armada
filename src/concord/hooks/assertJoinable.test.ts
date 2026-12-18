@@ -9,7 +9,7 @@ const banned = new Set<string>();
 const opens = new Map<string, ParsedEdition>();
 vi.mock("@/concord/lib/control", async (orig) => ({
   ...(await orig<typeof import("@/concord/lib/control")>()),
-  openControlWraps: (wraps: NostrEvent[]) => wraps.flatMap((w) => opens.get(w.id) ?? []),
+  openControlWrapsFresh: (wraps: NostrEvent[]) => wraps.flatMap((w) => opens.get(w.id) ?? []),
   foldControlState: () => ({ banned }),
 }));
 
@@ -31,7 +31,11 @@ function relayOf(events: NostrEvent[], failAt = Infinity) {
     relay: () => ({
       query: async ([f]: NostrFilter[]) => {
         if (++reads >= failAt) throw new Error("closed");
-        return sorted.filter((e) => f.until === undefined || e.created_at <= f.until).slice(0, f.limit ?? sorted.length);
+        // As a relay serves the plane: authored by the stream address asked for.
+        return sorted
+          .filter((e) => f.until === undefined || e.created_at <= f.until)
+          .slice(0, f.limit ?? sorted.length)
+          .map((e) => ({ ...e, pubkey: f.authors?.[0] ?? e.pubkey }));
       },
     }),
   } as never;
@@ -80,6 +84,26 @@ describe("assertJoinable", () => {
     // An ex-member pairs the real identity with a root of their own, and signs metadata there.
     const { nostr } = relayOf([wrap(100, genesis(c, hexKey())), ...filler(c, 3)]);
     await expect(assertJoinable(nostr, heldCommunity(c), hexKey())).rejects.toThrow(ForgedInviteError);
+  });
+
+  it("stops reading once the root is anchored, the relay having served its newest page", async () => {
+    const c = new TestCommunity();
+    // An owner's later edition of the details (as Verify invites signs) anchors as the genesis does.
+    const { nostr, reads } = relayOf([wrap(20_000, genesis(c)), ...filler(c, 1_200)]);
+    await assertJoinable(nostr, heldCommunity(c), hexKey());
+    expect(reads()).toBe(1);
+  });
+
+  it("asks a catch-up only the ban, of each relay's newest page", async () => {
+    const c = new TestCommunity();
+    // No anchor anywhere in the newest page: a catch-up's root is the one already held.
+    const { nostr, reads } = relayOf([wrap(1, genesis(c)), ...filler(c, 700)]);
+    await assertJoinable(nostr, heldCommunity(c), hexKey(), { checkRoot: false });
+    expect(reads()).toBe(1);
+    const me = hexKey();
+    banned.add(me);
+    await expect(assertJoinable(nostr, heldCommunity(c), me, { checkRoot: false })).rejects.toThrow(BannedFromCommunityError);
+    banned.delete(me);
   });
 
   it("waits on a plane it couldn't read whole rather than calling it forged", async () => {

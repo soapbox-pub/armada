@@ -12,8 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { openControlEditions } from "@/concord/lib/control";
-import { controlSweepQuorum, controlSweepTruncated, subscribeSweepVerdicts, sweepVerdictRevision } from "@/concord/lib/planeSync";
+import { openControlEditions, type FoldedControl } from "@/concord/lib/control";
+import { controlSweepReadableQuorum, controlSweepTruncated, subscribeSweepVerdicts, sweepVerdictRevision } from "@/concord/lib/planeSync";
 import { rootVerdict } from "@/concord/lib/rootAuth";
 import { planeRevision, queryPlane } from "@/concord/lib/rumorStore";
 import type { Community } from "@/concord/lib/types";
@@ -25,12 +25,22 @@ import { bridgePortalUrl } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 const dismissedKey = (communityIdHex: string) => `armada:verify-invites-dismissed:${communityIdHex}`;
+/** Signed this session: held until a sweep reads the new edition, so a remount doesn't ask again. */
+const signedKey = (communityIdHex: string) => `armada:verify-invites-signed:${communityIdHex}`;
 
-function readDismissed(communityIdHex: string): boolean {
+function readFlag(storage: () => Storage, key: string): boolean {
   try {
-    return localStorage.getItem(dismissedKey(communityIdHex)) === "1";
+    return storage().getItem(key) === "1";
   } catch {
     return false;
+  }
+}
+
+function setFlag(storage: () => Storage, key: string): void {
+  try {
+    storage().setItem(key, "1");
+  } catch {
+    /* storage unavailable: for this mount only */
   }
 }
 
@@ -43,16 +53,17 @@ function readDismissed(communityIdHex: string): boolean {
  */
 function useOwesInviteAnchor(community: Community): boolean {
   const { user } = useCurrentUser();
-  const verdicts = useSyncExternalStore(subscribeSweepVerdicts, sweepVerdictRevision);
+  // The revision is every community's; this one's read decides, so it keys the query.
+  useSyncExternalStore(subscribeSweepVerdicts, sweepVerdictRevision);
+  const readWhole = controlSweepReadableQuorum(community) && !controlSweepTruncated(community);
   const asked = Boolean(user && user.pubkey === community.owner && community.rootEpoch === 0n && bridgePortalUrl("/"));
   const { data } = useQuery({
-    queryKey: ["concord", "inviteAnchor", community.idHex, planeRevision(community.idHex), verdicts],
+    queryKey: ["concord", "inviteAnchor", community.idHex, planeRevision(community.idHex), readWhole],
     enabled: asked,
     staleTime: Infinity,
-    queryFn: async () => {
-      const editions = openControlEditions(await queryPlane(community.idHex, "control"));
-      return rootVerdict(editions, community, controlSweepQuorum(community) && !controlSweepTruncated(community));
-    },
+    // The last verdict stands while the next is read: without it the prompt unmounted mid-sign.
+    placeholderData: (previous) => previous,
+    queryFn: async () => rootVerdict(openControlEditions(await queryPlane(community.idHex, "control")), community, readWhole),
   });
   return asked && data === "forged";
 }
@@ -62,29 +73,33 @@ function useOwesInviteAnchor(community: Community): boolean {
  * (CORD-05 §1). Confirmed, the owner signs its details and the Discord bridge
  * portal publishes them. Dismissal is per device and community.
  */
-export function VerifyInvitesBanner({ community }: { community: Community }) {
+export function VerifyInvitesBanner({ community, folded }: { community: Community; folded: FoldedControl | undefined }) {
   const intl = useIntl();
   const { user } = useCurrentUser();
   const owes = useOwesInviteAnchor(community);
-  const [dismissed, setDismissed] = useState(() => readDismissed(community.idHex));
+  const [dismissed, setDismissed] = useState(() => readFlag(() => localStorage, dismissedKey(community.idHex)));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  if (!user || !owes || dismissed || done) return null;
+  const [done, setDone] = useState(() => readFlag(() => sessionStorage, signedKey(community.idHex)));
+  // Never hidden while its dialog is open or signing.
+  if (!user || ((!owes || dismissed || done) && !confirming && !busy)) return null;
 
   const dismiss = () => {
-    try {
-      localStorage.setItem(dismissedKey(community.idHex), "1");
-    } catch {
-      /* storage unavailable: dismiss for this session only */
-    }
+    setFlag(() => localStorage, dismissedKey(community.idHex));
     setDismissed(true);
   };
 
   const sign = async () => {
     setBusy(true);
     try {
-      await verifyInvites(community, user.signer);
+      // The details the owner signs are the head their own client holds, unchanged.
+      const head = folded?.heads.get(community.idHex);
+      const edition = folded?.headEditions.get(community.idHex);
+      if (!head || !edition) {
+        throw new Error(intl.formatMessage({ id: "verifyInvitesBanner.notLoaded", defaultMessage: "This community's details haven't loaded yet. Try again in a moment." }));
+      }
+      await verifyInvites(community, { version: head.version, hash: head.hash, content: edition.content }, user.signer);
+      setFlag(() => sessionStorage, signedKey(community.idHex));
       setDone(true);
       toast({
         title: intl.formatMessage({ id: "verifyInvitesBanner.done.title", defaultMessage: "Invites verified" }),

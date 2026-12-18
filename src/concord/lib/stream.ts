@@ -366,6 +366,19 @@ export function openWrap(wrap: NostrRumor, stream: StreamKeyView): OpenedWireEve
   return { ...opened };
 }
 
+/**
+ * {@link openWrap} without its memo, decrypted under `stream`'s own key every
+ * time. The memo answers by wrap id and address alone, so a key set that merely
+ * names a known address (a bundle under test) would read openings it never made.
+ */
+export function openWrapFresh(wrap: NostrRumor, stream: StreamKeyView): OpenedWireEvent {
+  const { seal, finish } = openWrapToSeal(wrap, stream);
+  if (!verifyEventOnce(seal)) {
+    throw new StreamError("bad-seal-signature", "seal signature invalid");
+  }
+  return { ...finish() };
+}
+
 /** NIP-44 decryption of many payloads, each under its own conversation key; `null` where one fails. */
 export type DecryptBatch = (jobs: Array<{ key: Uint8Array; payload: string }>) => Promise<Array<string | null>>;
 

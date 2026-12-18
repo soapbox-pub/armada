@@ -645,6 +645,19 @@ export function controlSweepQuorum(community: Community): boolean {
 }
 
 /**
+ * {@link controlSweepQuorum} over the relays able to serve this device the
+ * plane: one gating reads by author answers nobody without that author's key
+ * (`authorsReadableOn`), so counting it, as a split `control_pk` makes the stock
+ * set do, would leave its owner without a quorum for good.
+ */
+export function controlSweepReadableQuorum(community: Community): boolean {
+  const authors = [currentControlGroup(community).pk];
+  const readable = community.relays.filter((url) => authorsReadableOn(url, authors).length === authors.length);
+  const reached = readable.filter((url) => scopeReached.has(controlScopeKey(community, url))).length;
+  return readable.length > 0 && reached >= Math.floor(readable.length / 2) + 1;
+}
+
+/**
  * Whether ANY relay answered the last control sweep. Deliberately not conjoined
  * with `!controlSweepTruncated`: a flood mustn't be able to mute the watchdog.
  * A short read forbids NAMING someone (see `controlSweepQuorum`), not reporting.
@@ -691,6 +704,51 @@ async function savePlaneRead(scope: string, plan: ReadPlan, stopped: number | un
   const held = await readFoldedShared<RelayRead>(planeReadKey(scope));
   const next = afterRead(held, plan, stopped);
   if (readWorthSaving(held, next)) await writeFolded(planeReadKey(scope), next);
+}
+
+/** Thrown from a join read's `onPage` to end every relay's read at its page boundary. */
+const STOP_JOIN_READ = Symbol("stop join read");
+
+/**
+ * The join-time read of a bundle's Control Plane (CORD-05 §1, CORD-04 §4), off
+ * the sweep's own pager: pages stream to `onPage` and are dropped, the cursor
+ * drains same-second walls and ignores off-filter events, and there is no page
+ * cap short of the exhaustive ceiling, since the owner's genesis is a plane's
+ * OLDEST edition. A relay that can't serve the plane to this device (it gates
+ * reads by author and we hold no key for one of them) isn't asked and doesn't
+ * count. Once `stop()` is true every read ends at its next page, each having
+ * served at least its newest. `whole` counts the relays read to their end.
+ */
+export async function readPlaneForJoin(
+  nostr: NostrLike,
+  relays: readonly string[],
+  groups: StreamKeyView[],
+  onPage: (page: NostrEvent[]) => void,
+  stop: () => boolean,
+): Promise<{ readable: number; whole: number }> {
+  const authors = groups.map((g) => g.pk);
+  const wanted = new Set(authors);
+  const readable = relays.filter((url) => authorsReadableOn(url, authors).length === authors.length);
+  const page = async (events: NostrEvent[]) => {
+    onPage(events);
+    if (stop()) throw STOP_JOIN_READ;
+  };
+  const reads = await Promise.all(
+    readable.map(async (url) => {
+      try {
+        // On a gating relay a REQ sent before NIP-42 settles is refused whole.
+        await whenAuthSettled(url, () => groups);
+        const filter: NostrFilter = { kinds: [KIND_WRAP], authors, limit: paging.pageLimit };
+        const first = (await sweepPage(nostr, url, [filter])).filter((e) => e.kind === KIND_WRAP && wanted.has(e.pubkey));
+        const { truncated } = await fetchCompleteScope(nostr, url, filter, first, page, undefined, true);
+        return !truncated;
+      } catch {
+        // Stopped, refused, or silent past the ceiling: not read whole.
+        return false;
+      }
+    }),
+  );
+  return { readable: readable.length, whole: reads.filter(Boolean).length };
 }
 
 /**
