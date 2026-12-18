@@ -452,6 +452,41 @@ describe("syncManager", () => {
     }
   });
 
+  it("runs only visible wants under data saver, aborting deferred runs, and resumes them when it ends", async () => {
+    const m = await freshModule();
+    const saver = await import("@/lib/dataSaver");
+    const signals: AbortSignal[] = [];
+    const walk = vi.fn(({ signal }: SyncCtx) => {
+      signals.push(signal);
+      return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    const open = vi.fn(async () => {});
+    m.registerSyncTopic("walk:", { minIntervalMs: 0, staleAfterMs: 60 * 60_000, handler: walk });
+    m.registerSyncTopic("open:", { minIntervalMs: 0, staleAfterMs: 60 * 60_000, handler: open });
+
+    const releaseWalk = m.want("walk:a", "prefetch");
+    await vi.waitFor(() => expect(walk).toHaveBeenCalledTimes(1));
+
+    saver.setDataSaverMode("always");
+    expect(signals[0]!.aborted).toBe(true);
+    const releaseOpen = m.want("open:a");
+    const releaseBackground = m.want("walk:b", "background");
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    await sleep(20);
+    expect(walk).toHaveBeenCalledTimes(1);
+
+    // Opening the held topic on screen runs it.
+    const releaseVisible = m.want("walk:a");
+    await vi.waitFor(() => expect(walk).toHaveBeenCalledTimes(2));
+    releaseVisible();
+
+    saver.setDataSaverMode("off");
+    await vi.waitFor(() => expect(walk.mock.calls.map(([ctx]) => ctx.topic)).toContain("walk:b"));
+    releaseWalk();
+    releaseOpen();
+    releaseBackground();
+  });
+
   it("rests a duty-cycled prefix in proportion to its runs, across its topics, without holding other topics", async () => {
     const m = await freshModule();
     const spans: Array<{ topic: string; start: number; end: number }> = [];

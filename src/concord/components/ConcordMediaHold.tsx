@@ -14,6 +14,7 @@ import {
 import { useAppContext } from "@/hooks/useAppContext";
 import { useBlossomServers } from "@/hooks/useBlossomServers";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useDataSaving } from "@/hooks/useDataSaving";
 import { useFollowList } from "@/hooks/useFollowList";
 import { knownHostSet } from "@/lib/knownMediaHosts";
 
@@ -45,11 +46,13 @@ export function ConcordMediaHold({
   children: ReactNode;
 }) {
   const {
-    communityMediaAutoload: mode,
+    communityMediaAutoload: autoload,
     communityMediaKnownHostsOnly: hostsOnly,
     trustedMediaHosts,
     mediaProxies,
   } = useAppContext().config;
+  // Data saver holds everyone's media until Load, whatever the trust mode.
+  const mode = useDataSaving() ? "never" : autoload;
   const proxied = mediaProxies.length > 0;
   const { user } = useCurrentUser();
   const { isStaff } = useChatModeration(community);

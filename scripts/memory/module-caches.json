@@ -316,6 +316,7 @@
   "src/lib/coldLaunchDeepLink.ts#lateWaiters": "unreviewed",
   "src/lib/coldLaunchDeepLink.ts#waiters": "unreviewed",
   "src/lib/criticalTimers.worker.ts#timers": "unreviewed",
+  "src/lib/dataSaver.ts#listeners": "One per subscriber: the sync scheduler and each mounted community media hold, removed on unmount.",
   "src/lib/db/kvCache.ts#registry": "one per KvPrefixCache, which are module singletons",
   "src/lib/db/NativeArmadaDB.ts#NATIVE_DB_PLATFORMS": "unreviewed",
   "src/lib/db/relayScope.ts#RELAY_STATE": "unreviewed",

@@ -7,13 +7,14 @@
  * Centralizes throttles (`minIntervalMs` floor, `staleAfterMs` re-run age),
  * durable freshness stamps in KV (`sync-fresh:<topic>`, surviving remounts and
  * relaunches), and scheduling (single-flight, lane capacity, paused while
- * hidden or boot-gated).
+ * hidden or boot-gated). Under data saver only `visible` wants run.
  *
  * Readers: skeleton iff the local read was empty AND the topic never settled.
  * A want for an unregistered topic idles until `registerSyncTopic` re-schedules.
  */
 import { isBackgroundQuiet, onBackgroundQuiet } from "@/lib/backgroundQuiet";
 import { isBootGateOpen, onBootGateOpen } from "@/lib/bootGate";
+import { isDataSaving, onDataSavingChange } from "@/lib/dataSaver";
 import { KvPrefixCache } from "@/lib/db/kvCache";
 import { isMeteredNetwork, onMeteredNetworkChange } from "@/lib/meteredNetwork";
 import { logSync } from "@/lib/syncLog";
@@ -272,6 +273,10 @@ function ensureWired(): void {
     if (isMeteredNetwork()) suspendRuns((topic) => policyFor(topic)?.unmeteredOnly === true);
     requestSchedule();
   });
+  onDataSavingChange(() => {
+    if (isDataSaving()) suspendRuns((topic) => topics.get(topic)?.run?.priority !== "visible");
+    requestSchedule();
+  });
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", requestSchedule);
   }
@@ -366,12 +371,16 @@ function schedule(): void {
   }
   const candidates: Candidate[] = [];
   const metered = isMeteredNetwork();
+  const saving = isDataSaving();
   for (const [topic, rt] of topics) {
     if (rt.wants.size === 0 || rt.run) continue;
     const policy = policyFor(topic);
     if (!policy) continue;
     if (policy.unmeteredOnly && metered) continue; // re-nudged by the connection listener
-    candidates.push({ topic, rt, policy, priority: topicPriority(rt), rank: policy.rank?.(topic) ?? 0, at: dueAt(topic, rt, policy) });
+    const priority = topicPriority(rt);
+    // Only what is on screen syncs under data saver; re-nudged by its listener.
+    if (saving && priority !== "visible") continue;
+    candidates.push({ topic, rt, policy, priority, rank: policy.rank?.(topic) ?? 0, at: dueAt(topic, rt, policy) });
   }
   candidates.sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority] || b.rank - a.rank || a.at - b.at);
 
