@@ -24,6 +24,7 @@ import { hslStringToHex, isDarkTheme } from "@/lib/colorUtils";
 import { applyPaneWidth } from "@/lib/paneWidth";
 import { isIosApp } from "@/lib/platform";
 import { syncNativeStatusBar } from "@/lib/statusBar";
+import { syncDesktopTitleBarColors } from "@/lib/desktop";
 import {
   buildThemeCssFromCore,
   builtinThemes,
@@ -101,6 +102,7 @@ function useApplyTheme(config: AppConfig) {
 
       // No-op on web.
       syncNativeStatusBar(colors.background);
+      syncDesktopTitleBarColors(themeColor, hslStringToHex(colors.text));
     };
 
     apply();

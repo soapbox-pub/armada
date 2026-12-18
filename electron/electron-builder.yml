@@ -76,6 +76,8 @@ files:
   - lowMemory.js
   # The window's remembered size and position, required by main.js at startup.
   - windowState.js
+  # The title bar choice and frame options, required by main.js at startup.
+  - titleBar.js
   # Image bytes for hosts without CORS; required by main.js at startup.
   - imageFetch.js
   # The text right-click menu; required by main.js at startup.

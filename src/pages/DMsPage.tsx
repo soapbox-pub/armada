@@ -1852,7 +1852,7 @@ function NewDMPane({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col safe-area-top">
+    <div className="flex h-full min-h-0 flex-col">
       <header className="h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-2 shrink-0 clip-panel bg-chrome">
         <Button
           variant="ghost"
@@ -3422,7 +3422,7 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
             />
           ) : (
             // A stale link: the invite was accepted or declined, or hasn't loaded yet.
-            <div className="flex flex-1 flex-col min-h-0 safe-area-top">
+            <div className="flex flex-1 flex-col min-h-0">
               <div className="h-12 mx-gutter mt-2 px-2 touch:px-1 flex items-center shrink-0 sidebar:hidden">
                 <Button
                   variant="ghost"

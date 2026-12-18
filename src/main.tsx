@@ -8,6 +8,7 @@ import "@/lib/perfRuntimeInstall";
 import { Capacitor } from "@capacitor/core";
 import { createRoot } from "react-dom/client";
 
+import { DesktopTitleBar, installDesktopTitleBar } from "@/components/DesktopTitleBar";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { clearChunkReloadGuard, tryChunkReload } from "@/lib/chunkReload";
 import {
@@ -45,6 +46,9 @@ installEmbedPause();
 
 // Electron shows no full-screen exit hint of its own.
 installFullscreenHint();
+
+// Before first paint, so the panes lay out below the desktop title bar.
+installDesktopTitleBar();
 
 // Native: CSS switches off web-isms (selection, tap highlight, overscroll).
 if (Capacitor.isNativePlatform()) {
@@ -85,9 +89,12 @@ startLoopLagSampler();
 perfMark("react render() called");
 
 createRoot(document.getElementById("root")!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>,
+  <>
+    <DesktopTitleBar />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </>,
 );
 
 // Signal first paint to the Android splash and the desktop shell.

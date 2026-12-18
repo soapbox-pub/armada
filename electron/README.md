@@ -23,6 +23,15 @@ It also adds desktop-native behavior the web build can't:
   holds the registration, the hidden flag is mirrored into userData because it
   doesn't round-trip through every platform's login-item store. Under a Linux
   AppImage the entry points at `$APPIMAGE`, not the transient extracted binary.
+- **Armada's own title bar** — the OS frame is hidden and the web app draws a
+  draggable bar in the theme (`src/components/DesktopTitleBar.tsx`), set up as
+  a top safe-area inset so every pane clears it. The window controls stay
+  native: Electron's Window Controls Overlay on Windows and Linux, painted in
+  the theme's colours as it changes, and the traffic lights on macOS. Settings
+  → Desktop switches back to the system title bar from the next launch
+  (`titleBar.js`; the frame is fixed when the window is created). An older web
+  bundle never meets a frameless shell: a shell only serves sites newer than
+  the bundle it shipped with.
 - **Resume-from-suspend recovery** — across a sleep/resume the relay WebSockets
   die but Chromium often fires no `close`, so they read OPEN while dead and the
   renderer never reconnects. `powerMonitor`'s `resume`/`unlock-screen` are

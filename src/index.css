@@ -429,6 +429,24 @@
   }
 
   /*
+   * The desktop app's own title bar (DesktopTitleBar.tsx) covers the top of the
+   * viewport like a phone's status bar, so it is that inset: every pane and
+   * overlay already clears it. Set once at boot, never toggled.
+   */
+  html.desktop-title-bar-on {
+    --safe-area-inset-top: var(--desktop-title-bar-height);
+  }
+  .desktop-title-bar {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  /* Beside the native window controls (Window Controls Overlay / traffic lights). */
+  .desktop-title-bar-area {
+    margin-left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
+  }
+
+  /*
    * Safe-area helpers. On the web the Capacitor-injected --safe-area-inset-*
    * vars are absent, so these fall back to the standard env() values (which
    * require <meta viewport-fit=cover>, already set in index.html).

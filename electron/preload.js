@@ -196,6 +196,21 @@ contextBridge.exposeInMainWorld("armadaDesktop", {
   /** The web track: { channel: "latest"|"release"|"off", serving, pending }, or null without one. */
   getWebUpdateChannel: () => ipcRenderer.invoke("armada:web-update-channel"),
   setWebUpdateChannel: (channel) => ipcRenderer.invoke("armada:set-web-update-channel", String(channel)),
+  /**
+   * Armada's title bar: `{ height, controls: "left" | "right" }` when the shell
+   * hid the OS frame and the page draws the bar, else null. Synchronous for the
+   * same reason as `armadaDb.available`: the page lays out around it on first paint.
+   */
+  titleBar: ipcRenderer.sendSync("armada:title-bar") ?? null,
+  /** Paint the window controls in the theme's `#rrggbb` colours. */
+  setTitleBarColors: (colors) =>
+    ipcRenderer.send("armada:title-bar-colors", {
+      background: String(colors?.background ?? ""),
+      foreground: String(colors?.foreground ?? ""),
+    }),
+  /** Armada's title bar vs the system's: { available, custom, restartRequired }. Applies from the next launch. */
+  getTitleBarMode: () => ipcRenderer.invoke("armada:title-bar-mode"),
+  setTitleBarMode: (custom) => ipcRenderer.invoke("armada:set-title-bar-mode", custom === true),
   /** Restart the app, e.g. to apply low memory mode. */
   relaunch: () => ipcRenderer.invoke("armada:relaunch"),
   getVideoEncoderMode: () => ipcRenderer.invoke("armada:video-encoder-mode"),
