@@ -36,11 +36,11 @@ import { encryptImageBlob } from "@/concord/lib/image";
 import { openPlaneWraps } from "@/concord/lib/planeSync";
 import { KIND_COMMENT, KIND_COMMUNITY_LIST_FRAG, KIND_REACTION } from "@/concord/lib/kinds";
 import { fragment, serializeFragList } from "@/concord/lib/listFrag";
-import { EVERYONE_DEFAULT, hexToColor } from "@/concord/lib/roles";
+import { EVERYONE_DEFAULT, hexToColor, Permissions } from "@/concord/lib/roles";
 import { writeOpened, writeRumors } from "@/concord/lib/rumorStore";
 import { buildRumor, channelBindingTags, openWrap, sealRumor, wrapSeal } from "@/concord/lib/stream";
-import { channelGroupKey, editionBinding, everyoneLocator } from "@/concord/lib/derive";
-import { buildEditionRumor } from "@/concord/lib/edition";
+import { channelGroupKey, editionBinding, everyoneLocator, grantLocator } from "@/concord/lib/derive";
+import { buildEditionRumor, parseEdition } from "@/concord/lib/edition";
 import { everyoneToJSON, VSK_RANKED_ROLE } from "@/concord/lib/roster";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { queryChannelRumors, readStreamCursor } from "@/concord/lib/rumorStore";
@@ -516,6 +516,13 @@ export interface ScriptedCommunity {
   channels: Array<{ name: string; category?: string; forum?: boolean }>;
   /** Server-scope roles, highest authority first; `members` are pubkeys (hex). */
   roles?: Array<{ name: string; color: string; members: string[]; hoist?: boolean }>;
+  /**
+   * Another key's secret, hex, that signs the community's details in the
+   * owner's stead under an Admin Role the owner grants it, as the Discord bridge
+   * portal's imports from before it asked owners to sign them were made: the
+   * owner then never signed them, and invites can't be verified (CORD-05 §1).
+   */
+  metadataBy?: string;
   messages: ScriptedMessage[];
 }
 
@@ -527,7 +534,12 @@ export interface ScriptedSeedPayload {
 }
 
 export interface ScriptedSeedResult {
-  communities: Array<{ communityId: string; channelIds: string[] }>;
+  communities: Array<{
+    communityId: string;
+    channelIds: string[];
+    /** The details' head, for a stub that offers the owner a copy to sign (`ep` and content of the next). */
+    metadataHead: { version: string; hash: string; content: string };
+  }>;
 }
 
 /**
@@ -572,23 +584,35 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
       },
       members: r.members,
     }));
+    const operatorSk = spec.metadataBy ? hexToBytes(spec.metadataBy) : undefined;
+    const operator = operatorSk ? finalizeEvent({ kind: 1, content: "", tags: [], created_at: 0 }, operatorSk).pubkey : undefined;
+    if (operator) {
+      roles.push({
+        role: {
+          roleId: bytesToHex(random32()),
+          name: "Admin",
+          position: roles.length + 1,
+          permissions: Permissions.MANAGE_METADATA,
+          scope: { kind: "server" as const },
+          color: hexToColor("#5865f2"),
+        },
+        members: [operator],
+      });
+    }
     const grants = new Map<string, string[]>();
     for (const { role, members } of roles) {
       for (const m of members) grants.set(m, [...(grants.get(m) ?? []), role.roleId]);
     }
 
+    const metadata = {
+      name: spec.name,
+      relays: community.relays,
+      ...(spec.description ? { description: spec.description } : {}),
+      ...(spec.iconSvg ? { icon: await seedIcon(spec.iconSvg) } : {}),
+      ...(spec.bannerSvg ? { banner: await seedIcon(spec.bannerSvg) } : {}),
+    };
     const genesis = [
-      buildMetadataEdition(
-        community.id,
-        {
-          name: spec.name,
-          relays: community.relays,
-          ...(spec.description ? { description: spec.description } : {}),
-          ...(spec.iconSvg ? { icon: await seedIcon(spec.iconSvg) } : {}),
-          ...(spec.bannerSvg ? { banner: await seedIcon(spec.bannerSvg) } : {}),
-        },
-        common,
-      ),
+      ...(operator ? [] : [buildMetadataEdition(community.id, metadata, common)]),
       ...spec.channels.map((ch, i) => {
         let metadata = withChannelCategory({ name: ch.name, private: false }, ch.category);
         if (ch.forum) metadata = withChannelView(metadata, "forum");
@@ -598,7 +622,21 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
       ...[...grants].map(([member, roleIds]) => buildGrantEdition(community.id, { member, roleIds }, common)),
     ];
     const opened = await Promise.all(genesis.map(async (r) => openWrap(await sealEdition(r, control, signer), control)));
+    if (operatorSk && operator) {
+      // The operator's edition cites the Grant it acts under.
+      const grant = opened.map((o) => parseEdition(o)).find((e) => bytesToHex(e.entityId) === bytesToHex(grantLocator(community.id, hexToBytes(operator))));
+      if (!grant) throw new Error("the operator's Grant wasn't written");
+      const authority = { entityId: grant.entityId, version: grant.version, editionHash: grant.selfHash };
+      const operatorSigner = { signEvent: async (t: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(t, operatorSk) };
+      const edition = buildMetadataEdition(community.id, metadata, { actorPubkey: operator, version: 1n, authority });
+      opened.push(openWrap(await sealEdition(edition, control, operatorSigner), control));
+    }
     await writeOpened(community.idHex, opened, "control", { refounded: false });
+    const details = opened
+      .map((o) => parseEdition(o))
+      .filter((e) => e.vsk === "0" && bytesToHex(e.entityId) === community.idHex)
+      .sort((a, b) => Number(b.version - a.version))[0];
+    const metadataHead = { version: details.version.toString(), hash: bytesToHex(details.selfHash), content: details.content };
 
     // Chat, in script order so a key is always defined before it is pointed at.
     const byKey = new Map<string, NostrRumor>();
@@ -635,7 +673,7 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
     await writeRumors(community.idHex, batch);
 
     minted.push(community);
-    results.push({ communityId: community.idHex, channelIds: channelIds.map(bytesToHex) });
+    results.push({ communityId: community.idHex, channelIds: channelIds.map(bytesToHex), metadataHead });
   }
 
   await writeMembership(minted, sk, self);
