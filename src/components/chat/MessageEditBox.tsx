@@ -5,8 +5,10 @@ import { MentionRosterContext } from "@/components/chat/mentionRoster";
 import { RichTextarea } from "@/components/chat/RichTextarea";
 import { useRichText } from "@/components/chat/useRichText";
 import { useAutosizeTextarea } from "@/hooks/useAutosizeTextarea";
+import { useChatScope } from "@/hooks/useChatScope";
 import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { FormattedMessage, common } from "@/i18n";
+import { collectEmojiTags, emojisCarriedBy } from "@/lib/customEmoji";
 
 interface MessageEditBoxProps {
   /** The message's canonical content. */
@@ -14,7 +16,8 @@ interface MessageEditBoxProps {
   /** The message's tags: its own NIP-30 emoji draw as images too. */
   tags: string[][];
   sendOnEnter: boolean;
-  onSubmit: (text: string) => void;
+  /** `emoji`: the NIP-30 tags, and a community emoji's `imeta`, for the text's emoji. */
+  onSubmit: (text: string, emoji: string[][]) => void;
   onCancel: () => void;
 }
 
@@ -31,12 +34,17 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
     return (shortcode: string) => urls.get(shortcode);
   }, [emojis, tags]);
   const rich = useRichText({ value: text, onValueChange: setText, textareaRef, emojiUrl });
+  const scope = useChatScope();
+  // The message's own emoji win over the palette's, as they do on screen; a community
+  // emoji's keys ride only inside its Community's encryption (CORD-04 §11).
+  const submit = () =>
+    onSubmit(text, collectEmojiTags(text, [...emojis, ...emojisCarriedBy(tags)], { sealed: scope?.kind === "concord" }));
   const { replaceRange } = rich.handle;
   const insertMention = useCallback(
     ({ start, end, replacement }: { start: number; end: number; replacement: string }) => replaceRange(start, end, replacement),
     [replaceRange],
   );
-  // An edit carries content only, so it offers profiles but no @everyone or roles (nothing would notify).
+  // An edit carries its text and emoji, nothing that notifies: profiles, but no @everyone or roles.
   const mentionRoster = useContext(MentionRosterContext);
   const autosizeRef = useAutosizeTextarea(rich.display);
   // Place the caret at the end when an edit opens (autoFocus puts it at the start).
@@ -70,7 +78,7 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
             : e.key === "Enter" && (e.ctrlKey || e.metaKey);
           if (saveKey) {
             e.preventDefault();
-            onSubmit(text);
+            submit();
           } else if (e.key === "Escape") {
             e.preventDefault();
             onCancel();
@@ -92,7 +100,7 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
         <button
           type="button"
           className="font-semibold text-primary hover:underline touch:py-2"
-          onClick={() => onSubmit(text)}
+          onClick={submit}
         >
           <FormattedMessage {...common.save} />
         </button>

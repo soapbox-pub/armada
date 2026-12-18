@@ -557,7 +557,7 @@ export function useTransport(
   // A Concord edit is a kind-3302 rumor targeting the original's id; the fold
   // applies the latest author-matching one non-destructively.
   const editMessage = useCallback(
-    async (original: ChatMsg, content: string) => {
+    async (original: ChatMsg, content: string, emoji: string[][] = []) => {
       const trimmed = content.trim();
       if (!trimmed || trimmed === original.content.trim()) return;
       await send({
@@ -568,6 +568,8 @@ export function useTransport(
         // CORD-08 §2: keep the ORIGINAL's NIP-40 deadline verbatim (`null` = none),
         // or the edit could outlive or change the message's expiry.
         expiration: expirationOf(original.tags) ?? null,
+        // The edited text's emoji, which the fold draws it with (`withEditedEmoji`).
+        extraTags: emoji.filter(([name]) => name === "emoji" || name === "imeta"),
       });
     },
     [send],

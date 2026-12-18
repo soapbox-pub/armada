@@ -252,7 +252,8 @@ export interface ChatTransport {
 
   /** Own always; others' require moderation. */
   deleteMessage?: (event: ChatMsg) => void;
-  editMessage?: (original: ChatMsg, content: string) => Promise<void>;
+  /** `emoji`: the NIP-30 tags, and a community emoji's `imeta`, for the edited text's emoji. */
+  editMessage?: (original: ChatMsg, content: string, emoji?: string[][]) => Promise<void>;
 
   isPinned?: (id: string) => boolean;
   togglePin?: (event: ChatMsg) => void;

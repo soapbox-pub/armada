@@ -2911,7 +2911,7 @@ function ConcordCommunityPage() {
     [send, clearMessageFocus],
   );
   const { editingId, startEditing, cancelEditing, handleEditSubmit, editLast } = useChatEditing({
-    edit: (original, content) => transport.editMessage?.(original, content),
+    edit: (original, content, emoji) => transport.editMessage?.(original, content, emoji),
     messages: transport.messages,
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,

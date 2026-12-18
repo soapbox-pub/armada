@@ -82,6 +82,6 @@ describe("ThreadMessage editing", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onEditSubmit).not.toHaveBeenCalled();
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onEditSubmit).toHaveBeenCalledWith(event, `thanks ${aliceRef} ${aliceRef} `);
+    expect(onEditSubmit).toHaveBeenCalledWith(event, `thanks ${aliceRef} ${aliceRef} `, []);
   });
 });

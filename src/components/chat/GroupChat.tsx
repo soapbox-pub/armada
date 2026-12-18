@@ -110,7 +110,7 @@ interface Nip29ChatMessageProps {
   onToggleActive?: (id: string) => void;
   continuation: boolean;
   onEdit: (event: ChatMsg) => void;
-  onEditSubmit: (event: ChatMsg, content: string) => void;
+  onEditSubmit: (event: ChatMsg, content: string, emoji: string[][]) => void;
   onEditCancel: () => void;
   onJumpToReply: (id: string) => void;
   onReply: (event: ChatMsg) => void;

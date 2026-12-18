@@ -9,6 +9,7 @@ import {
   parseEmojiList,
   parseEmojiSetContent,
   readRumorEmoji,
+  withEditedEmoji,
   EMOJI_PER_MESSAGE_MAX,
 } from "@/concord/lib/emojiSet";
 
@@ -126,5 +127,32 @@ describe("emoji in a rumor (CORD-04 §11)", () => {
   it("names no URL for an emoji that doesn't read as encrypted, so it can't hide an attachment", () => {
     const tags = [["emoji", "doc", "https://f.example/doc.pdf"], ["imeta", "url https://f.example/doc.pdf", "m application/pdf"]];
     expect(emojiImetaUrls(tags).size).toBe(0);
+  });
+});
+
+describe("an edit's emoji (CORD-04 §11)", () => {
+  const party = { shortcode: "party", image: ptr(1), m: "image/png" as const };
+  const wave = { shortcode: "wave", image: ptr(2), m: "image/png" as const };
+  const attachment = ["imeta", "url https://f.example/cat.jpg", "m image/jpeg"];
+
+  it("replaces the original's emoji with the edit's, keeping its attachments", () => {
+    const original = [["channel", "x"], ...emojiTags(party), ["emoji", "old", "https://example.com/old.png"], attachment];
+    const tags = withEditedEmoji(original, [["e", "target"], ...emojiTags(party), ...emojiTags(wave)]);
+    const read = readRumorEmoji(tags);
+    expect([...read.sealed.keys()].sort()).toEqual(["party", "wave"]);
+    expect(read.plain.size + read.rejected.size).toBe(0);
+    expect(tags).toContainEqual(attachment);
+    expect(tags).toContainEqual(["channel", "x"]);
+  });
+
+  it("leaves the original's emoji under an edit carrying none", () => {
+    const original = [...emojiTags(party), attachment];
+    expect(withEditedEmoji(original, [["e", "target"]])).toEqual(original);
+  });
+
+  it("takes nothing but emoji from the edit", () => {
+    const tags = withEditedEmoji(emojiTags(party), [["e", "target"], ["p", "f".repeat(64)], ...emojiTags(wave), ["imeta", "url https://f.example/x.jpg"]]);
+    expect(tags.filter((t) => t[0] !== "emoji" && t[0] !== "imeta")).toEqual([]);
+    expect(tags.filter((t) => t[0] === "imeta").map((t) => t[1])).toEqual([`url ${ptr(2).url}`]);
   });
 });

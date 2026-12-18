@@ -174,7 +174,7 @@ export interface SealedEmoji {
   m: EmojiMime;
 }
 
-function imetaFields(tag: string[]): Map<string, string> {
+function imetaFields(tag: readonly string[]): Map<string, string> {
   const fields = new Map<string, string>();
   for (const part of tag.slice(1)) {
     const i = part.indexOf(" ");
@@ -240,4 +240,21 @@ export function readRumorEmoji(tags: readonly string[][]): { sealed: Map<string,
  */
 export function emojiImetaUrls(tags: readonly string[][]): Set<string> {
   return new Set([...readRumorEmoji(tags).sealed.values()].map((e) => e.pointer.url));
+}
+
+/**
+ * A message's tags once an edit applies. An edit carrying emoji tags names every emoji
+ * of its text, so those and the `imeta` describing them replace the original's; one
+ * carrying none, as from a client that edits text only, leaves the original's. Nothing
+ * else of the edit's is taken: the original's attachments stay as sent.
+ */
+export function withEditedEmoji(original: readonly string[][], edit: readonly string[][]): string[][] {
+  const named = new Set(edit.filter((t) => t[0] === "emoji" && t[1] && t[2]).map((t) => t[2]));
+  if (named.size === 0) return [...original];
+  const replaced = emojiImetaUrls(original);
+  const urlOf = (t: readonly string[]) => imetaFields(t).get("url") ?? "";
+  return [
+    ...original.filter((t) => t[0] !== "emoji" && !(t[0] === "imeta" && replaced.has(urlOf(t)))),
+    ...edit.filter((t) => (t[0] === "emoji" && t[1] && t[2]) || (t[0] === "imeta" && named.has(urlOf(t)))),
+  ];
 }

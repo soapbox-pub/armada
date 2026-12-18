@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { readRumorEmoji } from "@/concord/lib/emojiSet";
 
-import { collectEmojiTags, isRenderableReactionKey } from "./customEmoji";
+import { collectEmojiTags, emojisCarriedBy, isRenderableReactionKey } from "./customEmoji";
 
 describe("isRenderableReactionKey", () => {
   it("renders unicode emoji", () => {
@@ -53,6 +53,16 @@ describe("collectEmojiTags with a community emoji (CORD-04 §11)", () => {
 
   it("leaves it out of anything else, such as a public status", () => {
     expect(collectEmojiTags("hi :party: :wave:", [sealed, plain])).toEqual([["emoji", "wave", plain.url]]);
+  });
+
+  it("reads a message's own emoji back as entries that tag the same way again", () => {
+    const sent = collectEmojiTags("hi :party: :wave:", [sealed, plain], { sealed: true });
+    const carried = emojisCarriedBy(sent);
+    expect(carried).toEqual(expect.arrayContaining([plain, sealed]));
+    expect(collectEmojiTags("hi :party: :wave:", carried, { sealed: true })).toEqual(expect.arrayContaining(sent));
+    // An edit keeps a message's emoji over a palette that now draws the shortcode otherwise.
+    const repainted = { ...plain, url: "https://example.com/other.png" };
+    expect(collectEmojiTags(":wave:", [repainted, ...carried], { sealed: true })).toEqual([["emoji", "wave", plain.url]]);
   });
 
   it("describes an image two shortcodes share once, so a reader doesn't call it ambiguous", () => {

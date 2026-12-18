@@ -138,7 +138,7 @@ export function ThreadMessage({
   onDelete?: (event: ChatMsg) => void;
   isEditing?: boolean;
   onEdit?: (event: ChatMsg) => void;
-  onEditSubmit?: (event: ChatMsg, content: string) => void;
+  onEditSubmit?: (event: ChatMsg, content: string, emoji: string[][]) => void;
   onEditCancel?: () => void;
 }) {
   const { user } = useCurrentUser();
@@ -288,7 +288,7 @@ export function ThreadMessage({
       content={event.content}
       tags={event.tags}
       sendOnEnter={sendsOnEnter(config.sendOnEnter, isTouch)}
-      onSubmit={(text) => onEditSubmit?.(event, text)}
+      onSubmit={(text, emoji) => onEditSubmit?.(event, text, emoji)}
       onCancel={() => onEditCancel?.()}
     />
   ) : (
@@ -629,7 +629,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
   const mentionRoster = useMentionRoster(relayUrl, groupId, undefined, mentionPubkeys);
 
   const { editingId, startEditing, cancelEditing, handleEditSubmit, editLast } = useChatEditing({
-    edit: (original, content) => editMessage?.(original, content),
+    edit: (original, content, emoji) => editMessage?.(original, content, emoji),
     messages: [root, ...replies],
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,

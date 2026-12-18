@@ -453,7 +453,7 @@ export interface ChatMessageProps {
   /** "Jump to message" for rows shown outside their timeline (search results). */
   onJump?: () => void;
   onEdit?: (event: ChatMsg) => void;
-  onEditSubmit?: (event: ChatMsg, content: string) => void;
+  onEditSubmit?: (event: ChatMsg, content: string, emoji: string[][]) => void;
   onEditCancel?: () => void;
   active?: boolean;
   onToggleActive?: (id: string) => void;
@@ -876,7 +876,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
           content={event.content}
           tags={event.tags}
           sendOnEnter={sendOnEnter}
-          onSubmit={(text) => onEditSubmit?.(event, text)}
+          onSubmit={(text, emoji) => onEditSubmit?.(event, text, emoji)}
           onCancel={() => onEditCancel?.()}
         />
       ) : event.kind === KIND_POLL ? (

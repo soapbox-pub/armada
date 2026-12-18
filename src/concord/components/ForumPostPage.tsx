@@ -103,7 +103,7 @@ export function ForumPostPage({
   const composerBoundsRef = useRef<HTMLElement | null>(null);
 
   const { editingId, startEditing, cancelEditing, handleEditSubmit, editLast } = useChatEditing({
-    edit: (original, content) => editMessage?.(original, content),
+    edit: (original, content, emoji) => editMessage?.(original, content, emoji),
     messages: ordered,
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,

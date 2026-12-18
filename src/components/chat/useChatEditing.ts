@@ -11,7 +11,8 @@ import { t } from "@/i18n";
  * Concord doesn't).
  */
 export function useChatEditing(input: {
-  edit: (original: ChatMsg, content: string) => Promise<unknown> | void;
+  /** `emoji`: the tags for the edited text's emoji, from the edit box. */
+  edit: (original: ChatMsg, content: string, emoji: string[][]) => Promise<unknown> | void;
   messages: readonly ChatMsg[];
   /** Whether an id is a still-pending/failed optimistic send (not editable). */
   isPending?: (id: string) => boolean;
@@ -24,12 +25,12 @@ export function useChatEditing(input: {
   const startEditing = useCallback((event: ChatMsg) => setEditingId(event.id), []);
   const cancelEditing = useCallback(() => setEditingId(undefined), []);
 
-  const handleEditSubmit = useCallback(async (original: ChatMsg, content: string) => {
+  const handleEditSubmit = useCallback(async (original: ChatMsg, content: string, emoji: string[][] = []) => {
     setEditingId(undefined);
     const trimmed = content.trim();
     if (!trimmed || trimmed === original.content.trim()) return;
     try {
-      await latest.current.edit(original, trimmed);
+      await latest.current.edit(original, trimmed, emoji);
     } catch {
       toast({
         title: t({ id: "useChatEditing.failedTitle", defaultMessage: "Edit failed" }),

@@ -1,6 +1,6 @@
 /** NIP-30 custom emoji helpers. */
 
-import { emojiTags, type SealedEmoji } from "@/concord/lib/emojiSet";
+import { emojiTags, readRumorEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
 import { parseAddr } from "@/lib/parseAddr";
 
 import type { CustomEmoji } from "@/hooks/useCustomEmojis";
@@ -65,6 +65,19 @@ export function collectEmojiTags(
     }
   }
   return tags;
+}
+
+/**
+ * The emoji a message's own tags carry, as palette entries for {@link collectEmojiTags}:
+ * an edit keeps drawing them with the image and keys they were sent with, whatever the
+ * palette holds now. One that reads as neither plain nor whole stays text.
+ */
+export function emojisCarriedBy(tags: readonly string[][]): Array<{ shortcode: string; url: string; sealed?: SealedEmoji }> {
+  const { sealed, plain } = readRumorEmoji(tags);
+  return [
+    ...[...plain].map(([shortcode, url]) => ({ shortcode, url })),
+    ...[...sealed.values()].map((e) => ({ shortcode: e.shortcode, url: e.pointer.url, sealed: e })),
+  ];
 }
 
 export function buildEmojiMap(tags: string[][]): Map<string, string> {

@@ -1,4 +1,4 @@
-import { emojiTags } from "@/concord/lib/emojiSet";
+import { emojiTags, readRumorEmoji } from "@/concord/lib/emojiSet";
 import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import type { EventTemplate, NostrEvent } from "nostr-tools/pure";
@@ -158,6 +158,25 @@ describe("chat plane (CORD-03)", () => {
     expect(folded.messages[0].content).toBe("fixed"); // Mallory's edit ignored
     // The edit stamps an ["edited", <unix>] tag so the UI shows "(edited)".
     expect(folded.messages[0].tags).toContainEqual(["edited", "2"]);
+  });
+
+  it("draws an edit's emoji, and keeps the original's under an edit carrying none (CORD-04 §11)", async () => {
+    const channel = makeChannel();
+    const alice = signer();
+    const emoji = (shortcode: string, n: number) =>
+      emojiTags({ shortcode, image: { url: `https://blossom.example/${n.toString(16).padStart(64, "0")}`, key: "a".repeat(64), nonce: "b".repeat(32), hash: n.toString(16).padStart(64, "c") }, m: "image/png" });
+    const msg = chatRumor(alice, KIND_MESSAGE, "hi :party:", 1000, emoji("party", 1));
+    const edit = chatRumor(alice, KIND_EDIT, "hi :party: :wave:", 2000, [["e", msg.id], ...emoji("party", 1), ...emoji("wave", 2)]);
+    const other = chatRumor(alice, KIND_MESSAGE, "yo :party:", 1100, emoji("party", 1));
+    const textOnly = chatRumor(alice, KIND_EDIT, "yo :party: !", 2100, [["e", other.id]]);
+    const wraps = await Promise.all([msg, edit, other, textOnly].map((r) => wrapChat(r, channel, alice)));
+    const byContent = new Map(foldTimeline(await openChatBatch(wraps, channel)).messages.map((m) => [m.content, m.tags]));
+
+    const edited = byContent.get("hi :party: :wave:")!;
+    expect([...readRumorEmoji(edited).sealed.keys()].sort()).toEqual(["party", "wave"]);
+    // Still one imeta per image: a second for one URL would read as ambiguous.
+    expect(edited.filter((t) => t[0] === "imeta")).toHaveLength(2);
+    expect([...readRumorEmoji(byContent.get("yo :party: !")!).sealed.keys()]).toEqual(["party"]);
   });
 
   it("honors moderation: banned authors dropped, authorized in-batch deletes applied", async () => {

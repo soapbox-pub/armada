@@ -19,21 +19,26 @@ vi.mock("@/components/BotPill", () => ({ BotPill: () => null }));
 
 import { MessageEditBox } from "@/components/chat/MessageEditBox";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
+import { emojiTags } from "@/concord/lib/emojiSet";
+import type { AppScope } from "@/contexts/AppsContext";
+import { ChatScopeContext } from "@/contexts/ChatScopeContext";
 
 const alice = "a".repeat(64);
 const aliceRef = `nostr:${nip19.npubEncode(alice)}`;
 
-function setup(roster: string[] | undefined) {
+function setup(roster: string[] | undefined, opts: { content?: string; tags?: string[][]; scope?: AppScope } = {}) {
   const client = new QueryClient();
   client.setQueryData(["author", alice], { metadata: { name: "Alice" } });
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <MentionRosterContext.Provider value={roster}>{children}</MentionRosterContext.Provider>
+      <ChatScopeContext.Provider value={opts.scope}>
+        <MentionRosterContext.Provider value={roster}>{children}</MentionRosterContext.Provider>
+      </ChatScopeContext.Provider>
     </QueryClientProvider>
   );
-  render(<MessageEditBox content="hi" tags={[]} sendOnEnter onSubmit={onSubmit} onCancel={onCancel} />, { wrapper });
+  render(<MessageEditBox content={opts.content ?? "hi"} tags={opts.tags ?? []} sendOnEnter onSubmit={onSubmit} onCancel={onCancel} />, { wrapper });
   const field = screen.getByRole("textbox") as HTMLTextAreaElement;
   const type = (value: string) => act(() => {
     fireEvent.change(field, { target: { value, selectionStart: value.length, selectionEnd: value.length } });
@@ -57,7 +62,7 @@ describe("MessageEditBox mentions", () => {
     expect(menu()).toBeNull();
 
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(onSubmit).toHaveBeenCalledWith(`hi ${aliceRef} `);
+    expect(onSubmit).toHaveBeenCalledWith(`hi ${aliceRef} `, []);
   });
 
   it("closes the menu on Escape without cancelling the edit", () => {
@@ -82,5 +87,26 @@ describe("MessageEditBox mentions", () => {
     const { type } = setup(undefined);
     type("hi @al");
     expect(menu()).toBeNull();
+  });
+});
+
+describe("MessageEditBox emoji", () => {
+  const party = emojiTags({
+    shortcode: "party",
+    image: { url: `https://blossom.example/${"1".padStart(64, "0")}`, key: "a".repeat(64), nonce: "b".repeat(32), hash: "1".padStart(64, "c") },
+    m: "image/png",
+  });
+  const concord = { kind: "concord", community: {}, channel: {} } as AppScope;
+
+  it("saves the text's emoji with the keys the message carried, inside a Community", () => {
+    const { field, onSubmit } = setup(undefined, { content: "hi :party:", tags: party, scope: concord });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("hi :party:", party);
+  });
+
+  it("never carries a community emoji's keys anywhere else", () => {
+    const { field, onSubmit } = setup(undefined, { content: "hi :party:", tags: party });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("hi :party:", []);
   });
 });

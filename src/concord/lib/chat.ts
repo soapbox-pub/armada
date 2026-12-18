@@ -20,7 +20,7 @@ import { isSealedWrap } from "@/concord/lib/sealWalk";
 import { dmTimerSeconds, isExpired } from "@/lib/nip17/protocol";
 import { reactionContentKey } from "@/hooks/useReactions";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
-import { readRumorEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
+import { readRumorEmoji, withEditedEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
 import type { RsvpVote } from "@/lib/calendar";
 import type { PollVote } from "@/lib/polls";
 import { verifyOnchainZapRumor, verifyZapRumor, type ZapEntry } from "@/lib/zaps";
@@ -664,7 +664,7 @@ export function foldTimeline(
   const deletes = new Map<string, Map<string, { citation?: AuthorityCitation; ms: number }>>();
   // ALL edits per target; authorship is judged at apply time so a non-author's
   // later "edit" can't suppress the author's.
-  const edits = new Map<string, Array<{ author: string; content: string; ms: number }>>();
+  const edits = new Map<string, Array<{ author: string; content: string; ms: number; tags: string[][] }>>();
   const reactions = new Map<string, Map<string, ReactionEntry>>();
   // Raw votes per poll id, tallied downstream; orphans resolve once the poll decodes.
   const pollVotes = new Map<string, PollVote[]>();
@@ -732,7 +732,7 @@ export function foldTimeline(
       if (!target) continue;
       let list = edits.get(target);
       if (!list) edits.set(target, (list = []));
-      list.push({ author: ev.author, content: ev.content, ms: ev.ms });
+      list.push({ author: ev.author, content: ev.content, ms: ev.ms, tags: ev.tags });
       continue;
     }
     if (ev.kind === KIND_REACTION) {
@@ -844,13 +844,14 @@ export function foldTimeline(
   for (const [id, list] of edits) {
     const msg = byId.get(id);
     if (!msg) continue;
-    let best: { content: string; ms: number } | undefined;
+    let best: { content: string; ms: number; tags: string[][] } | undefined;
     for (const e of list) {
       if (e.author !== msg.author) continue;
       if (!best || e.ms > best.ms) best = e;
     }
     if (best) {
-      const tags = msg.tags.filter(([name]) => name !== "edited");
+      // The edited text's emoji ride the edit (CORD-04 §11).
+      const tags = withEditedEmoji(msg.tags.filter(([name]) => name !== "edited"), best.tags);
       tags.push(["edited", String(Math.floor(best.ms / 1000))]);
       byId.set(id, { ...msg, content: best.content, tags, editedMs: best.ms });
     }
