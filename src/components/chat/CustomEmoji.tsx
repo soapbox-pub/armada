@@ -5,6 +5,7 @@ import { useDecryptedImageState } from "@/concord/hooks/useDecryptedImage";
 import { EMOJI_IMAGE_READ, type SealedEmoji } from "@/concord/lib/emojiSet";
 import { useSealedEmoji } from "@/concord/lib/sealedEmoji";
 import { observeIntersection } from "@/lib/sharedIntersection";
+import { cn } from "@/lib/utils";
 import { useImageFallback } from "@/hooks/useBlossomCandidates";
 import { buildEmojiMap } from "@/lib/customEmoji";
 import { isLocalNetworkUrl } from "@/lib/sanitizeUrl";
@@ -76,8 +77,10 @@ export function CustomEmojiImg({
   // Access prompt for every viewer. Policy-held emoji also show the fallback.
   // One that won't decrypt is the text it stands for.
   if (sealed && unreadable) return <>{fallback ?? `:${name}:`}</>;
-  // Still decrypting: hold the emoji's place rather than reflow the line when it lands.
-  if (sealed && !src) return <span ref={watch} aria-hidden className={className} />;
+  // Still decrypting: hold the emoji's place rather than reflow the line when it lands. A
+  // block, so its size applies: an empty inline box is 0×0 on a line of its own, which
+  // no observer ever reports on screen (an emoji-only message).
+  if (sealed && !src) return <span ref={watch} aria-hidden className={cn(className, "inline-block")} />;
   if ((!sealed && failed) || !src || isLocalNetworkUrl(url)) return <>{fallback ?? null}</>;
 
   const style = pixelated ? { imageRendering: "pixelated" as const } : undefined;
