@@ -95,6 +95,83 @@ describe("imageThumb", () => {
     expect(createImageBitmap).not.toHaveBeenCalled();
   });
 
+  it("doesn't download an image nothing shows any more by its turn in the queue", async () => {
+    vi.stubGlobal("createImageBitmap", vi.fn());
+    vi.stubGlobal("OffscreenCanvas", class {});
+    const fetch = vi.fn(async () => new Response("busy", { status: 429 }));
+    vi.stubGlobal("fetch", fetch);
+    const left = acquireThumb("https://x.test/scrolled-past.jpg", 64, false);
+    releaseThumb(left.key);
+    expect(await left.promise).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    // Shown again later, it is made afresh rather than left at the original.
+    await acquireThumb("https://x.test/scrolled-past.jpg", 64, false).promise;
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a thumbnail it made for the next session, and shows it from there without downloading", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => saved.get(k) ?? null,
+      setItem: (k: string, v: string) => void saved.set(k, v),
+    });
+    const stored = new Map<string, Response>();
+    vi.stubGlobal("caches", {
+      open: async () => ({
+        match: async (req: string) => stored.get(req)?.clone(),
+        put: async (req: string, res: Response) => void stored.set(req, res),
+        delete: async (req: string) => stored.delete(req),
+      }),
+    });
+    const bitmap = { width: 1000, height: 1000, close() {} };
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => bitmap));
+    vi.stubGlobal("OffscreenCanvas", class {
+      getContext() {
+        return { drawImage() {} };
+      }
+      async convertToBlob() {
+        return new Blob([new Uint8Array(32)], { type: "image/webp" });
+      }
+    });
+    const fetch = vi.fn(async () => new Response(new Blob([new Uint8Array(16)], { type: "image/png" })));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL: () => "blob:thumb", revokeObjectURL() {} }));
+
+    const first = acquireThumb("https://x.test/big.png", 64, false);
+    expect(await first.promise).toBe("blob:thumb");
+    releaseThumb(first.key);
+    await vi.waitFor(() => expect(stored.size).toBe(1));
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(5_000);
+    vi.useRealTimers();
+
+    // A new session: nothing in memory, the thumbnail on disk.
+    clearThumbs();
+    expect(await acquireThumb("https://x.test/big.png", 64, false).promise).toBe("blob:thumb");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("never keeps a thumbnail of a blob: source on disk", async () => {
+    const put = vi.fn();
+    vi.stubGlobal("caches", { open: async () => ({ match: async () => undefined, put, delete: async () => true }) });
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 1000, height: 1000, close() {} })));
+    vi.stubGlobal("OffscreenCanvas", class {
+      getContext() {
+        return { drawImage() {} };
+      }
+      async convertToBlob() {
+        return new Blob([new Uint8Array(32)], { type: "image/webp" });
+      }
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob([new Uint8Array(16)], { type: "image/png" }))));
+    vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL: () => "blob:thumb", revokeObjectURL() {} }));
+    expect(await acquireThumb("blob:https://armada.test/decrypted", 64, false).promise).toBe("blob:thumb");
+    await Promise.resolve();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it("tells formats from their bytes when the server mislabels them", () => {
     const bytes = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
     expect(sniffImageType(bytes("GIF89a......"), "application/octet-stream")).toBe("image/gif");

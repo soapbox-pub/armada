@@ -2,6 +2,7 @@ import { canvasReadbackIntact } from "@/lib/canvasProbe";
 import { canFetchDesktopImages, fetchDesktopImage } from "@/lib/desktop";
 import { isAnimatedImage } from "@/lib/imageMetadata";
 import { canFetchNativeImages, fetchNativeImage } from "@/lib/nativeImageFetch";
+import { cachedThumb, clearThumbCacheMemory, persistableThumbSrc, storeThumb } from "@/lib/thumbCache";
 
 /**
  * Small copies of images shown far below their natural size (avatars, emoji).
@@ -138,10 +139,14 @@ interface Entry {
   refs: number;
   /** When the download failed: a later mount tries again rather than keep the original for the session. */
   fetchFailedAt?: number;
+  /** Dropped from the queue unwanted: a later mount makes it afresh. */
+  abandoned?: boolean;
 }
 
 /** A download that failed (offline, a busy server's 429), as against an image that can't be made smaller. */
 const FETCH_FAILED = Symbol("fetch failed");
+/** Nothing showed it any more by its turn in the queue: the next mount starts over. */
+const ABANDONED = Symbol("abandoned");
 /** How long a failed download is left before a mount asks again. */
 const FETCH_RETRY_MS = 30_000;
 
@@ -324,16 +329,28 @@ async function fetchBlob(src: string): Promise<Blob | null> {
   return canFetchNativeImages() ? fetchNativeImage(src) : null;
 }
 
-async function make(src: string, bucket: number, still: boolean): Promise<Thumb | null | typeof FETCH_FAILED> {
-  // A blocked canvas re-encodes noise, so the copy is kept as a bitmap instead.
+async function make(
+  key: string,
+  src: string,
+  bucket: number,
+  still: boolean,
+  wanted: () => boolean,
+): Promise<Thumb | null | typeof FETCH_FAILED | typeof ABANDONED> {
+  // A blocked canvas re-encodes noise, so the copy is kept as a bitmap instead (and not on disk).
   const readback = canvasReadbackIntact();
-  const blob = await fetchSlot(() => fetchBlob(src));
+  const persist = persistableThumbSrc(src);
+  const kept = persist ? await cachedThumb(key) : undefined;
+  if (kept) return URL.createObjectURL(kept);
+  // Queued work for an avatar scrolled past or a channel left would hold up the ones on screen.
+  const blob = await fetchSlot(async () => (wanted() ? fetchBlob(src) : ABANDONED));
+  if (blob === ABANDONED) return ABANDONED;
   if (!blob) return FETCH_FAILED;
   const head = new Uint8Array(await blob.slice(0, 4096).arrayBuffer());
   const type = sniffImageType(head, blob.type);
   const animated = isAnimatedImage(type, head);
-  if (!still && animated) return slot(() => makeAnimated(blob, type, bucket));
+  if (!still && animated) return slot(async () => (wanted() ? makeAnimated(blob, type, bucket) : ABANDONED));
   return slot(async () => {
+    if (!wanted()) return ABANDONED;
     let full: ImageBitmap | undefined;
     try {
       full = (animated && readback ? await posterStill(blob, type) : undefined) ?? (await createImageBitmap(blob));
@@ -349,7 +366,9 @@ async function make(src: string, bucket: number, still: boolean): Promise<Thumb 
       const canvas = new OffscreenCanvas(w, h);
       canvas.getContext("2d")!.drawImage(small, 0, 0);
       small.close();
-      return URL.createObjectURL(await canvas.convertToBlob({ type: "image/webp", quality: 0.9 }));
+      const thumb = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
+      if (persist) void storeThumb(key, thumb);
+      return URL.createObjectURL(thumb);
     } catch {
       return null;
     } finally {
@@ -387,15 +406,25 @@ function trim(): void {
 export function acquireThumb(src: string, bucket: number, still: boolean): { key: string; promise: Promise<Thumb | null> } {
   const key = `${still ? "s" : "a"}${bucket}|${src}`;
   let e = entries.get(key);
-  if (e?.fetchFailedAt !== undefined && Date.now() - e.fetchFailedAt >= FETCH_RETRY_MS) {
+  if (e?.abandoned || (e?.fetchFailedAt !== undefined && Date.now() - e.fetchFailedAt >= FETCH_RETRY_MS)) {
     entries.delete(key);
     e = undefined;
   }
   if (!e) {
-    const made = thumbsSupported() ? make(src, bucket, still) : Promise.resolve(null);
-    const entry: Entry = { refs: 0, promise: made.then((url) => (url === FETCH_FAILED ? null : url)) };
+    // Counted before `make` starts: it may ask `wanted` before its first await.
+    const entry: Entry = { refs: 1, promise: Promise.resolve(null) };
+    const wanted = () => {
+      if (entry.refs === 0) entry.abandoned = true;
+      return !entry.abandoned;
+    };
+    const made = thumbsSupported() ? make(key, src, bucket, still, wanted) : Promise.resolve(null);
+    entry.promise = made.then((url) => (url === FETCH_FAILED || url === ABANDONED ? null : url));
     made.then(
       (url) => {
+        if (url === ABANDONED) {
+          if (entries.get(key) === entry) entries.delete(key);
+          return;
+        }
         if (url === FETCH_FAILED) {
           entry.fetchFailedAt = Date.now();
           url = null;
@@ -407,12 +436,11 @@ export function acquireThumb(src: string, bucket: number, still: boolean): { key
       () => (entry.url = null),
     );
     entries.set(key, entry);
-    e = entry;
-  } else {
-    // Most recently used last, so trimming drops the oldest first.
-    entries.delete(key);
-    entries.set(key, e);
+    return { key, promise: entry.promise };
   }
+  // Most recently used last, so trimming drops the oldest first.
+  entries.delete(key);
+  entries.set(key, e);
   e.refs++;
   return { key, promise: e.promise };
 }
@@ -434,4 +462,5 @@ export function clearThumbs(): void {
   for (const e of entries.values()) disposeThumb(e.url);
   entries.clear();
   unreadableHosts.clear();
+  clearThumbCacheMemory();
 }
