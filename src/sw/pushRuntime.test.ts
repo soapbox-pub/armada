@@ -534,11 +534,21 @@ describe("preparePush — DM request gating", () => {
     self: recipientPk,
     knownPeers: [],
     sk,
+    dmPreviews: true,
     ...over,
   });
 
   const push = (event: unknown, config: SwPushConfig | null) =>
     preparePush({ scope: "dm", event: event as never }, config);
+
+  it("says only that a DM arrived unless previews are on", async () => {
+    for (const dmPreviews of [false, undefined]) {
+      const p = await push(dmWrap(), cfg({ knownPeers: [senderPk], dmPreviews }));
+      expect(p?.line).toBe("Sent you a direct message");
+      expect(p?.line).not.toContain("meet at 8");
+      expect(p?.accumulate).toBe(false);
+    }
+  });
 
   it("shows the message for a known sender", async () => {
     const p = await push(dmWrap(), cfg({ knownPeers: [senderPk] }));
@@ -1435,7 +1445,7 @@ describe("napp.push.payload: the plane read off the event", () => {
 
     const prepared = await preparePush(
       { event: dm, relays: ["wss://relay.example"] },
-      cfg({ sk: bytesToHex(selfSk), knownPeers: [senderPk] }),
+      cfg({ sk: bytesToHex(selfSk), knownPeers: [senderPk], dmPreviews: true }),
     );
     expect(prepared?.line).toContain("see you there");
     expect(prepared?.roomKey).toBe(`dm:${senderPk}`);

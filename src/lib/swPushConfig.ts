@@ -94,6 +94,8 @@ export interface SwPushConfig {
   strangerFilter?: SwStrangerFilter;
   /** Global DM fallback when a conversation has no explicit level. */
   directMessages?: boolean;
+  /** Show a DM's text; absent = the sender's name only (`PushPrefs.dmPreviews`). */
+  dmPreviews?: boolean;
   /** Explicit per-conversation notification levels, keyed by canonical DM key. */
   dmLevels?: Record<string, "all" | "mentions" | "nothing">;
   /**

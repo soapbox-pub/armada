@@ -26,6 +26,7 @@ import { t } from "@/i18n/intl";
 import { dmWrapRoute } from "@/lib/dmWrapRoute";
 import { notificationMessages } from "@/lib/notificationPreview";
 import { deletePushState, readPushState, trimPushState, writePushState } from "@/lib/pushState";
+import { readScreenStateReport, reportSaysUnlocked } from "@/lib/screenLock";
 import type { PushScope } from "@/lib/pushSubscriptions";
 import type { SwPushConfig } from "@/lib/swPushConfig";
 import { receiveSharePost, SHARE_ACTION } from "@/lib/webShareInbox";
@@ -503,13 +504,29 @@ async function pushPlaneUnready(runtime: PushRuntime, data: WorkerPushData): Pro
 }
 
 /** Open/store/resolve an inlined (or just-fetched) event without presenting it. */
+/**
+ * A DM's text shows only while the screen is unlocked. The worker can't watch the
+ * screen, so it takes a fresh report from a page that is still open.
+ */
+async function screenKnownUnlocked(): Promise<boolean> {
+  try {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (windows.length === 0) return false;
+  } catch {
+    return false;
+  }
+  return reportSaysUnlocked(await readScreenStateReport(), Date.now());
+}
+
 async function prepareNotification(
   runtime: PushRuntime,
   data: WorkerPushData,
 ): Promise<PreparedPush | undefined> {
   if (!data.event) return undefined;
   try {
-    return await runtime.preparePush(data, await readConfig(runtime));
+    let config = await readConfig(runtime);
+    if (config?.dmPreviews && !(await screenKnownUnlocked())) config = { ...config, dmPreviews: false };
+    return await runtime.preparePush(data, config);
   } catch {
     return undefined; // never trade the notification for a runtime failure
   }

@@ -211,6 +211,15 @@ describe("presentNotification", () => {
     expect(p.icon).toBe("https://img.example/alex.png");
   });
 
+  it("says only that a DM arrived when its text is hidden, however many lines the room has", () => {
+    const p = presentNotification(
+      msg({ plane: "dm", kind: 14, content: "meet at 8", hideText: true }),
+      ["earlier", "meet at 8"],
+    );
+    expect(p.title).toBe("alex");
+    expect(p.body).toBe("Sent you a direct message");
+  });
+
   it("falls back to the sender's avatar when the room has no image", () => {
     const p = presentNotification(msg({
       roomTitle: "Armada / #general",

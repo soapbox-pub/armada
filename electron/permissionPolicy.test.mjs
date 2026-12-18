@@ -21,6 +21,7 @@ describe("Electron permission policy", () => {
   it("grants the app's own frames its permissions", () => {
     expect(request("media", { isMainFrame: true, requestingUrl: APP })).toBe(true);
     expect(request("fullscreen", { isMainFrame: true, requestingUrl: APP })).toBe(true);
+    expect(request("idle-detection", { isMainFrame: true, requestingUrl: APP })).toBe(true);
     expect(request("geolocation", { isMainFrame: true, requestingUrl: APP })).toBe(false);
     expect(check("media", "app://armada", { isMainFrame: true })).toBe(true);
   });
@@ -66,7 +67,7 @@ describe("Electron permission policy", () => {
 
   it("never delegates capture, clipboard read or notifications to an embed", () => {
     const sub = { isMainFrame: false, requestingUrl: YOUTUBE };
-    for (const permission of ["media", "display-capture", "clipboard-read", "notifications", "pointerLock"]) {
+    for (const permission of ["media", "display-capture", "clipboard-read", "notifications", "pointerLock", "idle-detection"]) {
       expect(request(permission, sub)).toBe(false);
       expect(
         check(permission, "https://www.youtube-nocookie.com", {

@@ -79,6 +79,7 @@ export const PushPrefsSchema = z.object({
   directMessages: z.boolean(),
   allGroupMessages: z.boolean(),
   dmRequests: z.enum(["off", "generic", "full"]),
+  dmPreviews: z.boolean().optional(),
 });
 
 const NotifLevelSchema = z.enum(["all", "mentions", "nothing"]);

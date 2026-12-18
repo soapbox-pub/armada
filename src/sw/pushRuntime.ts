@@ -390,7 +390,8 @@ async function present(
     icon: presented.icon,
     badge: presented.badge,
     timestamp: route.timestamp,
-    accumulate: true,
+    // Identical content-blind lines would only repeat themselves.
+    accumulate: !full.hideText,
     roomKey: route.roomKey,
     eventId: route.eventId,
   };
@@ -515,6 +516,7 @@ async function prepareDm(
       plane: "dm",
       kind: opened.kind,
       content: opened.content,
+      hideText: cfg.dmPreviews !== true,
       imetaMime: firstImetaMime(opened.tags),
       threadReply: isThreadReply(opened.kind, opened.tags),
     },
