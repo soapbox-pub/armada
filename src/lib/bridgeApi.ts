@@ -116,6 +116,16 @@ export interface OwnerSignTemplate {
   template: { kind: number; content: string; tags: string[][]; created_at: number };
 }
 
+/**
+ * One of the server's emoji packs, to save as the owner's private pack
+ * (lib/emojiPackEvent.ts): their signer NIP-44s `privateTags` to them into
+ * `content` and signs `template`, whose only open tag is a random `d`.
+ */
+export interface PrivatePackTemplate {
+  template: { kind: number; content: string; tags: string[][]; created_at: number };
+  privateTags: string[][];
+}
+
 export type ImportState =
   | "previewed"
   | "awaiting_sigs"
@@ -156,15 +166,15 @@ export const prepareImport = (
     channels: Array<{ discordId: string; selected: boolean; bridge: boolean; history: boolean }>;
   },
 ) =>
-  bridgeApi<{ ownerPk: string; templates: OwnerSignTemplate[] }>(`/api/imports/${importId}/prepare`, {
+  bridgeApi<{ ownerPk: string; templates: OwnerSignTemplate[]; emojiPacks?: PrivatePackTemplate[] }>(`/api/imports/${importId}/prepare`, {
     method: "POST",
     body: JSON.stringify(body),
   });
 
-export const confirmImport = (importId: string, signedEvents: unknown[]) =>
+export const confirmImport = (importId: string, signedEvents: unknown[], emojiPacks: unknown[] = []) =>
   bridgeApi<{ ok: true }>(`/api/imports/${importId}/confirm`, {
     method: "POST",
-    body: JSON.stringify({ signedEvents }),
+    body: JSON.stringify({ signedEvents, emojiPacks }),
   });
 
 export const retryImport = (importId: string) =>

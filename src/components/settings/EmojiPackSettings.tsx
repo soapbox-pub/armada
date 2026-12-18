@@ -21,6 +21,7 @@ import {
   emojiPackEntries,
   emojiPackName,
   emojiPackPicture,
+  useAddEmojiPack,
   useMyEmojiPacks,
   useMyPublishedPacks,
   useRemoveEmojiPack,
@@ -173,7 +174,9 @@ function PackRow({
   const intl = useIntl();
   const { mutateAsync: removePack, isPending } = useRemoveEmojiPack();
   const { mutateAsync: sharePack, isPending: sharing } = useShareEmojiPack();
+  const { mutateAsync: addPack, isPending: adding } = useAddEmojiPack();
   const [removed, setRemoved] = useState(false);
+  const [added, setAdded] = useState(false);
   const [confirmShare, setConfirmShare] = useState(false);
   // A private pack that didn't decrypt shows empty: editing or sharing it would publish that.
   const readable = pack.privateReadable !== false;
@@ -192,10 +195,28 @@ function PackRow({
     try {
       await removePack({ coord: pack.coord });
       setRemoved(true);
+      setAdded(false);
       toast({ title: t({ id: "emojiPackSettings.removed", defaultMessage: "Emoji pack removed" }), description: name });
     } catch (e) {
       toast({
         title: t({ id: "emojiPackSettings.removeFailed", defaultMessage: "Couldn't remove pack" }),
+        description: e instanceof Error ? e.message : t({ id: "emojiPackSettings.publishFailed", defaultMessage: "Publishing failed." }),
+        variant: "destructive",
+      });
+    }
+  };
+
+  // An own pack not on the list, as one saved by a Discord import: nothing else adds it.
+  const onAdd = async () => {
+    const [, pubkey = "", identifier = ""] = pack.coord.split(":");
+    try {
+      await addPack({ pubkey, identifier });
+      setAdded(true);
+      setRemoved(false);
+      toast({ title: t({ id: "emojiPackSettings.addedToast", defaultMessage: "{name} was added to your emojis" }, { name }) });
+    } catch (e) {
+      toast({
+        title: t({ id: "emojiPackSettings.addFailed", defaultMessage: "Couldn't add pack" }),
         description: e instanceof Error ? e.message : t({ id: "emojiPackSettings.publishFailed", defaultMessage: "Publishing failed." }),
         variant: "destructive",
       });
@@ -262,6 +283,19 @@ function PackRow({
             </div>
           )}
         </div>
+        {onEdit && !removable && !added && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={onAdd}
+            disabled={adding || !pack.event || !readable}
+            aria-label={intl.formatMessage({ id: "emojiPackSettings.add", defaultMessage: "Add {name} to your emojis" }, { name })}
+            title={intl.formatMessage({ id: "emojiPackSettings.add", defaultMessage: "Add {name} to your emojis" }, { name })}
+          >
+            {adding ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+          </Button>
+        )}
         {onEdit && pack.isPrivate && readable && (
           <Button
             variant="ghost"
