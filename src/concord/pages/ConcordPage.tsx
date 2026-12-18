@@ -417,7 +417,7 @@ interface ChatMessage2Props {
   onDiscard: ((id: string) => void) | undefined;
   isEditing: boolean;
   onEdit: ((event: ChatMsg) => void) | undefined;
-  onEditSubmit: ((event: ChatMsg, content: string) => Promise<void>) | undefined;
+  onEditSubmit: ((event: ChatMsg, content: string, emoji: string[][]) => Promise<void>) | undefined;
   onEditCancel: () => void;
 }
 

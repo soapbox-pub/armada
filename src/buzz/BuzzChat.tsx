@@ -96,7 +96,7 @@ interface BuzzChatMessageProps {
   onToggleActive?: (id: string) => void;
   continuation: boolean;
   onEdit: (event: ChatMsg) => void;
-  onEditSubmit: (event: ChatMsg, content: string) => void;
+  onEditSubmit: (event: ChatMsg, content: string, emoji: string[][]) => void;
   onEditCancel: () => void;
   votes?: { up: number; down: number; mine?: "+" | "-" };
   onVote?: (event: ChatMsg, value: "+" | "-") => void;

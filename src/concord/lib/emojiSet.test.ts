@@ -134,16 +134,47 @@ describe("emoji in a rumor (CORD-04 §11)", () => {
 describe("an edit's emoji (CORD-04 §11)", () => {
   const party = { shortcode: "party", image: ptr(1), m: "image/png" as const };
   const wave = { shortcode: "wave", image: ptr(2), m: "image/png" as const };
-  const attachment = ["imeta", "url https://f.example/cat.jpg", "m image/jpeg"];
-
-  it("replaces the original's emoji with the edit's, keeping its attachments", () => {
-    const original = [["channel", "x"], ...emojiTags(party), ["emoji", "old", "https://example.com/old.png"], attachment];
-    const tags = withEditedEmoji(original, [["e", "target"], ...emojiTags(party), ...emojiTags(wave)]);
+  const attachment = ["imeta", `url ${ptr(9).url}`, "m image/jpeg", "encryption-algorithm aes-gcm", `decryption-key ${"d".repeat(64)}`, `decryption-nonce ${"e".repeat(32)}`, `ox ${"f".repeat(64)}`];
+  const drawn = (tags: string[][]) => {
     const read = readRumorEmoji(tags);
-    expect([...read.sealed.keys()].sort()).toEqual(["party", "wave"]);
-    expect(read.plain.size + read.rejected.size).toBe(0);
+    return { sealed: [...read.sealed.keys()].sort(), plain: [...read.plain.keys()].sort(), rejected: [...read.rejected].sort() };
+  };
+
+  it("lays the edit's emoji over the original's, shortcode by shortcode, keeping its attachments", () => {
+    const original = [["channel", "x"], ...emojiTags(party), ["emoji", "old", "https://example.com/old.png"], attachment];
+    const tags = withEditedEmoji(original, [["e", "target"], ...emojiTags(wave)]);
+    expect(drawn(tags)).toEqual({ sealed: ["party", "wave"], plain: ["old"], rejected: [] });
     expect(tags).toContainEqual(attachment);
     expect(tags).toContainEqual(["channel", "x"]);
+    expect(tags.filter((t) => t[0] === "imeta")).toHaveLength(3);
+  });
+
+  it("draws a shortcode the edit names as the edit says, or as text when its tags don't read", () => {
+    const repainted = { ...party, image: ptr(3) };
+    const tags = withEditedEmoji(emojiTags(party), emojiTags(repainted));
+    expect(readRumorEmoji(tags).sealed.get("party")?.pointer).toEqual(ptr(3));
+    const [tag, imeta] = emojiTags(repainted);
+    expect(drawn(withEditedEmoji(emojiTags(party), [tag, imeta, imeta]))).toEqual({ sealed: [], plain: [], rejected: [] });
+  });
+
+  it("puts the edit's emoji first under a message's cap, and leaves no imeta unclaimed past it", () => {
+    const many = Array.from({ length: EMOJI_PER_MESSAGE_MAX }, (_, i) => emojiTags({ shortcode: `e${i}`, image: ptr(i + 10), m: "image/png" })).flat();
+    const text = [...Array.from({ length: EMOJI_PER_MESSAGE_MAX }, (_, i) => `:e${i}:`), ":wave:"].join(" ");
+    const tags = withEditedEmoji(many, emojiTags(wave), text);
+    const read = readRumorEmoji(tags);
+    expect(read.sealed.has("wave")).toBe(true);
+    expect(read.sealed.size).toBe(EMOJI_PER_MESSAGE_MAX);
+    expect(read.rejected.size).toBe(0);
+    // Every imeta left is an emoji's, so none reads as an attachment.
+    const imetaUrls = tags.filter((t) => t[0] === "imeta").map((t) => t[1].slice(4));
+    expect(imetaUrls.every((url) => emojiImetaUrls(tags).has(url))).toBe(true);
+  });
+
+  it("drops an emoji the edited text no longer shows", () => {
+    const repainted = { ...wave, image: ptr(3) };
+    const tags = withEditedEmoji([...emojiTags(party), ...emojiTags(wave)], emojiTags(repainted), "just :wave: now");
+    expect(drawn(tags)).toEqual({ sealed: ["wave"], plain: [], rejected: [] });
+    expect(readRumorEmoji(tags).sealed.get("wave")?.pointer).toEqual(ptr(3));
   });
 
   it("leaves the original's emoji under an edit carrying none", () => {
@@ -151,10 +182,18 @@ describe("an edit's emoji (CORD-04 §11)", () => {
     expect(withEditedEmoji(original, [["e", "target"]])).toEqual(original);
   });
 
-  it("takes nothing but emoji from the edit", () => {
-    const tags = withEditedEmoji(emojiTags(party), [["e", "target"], ["p", "f".repeat(64)], ...emojiTags(wave), ["imeta", "url https://f.example/x.jpg"]]);
-    expect(tags.filter((t) => t[0] !== "emoji" && t[0] !== "imeta")).toEqual([]);
-    expect(tags.filter((t) => t[0] === "imeta").map((t) => t[1])).toEqual([`url ${ptr(2).url}`]);
+  it("takes nothing but emoji that read from the edit, never an attachment", () => {
+    const [tag, imeta] = emojiTags(wave);
+    const tags = withEditedEmoji([attachment], [
+      ["e", "target"],
+      ["p", "f".repeat(64)],
+      tag,
+      imeta.filter((f) => !f.startsWith("ox ")), // malformed: not taken, not an attachment either
+      ["imeta", "url https://f.example/x.jpg"],
+      ["emoji", "cat", ptr(9).url], // names the original's attachment
+    ]);
+    expect(tags).toEqual([attachment]);
+    expect(drawn(tags)).toEqual({ sealed: [], plain: [], rejected: [] });
   });
 });
 

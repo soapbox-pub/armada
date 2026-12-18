@@ -257,18 +257,42 @@ export function withoutSealedEmoji(tags: readonly string[][]): string[][] {
 }
 
 /**
- * A message's tags once an edit applies. An edit carrying emoji tags names every emoji
- * of its text, so those and the `imeta` describing them replace the original's; one
- * carrying none, as from a client that edits text only, leaves the original's. Nothing
- * else of the edit's is taken: the original's attachments stay as sent.
+ * A message's tags once an edit applies: its emoji are the edit's, then the original's
+ * for shortcodes the edit doesn't name. One the edit names is drawn as the edit says, or
+ * as text if the edit's tags for it don't read (CORD-04 §11); the rest as before, so an
+ * edit from a client that tags only some emoji, or none, loses none of them. With the
+ * edited `text`, an emoji it no longer shows is dropped. Only emoji that read are taken
+ * from the edit, each `imeta` rebuilt, none whose image is one of the original's
+ * attachments, and none past a message's cap, whose `imeta` would read as an attachment.
  */
-export function withEditedEmoji(original: readonly string[][], edit: readonly string[][]): string[][] {
-  const named = new Set(edit.filter((t) => t[0] === "emoji" && t[1] && t[2]).map((t) => t[2]));
+export function withEditedEmoji(original: readonly string[][], edit: readonly string[][], text?: string): string[][] {
+  const changed = readRumorEmoji(edit);
+  const named = new Set([...changed.sealed.keys(), ...changed.plain.keys(), ...changed.rejected]);
   if (named.size === 0) return [...original];
-  const replaced = emojiImetaUrls(original);
+  const before = readRumorEmoji(original);
   const urlOf = (t: readonly string[]) => imetaFields(t).get("url") ?? "";
-  return [
-    ...original.filter((t) => t[0] !== "emoji" && !(t[0] === "imeta" && replaced.has(urlOf(t)))),
-    ...edit.filter((t) => (t[0] === "emoji" && t[1] && t[2]) || (t[0] === "imeta" && named.has(urlOf(t)))),
-  ];
+  const drawn = emojiImetaUrls(original);
+  const kept = original.filter((t) => t[0] !== "emoji" && !(t[0] === "imeta" && drawn.has(urlOf(t))));
+  const attachments = new Set(kept.filter((t) => t[0] === "imeta").map(urlOf));
+  const shown = text === undefined ? undefined : new Set([...text.matchAll(/:([0-9A-Za-z_-]+):/g)].map((m) => m[1]));
+  const carried = (code: string) => !named.has(code) && (shown === undefined || shown.has(code));
+  // The edit's first: what the author last chose comes before the cap, and its image's `imeta`.
+  const plain = new Map<string, string>();
+  const sealed = new Map<string, SealedEmoji>();
+  for (const [code, url] of changed.plain) if (!attachments.has(url)) plain.set(code, url);
+  for (const [code, e] of changed.sealed) if (!attachments.has(e.pointer.url)) sealed.set(code, e);
+  for (const [code, url] of before.plain) if (carried(code)) plain.set(code, url);
+  for (const [code, e] of before.sealed) if (carried(code)) sealed.set(code, e);
+  const out = [...kept, ...[...plain].map(([code, url]) => ["emoji", code, url])];
+  // One `imeta` per image: two for one URL read as ambiguous.
+  const described = new Set<string>();
+  for (const e of [...sealed.values()].slice(0, EMOJI_PER_MESSAGE_MAX)) {
+    const [tag, imeta] = emojiTags({ shortcode: e.shortcode, image: e.pointer, m: e.m });
+    out.push(tag);
+    if (!described.has(e.pointer.url)) {
+      described.add(e.pointer.url);
+      out.push(imeta);
+    }
+  }
+  return out;
 }

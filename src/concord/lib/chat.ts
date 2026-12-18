@@ -844,14 +844,14 @@ export function foldTimeline(
   for (const [id, list] of edits) {
     const msg = byId.get(id);
     if (!msg) continue;
-    let best: { content: string; ms: number; tags: string[][] } | undefined;
-    for (const e of list) {
-      if (e.author !== msg.author) continue;
-      if (!best || e.ms > best.ms) best = e;
-    }
+    const own = list.filter((e) => e.author === msg.author).sort((a, b) => a.ms - b.ms);
+    let best: { content: string; ms: number } | undefined;
+    for (const e of own) if (!best || e.ms > best.ms) best = e;
     if (best) {
-      // The edited text's emoji ride the edit (CORD-04 §11).
-      const tags = withEditedEmoji(msg.tags.filter(([name]) => name !== "edited"), best.tags);
+      // Each edit's emoji over the last's, in order (CORD-04 §11): one from a client
+      // that tags none keeps what an earlier edit drew.
+      let tags = msg.tags.filter(([name]) => name !== "edited");
+      for (const e of own) tags = withEditedEmoji(tags, e.tags, e.content);
       tags.push(["edited", String(Math.floor(best.ms / 1000))]);
       byId.set(id, { ...msg, content: best.content, tags, editedMs: best.ms });
     }

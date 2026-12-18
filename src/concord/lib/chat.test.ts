@@ -179,6 +179,20 @@ describe("chat plane (CORD-03)", () => {
     expect([...readRumorEmoji(byContent.get("yo :party: !")!).sealed.keys()]).toEqual(["party"]);
   });
 
+  it("keeps an emoji an earlier edit drew under a later edit that tags none", async () => {
+    const channel = makeChannel();
+    const alice = signer();
+    const wave = emojiTags({ shortcode: "wave", image: { url: `https://blossom.example/${"2".padStart(64, "0")}`, key: "a".repeat(64), nonce: "b".repeat(32), hash: "2".padStart(64, "c") }, m: "image/png" });
+    const msg = chatRumor(alice, KIND_MESSAGE, "hi", 1000);
+    const first = chatRumor(alice, KIND_EDIT, "hi :wave:", 2000, [["e", msg.id], ...wave]);
+    // From a client that edits text only.
+    const second = chatRumor(alice, KIND_EDIT, "hi :wave: again", 3000, [["e", msg.id]]);
+    const wraps = await Promise.all([msg, second, first].map((r) => wrapChat(r, channel, alice)));
+    const [folded] = foldTimeline(await openChatBatch(wraps, channel)).messages;
+    expect(folded.content).toBe("hi :wave: again");
+    expect([...readRumorEmoji(folded.tags).sealed.keys()]).toEqual(["wave"]);
+  });
+
   it("honors moderation: banned authors dropped, authorized in-batch deletes applied", async () => {
     const channel = makeChannel();
     const alice = signer();
