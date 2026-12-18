@@ -1759,6 +1759,7 @@
   "discordImportWizard.signing": "Assinando como dono ({index} de {total})…",
   "discordImportWizard.unavailable.description": "Este portal de ponte não tem um aplicativo do Discord configurado, então não pode importar servidores. É uma configuração do operador, não algo que você possa resolver daqui.",
   "discordImportWizard.unavailable.title": "indisponível aqui",
+  "discordImportWizard.unexpectedTemplates": "A ponte pediu que você assinasse algo diferente desta importação, então nada foi assinado.",
   "discoverCuration.add": "Adicionar",
   "discoverCuration.addDevelopers": "Adicionar Desenvolvedores do Armada",
   "discoverCuration.addLabel": "Adicionar um curador",

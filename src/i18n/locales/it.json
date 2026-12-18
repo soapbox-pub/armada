@@ -1759,6 +1759,7 @@
   "discordImportWizard.signing": "Firma come proprietario ({index} di {total})…",
   "discordImportWizard.unavailable.description": "Questo portale bridge non ha un’applicazione Discord configurata, quindi non può importare server. È un’impostazione dell’operatore, non qualcosa che puoi risolvere da qui.",
   "discordImportWizard.unavailable.title": "non disponibile qui",
+  "discordImportWizard.unexpectedTemplates": "Il bridge ti ha chiesto di firmare qualcosa di diverso da questa importazione, quindi non è stato firmato nulla.",
   "discoverCuration.add": "Aggiungi",
   "discoverCuration.addDevelopers": "Aggiungi Sviluppatori di Armada",
   "discoverCuration.addLabel": "Aggiungi un curatore",

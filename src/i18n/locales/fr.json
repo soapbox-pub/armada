@@ -1759,6 +1759,7 @@
   "discordImportWizard.signing": "Signature en tant que propriétaire ({index} sur {total})…",
   "discordImportWizard.unavailable.description": "Ce portail de passerelle n’a aucune application Discord configurée, il ne peut donc pas importer de serveurs. C’est un réglage de l’opérateur, pas quelque chose que vous pouvez corriger d’ici.",
   "discordImportWizard.unavailable.title": "non disponible ici",
+  "discordImportWizard.unexpectedTemplates": "La passerelle vous a demandé de signer autre chose que cette importation, donc rien n’a été signé.",
   "discoverCuration.add": "Ajouter",
   "discoverCuration.addDevelopers": "Ajouter les Développeurs d’Armada",
   "discoverCuration.addLabel": "Ajouter un curateur",

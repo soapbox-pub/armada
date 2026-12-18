@@ -8,6 +8,12 @@
  * No ambient authority either. Stored in `sessionStorage` (dies with the tab).
  */
 
+import { getEventHash } from "nostr-tools/pure";
+
+import { bytesToHex, editionBinding } from "@/concord/lib/derive";
+import { parseEdition, type ParsedEdition } from "@/concord/lib/edition";
+import { KIND_CONTROL, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA } from "@/concord/lib/kinds";
+import { VSK_RANKED_ROLE } from "@/concord/lib/roster";
 import { t } from "@/i18n";
 import { bridgePortalUrl } from "@/lib/platform";
 
@@ -157,6 +163,87 @@ export function readPrivatePackTemplate(pack: PrivatePackTemplate): { identifier
     if (!ok) return null;
   }
   return emoji > 0 ? { identifier, privateTags: privateTags.map((t) => [...t]) } : null;
+}
+
+/** The owner's founding control editions an import has them sign, by subkind (CORD-04 §1). */
+const FOUNDING_EDITIONS = [VSK_METADATA, VSK_RANKED_ROLE, VSK_RANKED_ROLE, VSK_GRANT, VSK_INVITE_REGISTRY].sort().join();
+const HEX64 = /^[0-9a-f]{64}$/;
+/** A NIP-44 payload, sized for a Guestbook Join. */
+const JOIN_PAYLOAD = /^[A-Za-z0-9+/]{100,4096}={0,2}$/;
+
+/**
+ * Whether `templates` are what an import's owner signs and nothing else, checked before
+ * any reaches their signer: a plaintext seal for each founding control edition, each the
+ * owner's own first edition of its entity, all bound to the Community whose metadata is
+ * among them (CORD-04 §1), and one encrypted seal, their Guestbook Join. The portal
+ * composes them, so any other event, author, Community or version would be signed as
+ * the owner. The Join's content can't be read here; it is only held to its form.
+ */
+export function checkOwnerSignTemplates(templates: readonly OwnerSignTemplate[], owner: string): boolean {
+  if (!Array.isArray(templates) || templates.length !== FOUNDING_EDITIONS.split(",").length + 1) return false;
+  let joins = 0;
+  const subkinds: string[] = [];
+  const bindings = new Set<string>();
+  let communityId: Uint8Array | undefined;
+  for (const { template } of templates) {
+    if (!template || !Array.isArray(template.tags) || template.tags.length > 0) return false;
+    if (typeof template.content !== "string" || !Number.isSafeInteger(template.created_at)) return false;
+    if (template.kind === KIND_SEAL_ENCRYPTED) {
+      if (++joins > 1 || !JOIN_PAYLOAD.test(template.content)) return false;
+      continue;
+    }
+    if (template.kind !== KIND_SEAL_PLAINTEXT) return false;
+    const edition = ownerFirstEdition(template.content, owner);
+    if (!edition?.binding) return false;
+    subkinds.push(edition.vsk);
+    bindings.add(bytesToHex(edition.binding));
+    if (edition.vsk === VSK_METADATA) communityId = edition.entityId;
+  }
+  return (
+    joins === 1 &&
+    communityId !== undefined &&
+    bindings.size === 1 &&
+    bindings.has(bytesToHex(editionBinding(communityId))) &&
+    subkinds.sort().join() === FOUNDING_EDITIONS
+  );
+}
+
+/** A plaintext seal's rumor, when it is `owner`'s own first edition of an entity. */
+function ownerFirstEdition(content: string, owner: string): ParsedEdition | undefined {
+  let rumor: unknown;
+  try {
+    rumor = JSON.parse(content);
+  } catch {
+    return undefined;
+  }
+  if (!isRumorShape(rumor) || rumor.pubkey !== owner || rumor.kind !== KIND_CONTROL || getEventHash(rumor) !== rumor.id) return undefined;
+  try {
+    const edition = parseEdition({
+      rumorId: rumor.id,
+      author: rumor.pubkey,
+      kind: rumor.kind,
+      content: rumor.content,
+      tags: rumor.tags,
+      ms: rumor.created_at * 1000,
+      createdAt: rumor.created_at,
+      sealKind: KIND_SEAL_PLAINTEXT,
+    });
+    return edition.version === 1n && !edition.prevHash && !edition.authority ? edition : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isRumorShape(v: unknown): v is { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string } {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    typeof r.id === "string" && HEX64.test(r.id) &&
+    typeof r.pubkey === "string" && HEX64.test(r.pubkey) &&
+    Number.isSafeInteger(r.created_at) && Number.isSafeInteger(r.kind) &&
+    typeof r.content === "string" &&
+    Array.isArray(r.tags) && r.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === "string"))
+  );
 }
 
 export type ImportState =

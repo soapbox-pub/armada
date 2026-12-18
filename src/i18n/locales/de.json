@@ -1759,6 +1759,7 @@
   "discordImportWizard.signing": "Signiere als Eigentümer ({index} von {total})…",
   "discordImportWizard.unavailable.description": "Für dieses Bridge-Portal ist keine Discord-Anwendung konfiguriert, daher kann es keine Server importieren. Das ist eine Betreibereinstellung, nichts, was du von hier aus beheben kannst.",
   "discordImportWizard.unavailable.title": "hier nicht verfügbar",
+  "discordImportWizard.unexpectedTemplates": "Die Bridge wollte dich etwas anderes als diesen Import signieren lassen, daher wurde nichts signiert.",
   "discoverCuration.add": "Hinzufügen",
   "discoverCuration.addDevelopers": "Armada-Entwickler hinzufügen",
   "discoverCuration.addLabel": "Kurator hinzufügen",

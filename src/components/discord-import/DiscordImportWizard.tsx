@@ -24,6 +24,7 @@ import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { toast } from "@/hooks/useToast";
 import {
   BridgeApiError,
+  checkOwnerSignTemplates,
   confirmImport,
   connectDiscord,
   getBridgeMe,
@@ -184,6 +185,16 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
         })),
       });
 
+      // The portal composes what is signed here as the owner: anything but this
+      // import's founding seals is refused before the signer sees it.
+      if (!checkOwnerSignTemplates(prep.templates, user.pubkey)) {
+        throw new Error(
+          t({
+            id: "discordImportWizard.unexpectedTemplates",
+            defaultMessage: "The bridge asked you to sign something other than this import, so nothing was signed.",
+          }),
+        );
+      }
       const signed: NostrEvent[] = [];
       for (let i = 0; i < prep.templates.length; i++) {
         setSigningStep(

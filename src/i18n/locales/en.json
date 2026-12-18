@@ -1759,6 +1759,7 @@
   "discordImportWizard.signing": "Signing as owner ({index} of {total})…",
   "discordImportWizard.unavailable.description": "This bridge portal has no Discord application configured, so it can't import servers. That's an operator setting, not something you can fix from here.",
   "discordImportWizard.unavailable.title": "not available here",
+  "discordImportWizard.unexpectedTemplates": "The bridge asked you to sign something other than this import, so nothing was signed.",
   "discoverCuration.add": "Add",
   "discoverCuration.addDevelopers": "Add Armada Developers",
   "discoverCuration.addLabel": "Add a curator",

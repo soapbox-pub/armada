@@ -1759,6 +1759,7 @@
   "discordImportWizard.signing": "オーナーとして署名中（{index}/{total}）…",
   "discordImportWizard.unavailable.description": "このブリッジポータルにはDiscordアプリケーションが設定されていないため、サーバーをインポートできません。これは運営者側の設定で、ここから修正することはできません。",
   "discordImportWizard.unavailable.title": "ここでは利用できません",
+  "discordImportWizard.unexpectedTemplates": "ブリッジがこのインポート以外のものへの署名を求めたため、何も署名しませんでした。",
   "discoverCuration.add": "追加",
   "discoverCuration.addDevelopers": "Armada 開発者を追加",
   "discoverCuration.addLabel": "キュレーターを追加",
