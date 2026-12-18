@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const recording = vi.hoisted(() => ({ value: false }));
+const palette = vi.hoisted(() => ({ value: [] as Array<{ shortcode: string; url: string; sealed?: unknown }> }));
 
 vi.mock("@nostrify/react", async (orig) => ({
   ...(await orig<typeof import("@nostrify/react")>()),
@@ -15,7 +16,7 @@ vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }))
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: undefined }) }));
 vi.mock("@/hooks/useNostrPublish", () => ({ useNostrPublish: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock("@/hooks/useUploadFile", () => ({ useUploadFile: () => ({ mutateAsync: vi.fn() }), useUploadPreflight: () => vi.fn() }));
-vi.mock("@/hooks/useCustomEmojis", () => ({ useCustomEmojis: () => ({ emojis: [], isLoading: false }) }));
+vi.mock("@/hooks/useCustomEmojis", () => ({ useCustomEmojis: () => ({ emojis: palette.value, isLoading: false }) }));
 vi.mock("@/hooks/useMentionLabels", () => ({ useMentionLabels: () => () => undefined }));
 vi.mock("@/hooks/useApps", () => ({ useApps: () => ({ launchApp: vi.fn() }) }));
 vi.mock("@/hooks/useMediaPolicy", () => {
@@ -87,6 +88,7 @@ const field = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-l
 afterEach(() => {
   cleanup();
   recording.value = false;
+  palette.value = [];
 });
 
 describe("inserting while the text field is unmounted", () => {
@@ -124,5 +126,30 @@ describe("inserting while the text field is unmounted", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel command" }));
 
     expect(field()!.value).toMatch(/^@npub1\S+ 😀$/);
+  });
+});
+
+describe("the Stickers tab", () => {
+  const community = {
+    shortcode: "party",
+    url: "https://blossom.example/party",
+    sealed: { shortcode: "party", pointer: { url: "https://blossom.example/party", key: "a".repeat(64), nonce: "b".repeat(32), hash: "c".repeat(64) }, m: "image/png" },
+  };
+  const own = { shortcode: "wave", url: "https://example.com/wave.png" };
+  const openPicker = async () => {
+    render(composer());
+    fireEvent.click(screen.getByRole("button", { name: "Emoji / Stickers" }));
+    await screen.findByRole("button", { name: "pick 😀" });
+  };
+
+  it("is offered only for emoji that can be sent as a sticker, which a Community's can't", async () => {
+    palette.value = [community];
+    await openPicker();
+    expect(screen.queryByRole("button", { name: "Stickers" })).toBeNull();
+    cleanup();
+
+    palette.value = [community, own];
+    await openPicker();
+    expect(screen.getByRole("button", { name: "Stickers" })).toBeTruthy();
   });
 });
