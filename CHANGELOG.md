@@ -4,6 +4,47 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.70.0] - 2026-12-18
+
+Communities get their own custom emoji. Log in on a new device by typing the
+number it shows on one you're signed in on, pin messages in direct messages,
+file favorite GIFs in folders, add a picture to your community nickname, and
+save data on mobile. Empty "New message" notifications are gone.
+
+### Added
+- Community emoji: staff with the new Manage emoji permission upload a community's own emoji from Community settings › Emoji, and they lead the emoji picker there
+- Private emoji packs, editable in place and published only when you choose
+- Log in with another device: move your account to a new device by typing the number it shows on one you're already signed in on
+- Pin messages in direct messages, from either side, in a pinned bar under the header
+- Send themes and sticker packs privately in a direct message
+- A picture to go with your community nickname, shown on your avatar there and in notifications
+- New members are announced in a community's welcome or general channel, with a Show who joined setting to turn it off
+- File favorite GIFs in folders of your own and browse them by folder in the GIF picker
+- An All conversations choice under Settings › Direct messages that keeps every conversation in the rail, newest first
+- Give a role to every selected member at once from the member list
+- A microphone volume slider in a call's audio settings
+- A data saver that holds community media and background syncing, on mobile data or always
+- A device option to keep a pasted secret key in memory only, never stored on the device
+- An option in Settings › Desktop to draw the desktop window's title bar in your theme
+- Communities imported from Discord can verify their invites and bring their custom emoji along
+
+### Changed
+- Direct message notifications on web and desktop leave out the message text unless you turn on Show message text, and never show it while the screen is locked
+- Pause GIFs and animated emoji works on its own, without Reduce effects, and paused media plays while you point at it
+- Media you save or share keeps the name it was sent with
+- Avatars and emoji load faster after the first visit
+- Sending in a channel jumps to the newest message, as it does in direct messages
+- Your own posts in a restricted channel show even while they're held back from others
+- The thread composer no longer opens the keyboard by itself on phones and tablets
+
+### Fixed
+- Repeated "New message" notifications with nothing in them, for messages from channels you no longer read or meant for someone else
+- Encrypted uploads failing on media servers that refuse certain file types
+- Verified addresses showing as not verified when their server doesn't allow web lookups
+- Threads not scrolling on iOS
+- Noise suppression and mic volume not applying in peer-to-peer calls
+- Messages that reach a relay late in some channels not being picked up
+
 ## [0.69.20] - 2026-12-17
 
 Community calls can run peer to peer without a voice server, messages you read
