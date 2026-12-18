@@ -528,6 +528,20 @@ export function kickedSpanFrom(history: GuestbookHistory, member: string, startM
   return earliest;
 }
 
+/**
+ * When to date the Join a fresh post at `atMs` owes (CORD-03 §1 Departures: readers hold
+ * what a member posts while away, and a Leave of their own ends at their next Join):
+ * the member's latest entry is their own Leave, dated before the post. A Join already
+ * owed past that Leave (`owedMs`, queued or sent) is reused rather than dated again.
+ * Undefined when nothing is owed; a Kick is a moderator's word and is never answered so.
+ */
+export function joinOwedOnPost(history: GuestbookHistory | undefined, member: string, atMs: number, owedMs?: number): number | undefined {
+  const list = history?.get(member);
+  const last = list?.[list.length - 1];
+  if (!last || last.state !== "leave" || last.ms >= atMs) return undefined;
+  return owedMs !== undefined && owedMs > last.ms && owedMs <= atMs ? owedMs : atMs;
+}
+
 /** Whether the Guestbook's latest word on `member` is a Join. */
 export function isMemberIn(history: GuestbookHistory, member: string): boolean {
   const list = history.get(member);

@@ -6,7 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { citationFor, dissolvedAt, useControlFold, useDissolved } from "@/concord/hooks/useControlPlane";
 import { useGuestbook } from "@/concord/hooks/useGuestbook";
-import { timeoutRunning } from "@/concord/lib/guestbook";
+import { joinOwedOnPost, timeoutRunning, type GuestbookHistory } from "@/concord/lib/guestbook";
+import { attemptGuestbookJoin, getPendingGuestbookJoin, queueGuestbookJoin, type JoinPublisher } from "@/concord/lib/pendingGuestbookJoin";
+import type { StreamSigner } from "@/concord/lib/stream";
+import { BoundedMap } from "@/lib/boundedMap";
 import { heldRoleMentions, pingableRoles, rolePings } from "@/concord/lib/roleMentions";
 import { canScrub, scrubbedDeleteExpiry, scrubOwnWraps, sendWrapOwner } from "@/concord/lib/wrapScrub";
 import { useAccountSecret } from "@/hooks/useAccountSecret";
@@ -1271,6 +1274,27 @@ export function outgoingBroadcast(nostr: WrapPublisher & VerifyPool, rumorId: st
 /** What a running Timeout refuses: posts, reactions and edits, never a delete (Vector `refuse_while_timed_out`). */
 const TIMEOUT_REFUSED_KINDS: ReadonlySet<number> = new Set([KIND_MESSAGE, KIND_COMMENT, KIND_REACTION, KIND_EDIT, KIND_POLL]);
 
+/** The Join a post owed, by `viewer:community`, so sends before the Guestbook reads it back owe no second one. */
+const owedJoins = new BoundedMap<string, number>({ name: "concord-owed-joins", max: 256 });
+
+/**
+ * Posting while the Guestbook holds this member's own Leave is rejoining: readers hold
+ * everything they post until a Join ends the Leave (CORD-03 §1 Departures), so publish
+ * one dated at the post. Never throws; the pending-join outbox retries it.
+ */
+function joinOnPost(nostr: JoinPublisher, community: Community, viewer: string, signer: StreamSigner, history: GuestbookHistory | undefined, atMs: number): void {
+  const key = `${viewer}:${community.idHex}`;
+  const pending = getPendingGuestbookJoin(viewer, community.idHex);
+  const joinMs = joinOwedOnPost(history, viewer, atMs, pending?.ms ?? owedJoins.get(key));
+  if (joinMs === undefined) return;
+  // Accepted already: it ends the Leave once the Guestbook is read again.
+  if (!pending && owedJoins.get(key) === joinMs) return;
+  owedJoins.set(key, joinMs);
+  logSync("guestbook", `${community.idHex.slice(0, 8)}: posting after our own Leave; publishing a Join`);
+  queueGuestbookJoin({ viewer, communityIdHex: community.idHex, ms: joinMs });
+  void attemptGuestbookJoin(nostr, community, signer, viewer);
+}
+
 export function useSendMessage(community: Community | undefined, channel: Channel | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
@@ -1362,6 +1386,8 @@ export function useSendMessage(community: Community | undefined, channel: Channe
       }
       const sendGroup = at.group;
       const effectiveMs = ms ?? clockNowMs();
+      // A fresh write only: an edit keeps its original's date, which no Join can reach back to.
+      if (ms === undefined && user.pubkey !== community.owner) joinOnPost(nostr, community, user.pubkey, user.signer, history, effectiveMs);
       const tags: string[][] = [...channelBindingTags(channel.idHex, channel.current.epoch)];
       if (replyTo) tags.push(...buildConcordCommentTags(replyTo));
       if (target) tags.push(["e", target]);

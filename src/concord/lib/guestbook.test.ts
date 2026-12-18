@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { guestbookGroupKey, random32, bytesToHex } from "@/concord/lib/derive";
 import {
+  joinOwedOnPost,
+  type CoalescedMember,
+  type GuestbookHistory,
   buildJoinRumor,
   buildKickRumor,
   buildLeaveRumor,
@@ -617,5 +620,32 @@ describe("whose snapshot an epoch takes (CORD-02 §5, Vector `snapshot_authority
       expect(coalesced.get(bob.pubkey)?.state).toBe("join");
       expect(coalesced.has(alice.pubkey)).toBe(false);
     });
+  });
+});
+
+describe("joinOwedOnPost (CORD-03 §1 Departures)", () => {
+  const me = "a".repeat(64);
+  const entry = (state: CoalescedMember["state"], ms: number): CoalescedMember => ({ pubkey: me, state, ms, rumorId: String(ms), fromSnapshot: false });
+  const history = (...entries: CoalescedMember[]): GuestbookHistory => new Map([[me, entries]]);
+
+  it("owes a Join dated at the post when the latest entry is the member's own Leave", () => {
+    expect(joinOwedOnPost(history(entry("join", 1_000), entry("leave", 2_000)), me, 5_000)).toBe(5_000);
+  });
+
+  it("owes nothing while a Join stands, after a Kick, or with no history read", () => {
+    expect(joinOwedOnPost(history(entry("leave", 2_000), entry("join", 3_000)), me, 5_000)).toBeUndefined();
+    expect(joinOwedOnPost(history(entry("join", 1_000), entry("kick", 2_000)), me, 5_000)).toBeUndefined();
+    expect(joinOwedOnPost(undefined, me, 5_000)).toBeUndefined();
+    expect(joinOwedOnPost(new Map(), me, 5_000)).toBeUndefined();
+  });
+
+  it("owes nothing for a post the Leave doesn't precede", () => {
+    expect(joinOwedOnPost(history(entry("leave", 5_000)), me, 5_000)).toBeUndefined();
+  });
+
+  it("reuses a Join already owed past the Leave, and redates one from before it", () => {
+    const left = history(entry("leave", 2_000));
+    expect(joinOwedOnPost(left, me, 5_000, 3_000)).toBe(3_000);
+    expect(joinOwedOnPost(left, me, 5_000, 1_000)).toBe(5_000);
   });
 });
