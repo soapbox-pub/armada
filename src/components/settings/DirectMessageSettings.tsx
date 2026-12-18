@@ -4,6 +4,7 @@ import { useContext } from "react";
 import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSection";
 import { SettingsNavContext } from "@/components/settings/settingsNav";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useIntl } from "@/i18n";
 
@@ -54,13 +55,34 @@ export function DirectMessageSettings() {
             </SettingsRow>
             <SettingsRow
               label={intl.formatMessage({ id: "directMessageSettings.recentRail", defaultMessage: "Recent DMs in the rail" })}
-              description={intl.formatMessage({ id: "directMessageSettings.recentRailDescription", defaultMessage: "Show unread DMs at the top of the server rail." })}
+              description={intl.formatMessage({ id: "directMessageSettings.recentRailDescription", defaultMessage: "Show recent conversations at the top of the side rail." })}
             >
               <Switch
                 checked={config.showRecentRailDms}
+                aria-label={intl.formatMessage({ id: "directMessageSettings.recentRail", defaultMessage: "Recent DMs in the rail" })}
                 onCheckedChange={(showRecentRailDms) => updateConfig((current) => ({ ...current, showRecentRailDms }))}
               />
             </SettingsRow>
+            {config.showRecentRailDms && (
+              <SettingsRow
+                stack
+                label={intl.formatMessage({ id: "directMessageSettings.railConversations", defaultMessage: "Conversations to show" })}
+                description={intl.formatMessage({ id: "directMessageSettings.railOrder", defaultMessage: "Most recent first, including messages you send." })}
+              >
+                <Select
+                  value={config.recentRailDmsMode}
+                  onValueChange={(recentRailDmsMode: "unread" | "all") => updateConfig((current) => ({ ...current, recentRailDmsMode }))}
+                >
+                  <SelectTrigger className="w-full sm:w-56" aria-label={intl.formatMessage({ id: "directMessageSettings.railConversations", defaultMessage: "Conversations to show" })}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unread">{intl.formatMessage({ id: "directMessageSettings.unreadRail", defaultMessage: "Unread conversations" })}</SelectItem>
+                    <SelectItem value="all">{intl.formatMessage({ id: "directMessageSettings.allRail", defaultMessage: "All conversations" })}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </SettingsRow>
+            )}
           </SettingsGroup>
 
           <SettingsGroup

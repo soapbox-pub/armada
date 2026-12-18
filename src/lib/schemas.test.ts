@@ -2,9 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import { STOCK_RELAYS } from "@/concord/lib/stockRelays";
 import { defaultConfig, SYNCED_CONFIG_KEYS } from "@/contexts/AppContext";
-import { AppConfigSchema } from "@/lib/schemas";
+import { AppConfigSchema, MetadataDocSchema } from "@/lib/schemas";
+import { configSnapshot, docToConfigPatch } from "@/lib/syncedConfig";
 
 describe("AppConfigSchema", () => {
+  it("preserves the rail display choice locally and through encrypted metadata", () => {
+    const local = AppConfigSchema.parse({ ...defaultConfig, recentRailDmsMode: "all" });
+    expect(local.recentRailDmsMode).toBe("all");
+    const metadata = MetadataDocSchema.parse(configSnapshot(local, "metadata"));
+    expect(docToConfigPatch("metadata", metadata, defaultConfig).recentRailDmsMode).toBe("all");
+    expect(AppConfigSchema.shape.recentRailDmsMode.parse(undefined)).toBe("unread");
+    expect(AppConfigSchema.shape.recentRailDmsMode.parse("invalid")).toBe("unread");
+    expect(docToConfigPatch("metadata", MetadataDocSchema.parse({}), local)).not.toHaveProperty("recentRailDmsMode");
+  });
   /**
    * `deserializeConfig` (AppProvider) reads persisted config by walking
    * `AppConfigSchema.shape` — a key absent from the schema is WRITTEN to
