@@ -41,7 +41,7 @@ import { openWrap, type OpenedEvent, type StreamSigner } from "@/concord/lib/str
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { Channel, Community } from "@/concord/lib/types";
 import { logSync } from "@/lib/syncLog";
-import { onWireScopes } from "@/wire/bus";
+import { emitWireScopes, onWireScopes } from "@/wire/bus";
 
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import { t } from "@/i18n";
@@ -1245,6 +1245,8 @@ export async function publishEdition(
     await writeOpened(community.idHex, [openWrap(wrap, control)], "control", {
       refounded: community.rootEpoch > 0n,
     });
+    // A store-only re-read: a fold resting on its snapshot reads the plane again only on this ring.
+    emitWireScopes([`c2ctl:${community.idHex}`]);
   } catch {
     // best-effort — the relay echo remains the fallback
   }
