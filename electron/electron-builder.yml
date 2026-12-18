@@ -82,6 +82,8 @@ files:
   - imageFetch.js
   # The text right-click menu; required by main.js at startup.
   - editContextMenu.js
+  # NIP-05 lookups for hosts without CORS; required by main.js at startup.
+  - nip05Fetch.js
   - preload.js
   # Loads, verifies and updates the web app app:// serves from Armada's nsite.
   # Unlisted, the require fails inside the asar and the shell cannot boot.
