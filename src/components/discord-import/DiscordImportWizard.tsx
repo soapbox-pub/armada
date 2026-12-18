@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useCommunityActions } from "@/concord/hooks/useCommunityActions";
+import { bytesToHex, random32 } from "@/concord/lib/derive";
 import { parseInviteLink } from "@/concord/lib/invite";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -24,13 +25,13 @@ import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { toast } from "@/hooks/useToast";
 import {
   BridgeApiError,
-  checkOwnerSignTemplates,
   confirmImport,
   connectDiscord,
   getBridgeMe,
   getImportStatus,
   prepareImport,
   previewImport,
+  readOwnerSignTemplates,
   readPrivatePackTemplate,
   retryImport,
   bridgeToken,
@@ -174,6 +175,8 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
     setError("");
     try {
       setSigningStep(t({ id: "discordImportWizard.preparing", defaultMessage: "Preparing the community…" }));
+      // Chosen here, so the community the founding events bind to is provably new.
+      const ownerSalt = bytesToHex(random32());
       const prep = await prepareImport(importId, {
         ownerNpub: user.pubkey,
         relays: editRelays ? relays : undefined,
@@ -183,24 +186,32 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
           bridge: c.bridge,
           history: c.history,
         })),
+        ownerSalt,
       });
 
+      // A portal from before the owner chose the salt returns no root to open the Join with.
+      if (typeof prep.communityRoot !== "string") {
+        throw new Error(
+          t({ id: "discordImportWizard.portalOutdated", defaultMessage: "This bridge needs an update before it can start an import, so nothing was signed." }),
+        );
+      }
       // The portal composes what is signed here as the owner: anything but this
       // import's founding seals is refused before the signer sees it.
-      if (!checkOwnerSignTemplates(prep.templates, user.pubkey)) {
+      const toSign = readOwnerSignTemplates(prep.templates, user.pubkey, { ownerSalt, communityRoot: prep.communityRoot });
+      if (!toSign) {
         throw new Error(
           t({
             id: "discordImportWizard.unexpectedTemplates",
-            defaultMessage: "The bridge asked you to sign something other than this import, so nothing was signed.",
+            defaultMessage: "What the bridge asked you to sign couldn't be checked, so nothing was signed.",
           }),
         );
       }
       const signed: NostrEvent[] = [];
-      for (let i = 0; i < prep.templates.length; i++) {
+      for (let i = 0; i < toSign.length; i++) {
         setSigningStep(
-          t({ id: "discordImportWizard.signing", defaultMessage: "Signing as owner ({index} of {total})…" }, { index: i + 1, total: prep.templates.length }),
+          t({ id: "discordImportWizard.signing", defaultMessage: "Signing as owner ({index} of {total})…" }, { index: i + 1, total: toSign.length }),
         );
-        signed.push(await user.signer.signEvent(prep.templates[i].template));
+        signed.push(await user.signer.signEvent(toSign[i]));
       }
 
       setSigningStep("");

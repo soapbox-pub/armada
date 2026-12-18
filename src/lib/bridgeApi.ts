@@ -8,11 +8,12 @@
  * No ambient authority either. Stored in `sessionStorage` (dies with the tab).
  */
 
+import { decrypt as nip44Decrypt } from "nostr-tools/nip44";
 import { getEventHash } from "nostr-tools/pure";
 
-import { bytesToHex, editionBinding } from "@/concord/lib/derive";
+import { bytesToHex, communityIdOf, editionBinding, guestbookGroupKey, hexToBytes } from "@/concord/lib/derive";
 import { parseEdition, type ParsedEdition } from "@/concord/lib/edition";
-import { KIND_CONTROL, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA } from "@/concord/lib/kinds";
+import { KIND_CONTROL, KIND_JOIN_LEAVE, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA } from "@/concord/lib/kinds";
 import { VSK_RANKED_ROLE } from "@/concord/lib/roster";
 import { t } from "@/i18n";
 import { bridgePortalUrl } from "@/lib/platform";
@@ -168,43 +169,72 @@ export function readPrivatePackTemplate(pack: PrivatePackTemplate): { identifier
 /** The owner's founding control editions an import has them sign, by subkind (CORD-04 §1). */
 const FOUNDING_EDITIONS = [VSK_METADATA, VSK_RANKED_ROLE, VSK_RANKED_ROLE, VSK_GRANT, VSK_INVITE_REGISTRY].sort().join();
 const HEX64 = /^[0-9a-f]{64}$/;
-/** A NIP-44 payload, sized for a Guestbook Join. */
-const JOIN_PAYLOAD = /^[A-Za-z0-9+/]{100,4096}={0,2}$/;
+
+type SignTemplate = OwnerSignTemplate["template"];
 
 /**
- * Whether `templates` are what an import's owner signs and nothing else, checked before
- * any reaches their signer: a plaintext seal for each founding control edition, each the
- * owner's own first edition of its entity, all bound to the Community whose metadata is
- * among them (CORD-04 §1), and one encrypted seal, their Guestbook Join. The portal
- * composes them, so any other event, author, Community or version would be signed as
- * the owner. The Join's content can't be read here; it is only held to its form.
+ * What an import's owner signs, rebuilt from what was checked, or null when the portal
+ * asked for anything else. Before any of it reaches their signer:
+ *   - a plaintext seal for each founding control edition, each the owner's own first
+ *     edition of its entity, all bound to the Community whose id commits to
+ *     `ownerSalt`, which this client chose, so the Community is a new one (CORD-04 §1);
+ *   - one encrypted seal that opens, under that Community's Guestbook key, to the
+ *     owner's own Join (CORD-02 §5).
+ * The portal composes them, so any other event, author, Community, version or rumor
+ * would be signed as the owner.
  */
-export function checkOwnerSignTemplates(templates: readonly OwnerSignTemplate[], owner: string): boolean {
-  if (!Array.isArray(templates) || templates.length !== FOUNDING_EDITIONS.split(",").length + 1) return false;
-  let joins = 0;
+export function readOwnerSignTemplates(
+  templates: readonly OwnerSignTemplate[],
+  owner: string,
+  minted: { ownerSalt: string; communityRoot: unknown },
+): SignTemplate[] | null {
+  if (!Array.isArray(templates) || templates.length !== FOUNDING_EDITIONS.split(",").length + 1) return null;
+  const { ownerSalt, communityRoot } = minted;
+  if (!HEX64.test(owner) || !HEX64.test(ownerSalt) || typeof communityRoot !== "string" || !HEX64.test(communityRoot)) return null;
+  const communityId = communityIdOf(hexToBytes(owner), hexToBytes(ownerSalt));
+  const binding = bytesToHex(editionBinding(communityId));
+  const guestbook = guestbookGroupKey(hexToBytes(communityRoot), communityId, 0);
   const subkinds: string[] = [];
-  const bindings = new Set<string>();
-  let communityId: Uint8Array | undefined;
-  for (const { template } of templates) {
-    if (!template || !Array.isArray(template.tags) || template.tags.length > 0) return false;
-    if (typeof template.content !== "string" || !Number.isSafeInteger(template.created_at)) return false;
+  let joins = 0;
+  const out: SignTemplate[] = [];
+  for (const entry of templates) {
+    const template = (entry as Partial<OwnerSignTemplate> | null)?.template;
+    if (!template || !Array.isArray(template.tags) || template.tags.length > 0) return null;
+    if (typeof template.content !== "string" || !Number.isSafeInteger(template.created_at)) return null;
     if (template.kind === KIND_SEAL_ENCRYPTED) {
-      if (++joins > 1 || !JOIN_PAYLOAD.test(template.content)) return false;
-      continue;
+      if (++joins > 1 || !isOwnJoin(template.content, owner, guestbook.convKey)) return null;
+    } else {
+      if (template.kind !== KIND_SEAL_PLAINTEXT) return null;
+      const edition = ownerFirstEdition(template.content, owner);
+      if (!edition?.binding || bytesToHex(edition.binding) !== binding) return null;
+      if (edition.vsk === VSK_METADATA && bytesToHex(edition.entityId) !== bytesToHex(communityId)) return null;
+      subkinds.push(edition.vsk);
     }
-    if (template.kind !== KIND_SEAL_PLAINTEXT) return false;
-    const edition = ownerFirstEdition(template.content, owner);
-    if (!edition?.binding) return false;
-    subkinds.push(edition.vsk);
-    bindings.add(bytesToHex(edition.binding));
-    if (edition.vsk === VSK_METADATA) communityId = edition.entityId;
+    // Only what was checked reaches the signer.
+    out.push({ kind: template.kind, content: template.content, tags: [], created_at: template.created_at });
+  }
+  return joins === 1 && subkinds.sort().join() === FOUNDING_EDITIONS ? out : null;
+}
+
+/** Whether an encrypted seal's content opens, under `convKey`, to `owner`'s own Join and nothing else. */
+function isOwnJoin(content: string, owner: string, convKey: Uint8Array): boolean {
+  let rumor: unknown;
+  try {
+    rumor = JSON.parse(nip44Decrypt(content, convKey));
+  } catch {
+    return false;
   }
   return (
-    joins === 1 &&
-    communityId !== undefined &&
-    bindings.size === 1 &&
-    bindings.has(bytesToHex(editionBinding(communityId))) &&
-    subkinds.sort().join() === FOUNDING_EDITIONS
+    isRumorShape(rumor) &&
+    rumor.pubkey === owner &&
+    rumor.kind === KIND_JOIN_LEAVE &&
+    rumor.content === "join" &&
+    // Exactly what a Join carries, and what readers take as its `ms` (CORD-02 §5).
+    rumor.tags.length === 1 &&
+    rumor.tags[0].length === 2 &&
+    rumor.tags[0][0] === "ms" &&
+    /^(0|[1-9][0-9]{0,2})$/.test(rumor.tags[0][1]) &&
+    getEventHash(rumor) === rumor.id
   );
 }
 
@@ -284,9 +314,11 @@ export const prepareImport = (
     ownerNpub: string;
     relays?: string[];
     channels: Array<{ discordId: string; selected: boolean; bridge: boolean; history: boolean }>;
+    /** 64-hex, chosen here: the community id commits to it (see `readOwnerSignTemplates`). */
+    ownerSalt: string;
   },
 ) =>
-  bridgeApi<{ ownerPk: string; templates: OwnerSignTemplate[]; emojiPacks?: PrivatePackTemplate[] }>(`/api/imports/${importId}/prepare`, {
+  bridgeApi<{ ownerPk: string; templates: OwnerSignTemplate[]; emojiPacks?: PrivatePackTemplate[]; communityRoot?: string }>(`/api/imports/${importId}/prepare`, {
     method: "POST",
     body: JSON.stringify(body),
   });

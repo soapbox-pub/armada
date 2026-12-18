@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encrypt as nip44Encrypt } from 'nostr-tools/nip44';
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 
-import { editionBinding, random32 } from '@/concord/lib/derive';
+import { bytesToHex, communityIdOf, editionBinding, guestbookGroupKey, hexToBytes, random32 } from '@/concord/lib/derive';
 import { buildEditionRumor } from '@/concord/lib/edition';
-import { KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_BANLIST, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA } from '@/concord/lib/kinds';
+import { KIND_JOIN_LEAVE, KIND_MESSAGE, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_BANLIST, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA } from '@/concord/lib/kinds';
 import { VSK_RANKED_ROLE } from '@/concord/lib/roster';
+import { buildRumor } from '@/concord/lib/stream';
 import type { NostrRumor } from '@/lib/nostrRumor';
 
 const PORTAL = 'https://bridge.example.com';
@@ -222,43 +224,54 @@ describe('readPrivatePackTemplate', () => {
   });
 });
 
-describe('checkOwnerSignTemplates', () => {
-  // What the portal's `prepare` hands the owner to sign.
+describe('readOwnerSignTemplates', () => {
+  // What the portal's `prepare` hands the owner to sign, for a salt the client chose.
   const owner = getPublicKey(generateSecretKey());
-  const cid = random32();
+  const ownerSalt = bytesToHex(random32());
+  const cid = communityIdOf(hexToBytes(owner), hexToBytes(ownerSalt));
+  const root = random32();
+  const minted = { ownerSalt, communityRoot: bytesToHex(root) };
+  const guestbookKey = guestbookGroupKey(root, cid, 0).convKey;
   const edition = (vsk: string, over: Partial<Parameters<typeof buildEditionRumor>[0]> = {}) =>
     buildEditionRumor({ vsk, entityId: random32(), version: 1n, content: '{}', actorPubkey: owner, binding: editionBinding(cid), ...over });
   const plaintext = (rumor: NostrRumor) => ({
     purpose: 'edition',
     template: { kind: KIND_SEAL_PLAINTEXT, content: JSON.stringify(rumor), tags: [] as string[][], created_at: rumor.created_at },
   });
-  const join = { purpose: 'ownerJoin', template: { kind: KIND_SEAL_ENCRYPTED, content: 'A'.repeat(300), tags: [] as string[][], created_at: 1 } };
+  const rumor = (over: Partial<Parameters<typeof buildRumor>[0]> = {}) =>
+    buildRumor({ kind: KIND_JOIN_LEAVE, content: 'join', tags: [], pubkey: owner, ms: 1_700_000_000_123, ...over });
+  const sealed = (r: NostrRumor, key = guestbookKey) => ({
+    purpose: 'owner-join',
+    template: { kind: KIND_SEAL_ENCRYPTED, content: nip44Encrypt(JSON.stringify(r), key), tags: [] as string[][], created_at: r.created_at },
+  });
   const founding = () => [
     plaintext(edition(VSK_METADATA, { entityId: cid })),
     plaintext(edition(VSK_RANKED_ROLE)),
     plaintext(edition(VSK_RANKED_ROLE)),
     plaintext(edition(VSK_GRANT)),
     plaintext(edition(VSK_INVITE_REGISTRY)),
-    join,
+    sealed(rumor()),
   ];
   const withAt = (i: number, t: ReturnType<typeof founding>[number]) => founding().map((x, j) => (j === i ? t : x));
 
-  it("passes an import's founding seals", async () => {
-    const { checkOwnerSignTemplates } = await load();
-    expect(checkOwnerSignTemplates(founding(), owner)).toBe(true);
+  it("hands the signer an import's founding seals, as checked and nothing more", async () => {
+    const { readOwnerSignTemplates } = await load();
+    const templates = founding();
+    const padded = templates.map((t) => ({ ...t, template: { ...t.template, pubkey: 'f'.repeat(64), id: '0'.repeat(64) } }));
+    expect(readOwnerSignTemplates(padded, owner, minted)).toEqual(templates.map((t) => t.template));
   });
 
   it('refuses any other event in their place', async () => {
-    const { checkOwnerSignTemplates } = await load();
+    const { readOwnerSignTemplates } = await load();
     for (const kind of [0, 1, 3, 5, 27235]) {
-      expect(checkOwnerSignTemplates(withAt(5, { purpose: 'ownerJoin', template: { ...join.template, kind } }), owner)).toBe(false);
+      expect(readOwnerSignTemplates(withAt(5, { purpose: 'owner-join', template: { ...founding()[5].template, kind } }), owner, minted)).toBeNull();
     }
-    expect(checkOwnerSignTemplates(founding().slice(0, 5), owner)).toBe(false);
-    expect(checkOwnerSignTemplates([...founding(), plaintext(edition(VSK_GRANT))], owner)).toBe(false);
+    expect(readOwnerSignTemplates(founding().slice(0, 5), owner, minted)).toBeNull();
+    expect(readOwnerSignTemplates([...founding(), plaintext(edition(VSK_GRANT))], owner, minted)).toBeNull();
   });
 
-  it("refuses an edition that isn't the owner's first, for this community", async () => {
-    const { checkOwnerSignTemplates } = await load();
+  it("refuses an edition that isn't the owner's first, for the Community their salt names", async () => {
+    const { readOwnerSignTemplates } = await load();
     const refused = [
       edition(VSK_GRANT, { actorPubkey: getPublicKey(generateSecretKey()) }), // another author
       edition(VSK_GRANT, { binding: editionBinding(random32()) }), // another community
@@ -266,16 +279,39 @@ describe('checkOwnerSignTemplates', () => {
       edition(VSK_GRANT, { version: 2n }), // a later version of something that exists
       edition(VSK_BANLIST), // not something an import founds
     ];
-    for (const rumor of refused) expect(checkOwnerSignTemplates(withAt(3, plaintext(rumor)), owner)).toBe(false);
-    // Every edition bound alike, but to a community other than the one whose metadata it is.
-    expect(checkOwnerSignTemplates(withAt(0, plaintext(edition(VSK_METADATA))), owner)).toBe(false);
+    for (const r of refused) expect(readOwnerSignTemplates(withAt(3, plaintext(r)), owner, minted)).toBeNull();
+    // Every edition aimed alike at a Community the owner already has: its id isn't the salt's.
+    const existing = random32();
+    const elsewhere = [VSK_METADATA, VSK_RANKED_ROLE, VSK_RANKED_ROLE, VSK_GRANT, VSK_INVITE_REGISTRY].map((vsk) =>
+      plaintext(edition(vsk, { binding: editionBinding(existing), ...(vsk === VSK_METADATA ? { entityId: existing } : {}) })),
+    );
+    expect(readOwnerSignTemplates([...elsewhere, sealed(rumor())], owner, minted)).toBeNull();
   });
 
-  it('refuses a seal with tags, a second encrypted seal, or a rumor its id does not match', async () => {
-    const { checkOwnerSignTemplates } = await load();
+  it("refuses an encrypted seal that opens to anything but the owner's own Join", async () => {
+    const { readOwnerSignTemplates } = await load();
+    const other = getPublicKey(generateSecretKey());
+    const refused = [
+      sealed(rumor({ kind: KIND_MESSAGE, content: 'gm' })), // a message as the owner
+      sealed(rumor({ content: 'leave' })),
+      sealed(rumor({ pubkey: other })), // someone else's Join
+      sealed(rumor({ tags: [['invite', other, 'x']] })),
+      sealed(rumor({ ms: null, createdAtSecs: 1_700_000_000 })), // no ms
+      sealed(rumor({ ms: null, createdAtSecs: 1_700_000_000, tags: [['ms', '012']] })), // not how readers spell it
+      sealed(rumor(), guestbookGroupKey(random32(), cid, 0).convKey), // under another plane's key
+      { purpose: 'owner-join', template: { ...founding()[5].template, content: 'A'.repeat(300) } },
+    ];
+    for (const t of refused) expect(readOwnerSignTemplates(withAt(5, t), owner, minted)).toBeNull();
+    const forged = { ...rumor(), content: 'leave' }; // its id no longer matches
+    expect(readOwnerSignTemplates(withAt(5, sealed(forged)), owner, minted)).toBeNull();
+    // Without the root there is no opening it, so nothing is signed.
+    expect(readOwnerSignTemplates(founding(), owner, { ownerSalt, communityRoot: undefined })).toBeNull();
+  });
+
+  it('refuses a seal with tags, a second encrypted seal, or a missing entry', async () => {
+    const { readOwnerSignTemplates } = await load();
     const tagged = withAt(1, { ...founding()[1], template: { ...founding()[1].template, tags: [['p', owner]] } });
-    const forged = { ...JSON.parse(founding()[1].template.content), content: '{"name":"changed"}' };
-    const reworded = withAt(1, { ...founding()[1], template: { ...founding()[1].template, content: JSON.stringify(forged) } });
-    for (const templates of [tagged, withAt(1, join), reworded]) expect(checkOwnerSignTemplates(templates, owner)).toBe(false);
+    const missing = founding().map((t, i) => (i === 2 ? null : t)) as unknown as ReturnType<typeof founding>;
+    for (const templates of [tagged, withAt(1, sealed(rumor())), missing]) expect(readOwnerSignTemplates(templates, owner, minted)).toBeNull();
   });
 });
