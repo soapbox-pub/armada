@@ -41,7 +41,7 @@ class Dm17Test {
         // kind only one of them accepts is a rumor that reaches the store on
         // one path and not the other. Mini App state (3310) arriving while the
         // app is dead would simply be dropped.
-        for (kind in listOf(5, 7, 14, 15, 1740, 1741, 3310)) {
+        for (kind in listOf(5, 7, 14, 15, 1740, 3310, 9010)) {
             assertTrue(Dm17.storable(self, rumor(kind = kind, pubkey = alice), now))
         }
     }

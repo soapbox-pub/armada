@@ -43,11 +43,13 @@ export const KIND_DM_DELETE = 5;
  */
 export const KIND_DM_TIMER = 1740;
 /**
- * Pin state of one message (Armada extension). Tags: peer `p` + `["e", <rumor id>]`,
- * content `"pin"` or `"unpin"`; per target the newest rumor from any participant
- * wins. Carries the target's NIP-40 `expiration`, so it never outlives it.
+ * Pin state of one message (Armada extension), numbered as NIP-29's pin kind
+ * (`update-pin-list`). Not its full-list form: a gift wrap can be neither replaced nor
+ * deleted, so one rumor names one message. Tags: peer `p` + `["e", <rumor id>]`, content
+ * `"pin"` or `"unpin"`; per target the newest rumor from any participant wins. Carries
+ * the target's NIP-40 `expiration`, so it never outlives it.
  */
-export const KIND_DM_PIN = 1741;
+export const KIND_DM_PIN = 9010;
 /**
  * Typing indicator (Armada extension; same kind as Concord's, CORD-02 Appendix B).
  * Empty content, peer `p`, no expiration. NOT in {@link DM_RUMOR_KINDS}: never stored.
@@ -277,7 +279,7 @@ export function dmTimerTags(peers: readonly string[], seconds: number): string[]
   ];
 }
 
-/** Tags for a kind-1741 pin-state rumor; `expiresAt` is the target's own deadline. */
+/** Tags for a pin-state rumor ({@link KIND_DM_PIN}); `expiresAt` is the target's own deadline. */
 export function dmPinTags(peers: readonly string[], targetId: string, expiresAt?: number): string[][] {
   const tags = [...peers.map((peer) => ["p", peer]), ["e", targetId]];
   if (expiresAt !== undefined) tags.push(["expiration", String(expiresAt)]);
@@ -293,7 +295,7 @@ export interface DmPin {
 }
 
 /**
- * Current pins from a conversation's kind-1741 rumors, newest pin first. Per target
+ * Current pins from a conversation's pin-state rumors, newest pin first. Per target
  * the newest rumor wins (ties by id, so every reader agrees); malformed ones are skipped.
  */
 export function foldDmPins(

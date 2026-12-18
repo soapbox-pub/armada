@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenedDm } from "@/lib/nip17/protocol";
+import { KIND_DM_PIN, type OpenedDm } from "@/lib/nip17/protocol";
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { ReactNode } from "react";
 
@@ -137,8 +137,8 @@ vi.mock("@/lib/nip17/dm17Store", async (importOriginal) => {
     queryDm17Pins: async (_self: string, peers: readonly string[]) => {
       const conversation = peers.join(",");
       const inThread = h.rows.filter((row) => row.peers.join(",") === conversation);
-      const { foldDmPins } = await import("@/lib/nip17/protocol");
-      const pins = foldDmPins(inThread.filter((row) => row.kind === 1741).map((row) => ({
+      const { foldDmPins, KIND_DM_PIN } = await import("@/lib/nip17/protocol");
+      const pins = foldDmPins(inThread.filter((row) => row.kind === KIND_DM_PIN).map((row) => ({
         id: row.rumorId, pubkey: row.author, created_at: row.createdAt, content: row.content, tags: row.tags,
       })));
       return pins.flatMap((pin) => {
@@ -425,7 +425,7 @@ describe("useDm17Thread pins", () => {
 
     act(() => result.current.setPin(target.rumorId, true));
     await waitFor(() => expect(result.current.pins.map((p) => p.rumorId)).toEqual([target.rumorId]));
-    const pinRumor = h.rows.find((r) => r.kind === 1741)!;
+    const pinRumor = h.rows.find((r) => r.kind === KIND_DM_PIN)!;
     expect(pinRumor.content).toBe("pin");
     expect(pinRumor.tags).toEqual([["p", h.peer], ["e", target.rumorId], ["expiration", "1900000000"]]);
     // Pin rumors are conversation state, never rows of the thread.
@@ -434,6 +434,6 @@ describe("useDm17Thread pins", () => {
     // An unpin in the same second still postdates the pin, so it wins the fold.
     act(() => result.current.setPin(target.rumorId, false));
     await waitFor(() => expect(result.current.pins).toEqual([]));
-    expect(h.rows.find((r) => r.kind === 1741 && r.content === "unpin")!.createdAt).toBeGreaterThan(pinRumor.createdAt);
+    expect(h.rows.find((r) => r.kind === KIND_DM_PIN && r.content === "unpin")!.createdAt).toBeGreaterThan(pinRumor.createdAt);
   });
 });

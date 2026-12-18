@@ -26,7 +26,7 @@ internal object Dm17 {
      * store. Mini App PEER SIGNALS (30078) are absent for the same reason:
      * they name a transport address that is meaningless once the session ends.
      */
-    val KINDS = setOf(5, 7, 14, 15, 1740, 1741, 3310)
+    val KINDS = setOf(5, 7, 14, 15, 1740, 3310, 9010)
 
     /**
      * The kinds worth LISTING — a chat message or a file — which [MSG_TERM] and
