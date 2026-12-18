@@ -34,6 +34,7 @@ export const SETTINGS_PAGE_PARENT: Partial<Record<SettingsPageId, SettingsPageId
  * Settings had pages.
  */
 const SECTION_PAGE: Record<string, SettingsPageId> = {
+  transfer: "account",
   keys: "account",
   sync: "account",
   standing: "account",

@@ -1,7 +1,8 @@
 import { useNostrLogin } from "@nostrify/react/login";
-import { KeyRound, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { KeyRound, MonitorSmartphone, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
+import { SenderTransferDialog } from "@/components/auth/DeviceTransfer";
 import { LoginArea } from "@/components/auth/LoginArea";
 import { AccountStandingDialog } from "@/components/settings/AccountStandingDialog";
 import { KeyBackupSettings } from "@/components/settings/KeyBackupSettings";
@@ -28,6 +29,7 @@ export function AccountSettings() {
   const [standingOpen, setStandingOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const nsecMemoryOnly = useNsecMemoryOnly();
+  const [transferOpen, setTransferOpen] = useState(false);
   // Only nsec logins have a key this client can show/back up.
   const activeLogin = logins[0];
 
@@ -76,6 +78,21 @@ export function AccountSettings() {
       </SettingsGroup>
 
       {user && activeLogin?.type === "nsec" && (
+        <SettingsGroup
+          id="transfer"
+          footer={intl.formatMessage({ id: "accountSettings.transferFooter", defaultMessage: "Bring this account to a phone, computer or browser with a short code. Your key never leaves this device in a form anyone else can read." })}
+        >
+          <SettingsRow
+            icon={MonitorSmartphone}
+            tone="primary"
+            label={intl.formatMessage({ id: "accountSettings.transfer", defaultMessage: "Log in on another device" })}
+            chevron
+            onClick={() => setTransferOpen(true)}
+          />
+        </SettingsGroup>
+      )}
+
+      {user && activeLogin?.type === "nsec" && (
         <SettingsGroup id="keys" title={intl.formatMessage({ id: "accountSettings.keys", defaultMessage: "Keys" })}>
           <KeyBackupSettings nsec={activeLogin.data.nsec} pubkey={activeLogin.pubkey} />
         </SettingsGroup>
@@ -111,6 +128,7 @@ export function AccountSettings() {
         </SettingsGroup>
       )}
 
+      {user && activeLogin?.type === "nsec" && <SenderTransferDialog open={transferOpen} onOpenChange={setTransferOpen} />}
       {user && <AccountStandingDialog open={standingOpen} onOpenChange={setStandingOpen} />}
       {user && (
         <Suspense fallback={null}>

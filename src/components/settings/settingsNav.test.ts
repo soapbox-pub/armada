@@ -15,6 +15,7 @@ describe("resolveSettingsSection", () => {
   it("opens the page holding a group and anchors on it", () => {
     expect(resolveSettingsSection("discover")).toEqual({ stack: ["privacy"], anchor: "discover" });
     expect(resolveSettingsSection("keys")).toEqual({ stack: ["account"], anchor: "keys" });
+    expect(resolveSettingsSection("transfer")).toEqual({ stack: ["account"], anchor: "transfer" });
     expect(resolveSettingsSection("uploads")).toEqual({ stack: ["relays"], anchor: "uploads" });
   });
 
