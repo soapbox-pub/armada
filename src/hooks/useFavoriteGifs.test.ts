@@ -6,12 +6,15 @@ import {
   useFavoriteGifs,
   claimLegacyFavoriteGifs,
   completeLegacyFavoriteGifMigration,
+  deleteFavoriteGifFolder,
   getFavoriteGifRecords,
   hydrateFavoriteGifRecords,
   LEGACY_FAVORITE_GIFS_KEY,
   parseFavoriteGifDoc,
   parseFavoriteGifShard,
+  renameFavoriteGifFolder,
   resetFavoriteGifsCache,
+  setFavoriteGifFolder,
   subscribeFavoriteGifChanges,
   toggleFavoriteGif,
   type FavoriteGifRecord,
@@ -188,5 +191,91 @@ describe("local favorite GIF operations", () => {
     });
     expect(renders).toBe(settled);
     unmount();
+  });
+});
+
+describe("favorite GIF folders", () => {
+  function folderOf(id: string) {
+    return getFavoriteGifRecords(SELF).find((entry) => entry.gif.id === id)?.folder;
+  }
+
+  it("files a favorite as a newer operation, which merges like any other", () => {
+    hydrateFavoriteGifRecords(SELF, [[record("cat", true, 10), record("dog", true, 20)]]);
+    setFavoriteGifFolder(SELF, "cat", "  Reaction   pets ");
+    expect(folderOf("cat")).toBe("Reaction pets");
+    expect(folderOf("dog")).toBeUndefined();
+
+    // An older operation from another device doesn't undo the filing; a newer one does.
+    hydrateFavoriteGifRecords(SELF, [[record("cat", true, 11)]]);
+    expect(folderOf("cat")).toBe("Reaction pets");
+    const newer = getFavoriteGifRecords(SELF).find((entry) => entry.gif.id === "cat")!.updatedAt + 1;
+    hydrateFavoriteGifRecords(SELF, [[{ ...record("cat", true, newer), folder: "Elsewhere" }]]);
+    expect(folderOf("cat")).toBe("Elsewhere");
+  });
+
+  it("keeps favorites from before folders unsorted, and ignores a malformed folder", () => {
+    hydrateFavoriteGifRecords(SELF, [[
+      record("old", true, 10),
+      { ...record("odd", true, 11), folder: 42 as unknown as string },
+    ]]);
+    const { result } = renderHook(() => useFavoriteGifs());
+    expect(result.current.favoriteList().map((entry) => entry.id)).toEqual(["odd", "old"]);
+    expect(result.current.folders).toEqual([]);
+    expect(result.current.favoriteList({ kind: "unsorted" }).map((entry) => entry.id)).toEqual(["odd", "old"]);
+  });
+
+  // Older builds keep record objects verbatim, so a document they republish still carries the folder.
+  it("keeps the folder through document parsing", () => {
+    const doc = { version: 2, records: [{ ...record("ok", true, 1), folder: "memes" }] };
+    expect(parseFavoriteGifDoc(doc)).toEqual(doc);
+  });
+
+  it("lists folders and filters by them", () => {
+    hydrateFavoriteGifRecords(SELF, [[
+      { ...record("a", true, 10), folder: "memes" },
+      { ...record("b", true, 11), folder: "Cats" },
+      record("c", true, 12),
+      { ...record("gone", false, 13), folder: "stale" },
+    ]]);
+    const { result } = renderHook(() => useFavoriteGifs());
+    expect(result.current.folders).toEqual(["Cats", "memes"]);
+    expect(result.current.unsortedCount).toBe(1);
+    expect(result.current.favoriteList({ kind: "folder", name: "memes" }).map((entry) => entry.id)).toEqual(["a"]);
+    expect(result.current.favoriteList({ kind: "unsorted" }).map((entry) => entry.id)).toEqual(["c"]);
+    expect(result.current.folderOf("b")).toBe("Cats");
+  });
+
+  it("renames and deletes a folder without changing the order inside it", () => {
+    hydrateFavoriteGifRecords(SELF, [[
+      { ...record("x", true, 10), folder: "old" },
+      { ...record("y", true, 20), folder: "old" },
+      { ...record("z", true, 30), folder: "keep" },
+    ]]);
+    renameFavoriteGifFolder(SELF, "old", "new");
+    const inNew = getFavoriteGifRecords(SELF).filter((entry) => entry.folder === "new").map((entry) => entry.gif.id);
+    expect(inNew).toEqual(["y", "x"]);
+
+    deleteFavoriteGifFolder(SELF, "new");
+    const records = getFavoriteGifRecords(SELF);
+    expect(records.filter((entry) => entry.favorite).map((entry) => entry.gif.id)).toEqual(["y", "x", "z"]);
+    expect(records.find((entry) => entry.gif.id === "y")?.folder).toBeUndefined();
+    expect(records.find((entry) => entry.gif.id === "z")?.folder).toBe("keep");
+  });
+
+  it("reports filing to the sync owner and leaves non-favorites alone", () => {
+    hydrateFavoriteGifRecords(SELF, [[record("fav", true, 10), record("unfav", false, 10)]]);
+    const changed: string[] = [];
+    const unsubscribe = subscribeFavoriteGifChanges((pubkey) => changed.push(pubkey));
+    setFavoriteGifFolder(SELF, "unfav", "x");
+    setFavoriteGifFolder(SELF, "fav", "");
+    expect(changed).toEqual([]);
+    setFavoriteGifFolder(SELF, "fav", "x");
+    expect(changed).toEqual([SELF]);
+    expect(folderOf("unfav")).toBeUndefined();
+
+    // Unfavoriting drops the filing, so re-favoriting starts unsorted.
+    toggleFavoriteGif(SELF, gif("fav"));
+    expect(folderOf("fav")).toBeUndefined();
+    unsubscribe();
   });
 });

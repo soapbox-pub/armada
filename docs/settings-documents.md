@@ -15,7 +15,7 @@ the account.
 | `notifications` | per-conversation level and mute records, their legacy projection (`notifLevels`, `mutedCommunities`, `mutedChannels`), account-global notification categories | a notification preference changes | newest record per scope; categories wholesale |
 | `dms` | `dmProtocol`, `pinnedDms`, `closedDms`, `acceptedDms`, `startedDms` | a DM is pinned, closed, accepted, opened | additive peer maps; `dmProtocol` wholesale |
 | `reactions` | `frequentReactions` | every reaction (10 s debounce) | max count / most recent |
-| `gif-favorites` | every GIF favorite and un-favorite | a GIF is (un)favorited (400 ms debounce) | newest operation per GIF |
+| `gif-favorites` | every GIF favorite and un-favorite, each with its optional folder name | a GIF is (un)favorited or filed in a folder (400 ms debounce) | newest operation per GIF |
 | `dm-conversations/0..7` | the DM conversation index, by hash bucket | a conversation is first seen (60 s debounce) | add-only union |
 
 The catalogue is `src/lib/settingsDocs.ts` (names in `settingsDocNames.ts`);

@@ -1,10 +1,11 @@
 import { useCallback, useRef, useEffect, useState } from 'react';
-import { Star, ImageOff } from 'lucide-react';
+import { Star, ImageOff, FolderInput } from 'lucide-react';
 import { SearchField } from '@/components/ui/search-field';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGifSearch, registerGifShare, type GifResult } from '@/hooks/useGifSearch';
-import { useFavoriteGifs } from '@/hooks/useFavoriteGifs';
+import { normalizeFavoriteGifFolder, useFavoriteGifs, type FavoriteGifFilter } from '@/hooks/useFavoriteGifs';
+import { FavoriteFolderChips, MoveToFolderPanel } from '@/components/chat/GifFavoriteFolders';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { MotionImg } from '@/components/ui/MotionImg';
 import { useStillMedia } from '@/lib/reducedMotion';
@@ -26,7 +27,7 @@ function thumbHeight(gif: GifResult): number {
   return Math.round(THUMB_REF_WIDTH / aspectRatio);
 }
 
-function GifThumbnail({ gif, onClick, isFavorite, onToggleFavorite }: { gif: GifResult; onClick: (gif: GifResult) => void; isFavorite?: boolean; onToggleFavorite?: (gif: GifResult) => void }) {
+function GifThumbnail({ gif, onClick, isFavorite, onToggleFavorite, onMove }: { gif: GifResult; onClick: (gif: GifResult) => void; isFavorite?: boolean; onToggleFavorite?: (gif: GifResult) => void; onMove?: (gif: GifResult) => void }) {
   const intl = useIntl();
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
@@ -135,6 +136,34 @@ function GifThumbnail({ gif, onClick, isFavorite, onToggleFavorite }: { gif: Gif
         </div>
       )}
 
+      {onMove && (
+        <div
+          className="absolute top-1.5 left-1.5 z-10"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onMove(gif);
+          }}
+        >
+          <span
+            role="button"
+            tabIndex={0}
+            className="flex items-center justify-center size-7 touch:size-9 clip-corner backdrop-blur-sm transition-colors cursor-pointer bg-black/40 text-white/90 hover:bg-black/60"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.stopPropagation();
+                e.preventDefault();
+                onMove(gif);
+              }
+            }}
+            aria-label={intl.formatMessage({ id: 'gifPicker.moveToFolder', defaultMessage: 'Move to folder' })}
+            title={intl.formatMessage({ id: 'gifPicker.moveToFolder', defaultMessage: 'Move to folder' })}
+          >
+            <FolderInput className="size-3.5" />
+          </span>
+        </div>
+      )}
+
       {/* Drawn inside: an outer ring would be cut off by the tile's clip-path. */}
       <span
         aria-hidden
@@ -154,7 +183,7 @@ function GifThumbnail({ gif, onClick, isFavorite, onToggleFavorite }: { gif: Gif
 }
 
 /** Masonry-style multi-column grid for GIF results. */
-function GifGrid({ results, columns: columnCount, onSelect, isFavorite, onToggleFavorite }: { results: GifResult[]; columns: number; onSelect: (gif: GifResult) => void; isFavorite?: (id: string) => boolean; onToggleFavorite?: (gif: GifResult) => void }) {
+function GifGrid({ results, columns: columnCount, onSelect, isFavorite, onToggleFavorite, onMove }: { results: GifResult[]; columns: number; onSelect: (gif: GifResult) => void; isFavorite?: (id: string) => boolean; onToggleFavorite?: (gif: GifResult) => void; onMove?: (gif: GifResult) => void }) {
   const columns: GifResult[][] = Array.from({ length: columnCount }, () => []);
   const columnHeights = new Array<number>(columnCount).fill(0);
 
@@ -174,7 +203,7 @@ function GifGrid({ results, columns: columnCount, onSelect, isFavorite, onToggle
       {columns.map((col, colIdx) => (
         <div key={colIdx} className="flex-1 flex flex-col gap-2">
           {col.map((gif) => (
-            <GifThumbnail key={gif.id} gif={gif} onClick={onSelect} isFavorite={isFavorite?.(gif.id)} onToggleFavorite={onToggleFavorite} />
+            <GifThumbnail key={gif.id} gif={gif} onClick={onSelect} isFavorite={isFavorite?.(gif.id)} onToggleFavorite={onToggleFavorite} onMove={onMove} />
           ))}
         </div>
       ))}
@@ -189,8 +218,13 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
   const columnCount = isMobile ? 2 : 3;
-  const { isFavorite, toggleFavorite, favoriteList, count: favoriteCount } = useFavoriteGifs();
+  const {
+    isFavorite, toggleFavorite, favoriteList, count: favoriteCount,
+    canOrganize, folders, unsortedCount, folderOf, moveToFolder, renameFolder, deleteFolder,
+  } = useFavoriteGifs();
   const [showFavorites, setShowFavorites] = useState(false);
+  const [folderFilter, setFolderFilter] = useState<FavoriteGifFilter>({ kind: 'all' });
+  const [moving, setMoving] = useState<GifResult | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -204,7 +238,14 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
     onSelect(gif);
   }, [onSelect]);
 
-  const favorites = showFavorites ? favoriteList() : [];
+  // A folder emptied or renamed (here or on another device) falls back to All.
+  const filter: FavoriteGifFilter = folderFilter.kind === 'folder' && !folders.includes(folderFilter.name)
+    || folderFilter.kind === 'unsorted' && (folders.length === 0 || unsortedCount === 0)
+    ? { kind: 'all' }
+    : folderFilter;
+  const favorites = showFavorites ? favoriteList(filter) : [];
+  const showFolders = showFavorites && canOrganize && favoriteCount > 0 && folders.length > 0;
+  const movingGif = showFavorites && moving && isFavorite(moving.id) ? moving : null;
 
   return (
     <div className={cn('flex flex-col w-full h-[min(360px,55dvh)] min-h-[220px] overflow-hidden', className)}>
@@ -214,6 +255,7 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
           value={query}
           onChange={(q) => {
             if (showFavorites) setShowFavorites(false);
+            setMoving(null);
             if (q) setQuery(q);
             else clearQuery();
           }}
@@ -229,7 +271,10 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
         />
         <button
           type="button"
-          onClick={() => setShowFavorites((v) => !v)}
+          onClick={() => {
+            setShowFavorites((v) => !v);
+            setMoving(null);
+          }}
           aria-pressed={showFavorites}
           aria-label={favoritesLabel}
           title={favoritesLabel}
@@ -250,7 +295,7 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
             ? favoriteCount > 0
               ? intl.formatMessage(
                 { id: 'gifPicker.favoriteCount', defaultMessage: '{count, plural, one {# favorite} other {# favorites}}' },
-                { count: favoriteCount },
+                { count: filter.kind === 'all' ? favoriteCount : favorites.length },
               )
               : favoritesLabel
             : isSearching
@@ -259,9 +304,32 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
         </span>
       </div>
 
+      {showFolders && !movingGif && (
+        <FavoriteFolderChips
+          folders={folders}
+          filter={filter}
+          onFilter={setFolderFilter}
+          unsortedCount={unsortedCount}
+          onRename={(from, to) => {
+            renameFolder(from, to);
+            const name = normalizeFavoriteGifFolder(to);
+            if (name) setFolderFilter({ kind: 'folder', name });
+          }}
+          onDelete={deleteFolder}
+        />
+      )}
+
       {showFavorites ? (
         <ScrollArea className="flex-1">
-          {favorites.length === 0 ? (
+          {movingGif ? (
+            <MoveToFolderPanel
+              gif={movingGif}
+              folders={folders}
+              current={folderOf(movingGif.id)}
+              onMove={(folder) => moveToFolder(movingGif, folder)}
+              onClose={() => setMoving(null)}
+            />
+          ) : favorites.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
               <Star className="size-8 mb-2 opacity-40" />
               <p className="text-sm">
@@ -272,7 +340,7 @@ export function GifPicker({ onSelect, className }: GifPickerProps) {
               </p>
             </div>
           ) : (
-            <GifGrid results={favorites} columns={columnCount} onSelect={handleSelect} isFavorite={isFavorite} onToggleFavorite={toggleFavorite} />
+            <GifGrid results={favorites} columns={columnCount} onSelect={handleSelect} isFavorite={isFavorite} onToggleFavorite={toggleFavorite} onMove={canOrganize ? setMoving : undefined} />
           )}
         </ScrollArea>
       ) : (
