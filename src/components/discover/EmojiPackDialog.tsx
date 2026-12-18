@@ -17,8 +17,10 @@ import {
   emojiPackCoord,
   KIND_EMOJI_SET,
   readOwnEmojiPack,
+  readPrivatePackTags,
   useAddEmojiPack,
   type MyEmojiPack,
+  type Nip44Signer,
 } from "@/hooks/useEmojiPacks";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useFlipReorder } from "@/hooks/useFlipReorder";
@@ -27,6 +29,7 @@ import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { useUploadFile } from "@/hooks/useUploadFile";
 import { toast } from "@/hooks/useToast";
 import { FormattedMessage, t, useIntl } from "@/i18n";
+import { emojiPackHasPrivateContent, mergePrivatePackTags, privatePackIdentifier } from "@/lib/emojiPackEvent";
 import { sanitizeImageSrc } from "@/lib/sanitizeUrl";
 import { cn } from "@/lib/utils";
 
@@ -200,6 +203,10 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
   const [entries, setEntries] = useState<Entry[]>(initial?.entries ?? []);
   const [dragging, setDragging] = useState(false);
   const [addToMine, setAddToMine] = useState(!isEditMode);
+  // A private pack's tags are NIP-44 encrypted to self (NIP-51); an edit keeps the pack's side.
+  const canEncrypt = !!(user?.signer as Nip44Signer | undefined)?.nip44;
+  const [keepPrivate, setKeepPrivate] = useState(false);
+  const isPrivate = editEvent ? emojiPackHasPrivateContent(editEvent) : keepPrivate && canEncrypt;
   // Covers the whole handler, including the fresh read before an edit and
   // `addPack`'s slow list read-modify-write after `publishing` finishes.
   const [submitting, setSubmitting] = useState(false);
@@ -375,55 +382,78 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
             ? intl.formatMessage({ id: "emojiPackDialog.giveName", defaultMessage: "Give the pack a name." })
             : uploaded.length === 0
               ? intl.formatMessage({ id: "emojiPackDialog.addImage", defaultMessage: "Add at least one image." })
-              : isEditMode
-                ? intl.formatMessage({ id: "emojiPackDialog.editHint", defaultMessage: "Everyone who added this pack will get the changes." })
-                : intl.formatMessage({ id: "emojiPackDialog.publicHint", defaultMessage: "Anyone will be able to find and add this pack." });
+              : isPrivate
+                ? intl.formatMessage({ id: "emojiPackDialog.privateHint", defaultMessage: "Only you can see and use this pack." })
+                : isEditMode
+                  ? intl.formatMessage({ id: "emojiPackDialog.editHint", defaultMessage: "Everyone who added this pack will get the changes." })
+                  : intl.formatMessage({ id: "emojiPackDialog.publicHint", defaultMessage: "Anyone will be able to find and add this pack." });
 
   const publish = async () => {
     if (!canPublish || !user) return;
     setSubmitting(true);
-    // A new pack gets a random suffix so two packs with the same name never replace each other.
+    // A new public pack gets a random suffix so two packs with the same name never
+    // replace each other; a private one is random throughout (`privatePackIdentifier`).
     const identifier = isEditMode
       ? initial!.identifier
-      : `${slugify(name)}-${Math.random().toString(36).slice(2, 6)}`;
+      : isPrivate
+        ? privatePackIdentifier()
+        : `${slugify(name)}-${Math.random().toString(36).slice(2, 6)}`;
     try {
       let prev: NostrRumor | null = null;
       if (isEditMode) {
         const store = await eventStore;
         prev = await readOwnEmojiPack(nostr, store, user.pubkey, identifier, AbortSignal.timeout(10_000));
+        // The dialog's copy of a private pack is its decrypted view, never what to build on.
+        if (!prev && isPrivate) throw new Error(t({ id: "emojiPackDialog.readFailed", defaultMessage: "Couldn't read the pack's current version. Check your connection and try again." }));
         prev ??= editEvent ?? null;
       }
 
       // Emit both `title` and `name` (Ditto reads `name`, else the `d` slug), and
       // both `image` and `picture` for the cover.
-      const tags: string[][] = [
-        ["d", identifier],
+      const packTags: string[][] = [
         ["title", name.trim()],
         ["name", name.trim()],
       ];
-      if (about.trim()) tags.push(["about", about.trim()]);
+      if (about.trim()) packTags.push(["about", about.trim()]);
       if (icon) {
-        tags.push(["image", icon], ["picture", icon]);
+        packTags.push(["image", icon], ["picture", icon]);
       }
-      if (prev) tags.push(...prev.tags.filter(([n]) => !MANAGED_TAGS.has(n)).map((t) => [...t]));
       for (const e of uploaded) {
-        tags.push(["emoji", finalShortcode(e.shortcode), e.url]);
+        packTags.push(["emoji", finalShortcode(e.shortcode), e.url]);
+      }
+      const foreign = (tags: string[][]) => tags.filter(([n]) => !MANAGED_TAGS.has(n)).map((tag) => [...tag]);
+
+      const tags: string[][] = [["d", identifier], ...(prev ? foreign(prev.tags) : [])];
+      let content = prev?.content ?? "";
+      let payload: string[][] | undefined;
+      if (isPrivate) {
+        const nip44 = (user.signer as Nip44Signer).nip44;
+        if (!nip44) throw new Error(t({ id: "emojiPackDialog.noNip44", defaultMessage: "Your login can't encrypt a private pack." }));
+        // What another client kept in the payload stays in it; a payload that won't open isn't replaced.
+        const kept = prev ? await readPrivatePackTags(prev, user.pubkey, user.signer as Nip44Signer) : [];
+        if (!kept) throw new Error(t({ id: "emojiPackDialog.decryptFailed", defaultMessage: "Couldn't decrypt the pack, so it wasn't changed." }));
+        payload = [...packTags, ...foreign(kept)];
+        content = await nip44.encrypt(user.pubkey, JSON.stringify(payload));
+      } else {
+        tags.splice(1, 0, ...packTags);
       }
 
       const event = await publishEvent({
         kind: KIND_EMOJI_SET,
-        content: prev?.content ?? "",
+        content,
         tags,
         prev: prev ?? undefined,
       });
-      seedCaches(queryClient, event, user.pubkey);
+      seedCaches(queryClient, payload ? mergePrivatePackTags(event, payload) : event, user.pubkey, !!payload);
 
       // Explicit opt-in. A failure here must not read as a failed publish.
       if (addToMine && !isEditMode) {
         try {
           await addPack({ pubkey: user.pubkey, identifier });
           toast({
-            title: t({ id: "emojiPackDialog.packPublished", defaultMessage: "Emoji pack published" }),
+            title: isPrivate
+              ? t({ id: "emojiPackDialog.packSaved", defaultMessage: "Emoji pack saved" })
+              : t({ id: "emojiPackDialog.packPublished", defaultMessage: "Emoji pack published" }),
             description: t(
               { id: "emojiPackDialog.addedToEmojis", defaultMessage: "{name} was added to your emojis" },
               { name: name.trim() },
@@ -440,7 +470,9 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
         toast({
           title: isEditMode
             ? t({ id: "emojiPackDialog.packUpdated", defaultMessage: "Emoji pack updated" })
-            : t({ id: "emojiPackDialog.packPublished", defaultMessage: "Emoji pack published" }),
+            : isPrivate
+              ? t({ id: "emojiPackDialog.packSaved", defaultMessage: "Emoji pack saved" })
+              : t({ id: "emojiPackDialog.packPublished", defaultMessage: "Emoji pack published" }),
           description: name.trim(),
         });
       }
@@ -471,7 +503,9 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
           {isEditMode ? <FormattedMessage id="emojiPackDialog.editHeading" defaultMessage="edit emoji pack" /> : <FormattedMessage id="emojiPackDialog.createHeading" defaultMessage="create emoji pack" />}
         </h2>
         <p className="text-sm text-muted-foreground">
-          <FormattedMessage id="emojiPackDialog.intro" defaultMessage="Upload images, give each a shortcode, and publish a pack anyone can add." />
+          {isPrivate
+            ? <FormattedMessage id="emojiPackDialog.introPrivate" defaultMessage="Upload images and give each a shortcode. The pack is encrypted so only you can see it." />
+            : <FormattedMessage id="emojiPackDialog.intro" defaultMessage="Upload images, give each a shortcode, and publish a pack anyone can add." />}
         </p>
       </div>
 
@@ -764,9 +798,24 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
             <FormattedMessage id="emojiPackDialog.addToMine" defaultMessage="Add to my emojis" />
           </Label>
         )}
+        {user && !isEditMode && canEncrypt && (
+          <Label className="flex cursor-pointer items-center gap-2 py-1 text-sm font-normal text-muted-foreground">
+            <Checkbox
+              checked={keepPrivate}
+              onCheckedChange={(v) => setKeepPrivate(v === true)}
+              disabled={busy}
+              className="shrink-0"
+            />
+            <FormattedMessage id="emojiPackDialog.keepPrivate" defaultMessage="Keep it private: only I can see and use it" />
+          </Label>
+        )}
         <Button className="w-full clip-corner-lg" onClick={publish} disabled={!canPublish}>
           {busy && <Loader2 className="size-4 animate-spin" />}
-          {isEditMode ? <FormattedMessage id="emojiPackDialog.updatePack" defaultMessage="Update pack" /> : <FormattedMessage id="emojiPackDialog.publishPack" defaultMessage="Publish pack" />}
+          {isEditMode
+            ? <FormattedMessage id="emojiPackDialog.updatePack" defaultMessage="Update pack" />
+            : isPrivate
+              ? <FormattedMessage id="emojiPackDialog.savePack" defaultMessage="Save pack" />
+              : <FormattedMessage id="emojiPackDialog.publishPack" defaultMessage="Publish pack" />}
         </Button>
         <p
           className={cn(
@@ -787,10 +836,12 @@ function EmojiPackForm({ editEvent, onDone }: { editEvent?: NostrRumor; onDone: 
  * immediate refetch races relay indexing and can return LESS than is on screen. The stale
  * mark lets the next fetch reconcile.
  */
+/** `event` is what the user sees; a private pack's (`isPrivate`) is its view, kept out of Discover. */
 function seedCaches(
   queryClient: ReturnType<typeof useQueryClient>,
   event: NostrRumor,
   pubkey: string,
+  isPrivate = false,
 ) {
   const d = event.tags.find(([n]) => n === "d")?.[1] ?? "";
   const coord = emojiPackCoord(event.pubkey, d);
@@ -800,7 +851,7 @@ function seedCaches(
   // Key: ["discover", "emoji-packs", relays, authorFilter, q]. An edited pack replaces its
   // old version wherever it is listed; a new one joins only the unsearched feeds.
   type Feed = InfiniteData<{ events: NostrRumor[] }>;
-  for (const [key, data] of queryClient.getQueriesData<Feed>({ queryKey: ["discover", "emoji-packs"] })) {
+  for (const [key, data] of isPrivate ? [] : queryClient.getQueriesData<Feed>({ queryKey: ["discover", "emoji-packs"] })) {
     if (!data?.pages.length) continue;
     let found = false;
     const pages = data.pages.map((page) => ({
@@ -820,7 +871,7 @@ function seedCaches(
   void queryClient.invalidateQueries({ queryKey: ["discover", "emoji-packs"], refetchType: "none" });
 
   queryClient.setQueryData<MyEmojiPack[]>(["my-published-packs", pubkey], (prev) =>
-    prev && [{ coord, event }, ...prev.filter((p) => p.coord !== coord)],
+    prev && [{ coord, event, isPrivate, privateReadable: true }, ...prev.filter((p) => p.coord !== coord)],
   );
   void queryClient.invalidateQueries({ queryKey: ["my-published-packs"], refetchType: "none" });
 

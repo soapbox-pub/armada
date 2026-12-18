@@ -7,7 +7,7 @@ import { accountDataRelays } from "@/contexts/AppContext";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useChatScope } from "@/hooks/useChatScope";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { emojiPackCoord, emojiPackName, readEmojiList } from "@/hooks/useEmojiPacks";
+import { emojiPackCoord, emojiPackName, readEmojiList, resolvePackView } from "@/hooks/useEmojiPacks";
 import { useEventStore } from "@/hooks/useEventStore";
 import { parseAddr } from "@/lib/parseAddr";
 
@@ -154,7 +154,10 @@ function useCustomEmojisSource(): CustomEmojisResult {
           nostr.query(filters, { signal }).catch(() => [] as NostrRumor[]),
           store.query(filters).catch(() => [] as NostrRumor[]),
         ]);
-        packEvents = newestPerAddr([...relay, ...cached]);
+        // Own private packs reach the palette decrypted (memoized per pack version).
+        packEvents = await Promise.all(
+          newestPerAddr([...relay, ...cached]).map(async (ev) => (await resolvePackView(ev, user.pubkey, user.signer)).view),
+        );
       }
 
       const palette = paletteFrom(list, packEvents);

@@ -12,6 +12,8 @@ import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
+import { BoundedMap } from "@/lib/boundedMap";
+import { emojiPackHasPrivateContent, mergePrivatePackTags, parsePrivateTags } from "@/lib/emojiPackEvent";
 import { hasDurableEmojis } from "@/lib/emojiPalette";
 import { parseAddr } from "@/lib/parseAddr";
 import { sanitizeImageSrc } from "@/lib/sanitizeUrl";
@@ -245,8 +247,72 @@ export function useRemoveEmojiPack(): UseMutationResult<void, Error, { coord: st
 export interface MyEmojiPack {
   coord: string;
   relay?: string;
-  /** null if it couldn't be fetched. */
+  /** null if it couldn't be fetched. An own private pack is its decrypted VIEW: never republish it. */
   event: NostrRumor | null;
+  /** Carries a NIP-51 private payload, readable or not. */
+  isPrivate?: boolean;
+  /** False when that payload wouldn't decrypt: editing or sharing it would publish it empty. */
+  privateReadable?: boolean;
+}
+
+/** A signer's NIP-44 half, which a private pack's payload is encrypted with. */
+export interface Nip44Signer {
+  nip44?: {
+    encrypt(pubkey: string, plaintext: string): Promise<string>;
+    decrypt(pubkey: string, ciphertext: string): Promise<string>;
+  };
+}
+
+/** Decrypted private payloads by pack event id: the palette and the pack list read the same ones. */
+const privatePackTags = new BoundedMap<string, string[][]>({
+  name: "emoji:privatePackTags",
+  max: 256,
+  maxSize: 4_000_000,
+  sizeOf: (tags) => 64 + tags.reduce((n, tag) => n + tag.reduce((m, v) => m + v.length + 8, 8), 0),
+});
+/** One decrypt per pack version at a time; each entry goes when it settles. */
+const privatePackDecrypts = new Map<string, Promise<string[][]>>();
+
+/**
+ * The decrypted payload of the user's own private pack, or null when there is
+ * none to read (not theirs, public, no NIP-44 signer) or it won't decrypt.
+ */
+export async function readPrivatePackTags(
+  event: NostrRumor,
+  selfPubkey: string,
+  signer: Nip44Signer | undefined,
+): Promise<string[][] | null> {
+  if (event.pubkey !== selfPubkey || !emojiPackHasPrivateContent(event)) return null;
+  const known = privatePackTags.get(event.id);
+  if (known) return known;
+  const nip44 = signer?.nip44;
+  if (!nip44) return null;
+  let pending = privatePackDecrypts.get(event.id);
+  if (!pending) {
+    pending = nip44.decrypt(event.pubkey, event.content).then(parsePrivateTags);
+    privatePackDecrypts.set(event.id, pending);
+    void pending.then(
+      (tags) => privatePackTags.set(event.id, tags),
+      () => {},
+    ).finally(() => privatePackDecrypts.delete(event.id));
+  }
+  try {
+    return await pending;
+  } catch {
+    return null;
+  }
+}
+
+/** A pack as the user sees it: an own private one decrypted into its view. */
+export async function resolvePackView(
+  event: NostrRumor,
+  selfPubkey: string | undefined,
+  signer: Nip44Signer | undefined,
+): Promise<{ view: NostrRumor; isPrivate: boolean; privateReadable: boolean }> {
+  const isPrivate = emojiPackHasPrivateContent(event);
+  if (!isPrivate || !selfPubkey) return { view: event, isPrivate, privateReadable: !isPrivate };
+  const tags = await readPrivatePackTags(event, selfPubkey, signer);
+  return { view: tags ? mergePrivatePackTags(event, tags) : event, isPrivate, privateReadable: tags !== null };
 }
 
 /**
@@ -289,10 +355,11 @@ export function useMyEmojiPacks(): UseQueryResult<MyEmojiPack[]> {
 
       const byCoord = newestPerCoord([...relay, ...cached]);
 
-      return refs.map((r) => ({
-        coord: r.coord,
-        relay: r.relay,
-        event: byCoord.get(r.coord) ?? null,
+      return Promise.all(refs.map(async (r) => {
+        const event = byCoord.get(r.coord);
+        if (!event) return { coord: r.coord, relay: r.relay, event: null };
+        const { view, isPrivate, privateReadable } = await resolvePackView(event, user.pubkey, user.signer);
+        return { coord: r.coord, relay: r.relay, event: view, isPrivate, privateReadable };
       }));
     },
   });
@@ -331,6 +398,44 @@ export async function readOwnEmojiPack(
 }
 
 /**
+ * Publish an own private pack openly: the same `d` with its decrypted tags in
+ * the open event and `content` empty, so references to it keep working. There
+ * is no way back: relays holding the public version can't be made to forget it.
+ * Resolves false when the pack is already public.
+ */
+export function useShareEmojiPack(): UseMutationResult<boolean, Error, { identifier: string }> {
+  const { nostr } = useNostr();
+  const { user } = useCurrentUser();
+  const eventStore = useEventStore();
+  const queryClient = useQueryClient();
+  const publish = useNostrPublish();
+
+  return useMutation({
+    mutationFn: async ({ identifier }) => {
+      if (!user) throw new Error(t({ id: "useEmojiPacks.loginToShare", defaultMessage: "Log in to share an emoji pack." }));
+      const store = await eventStore;
+      const prev = await readOwnEmojiPack(nostr, store, user.pubkey, identifier, AbortSignal.timeout(10_000));
+      if (!prev) throw new Error(t({ id: "useEmojiPacks.shareReadFailed", defaultMessage: "Couldn't read the pack. Check your connection and try again." }));
+      if (!emojiPackHasPrivateContent(prev)) return false;
+      // Never publish a pack whose payload wouldn't open: it would go out empty.
+      const privateTags = await readPrivatePackTags(prev, user.pubkey, user.signer);
+      if (!privateTags) throw new Error(t({ id: "useEmojiPacks.shareDecryptFailed", defaultMessage: "Couldn't decrypt the pack, so it wasn't shared." }));
+      await publish.mutateAsync({
+        kind: KIND_EMOJI_SET,
+        content: "",
+        tags: [...prev.tags, ...privateTags.filter(([n]) => n !== "d")],
+        prev,
+      });
+      for (const key of ["emoji-pack-refs", "custom-emojis", "my-emoji-packs", "my-published-packs"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ["discover", "emoji-packs"], refetchType: "none" });
+      return true;
+    },
+  });
+}
+
+/**
  * Packs the user authored (kind 30030), newest first. Distinct from {@link useMyEmojiPacks}:
  * a pack can be published, added to the 10030 list, or both.
  */
@@ -351,9 +456,11 @@ export function useMyPublishedPacks(): UseQueryResult<MyEmojiPack[]> {
         nostr.query(filters, { signal }).catch(() => [] as NostrRumor[]),
         store.query(filters).catch(() => [] as NostrRumor[]),
       ]);
-      return [...newestPerCoord([...relay, ...cached]).entries()]
-        .map(([coord, event]) => ({ coord, event }))
-        .sort((a, b) => b.event.created_at - a.event.created_at);
+      const packs = await Promise.all([...newestPerCoord([...relay, ...cached]).entries()].map(async ([coord, event]) => {
+        const { view, isPrivate, privateReadable } = await resolvePackView(event, user.pubkey, user.signer);
+        return { coord, event: view, isPrivate, privateReadable };
+      }));
+      return packs.sort((a, b) => b.event.created_at - a.event.created_at);
     },
   });
 }

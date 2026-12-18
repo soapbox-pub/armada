@@ -1,9 +1,19 @@
-import { Loader2, Pencil, Plus, Smile, Trash2 } from "lucide-react";
+import { Globe, Loader2, Lock, Pencil, Plus, Smile, Trash2 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { SettingsRow } from "@/components/settings/SettingsSection";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FallbackImage } from "@/components/ui/FallbackImage";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -14,6 +24,7 @@ import {
   useMyEmojiPacks,
   useMyPublishedPacks,
   useRemoveEmojiPack,
+  useShareEmojiPack,
   type MyEmojiPack,
 } from "@/hooks/useEmojiPacks";
 import { toast } from "@/hooks/useToast";
@@ -65,7 +76,7 @@ export function EmojiPackSettings() {
       <>
         {publishedPacks.length > 0 && (
           <>
-            <GroupLabel title={intl.formatMessage({ id: "emojiPackSettings.published", defaultMessage: "Published" })} count={publishedPacks.length} />
+            <GroupLabel title={intl.formatMessage({ id: "emojiPackSettings.yours", defaultMessage: "Yours" })} count={publishedPacks.length} />
             {publishedPacks.map((pack) => (
               <PackRow
                 key={pack.coord}
@@ -161,7 +172,11 @@ function PackRow({
 }) {
   const intl = useIntl();
   const { mutateAsync: removePack, isPending } = useRemoveEmojiPack();
+  const { mutateAsync: sharePack, isPending: sharing } = useShareEmojiPack();
   const [removed, setRemoved] = useState(false);
+  const [confirmShare, setConfirmShare] = useState(false);
+  // A private pack that didn't decrypt shows empty: editing or sharing it would publish that.
+  const readable = pack.privateReadable !== false;
 
   const name = pack.event ? emojiPackName(pack.event) : pack.coord.split(":")[2] || intl.formatMessage({ id: "emojiPackSettings.fallbackName", defaultMessage: "Emoji pack" });
   const picture = pack.event ? emojiPackPicture(pack.event) : undefined;
@@ -187,6 +202,20 @@ function PackRow({
     }
   };
 
+  const onShare = async () => {
+    setConfirmShare(false);
+    try {
+      await sharePack({ identifier: pack.coord.split(":")[2] ?? "" });
+      toast({ title: t({ id: "emojiPackSettings.shared", defaultMessage: "Emoji pack published" }), description: name });
+    } catch (e) {
+      toast({
+        title: t({ id: "emojiPackSettings.shareFailed", defaultMessage: "Couldn't publish pack" }),
+        description: e instanceof Error ? e.message : t({ id: "emojiPackSettings.publishFailed", defaultMessage: "Publishing failed." }),
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <SettingsRow>
       <div className="flex items-center gap-3">
@@ -200,7 +229,15 @@ function PackRow({
           packIconPlaceholder
         )}
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="text-sm font-medium leading-tight truncate">{name}</div>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="text-sm font-medium leading-tight truncate">{name}</span>
+            {pack.isPrivate && (
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-secondary px-1.5 py-px text-2xs text-muted-foreground">
+                <Lock className="size-2.5" />
+                <FormattedMessage id="emojiPackSettings.private" defaultMessage="Private" />
+              </span>
+            )}
+          </div>
           {visible.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1">
               {visible.map((e) => (
@@ -217,19 +254,34 @@ function PackRow({
             </div>
           ) : (
             <div className="text-xs text-muted-foreground">
-              {pack.event
-                ? intl.formatMessage({ id: "emojiPackSettings.noEmojis", defaultMessage: "This pack has no emojis." })
-                : intl.formatMessage({ id: "emojiPackSettings.detailsFailed", defaultMessage: "Pack details couldn't be loaded." })}
+              {!pack.event
+                ? intl.formatMessage({ id: "emojiPackSettings.detailsFailed", defaultMessage: "Pack details couldn't be loaded." })
+                : !readable
+                  ? intl.formatMessage({ id: "emojiPackSettings.decryptFailed", defaultMessage: "Couldn't decrypt this pack." })
+                  : intl.formatMessage({ id: "emojiPackSettings.noEmojis", defaultMessage: "This pack has no emojis." })}
             </div>
           )}
         </div>
+        {onEdit && pack.isPrivate && readable && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-foreground"
+            onClick={() => setConfirmShare(true)}
+            disabled={sharing}
+            aria-label={intl.formatMessage({ id: "emojiPackSettings.share", defaultMessage: "Publish {name}" }, { name })}
+            title={intl.formatMessage({ id: "emojiPackSettings.share", defaultMessage: "Publish {name}" }, { name })}
+          >
+            {sharing ? <Loader2 className="size-4 animate-spin" /> : <Globe className="size-4" />}
+          </Button>
+        )}
         {onEdit && (
           <Button
             variant="ghost"
             size="icon"
             className="size-8 touch:size-11 shrink-0 text-muted-foreground hover:text-foreground"
             onClick={() => pack.event && onEdit(pack.event)}
-            disabled={!pack.event}
+            disabled={!pack.event || !readable}
             aria-label={intl.formatMessage({ id: "emojiPackSettings.edit", defaultMessage: "Edit {name}" }, { name })}
           >
             <Pencil className="size-4" />
@@ -254,6 +306,29 @@ function PackRow({
           </Button>
         )}
       </div>
+      <AlertDialog open={confirmShare} onOpenChange={setConfirmShare}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <FormattedMessage id="emojiPackSettings.shareTitle" defaultMessage="Publish {name}?" values={{ name }} />
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <FormattedMessage
+                id="emojiPackSettings.shareDescription"
+                defaultMessage="Anyone will be able to find, see and add it. Relays keep what they're sent, so it can't be made private again."
+              />
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              <FormattedMessage id="emojiPackSettings.shareCancel" defaultMessage="Keep private" />
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={() => void onShare()}>
+              <FormattedMessage id="emojiPackSettings.shareConfirm" defaultMessage="Publish" />
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SettingsRow>
   );
 }
