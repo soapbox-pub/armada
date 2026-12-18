@@ -404,11 +404,23 @@ async function discoverChannels(pool, bundle) {
     const readKey = controlGroupKey(bundle.community_root, bundle.community_id, epoch);
     // A split epoch's address is the staff signer's pk, named by the bundle (CORD-02 §5).
     const address = epoch === bundle.root_epoch && bundle.control_pk ? bundle.control_pk : readKey.pk;
-    const wraps = await pool.queryAll(
-      bundle.relays,
-      { kinds: [KIND_WRAP], authors: [address] },
-      20000,
-    );
+    // Relays cap a REQ (commonly 500); page back by `until` like readChannel.
+    const byId = new Map();
+    for (let until; ;) {
+      const filter = { kinds: [KIND_WRAP], authors: [address], limit: 500 };
+      if (until !== undefined) filter.until = until;
+      const page = await pool.queryAll(bundle.relays, filter, 20000);
+      let oldest = Infinity;
+      let fresh = 0;
+      for (const w of page) {
+        if (w.created_at < oldest) oldest = w.created_at;
+        if (!byId.has(w.id)) fresh++;
+        byId.set(w.id, w);
+      }
+      if (page.length === 0 || fresh === 0 || oldest === Infinity) break;
+      until = oldest - 1;
+    }
+    const wraps = [...byId.values()];
     let folded = 0;
     for (const wrap of wraps) {
       if (wrap.pubkey !== address || !verifyEvent(wrap)) continue;
