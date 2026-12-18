@@ -381,13 +381,14 @@ export const MessageRow = memo(function MessageRow({
           </div>
         )}
         {actions && actionsArmed && (
-          // Straddles the row's top edge, as Discord's does, so it covers the gap
-          // between messages rather than this one's text; always one line.
-          // Pointer only; touch uses the long-press sheet. Hidden, it overhangs the
-          // row above, so it must not take that row's pointer.
+          // Straddles a byline row's top edge, as Discord's does, over the name line's
+          // empty end. A continuation row's text starts at its top, so there it sits
+          // above the row, just touching it, rather than on the text being hovered.
+          // Always one line. Pointer only; touch uses the long-press sheet. Hidden, it
+          // overhangs the row above, so it must not take that row's pointer.
           <div data-message-actions className={cn(
             "absolute right-2.5 z-20 flex flex-nowrap items-center gap-0.5 vessel p-1 select-none opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto transition-opacity",
-            continuation ? "-top-4" : "-top-5",
+            continuation ? "bottom-[calc(100%-0.25rem)]" : "-top-5",
           )}>
             {actions}
           </div>
