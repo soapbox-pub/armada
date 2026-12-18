@@ -1584,6 +1584,7 @@ const Conversation = memo(function Conversation({
             : intl.formatMessage({ id: "dmsPage.composer.message", defaultMessage: "Message {name}…" }, { name })}
           replyTo={replyTo}
           sealed
+          carriesPrivateItems
           onCancelReply={() => setReplyTo(undefined)}
           onJumpToReply={jumpToMessage}
           // Client-side AES-256-GCM attachments on NIP-17 only (kind 4 can't carry the key).

@@ -24,7 +24,7 @@ vi.mock("@/hooks/useTheme", () => ({
   useTheme: () => ({ applyCustomTheme: h.applyCustomTheme }),
 }));
 vi.mock("@/hooks/useToast", () => ({ toast: h.toast }));
-vi.mock("@/hooks/useSendPrivateItem", () => ({ useCanSendPrivately: () => false, useSendPrivateItem: () => vi.fn() }));
+vi.mock("@/hooks/useSendPrivately", () => ({ useCanSendPrivately: () => false, useSendPrivately: () => vi.fn() }));
 vi.mock("@/hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ user: { pubkey: "a".repeat(64) } }),
 }));

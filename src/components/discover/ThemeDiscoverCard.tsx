@@ -5,14 +5,13 @@ import { Link } from "react-router-dom";
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
-import { SendPrivatelyDialog } from "@/components/SendPrivatelyDialog";
 import { ThemeCreatorDialog } from "@/components/discover/ThemeCreatorDialog";
 import { Button } from "@/components/ui/button";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMediaSrc } from "@/hooks/useMediaPolicy";
 import { useNaddrLink } from "@/hooks/useNaddrLink";
-import { useCanSendPrivately } from "@/hooks/useSendPrivateItem";
+import { useCanSendPrivately, useSendPrivately } from "@/hooks/useSendPrivately";
 import { useTheme } from "@/hooks/useTheme";
 import { useThemeLibrary } from "@/hooks/useThemeLibrary";
 import { useUserThemes } from "@/hooks/useUserThemes";
@@ -48,8 +47,8 @@ export function ThemeDiscoverCard({ event, privateCopy = false, className }: The
   const displayName = getDisplayName(metadata, creator);
   const [justSaved, setJustSaved] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [sendOpen, setSendOpen] = useState(false);
   const canSendPrivately = useCanSendPrivately();
+  const sendPrivately = useSendPrivately();
   const { naddr: publicNaddr, copied, copy } = useNaddrLink(event);
   // A private copy is on no relay, so a link to it would lead nowhere.
   const naddr = privateCopy ? undefined : publicNaddr;
@@ -251,7 +250,7 @@ export function ThemeDiscoverCard({ event, privateCopy = false, className }: The
             <Button
               variant="secondary"
               className="shrink-0 clip-corner-lg"
-              onClick={() => setSendOpen(true)}
+              onClick={() => sendPrivately(event)}
               aria-label={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
               title={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
             >
@@ -261,9 +260,6 @@ export function ThemeDiscoverCard({ event, privateCopy = false, className }: The
         </div>
       </div>
 
-      {sendOpen && (
-        <SendPrivatelyDialog open={sendOpen} onOpenChange={setSendOpen} item={event} noun="theme" />
-      )}
 
       {isOwn && editOpen && (
         <ThemeCreatorDialog open={editOpen} onOpenChange={setEditOpen} editing={{ ...theme, event }} />

@@ -10,7 +10,7 @@ import {
   privateItemFits,
   privateItemMessage,
   privateThemeItem,
-  recipientFromInput,
+  referencedEmbedTags,
 } from "@/lib/privateItem";
 import { parseDittoTheme } from "@/lib/themeEvent";
 
@@ -40,12 +40,12 @@ describe("privateItem", () => {
     expect(theme.tags).toContainEqual(["c", expect.stringMatching(/^#/), "primary"]);
   });
 
-  it("puts the item's naddr in the content, under the note", () => {
-    const { content, tags } = privateItemMessage(theme, "  for you ");
+  it("puts the item's naddr in the content", () => {
+    const { content, tags } = privateItemMessage(theme);
     const naddr = content.split("nostr:")[1];
     const decoded = nip19.decode(naddr);
     expect(decoded.type).toBe("naddr");
-    expect(content.startsWith("for you\n\nnostr:naddr1")).toBe(true);
+    expect(content.startsWith("nostr:naddr1")).toBe(true);
     expect(tags).toHaveLength(1);
     expect(tags[0][0]).toBe(PRIVATE_ITEM_TAG);
   });
@@ -111,12 +111,13 @@ describe("privateItem", () => {
     expect(privateItemFits(huge)).toBe(false);
   });
 
-  it("reads a typed recipient as hex, npub, nprofile or nostr: link", () => {
-    expect(recipientFromInput(other)).toBe(other);
-    expect(recipientFromInput(other.toUpperCase())).toBe(other);
-    expect(recipientFromInput(nip19.npubEncode(other))).toBe(other);
-    expect(recipientFromInput(`nostr:${nip19.nprofileEncode({ pubkey: other })}`)).toBe(other);
-    expect(recipientFromInput("alice")).toBeUndefined();
-    expect(recipientFromInput("npub1notvalid")).toBeUndefined();
+  it("keeps an embed only while the text still links to its item, once", () => {
+    const { content, tags } = privateItemMessage(theme);
+    const other = privateItemMessage({ ...theme, tags: [["d", "other"], ...theme.tags.filter(([n]) => n !== "d")] });
+    const all = [...tags, ...tags, ...other.tags, ["emoji", "x", "https://example.com/x.png"]];
+    expect(referencedEmbedTags(all, `look\n${content}`)).toEqual(tags);
+    expect(referencedEmbedTags(all, `${content} ${other.content}`)).toEqual([...tags, ...other.tags]);
+    expect(referencedEmbedTags(all, "the link was deleted")).toEqual([]);
+    expect(referencedEmbedTags([[PRIVATE_ITEM_TAG, "{not json"]], content)).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { File as FileIcon, Hash, Pin, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
+import { EmbeddedEventCard } from "@/components/chat/EmbeddedNote";
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,8 @@ import { usePinnedDms } from "@/hooks/usePinnedDms";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { useLiveCommunities } from "@/concord/hooks/useCommunityList";
 import { FormattedMessage, useIntl } from "@/i18n";
+import { KIND_DM_CHAT } from "@/lib/nip17/protocol";
+import { parsePrivateItems, PRIVATE_ITEM_TAG } from "@/lib/privateItem";
 import { flattenLayout, mergeLayout } from "@/lib/railLayout";
 import { chatRoute } from "@/lib/routes";
 import {
@@ -132,6 +135,12 @@ export function SharePage() {
     [nativeShare, webText],
   );
   const hasContent = payload.text.length > 0 || payload.files.length > 0;
+  // A theme or sticker pack sent privately: only a NIP-17 conversation carries it.
+  const privateItems = useMemo(
+    () => (user && payload.tags ? parsePrivateItems({ kind: KIND_DM_CHAT, pubkey: user.pubkey, tags: payload.tags }) : []),
+    [user, payload.tags],
+  );
+  const dmOnly = payload.tags?.some(([name]) => name === PRIVATE_ITEM_TAG) ?? false;
 
   // Same rail-ordered construction as QuickSwitcher.
   const orderedKeys = useMemo(() => {
@@ -190,7 +199,9 @@ export function SharePage() {
           <h1 className="text-lg font-semibold leading-tight">
             {forwardFrom
               ? <FormattedMessage id="sharePage.forwardTo" defaultMessage="Forward to…" />
-              : <FormattedMessage id="sharePage.shareTo" defaultMessage="Share to…" />}
+              : dmOnly
+                ? <FormattedMessage id="sharePage.sendPrivatelyTo" defaultMessage="Send privately to…" />
+                : <FormattedMessage id="sharePage.shareTo" defaultMessage="Share to…" />}
           </h1>
           <Button
             variant="ghost"
@@ -204,7 +215,10 @@ export function SharePage() {
         </div>
 
         <div className="bg-chrome clip-corner-lg p-3 space-y-2">
-          {payload.text && (
+          {privateItems.map((item) => (
+            <EmbeddedEventCard key={item.id} event={item} privateCopy />
+          ))}
+          {payload.text && !dmOnly && (
             <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-sm text-foreground/90 leading-relaxed">
               {payload.text}
             </p>
@@ -243,7 +257,7 @@ export function SharePage() {
                 ))}
               </CommandGroup>
             )}
-            {entries.channels.length > 0 && (
+            {!dmOnly && entries.channels.length > 0 && (
               <CommandGroup heading={intl.formatMessage({ id: "sharePage.channels", defaultMessage: "Channels" })}>
                 {entries.channels.map((c) => (
                   <CommandItem

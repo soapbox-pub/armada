@@ -3,7 +3,6 @@ import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { DisplayName } from "@/components/DisplayName";
-import { SendPrivatelyDialog } from "@/components/SendPrivatelyDialog";
 import { UserAvatar } from "@/components/UserAvatar";
 import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
@@ -21,7 +20,7 @@ import {
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useNaddrLink } from "@/hooks/useNaddrLink";
-import { useCanSendPrivately } from "@/hooks/useSendPrivateItem";
+import { useCanSendPrivately, useSendPrivately } from "@/hooks/useSendPrivately";
 import { toast } from "@/hooks/useToast";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { naddrPath } from "@/lib/naddrLink";
@@ -75,8 +74,8 @@ export function EmojiPackCard({ event, expanded = false, privateCopy = false, cl
   const [editing, setEditing] = useState(false);
   const isOwn = !!user && user.pubkey === event.pubkey;
 
-  const [sendOpen, setSendOpen] = useState(false);
   const canSendPrivately = useCanSendPrivately();
+  const sendPrivately = useSendPrivately();
   const { naddr: publicNaddr, copied, copy } = useNaddrLink(event);
   const naddr = privateCopy ? undefined : publicNaddr;
 
@@ -307,7 +306,7 @@ export function EmojiPackCard({ event, expanded = false, privateCopy = false, cl
             <Button
               variant="secondary"
               className="shrink-0 clip-corner-lg"
-              onClick={() => setSendOpen(true)}
+              onClick={() => sendPrivately(event)}
               aria-label={intl.formatMessage({ id: "emojiPackCard.sendPrivately", defaultMessage: "Send privately" })}
               title={intl.formatMessage({ id: "emojiPackCard.sendPrivately", defaultMessage: "Send privately" })}
             >
@@ -317,9 +316,6 @@ export function EmojiPackCard({ event, expanded = false, privateCopy = false, cl
         </div>
       </div>
 
-      {sendOpen && (
-        <SendPrivatelyDialog open={sendOpen} onOpenChange={setSendOpen} item={event} noun="emojiPack" />
-      )}
 
       {editing && (
         <Suspense fallback={null}>

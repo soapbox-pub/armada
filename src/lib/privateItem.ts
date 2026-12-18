@@ -46,15 +46,11 @@ export function privateItemFits(item: NostrRumor): boolean {
   return new TextEncoder().encode(carriedJson(item)).length <= MAX_PRIVATE_ITEM_BYTES;
 }
 
-/** The kind-14 content and extra tags that carry `item`, with an optional note above it. */
-export function privateItemMessage(item: NostrRumor, note?: string): { content: string; tags: string[][] } {
+/** The kind-14 content and extra tags that carry `item`. */
+export function privateItemMessage(item: NostrRumor): { content: string; tags: string[][] } {
   const naddr = eventNaddr(item);
   if (!naddr || !PRIVATE_ITEM_KINDS.includes(item.kind)) throw new Error("Not a shareable item");
-  const text = note?.trim();
-  return {
-    content: text ? `${text}\n\nnostr:${naddr}` : `nostr:${naddr}`,
-    tags: [[PRIVATE_ITEM_TAG, carriedJson(item)]],
-  };
+  return { content: `nostr:${naddr}`, tags: [[PRIVATE_ITEM_TAG, carriedJson(item)]] };
 }
 
 function isTagList(value: unknown): value is string[][] {
@@ -115,15 +111,34 @@ export function privateThemeItem(theme: ThemeConfig, pubkey: string, createdAt: 
   return { ...unsigned, id: getEventHash(unsigned) };
 }
 
-/** A typed recipient (hex, `npub`, `nprofile`, optionally `nostr:`-prefixed) as a hex pubkey. */
-export function recipientFromInput(value: string): string | undefined {
-  const raw = value.trim().replace(/^nostr:/i, "");
-  if (/^[0-9a-f]{64}$/i.test(raw)) return raw.toLowerCase();
-  if (!/^(npub1|nprofile1)/i.test(raw)) return undefined;
-  try {
-    const decoded = nip19.decode(raw.toLowerCase());
-    if (decoded.type === "npub") return decoded.data;
-    if (decoded.type === "nprofile") return decoded.data.pubkey;
-  } catch { /* ignore */ }
-  return undefined;
+/**
+ * The `embed` tags among `tags` whose item `content` still links to as a
+ * `nostr:naddr`, one per item: a composer carries only what its text names.
+ */
+export function referencedEmbedTags(tags: readonly string[][], content: string): string[][] {
+  const named = new Set<string>();
+  for (const [, bech] of content.matchAll(/nostr:(naddr1[02-9ac-hj-np-z]+)/gi)) {
+    try {
+      const decoded = nip19.decode(bech.toLowerCase());
+      if (decoded.type === "naddr") named.add(`${decoded.data.kind}:${decoded.data.pubkey}:${decoded.data.identifier}`);
+    } catch { /* not an naddr */ }
+  }
+  const out: string[][] = [];
+  const seen = new Set<string>();
+  for (const tag of tags) {
+    if (tag[0] !== PRIVATE_ITEM_TAG || !tag[1]) continue;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(tag[1]);
+    } catch {
+      continue;
+    }
+    const r = raw as { kind?: unknown; pubkey?: unknown; tags?: unknown } | null;
+    if (!r || !isTagList(r.tags)) continue;
+    const key = `${String(r.kind)}:${String(r.pubkey)}:${r.tags.find(([n]) => n === "d")?.[1] ?? ""}`;
+    if (!named.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push([...tag]);
+  }
+  return out;
 }

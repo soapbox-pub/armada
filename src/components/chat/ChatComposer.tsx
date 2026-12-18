@@ -84,6 +84,7 @@ import { extForMime } from "@/lib/fileBytes";
 import { draggedImageSource, fetchDroppedImage } from "@/lib/droppedImage";
 import { galleryItemFile, hasMediaGallery, type GalleryItem } from "@/lib/mediaGallery";
 import { extractWebxdcMeta } from "@/lib/webxdcMeta";
+import { referencedEmbedTags } from "@/lib/privateItem";
 import { contentTagsFor, forwardedAttachment, stripUrlsFromText } from "@/lib/forwardMessage";
 import { IMETA_MEDIA_URL_REGEX, mimeFromExt, modelFormat, modelMimeFromExt, type ModelFormat } from "@/lib/mediaUrls";
 import { MAX_ENCRYPTED_BYTES, deviceInputLimit, keepUserFields, mimeOfPicked } from "@/lib/attachmentLimits";
@@ -331,6 +332,12 @@ interface ChatComposerProps {
    * Buzz never sets `replyTo` (replying is threading).
    */
   sealed?: boolean;
+  /**
+   * A NIP-17 conversation: a staged theme or sticker pack's `embed` tag rides
+   * the message (`privateItem.ts`). Elsewhere it is dropped, as a Concord seal
+   * reaches the whole community and NIP-29 is public.
+   */
+  carriesPrivateItems?: boolean;
   onSent?: () => void;
   /**
    * Android Direct Share name/avatar for this room (see `lib/shareTargets`). Only
@@ -762,7 +769,7 @@ function composerDraftKey({ relayUrl, groupId, draftScope }: Pick<ChatComposerPr
   return `${relayUrl}:${groupId}${draftScope ? `:${draftScope}` : ""}`;
 }
 
-function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
+function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, carriesPrivateItems = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
   const isDocument = layout === "document";
   // Forum posts and comments (the document layout) have no length cap.
   const maxChars = isDocument ? Infinity : MAX_CHARS;
@@ -1864,6 +1871,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
         }
         tags.push(tag);
       }
+      if (carriesPrivateItems) tags.push(...referencedEmbedTags(forwardedContentTags.current, finalContent));
     }
 
     // Typed/pasted media URLs get a basic extension-derived imeta.

@@ -29,7 +29,7 @@ vi.mock("@/components/ui/avatar", () => ({
 vi.mock("@/hooks/useMediaPolicy", () => ({ useMediaSrc: () => undefined }));
 vi.mock("@/hooks/useNaddrLink", () => ({ useNaddrLink: () => ({ naddr: undefined, copied: false, copy: vi.fn() }) }));
 vi.mock("@/hooks/useToast", () => ({ toast: h.toast }));
-vi.mock("@/hooks/useSendPrivateItem", () => ({ useCanSendPrivately: () => h.canSend, useSendPrivateItem: () => vi.fn() }));
+vi.mock("@/hooks/useSendPrivately", () => ({ useCanSendPrivately: () => h.canSend, useSendPrivately: () => vi.fn() }));
 vi.mock("@/components/chat/ProfilePreviewCard", () => ({
   ProfilePreviewCard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
