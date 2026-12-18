@@ -94,6 +94,18 @@ final class PayloadTests: XCTestCase {
         XCTAssertNil(processor.prepare(userInfo: payload))
     }
 
+    /// A verified event no plane claims is not news, rather than the gateway's
+    /// generic "New message".
+    func testAnUnplacedEventIsDropped() {
+        let processor = PushProcessor(store: nil, config: config(), now: 1_700_000_000)
+        let wrap = vectorObject("concord")["wrap"] as! [String: Any]
+        XCTAssertEqual(processor.prepare(userInfo: napp(wrap))?.drop, true, "a stream the config doesn't hold")
+        let stranger = signedEvent(
+            secretKeyHex: vectorString("bobSk"), kind: 1059, tags: [["p", "b"]], content: ""
+        )
+        XCTAssertEqual(processor.prepare(userInfo: napp(stranger))?.drop, true, "a wrap for someone else")
+    }
+
     /// A DM this install cannot open — here, no key at all — still says it is
     /// a DM and opens the DM list, rather than the gateway's generic text.
     func testAnUnopenableDmGetsItsPlanesFallback() {

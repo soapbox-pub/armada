@@ -665,8 +665,9 @@ fixed string, never a rendered message.
   event, inlined or fetched, has its id and signature checked before anything
   else. One whose plane is known but which cannot be opened (a bunker that did
   not answer, a NIP-07 login, a kind-4 DM) gets that plane's fallback text and
-  destination (`PushProcessor.fallback`); only an event that cannot be placed
-  at all keeps the gateway's generic text.
+  destination (`PushProcessor.fallback`); a verified event no plane claims is
+  dropped (shown as nothing, below), and only an event that could not be
+  fetched or verified keeps the gateway's generic text.
 - **`ios/ArmadaNotify` is a SwiftPM package so its suite runs on Linux**, like
   `ios/ArmadaDB` and for a sharper reason: this is the code that decides
   whether a rumor is authentic. Its vectors were generated with the very

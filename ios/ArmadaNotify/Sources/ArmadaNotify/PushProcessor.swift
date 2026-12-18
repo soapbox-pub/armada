@@ -116,8 +116,10 @@ struct PushProcessor {
     /// keys (`event_id`, `relays`, and `event` when it fit) at the top level
     /// beside `aps`.
     ///
-    /// Nil means nothing could be placed, and the caller keeps the gateway's
-    /// generic text. An event whose plane is known but which cannot be opened
+    /// Nil means there was no event to judge (not a napp payload, or one that
+    /// could not be fetched or verified), and the caller keeps the gateway's
+    /// generic text. A verified event no plane claims is dropped. An event
+    /// whose plane is known but which cannot be opened
     /// gets that plane's fallback instead, so it still says what it is and
     /// still opens somewhere useful.
     func prepare(userInfo: [AnyHashable: Any]) -> PreparedPush? {
@@ -160,9 +162,11 @@ struct PushProcessor {
             return nil
         }
 
+        // A sound event no plane claims (a stream address the config no longer
+        // holds, a wrap for someone else) is nothing this account reads.
         guard let scope = Self.scope(of: event, config: config) else {
             trace("unplaced(\(event.kind))")
-            return nil
+            return dropped
         }
         switch scope {
         case .dm:

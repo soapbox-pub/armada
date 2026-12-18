@@ -78,7 +78,7 @@ class NotificationService: UNNotificationServiceExtension {
         bestAttempt = content
 
         // No config (push disabled or logged out), or an event that could not
-        // be fetched or placed: keep what the gateway sent.
+        // be fetched or verified: keep what the gateway sent.
         guard let prepared = ArmadaPushRuntime.prepare(userInfo: request.content.userInfo) else {
             return deliver(content)
         }
