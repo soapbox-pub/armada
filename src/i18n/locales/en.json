@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "Broker returned a non-wss SFU url",
   "concordVoice.tokenRequestFailed": "Voice token request failed: HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "Voice token response missing token, url, or identity",
-  "conversionCheck.checked": "Channels and categories",
-  "conversionCheck.clear": "No problems found",
   "conversionCheck.noKey": "Its key isn't on this device",
   "conversionCheck.title": "Switch to ranked roles",
   "conversionCheck.unfinished": "The switch didn't finish. Members see the community on ranked roles, but the channels below are still laid out the old way, so they show up outside their categories or out of order.",

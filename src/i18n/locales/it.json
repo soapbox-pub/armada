@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "Il broker ha restituito un URL SFU non wss",
   "concordVoice.tokenRequestFailed": "Richiesta del token vocale non riuscita: HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "Nella risposta del token vocale mancano token, URL o identità",
-  "conversionCheck.checked": "Canali e categorie",
-  "conversionCheck.clear": "Nessun problema trovato",
   "conversionCheck.noKey": "La sua chiave non è su questo dispositivo",
   "conversionCheck.title": "Passaggio ai ruoli gerarchici",
   "conversionCheck.unfinished": "Il passaggio non è stato completato. I membri vedono la community con i ruoli gerarchici, ma i canali qui sotto sono ancora disposti alla vecchia maniera, quindi compaiono fuori dalle loro categorie o in disordine.",

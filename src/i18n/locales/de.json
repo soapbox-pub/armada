@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "Der Broker hat eine SFU-URL ohne wss zurückgegeben",
   "concordVoice.tokenRequestFailed": "Anforderung des Sprach-Tokens fehlgeschlagen: HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "In der Antwort zum Sprach-Token fehlen Token, URL oder Identität",
-  "conversionCheck.checked": "Kanäle und Kategorien",
-  "conversionCheck.clear": "Keine Probleme gefunden",
   "conversionCheck.noKey": "Sein Schlüssel ist nicht auf diesem Gerät",
   "conversionCheck.title": "Wechsel zu Rangrollen",
   "conversionCheck.unfinished": "Der Wechsel wurde nicht abgeschlossen. Mitglieder sehen die Community mit Rangrollen, aber die Kanäle unten sind noch auf die alte Art angeordnet und erscheinen daher außerhalb ihrer Kategorien oder in falscher Reihenfolge.",

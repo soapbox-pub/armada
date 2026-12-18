@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "ブローカーがwssでないSFUのURLを返しました",
   "concordVoice.tokenRequestFailed": "音声トークンの要求に失敗しました：HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "音声トークンの応答にトークン、URL、またはIDがありません",
-  "conversionCheck.checked": "チャンネルとカテゴリー",
-  "conversionCheck.clear": "問題は見つかりませんでした",
   "conversionCheck.noKey": "このデバイスに鍵がありません",
   "conversionCheck.title": "ランク付きロールへの切り替え",
   "conversionCheck.unfinished": "切り替えが完了していません。メンバーにはランク付きロールのコミュニティとして表示されますが、下のチャンネルは古い方式のまま並んでいるため、カテゴリーの外や違う順番で表示されます。",

@@ -28,10 +28,10 @@ vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubk
 const community = { idHex: "cc".repeat(32) } as never;
 
 describe("ConversionCheck", () => {
-  it("says a ranked community has nothing left over", () => {
+  it("shows nothing for a ranked community with nothing left over", () => {
     h.issues = [];
-    render(<ConversionCheck community={community} />);
-    expect(screen.getByText("No problems found")).toBeInTheDocument();
+    const { container } = render(<ConversionCheck community={community} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("lists what the switch left undone and finishes it", async () => {

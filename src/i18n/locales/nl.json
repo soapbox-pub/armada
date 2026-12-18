@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "Broker gaf een SFU-URL zonder wss terug",
   "concordVoice.tokenRequestFailed": "Aanvraag van spraaktoken mislukt: HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "Antwoord op spraaktoken mist token, URL of identiteit",
-  "conversionCheck.checked": "Kanalen en categorieën",
-  "conversionCheck.clear": "Geen problemen gevonden",
   "conversionCheck.noKey": "De sleutel staat niet op dit apparaat",
   "conversionCheck.title": "Overstap naar gerangschikte rollen",
   "conversionCheck.unfinished": "De overstap is niet afgerond. Leden zien de community met gerangschikte rollen, maar de kanalen hieronder zijn nog op de oude manier ingedeeld, dus ze staan buiten hun categorieën of in de verkeerde volgorde.",

@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "O broker retornou uma URL de SFU que não é wss",
   "concordVoice.tokenRequestFailed": "Falha na solicitação do token de voz: HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "A resposta do token de voz não tem token, url ou identidade",
-  "conversionCheck.checked": "Canais e categorias",
-  "conversionCheck.clear": "Nenhum problema encontrado",
   "conversionCheck.noKey": "A chave dele não está neste dispositivo",
   "conversionCheck.title": "Mudança para cargos por posição",
   "conversionCheck.unfinished": "A mudança não terminou. Os membros veem a comunidade com cargos por posição, mas os canais abaixo ainda estão organizados do jeito antigo, então aparecem fora das categorias ou fora de ordem.",

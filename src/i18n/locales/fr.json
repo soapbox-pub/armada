@@ -1436,8 +1436,6 @@
   "concordVoice.nonWssUrl": "Le broker a renvoyé une URL SFU qui n’est pas en wss",
   "concordVoice.tokenRequestFailed": "Échec de la demande de jeton vocal : HTTP {status}",
   "concordVoice.tokenResponseIncomplete": "La réponse du jeton vocal ne contient pas le jeton, l’URL ou l’identité",
-  "conversionCheck.checked": "Salons et catégories",
-  "conversionCheck.clear": "Aucun problème trouvé",
   "conversionCheck.noKey": "Sa clé n’est pas sur cet appareil",
   "conversionCheck.title": "Passage aux rôles hiérarchisés",
   "conversionCheck.unfinished": "Le passage n’est pas terminé. Les membres voient la communauté avec des rôles hiérarchisés, mais les salons ci-dessous sont encore disposés à l’ancienne : ils apparaissent hors de leurs catégories ou dans le désordre.",

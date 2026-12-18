@@ -1,4 +1,4 @@
-import { Hash, Layers, Loader2, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Hash, Layers, Loader2, Lock, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
 import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSection";
@@ -14,8 +14,8 @@ import { FormattedMessage, t, useIntl } from "@/i18n";
 
 /**
  * Manage community's check of a switch to ranked roles (`checkConversion`): staff who
- * manage channels see whether it finished, which channels it left as before, and can
- * finish it from any device.
+ * manage channels see a switch that didn't finish, which channels it left as before, and
+ * can finish it from any device. Nothing shows once there is nothing to finish.
  */
 export function ConversionCheck({ community }: { community: Community }) {
   const intl = useIntl();
@@ -32,18 +32,7 @@ export function ConversionCheck({ community }: { community: Community }) {
   const unfinished = activationLeft > 0 || conversionIssues.length > 0;
   const title = intl.formatMessage({ id: "conversionCheck.title", defaultMessage: "Switch to ranked roles" });
 
-  if (!unfinished) {
-    return (
-      <SettingsGroup title={title}>
-        <SettingsRow
-          icon={ShieldCheck}
-          tone="success"
-          label={intl.formatMessage({ id: "conversionCheck.checked", defaultMessage: "Channels and categories" })}
-          value={intl.formatMessage({ id: "conversionCheck.clear", defaultMessage: "No problems found" })}
-        />
-      </SettingsGroup>
-    );
-  }
+  if (!unfinished) return null;
 
   const finish = () => {
     setError(null);
