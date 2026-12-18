@@ -67,7 +67,7 @@ vi.mock("@/lib/nativeCall", () => ({
   },
 }));
 
-vi.mock("@/lib/voiceProcessor", () => ({ rnnoiseSupported: () => false, syncRnnoise: vi.fn() }));
+vi.mock("@/lib/voiceProcessor", () => ({ rnnoiseSupported: () => false, syncMicProcessing: vi.fn(), setMicGain: vi.fn() }));
 vi.mock("@/lib/callSounds", () => ({
   playJoinSound: vi.fn(),
   playLeaveSound: vi.fn(),

@@ -5473,6 +5473,7 @@
   "voiceBar.deviceNumbered": "{label} {number}",
   "voiceBar.hide": "Ocultar",
   "voiceBar.hideStage": "Ocultar escenario de la llamada",
+  "voiceBar.micVolume": "Volumen del micrófono",
   "voiceBar.microphone": "Micrófono",
   "voiceBar.output": "Salida",
   "voiceBar.participants": "Participantes",

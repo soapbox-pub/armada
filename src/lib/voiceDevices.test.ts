@@ -13,12 +13,15 @@ import {
   micCaptureConstraints,
   platformRoutesCallAudio,
   rememberVoiceDevice,
+  getMicVolume,
   getScreenShareVolume,
   getUserVolume,
   getUserVolumes,
   liveDeviceSwitch,
+  MAX_MIC_VOLUME,
   MAX_SCREEN_SHARE_VOLUME,
   MAX_USER_VOLUME,
+  rememberMicVolume,
   rememberScreenShareVolume,
   rememberUserVolume,
   setPreferredVoiceServer,
@@ -71,6 +74,21 @@ describe("voice playback volumes", () => {
     rememberScreenShareVolume("alice", 3);
     expect(getScreenShareVolume("alice")).toBe(MAX_SCREEN_SHARE_VOLUME);
     expect(MAX_SCREEN_SHARE_VOLUME).toBe(2);
+  });
+
+  it("keeps the outgoing mic volume apart from every user's, notifies, and clears at 100 percent", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeUserVolumes(listener);
+    expect(getMicVolume()).toBe(1);
+    rememberMicVolume(1.4);
+    expect(getMicVolume()).toBe(1.4);
+    expect(getUserVolume("alice")).toBe(1);
+    expect(listener).toHaveBeenCalledTimes(1);
+    rememberMicVolume(5);
+    expect(getMicVolume()).toBe(MAX_MIC_VOLUME);
+    rememberMicVolume(1);
+    expect(localStorage.getItem("armada:voice:micVolume")).toBeNull();
+    unsubscribe();
   });
 
   it("stores screen-share gain independently from microphone gain", () => {

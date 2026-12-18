@@ -1,8 +1,8 @@
 import { createLocalAudioTrack, LocalAudioTrack, ParticipantEvent, Track, type Room } from "livekit-client";
 import { useEffect, useState } from "react";
 
-import { syncRnnoise } from "@/lib/voiceProcessor";
-import { getAudioProcessing, micCaptureConstraints, subscribeVoiceDevices } from "@/lib/voiceDevices";
+import { syncMicProcessing } from "@/lib/voiceProcessor";
+import { getAudioProcessing, getMicVolume, micCaptureConstraints, subscribeVoiceDevices } from "@/lib/voiceDevices";
 
 /** What a LiveKit mic track sends: its processor's output (RNNoise) where one runs. */
 function sentTrack(track: LocalAudioTrack | undefined): MediaStreamTrack | undefined {
@@ -52,7 +52,7 @@ export function useCallMicTrack(room: Room | null, onSfu: boolean, ownTrack: boo
           next.stop();
           return;
         }
-        await syncRnnoise(next, getAudioProcessing().rnnoise);
+        await syncMicProcessing(next, { rnnoise: getAudioProcessing().rnnoise, gain: getMicVolume() });
         local = next;
         setTrack(sentTrack(next));
       } catch (e) {

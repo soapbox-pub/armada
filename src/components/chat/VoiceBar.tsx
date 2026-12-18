@@ -51,13 +51,16 @@ import { useCallRoutes } from "@/hooks/useCallRoutes";
 import { toast } from "@/hooks/useToast";
 import { routeLabel, type CallRoute } from "@/lib/callRoutes";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
-import { useScreenShareVolume, useUserVolume } from "@/hooks/useUserVolume";
+import { useMicVolume, useScreenShareVolume, useUserVolume } from "@/hooks/useUserVolume";
+import { Slider } from "@/components/ui/slider";
 import { useVoiceIdentity } from "@/contexts/VoiceIdentityContext";
 import { useIrohPeers } from "@/lib/irohVoice/peers";
 import { VoiceRejoiningContext } from "@/contexts/VoiceRejoiningContext";
 import {
   audioDeviceLabel,
   getAudioProcessing,
+  getMicVolume,
+  MAX_MIC_VOLUME,
   micCaptureConstraints,
   platformRoutesCallAudio,
   rememberVoiceDevice,
@@ -65,7 +68,7 @@ import {
   supportsSpeakerSelection,
   type AudioProcessingPrefs,
 } from "@/lib/voiceDevices";
-import { syncRnnoise } from "@/lib/voiceProcessor";
+import { syncMicProcessing } from "@/lib/voiceProcessor";
 import { rnnoiseSupported } from "@/lib/rnnoiseSupport";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, t, useIntl } from "@/i18n";
@@ -240,7 +243,8 @@ export function DeviceMenu({ className }: { className?: string }) {
   const [processing, setProcessing] = useState<AudioProcessingPrefs>(() => getAudioProcessing());
 
   // Browser constraints (noise/echo/gain) only apply at track creation, so they
-  // need restartTrack; RNNoise is a processor toggled in place via syncRnnoise.
+  // need restartTrack; RNNoise and the mic volume live in a processor updated
+  // in place via syncMicProcessing.
   const update = useCallback(
     (patch: Partial<AudioProcessingPrefs>) => {
       setProcessing((prev) => {
@@ -250,15 +254,15 @@ export function DeviceMenu({ className }: { className?: string }) {
         const track = pub?.audioTrack;
         if (track instanceof LocalAudioTrack) {
           if ("rnnoise" in patch) {
-            void syncRnnoise(track, next.rnnoise);
+            void syncMicProcessing(track, { rnnoise: next.rnnoise, gain: getMicVolume() });
           } else {
-            // restartTrack drops any active processor, so re-apply RNNoise. The
+            // restartTrack drops any active processor, so re-apply it. The
             // options replace the track's constraints wholesale, so carry the
             // mono capture and the device in use.
             const { deviceId } = track.constraints;
             void track
               .restartTrack({ ...micCaptureConstraints(next), ...(deviceId ? { deviceId } : {}) })
-              .then(() => syncRnnoise(track, next.rnnoise))
+              .then(() => syncMicProcessing(track, { rnnoise: next.rnnoise, gain: getMicVolume() }))
               .catch((err) => console.warn("failed to apply audio processing", err));
           }
         }
@@ -325,6 +329,8 @@ export function DeviceMenu({ className }: { className?: string }) {
         )}
         <DeviceSelectGroup kind="videoinput" label={intl.formatMessage({ id: "voiceBar.camera", defaultMessage: "Camera" })} icon={<Video className="size-3.5" />} />
         <DropdownMenuSeparator />
+        <MicVolumeRow />
+        <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs">
           <FormattedMessage id="voiceBar.processing" defaultMessage="Processing" />
         </DropdownMenuLabel>
@@ -341,6 +347,36 @@ export function DeviceMenu({ className }: { className?: string }) {
         <ParticipantVolumeGroup />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * The outgoing mic volume, applied live by `MicProcessor` (PersistentVoiceRoom)
+ * through the store. Not a menu item, so a drag isn't swallowed as a select.
+ */
+function MicVolumeRow() {
+  const intl = useIntl();
+  const inSheet = useMenuSheet() !== null;
+  const [volume, setVolume] = useMicVolume();
+  const label = intl.formatMessage({ id: "voiceBar.micVolume", defaultMessage: "Microphone volume" });
+  return (
+    // No drawer drag here, or the sheet would swallow a slider drag.
+    <div data-vaul-no-drag className={inSheet ? "px-3 py-2" : "px-2 py-1.5"} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-2 mb-1.5 text-xs font-semibold">
+        <Mic className="size-3.5 shrink-0" />
+        <span className="flex-1 truncate">{label}</span>
+        <span className="font-normal text-muted-foreground tabular-nums">{Math.round(volume * 100)}%</span>
+      </div>
+      <Slider
+        value={[volume]}
+        min={0}
+        max={MAX_MIC_VOLUME}
+        step={0.05}
+        aria-label={label}
+        aria-valuetext={`${Math.round(volume * 100)}%`}
+        onValueChange={([v]) => setVolume(v)}
+      />
+    </div>
   );
 }
 

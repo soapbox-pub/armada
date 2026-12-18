@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildE2eeRoom } from "./PersistentVoiceRoom";
 
 // jsdom has no AudioWorkletNode for the noise-suppression worklet; nothing here uses it.
-vi.mock("@/lib/voiceProcessor", () => ({ syncRnnoise: vi.fn() }));
+vi.mock("@/lib/voiceProcessor", () => ({ syncMicProcessing: vi.fn(), setMicGain: vi.fn() }));
 
 class FakeWorker {
   terminated = false;

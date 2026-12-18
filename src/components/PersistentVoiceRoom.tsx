@@ -94,6 +94,7 @@ import { relayToRouteParam } from "@/lib/platform";
 import { playJoinSound, playLeaveSound } from "@/lib/callSounds";
 import {
   getAudioProcessing,
+  getMicVolume,
   getPreferredCameraId,
   getScreenShareVolume,
   getUserVolume,
@@ -103,7 +104,7 @@ import {
   subscribeUserVolumes,
   subscribeVoiceDevices,
 } from "@/lib/voiceDevices";
-import { syncRnnoise } from "@/lib/voiceProcessor";
+import { setMicGain, syncMicProcessing } from "@/lib/voiceProcessor";
 import { IrohCallBar } from "@/components/IrohCallBar";
 import { IrohCallStage } from "@/components/chat/IrohCallStage";
 import { IrohPeersContext, useIrohPeers, type P2pCallView } from "@/lib/irohVoice/peers";
@@ -465,23 +466,34 @@ function CallSoundEffects() {
 }
 
 /**
- * Applies RNNoise to the published mic track. `audioCaptureDefaults` carries
- * only constraints, so the processor is re-attached on every (re)publish.
+ * Applies RNNoise and the mic volume to the published mic track.
+ * `audioCaptureDefaults` carries only constraints, so the processor is
+ * re-attached on every (re)publish; a volume change is applied live.
  */
-function MicNoiseProcessor() {
+function MicProcessor() {
   const { localParticipant } = useLocalParticipant();
 
   useEffect(() => {
+    const micTrack = () => {
+      const track = localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;
+      return track instanceof LocalAudioTrack ? track : undefined;
+    };
     const apply = () => {
-      const enabled = getAudioProcessing().rnnoise;
-      const pub = localParticipant.getTrackPublication(Track.Source.Microphone);
-      const track = pub?.audioTrack;
-      if (track instanceof LocalAudioTrack) void syncRnnoise(track, enabled);
+      void syncMicProcessing(micTrack(), { rnnoise: getAudioProcessing().rnnoise, gain: getMicVolume() });
+    };
+    let gain = getMicVolume();
+    const onVolume = () => {
+      const next = getMicVolume();
+      if (next === gain) return;
+      gain = next;
+      void setMicGain(micTrack(), next, getAudioProcessing().rnnoise);
     };
     apply();
     localParticipant.on(ParticipantEvent.LocalTrackPublished, apply);
+    const unsubscribe = subscribeUserVolumes(onVolume);
     return () => {
       localParticipant.off(ParticipantEvent.LocalTrackPublished, apply);
+      unsubscribe();
     };
   }, [localParticipant]);
 
@@ -860,7 +872,7 @@ function VoiceRoomShell({
       <CallAudioRenderer />
       <CallAudioKeeper />
       <CallSoundEffects />
-      <MicNoiseProcessor />
+      <MicProcessor />
       <VoiceDeviceSync />
       <DesktopPushToTalk />
       <MutedReporter />

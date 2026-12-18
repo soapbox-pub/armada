@@ -18,11 +18,14 @@ const CAMERA_KEY = "armada:voice:cameraDeviceId";
 const PROCESSING_KEY = "armada:voice:processing";
 const VOLUME_KEY = "armada:voice:userVolumes";
 const SCREEN_SHARE_VOLUME_KEY = "armada:voice:screenShareVolumes";
+const MIC_VOLUME_KEY = "armada:voice:micVolume";
 
 /** Maximum per-user mic playback gain (400%); boosting past 2 can clip, which users accept. */
 export const MAX_USER_VOLUME = 4;
 /** Maximum per-user screen-share playback gain, and where a mic boost starts to read as one. */
 export const MAX_SCREEN_SHARE_VOLUME = 2;
+/** Maximum outgoing mic gain: past it a boost only clips the voice. */
+export const MAX_MIC_VOLUME = 2;
 
 const VOICE_SERVER_KEY = "armada:voice:preferredServer";
 const PEER_TO_PEER_KEY = "armada:voice:peerToPeer";
@@ -360,6 +363,31 @@ export function rememberScreenShareVolume(pubkey: string, volume: number): void 
     if (next === 1) delete all[pubkey];
     else all[pubkey] = next;
     localStorage.setItem(SCREEN_SHARE_VOLUME_KEY, JSON.stringify(all));
+  } catch {
+    // localStorage unavailable — ignore.
+  }
+  for (const listener of volumeListeners) listener();
+}
+
+/**
+ * The device's outgoing mic volume, a gain in [0, 2] applied before the voice
+ * is encoded (default 1). Shares the per-user volumes' listeners.
+ */
+export function getMicVolume(): number {
+  try {
+    const raw = localStorage.getItem(MIC_VOLUME_KEY);
+    return raw === null ? 1 : clampVolume(Number(raw), MAX_MIC_VOLUME);
+  } catch {
+    return 1;
+  }
+}
+
+/** Persist the outgoing mic volume; 1 clears it. */
+export function rememberMicVolume(volume: number): void {
+  const next = clampVolume(volume, MAX_MIC_VOLUME);
+  try {
+    if (next === 1) localStorage.removeItem(MIC_VOLUME_KEY);
+    else localStorage.setItem(MIC_VOLUME_KEY, String(next));
   } catch {
     // localStorage unavailable — ignore.
   }

@@ -16,7 +16,7 @@ import { ConcordCallLabel } from "@/components/PersistentVoiceRoom";
 
 // The module pulls in the mic noise-suppression worklet, which jsdom has no
 // AudioWorkletNode for. Nothing here touches audio processing.
-vi.mock("@/lib/voiceProcessor", () => ({ syncRnnoise: vi.fn() }));
+vi.mock("@/lib/voiceProcessor", () => ({ syncMicProcessing: vi.fn(), setMicGain: vi.fn() }));
 
 describe("ConcordCallLabel", () => {
   it("returns to the call's channel when the title is activated", () => {
