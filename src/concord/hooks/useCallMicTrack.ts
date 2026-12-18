@@ -1,8 +1,8 @@
 import { createLocalAudioTrack, LocalAudioTrack, ParticipantEvent, Track, type Room } from "livekit-client";
 import { useEffect, useState } from "react";
 
-import { syncMicProcessing } from "@/lib/voiceProcessor";
-import { getAudioProcessing, getMicVolume, micCaptureConstraints, subscribeVoiceDevices } from "@/lib/voiceDevices";
+import { setMicGain, syncMicProcessing } from "@/lib/voiceProcessor";
+import { getAudioProcessing, getMicVolume, micCaptureConstraints, subscribeUserVolumes, subscribeVoiceDevices } from "@/lib/voiceDevices";
 
 /** What a LiveKit mic track sends: its processor's output (RNNoise) where one runs. */
 function sentTrack(track: LocalAudioTrack | undefined): MediaStreamTrack | undefined {
@@ -42,6 +42,9 @@ export function useCallMicTrack(room: Room | null, onSfu: boolean, ownTrack: boo
     if (!ownTrack) return;
     let cancelled = false;
     let local: LocalAudioTrack | undefined;
+    // LiveKit attaches a processor only to a track with a context, which a Room
+    // would give it; without one RNNoise and the mic volume never run.
+    const ctx = typeof AudioContext === "undefined" ? undefined : new AudioContext({ latencyHint: "interactive" });
     const open = async () => {
       const prev = local;
       local = undefined;
@@ -51,6 +54,10 @@ export function useCallMicTrack(room: Room | null, onSfu: boolean, ownTrack: boo
         if (cancelled) {
           next.stop();
           return;
+        }
+        if (ctx) {
+          void ctx.resume().catch(() => {});
+          await next.setAudioContext(ctx);
         }
         await syncMicProcessing(next, { rnnoise: getAudioProcessing().rnnoise, gain: getMicVolume() });
         local = next;
@@ -64,10 +71,24 @@ export function useCallMicTrack(room: Room | null, onSfu: boolean, ownTrack: boo
     const stop = subscribeVoiceDevices((kind) => {
       if (kind === "audioinput") void open();
     });
+    // A volume change applies live; a gain stage attached here replaces the sent track.
+    let gain = getMicVolume();
+    const stopVolume = subscribeUserVolumes(() => {
+      const next = getMicVolume();
+      if (next === gain) return;
+      gain = next;
+      if (!local) return;
+      const track = local;
+      void setMicGain(track, next, getAudioProcessing().rnnoise).then(() => {
+        if (!cancelled && local === track) setTrack(sentTrack(track));
+      });
+    });
     return () => {
       cancelled = true;
       stop();
+      stopVolume();
       local?.stop();
+      void ctx?.close().catch(() => {});
       setTrack(undefined);
     };
   }, [ownTrack]);
