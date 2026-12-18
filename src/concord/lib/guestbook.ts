@@ -15,9 +15,10 @@ import { guestbookGroupKey, type GroupKey } from "@/concord/lib/derive";
 import { citationFromTags, citationToTag, type AuthorityCitation } from "@/concord/lib/edition";
 import { KIND_JOIN_LEAVE, KIND_KICK, KIND_NICKNAME, KIND_SEAL_ENCRYPTED, KIND_SNAPSHOT, KIND_TIMEOUT } from "@/concord/lib/kinds";
 import { buildRumor, FUTURE_HORIZON_MS, openWrap, sealRumor, wrapSeal, type OpenedEvent, type StreamSigner } from "@/concord/lib/stream";
+import { parseImetaMap, type ImetaEntry } from "@/lib/imeta";
 import { clockNowMs } from "@/lib/relayClock";
 import type { NostrRumor } from "@/lib/nostrRumor";
-import type { Community } from "@/concord/lib/types";
+import type { Community, ImagePointer } from "@/concord/lib/types";
 
 /** Entries dated further than this ahead of the local clock are dropped outright. */
 export const GUESTBOOK_MAX_FUTURE_MS = 60 * 60 * 1000;
@@ -776,12 +777,86 @@ export function foldNicknames(
     timeouts?: ReadonlyMap<string, FoldedTimeout>;
   },
 ): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const [pk, v] of foldNicknameWinners(opened, opts)) {
+  return nicknameIdentities(foldNicknameWinners(opened, opts)).nicknames;
+}
+
+/** The names and pictures standing winners show (CORD-04 §10): a blank name shows none, a picture still shows. */
+export function nicknameIdentities(winners: ReadonlyMap<string, NicknameWinner>): { nicknames: Map<string, string>; pictures: Map<string, CommunityPicture> } {
+  const nicknames = new Map<string, string>();
+  const pictures = new Map<string, CommunityPicture>();
+  for (const [pk, v] of winners) {
     const shown = displayNickname(v.nick);
-    if (shown) out.set(pk, shown);
+    if (shown) nicknames.set(pk, shown);
+    if (v.picture) pictures.set(pk, v.picture);
   }
-  return out;
+  return { nicknames, pictures };
+}
+
+/** The most bytes of a Nickname's picture a reader fetches (CORD-04 §10). */
+export const COMMUNITY_PICTURE_MAX_BYTES = 1024 * 1024;
+
+/** A Nickname's encrypted picture (CORD-04 §10): its `picture` and `imeta` tags verbatim, so a writer carries them unchanged. */
+export interface CommunityPicture {
+  url: string;
+  imeta: ImetaEntry;
+  tags: string[][];
+}
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const HEX_EVEN = /^(?:[0-9a-f]{2})+$/;
+
+/**
+ * A Nickname's picture: undefined for none, null when a second `picture` tag drops
+ * the rumor. One `imeta` must match its url and name the icon's encryption
+ * (CORD-02 §6) in lowercase hex, with `x`, `ox` and `m`; otherwise none shows.
+ */
+export function readCommunityPicture(tags: string[][]): CommunityPicture | undefined | null {
+  const pictures = tags.filter((t) => t[0] === "picture");
+  if (pictures.length > 1) return null;
+  const url = pictures[0]?.[1];
+  if (!url) return undefined;
+  const described = tags.filter((t) => t[0] === "imeta" && t.slice(1).includes(`url ${url}`));
+  if (described.length !== 1) return undefined;
+  const fields = new Map<string, string>();
+  for (const part of described[0].slice(1)) {
+    const i = part.indexOf(" ");
+    if (i > 0 && !fields.has(part.slice(0, i))) fields.set(part.slice(0, i), part.slice(i + 1));
+  }
+  if (fields.get("url") !== url || fields.get("encryption-algorithm") !== "aes-gcm" || !fields.get("m")) return undefined;
+  if (!HEX64.test(fields.get("decryption-key") ?? "") || !HEX_EVEN.test(fields.get("decryption-nonce") ?? "")) return undefined;
+  if (!HEX64.test(fields.get("x") ?? "") || !HEX64.test(fields.get("ox") ?? "")) return undefined;
+  const imeta = parseImetaMap(described).get(url);
+  if (!imeta?.encryption) return undefined;
+  return { url, imeta, tags: [pictures[0].slice(), described[0].slice()] };
+}
+
+/** A picture as the icon's pointer (CORD-02 §6): the same cipher, `ox` its plaintext hash. */
+export function picturePointer(picture: CommunityPicture): ImagePointer | undefined {
+  const enc = picture.imeta.encryption;
+  return enc?.ox ? { url: picture.url, key: enc.key, nonce: enc.nonce, hash: enc.ox } : undefined;
+}
+
+/** Whether two pictures are the same tags, so carrying one over the other changes nothing. */
+export function samePicture(a: CommunityPicture | undefined, b: CommunityPicture | undefined): boolean {
+  return JSON.stringify(a?.tags ?? null) === JSON.stringify(b?.tags ?? null);
+}
+
+/** The `picture` and `imeta` tags of a freshly uploaded encrypted image (CORD-04 §10). */
+export function communityPictureTags(upload: { url: string; mime: string; x: string; ox: string; key: string; nonce: string; fallbacks?: readonly string[] }): string[][] {
+  return [
+    ["picture", upload.url],
+    [
+      "imeta",
+      `url ${upload.url}`,
+      `m ${upload.mime}`,
+      `x ${upload.x}`,
+      `ox ${upload.ox}`,
+      "encryption-algorithm aes-gcm",
+      `decryption-key ${upload.key}`,
+      `decryption-nonce ${upload.nonce}`,
+      ...(upload.fallbacks ?? []).map((f) => `fallback ${f}`),
+    ],
+  ];
 }
 
 /** Direction controls and invisible spacers, which let a Nickname pass for another; ZWJ/ZWNJ stay for emoji and scripts. */
@@ -795,12 +870,21 @@ export function displayNickname(nick: string): string {
   return nick.replace(SPOOFING_FORMAT, "").trim();
 }
 
-/** The rumor each target's Nickname stands on, as {@link foldNicknames} decides it; a cleared one is absent. */
+/** The Nickname rumor that decides a target: its name and the picture riding it whole (CORD-04 §10). */
+export interface NicknameWinner {
+  nick: string;
+  picture?: CommunityPicture;
+  ms: number;
+  rumorId: string;
+  author: string;
+}
+
+/** The rumor each target's Nickname stands on, as {@link foldNicknames} decides it; one naming nothing and showing no picture is absent. */
 export function foldNicknameWinners(
   opened: OpenedEvent[],
   opts: Parameters<typeof foldNicknames>[1],
-): Map<string, { nick: string; ms: number; rumorId: string; author: string }> {
-  const best = new Map<string, { nick: string; ms: number; rumorId: string; author: string }>();
+): Map<string, NicknameWinner> {
+  const best = new Map<string, NicknameWinner>();
   for (const ev of opened) {
     if (ev.kind !== KIND_NICKNAME) continue;
     if (ev.ms > opts.nowMs + GUESTBOOK_MAX_FUTURE_MS) continue;
@@ -810,13 +894,15 @@ export function foldNicknameWinners(
     if (!target || !isPubkey(target)) continue;
     const nick = readNickname(ev.content);
     if (nick === undefined) continue;
+    const picture = readCommunityPicture(ev.tags);
+    if (picture === null) continue;
     if (target === ev.author && timeoutRunning(opts.timeouts?.get(target), opts.nowMs)) continue;
     if (!opts.mayName(ev.author, target, citationFromTags(ev.tags))) continue;
     const prev = best.get(target);
     if (prev && (ev.ms < prev.ms || (ev.ms === prev.ms && ev.rumorId >= prev.rumorId))) continue;
-    best.set(target, { nick, ms: ev.ms, rumorId: ev.rumorId, author: ev.author });
+    best.set(target, { nick, ...(picture ? { picture } : {}), ms: ev.ms, rumorId: ev.rumorId, author: ev.author });
   }
-  for (const [pk, v] of best) if (v.nick === "") best.delete(pk);
+  for (const [pk, v] of best) if (v.nick === "" && !v.picture) best.delete(pk);
   return best;
 }
 
@@ -828,20 +914,21 @@ export function foldNicknameWinners(
 export function nicknameToCarry(
   opened: OpenedEvent[],
   o: { me: string; livePk: string; nowMs: number } & Omit<Parameters<typeof foldNicknames>[1], "nowMs">,
-): { nick: string; ms: number } | undefined {
+): { nick: string; picture?: CommunityPicture; ms: number } | undefined {
   const opts = { nowMs: o.nowMs, mayName: o.mayName, ...(o.banned ? { banned: o.banned } : {}), ...(o.timeouts ? { timeouts: o.timeouts } : {}) };
   const mine = foldNicknameWinners(opened, opts).get(o.me);
   if (!mine) return undefined;
   const carried = foldNicknameWinners(opened.filter((e) => e.streamPk === o.livePk), opts).get(o.me);
-  if (carried && (carried.nick === mine.nick || carried.ms > mine.ms)) return undefined;
+  if (carried && ((carried.nick === mine.nick && samePicture(carried.picture, mine.picture)) || carried.ms > mine.ms)) return undefined;
   if (!o.mayName(o.me, o.me, undefined)) return undefined;
-  return { nick: mine.nick, ms: mine.ms };
+  return { nick: mine.nick, ...(mine.picture ? { picture: mine.picture } : {}), ms: mine.ms };
 }
 
-/** A Nickname rumor; another member's cites the Grant it acts under (CORD-04 §10). */
-export function buildNicknameRumor(actorPubkey: string, targetHex: string, nick: string, ms: number, authority?: AuthorityCitation): NostrRumor {
+/** A Nickname rumor, with the picture riding it (CORD-04 §10); another member's cites the Grant it acts under. */
+export function buildNicknameRumor(actorPubkey: string, targetHex: string, nick: string, ms: number, authority?: AuthorityCitation, picture?: CommunityPicture): NostrRumor {
   const tags: string[][] = [["p", targetHex]];
   if (authority && targetHex !== actorPubkey) tags.push(citationToTag(authority));
+  if (picture) tags.push(...picture.tags.map((t) => t.slice()));
   return buildRumor({ kind: KIND_NICKNAME, content: nick, tags, pubkey: actorPubkey, ms });
 }
 

@@ -31,6 +31,8 @@ export interface NativeConcordCommunity {
   clockOffsetMs?: number;
   timeouts?: { pk: string; fromSecs: number; until: number }[];
   nicknames?: Record<string, string>;
+  /** The encrypted pictures riding them (CORD-04 §10), as the icon's pointer. */
+  pictures?: Record<string, { url: string; key: string; nonce: string; hash: string }>;
   joinedAtMs?: number;
 }
 
@@ -105,6 +107,7 @@ export function encodeNativeConcordConfig(subs: readonly ResolvedConcordSub[]): 
         ...(sub.clockOffsetMs ? { clockOffsetMs: sub.clockOffsetMs } : {}),
         ...(sub.timeouts && { timeouts: sub.timeouts }),
         ...(sub.nicknames && { nicknames: sub.nicknames }),
+        ...(sub.pictures && { pictures: sub.pictures }),
         ...(sub.joinedAtMs !== undefined && { joinedAtMs: sub.joinedAtMs }),
       });
     }

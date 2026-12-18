@@ -60,6 +60,8 @@ export interface NotifyCandidate {
   atWriter?: boolean;
   /** The name the sender goes by in this Concord Community (CORD-04 §10), over their profile's. */
   authorNickname?: string;
+  /** The encrypted picture riding that Nickname, over their profile's. */
+  authorPicture?: { url: string; key: string; nonce: string; hash: string };
   /** DM conversation key (`plane === "dm"`); see `dmConvKey`. */
   peer?: string;
   /** Git activity details, when this is a repository event routed into a C2 channel. */

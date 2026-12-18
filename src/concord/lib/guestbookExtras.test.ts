@@ -15,7 +15,7 @@ vi.mock("@/concord/lib/rumorStore", () => ({
 }));
 vi.mock("@/concord/lib/channelJudges", () => ({
   runningTimeouts: () => h.timeouts,
-  communityNicknames: () => ({}),
+  communityIdentities: () => ({ nicknames: {}, pictures: {} }),
 }));
 vi.mock("@/concord/lib/guestbook", () => ({
   GUESTBOOK_MAX_FUTURE_MS: 3_600_000,

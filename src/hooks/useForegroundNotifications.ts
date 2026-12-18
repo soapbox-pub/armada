@@ -21,6 +21,7 @@ import type { ProfileImeta } from "@/lib/profileImeta";
 import { isForegroundNotifyReady } from "@/hooks/useForegroundNotificationSettings";
 import { useCommunityList } from "@/concord/hooks/useCommunityList";
 import { decryptNotificationIcon } from "@/concord/lib/image";
+import { COMMUNITY_PICTURE_MAX_BYTES } from "@/concord/lib/guestbook";
 import { sentDuringMembership } from "@/concord/lib/membershipFloor";
 import { FUTURE_HOLD_MS, FUTURE_HORIZON_MS } from "@/concord/lib/stream";
 import { isRoomActive } from "@/lib/activeRooms";
@@ -1056,10 +1057,13 @@ export function useForegroundNotifications(): void {
               badge: NOTIFICATION_BADGE_ICON,
             };
           } else {
-            const [{ name, avatar }, room, mentionNames] = await Promise.all([
+            const [{ name, avatar }, room, mentionNames, communityAvatar] = await Promise.all([
               profileFor(cand.author),
               roomIdentityFor(cand, relayUrl, communityId),
               mentionNamesFor(cand.content),
+              cand.authorPicture
+                ? decryptNotificationIcon(cand.authorPicture, ctx.current.blossomServers, ctx.current.mediaPolicy, COMMUNITY_PICTURE_MAX_BYTES)
+                : undefined,
             ]);
             message = {
               plane: cand.plane,
@@ -1067,7 +1071,7 @@ export function useForegroundNotifications(): void {
               // `body` is truncated; `content` is the raw text the preview pipeline needs.
               content: cand.content ?? cand.body ?? "",
               authorName: cand.authorNickname || name,
-              authorAvatar: avatar,
+              authorAvatar: communityAvatar ?? avatar,
               roomTitle: room.title,
               roomImage: room.image,
               mention: cand.mention,

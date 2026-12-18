@@ -213,6 +213,8 @@ export interface WireInputs {
     timeouts?: { pk: string; fromSecs: number; until: number }[];
     /** The Nicknames members go by in the Community (CORD-04 §10). */
     nicknames?: Record<string, string>;
+    /** The pictures riding them. */
+    pictures?: Record<string, { url: string; key: string; nonce: string; hash: string }>;
   }>;
   /**
    * Concord CONTROL planes, subscribed so new control editions (channels,
@@ -284,6 +286,8 @@ export interface WireSpec {
   concordBannedByCommunity: Map<string, Set<string>>;
   /** Concord community id hex → the Nicknames its members go by (CORD-04 §10). */
   concordNicknamesByCommunity: Map<string, Record<string, string>>;
+  /** Concord community id hex → the pictures riding those Nicknames. */
+  concordPicturesByCommunity: Map<string, Record<string, { url: string; key: string; nonce: string; hash: string }>>;
   /** Concord channel id hex → whose posts there ring nobody (CORD-04 §8). */
   concordSilenceByChannel: Map<string, ChannelSilence>;
   /** Concord community id hex → the Roles the viewer holds and who may ping any Role. */
@@ -364,10 +368,12 @@ export function buildWireSpec(inputs: WireInputs): WireSpec {
   const concordBannedByCommunity = new Map<string, Set<string>>();
   const concordRoleMentionsByCommunity = new Map<string, { held: HeldRoleMention[]; authors: Set<string> }>();
   const concordNicknamesByCommunity = new Map<string, Record<string, string>>();
+  const concordPicturesByCommunity = new Map<string, Record<string, { url: string; key: string; nonce: string; hash: string }>>();
   const concordSilenceByChannel = new Map<string, ChannelSilence>();
   const pksByRelay = new Map<string, Set<string>>();
-  for (const { relays, channel, communityIdHex, banned, roleMentions, roleMentionAuthors, sendDenied, postAuthors, writerAuthors, reactDenied, reactors, timeouts, nicknames } of inputs.concord) {
+  for (const { relays, channel, communityIdHex, banned, roleMentions, roleMentionAuthors, sendDenied, postAuthors, writerAuthors, reactDenied, reactors, timeouts, nicknames, pictures } of inputs.concord) {
     if (nicknames && Object.keys(nicknames).length > 0) concordNicknamesByCommunity.set(communityIdHex, nicknames);
+    if (pictures && Object.keys(pictures).length > 0) concordPicturesByCommunity.set(communityIdHex, pictures);
     const writerPks = new Set(channel.streams.filter((s) => s.writer).map((s) => s.group.pk));
     if (sendDenied?.size || postAuthors || writerAuthors || reactDenied?.size || reactors || timeouts?.length) {
       concordSilenceByChannel.set(channel.idHex, {
@@ -521,5 +527,5 @@ export function buildWireSpec(inputs: WireInputs): WireSpec {
     .map(([relay, filters]) => ({ relay, filters }))
     .sort((a, b) => (a.relay < b.relay ? -1 : 1));
 
-  return { subs, concordByPk, concordCommunityByChannel, concordBannedByCommunity, concordRoleMentionsByCommunity, concordSilenceByChannel, concordNicknamesByCommunity, concordCtlByPk, concordGbByPk, gitByRepository, gitRootById, gitRootAuthorById, sig: JSON.stringify(subs) };
+  return { subs, concordByPk, concordCommunityByChannel, concordBannedByCommunity, concordRoleMentionsByCommunity, concordSilenceByChannel, concordNicknamesByCommunity, concordPicturesByCommunity, concordCtlByPk, concordGbByPk, gitByRepository, gitRootById, gitRootAuthorById, sig: JSON.stringify(subs) };
 }

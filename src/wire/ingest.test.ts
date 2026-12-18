@@ -94,6 +94,7 @@ function makeSinks(spec: Partial<WireSpec>, store = new FakeStore()) {
     concordRoleMentionsByCommunity: new Map(),
     concordSilenceByChannel: new Map(),
     concordNicknamesByCommunity: new Map(),
+    concordPicturesByCommunity: new Map(),
     concordCtlByPk: new Map(),
     concordGbByPk: new Map(),
     gitByRepository: new Map(),

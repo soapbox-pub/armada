@@ -359,7 +359,7 @@ export async function purgeDeletedChannels(
   }
 }
 
-type WireConcordChannel = { relays: string[]; channel: Channel; communityIdHex: string; banned: Set<string>; roleMentions?: HeldRoleMention[]; roleMentionAuthors?: Set<string>; sendDenied?: Set<string>; postAuthors?: Set<string>; reactDenied?: Set<string>; reactors?: Set<string>; timeouts?: { pk: string; fromSecs: number; until: number }[]; nicknames?: Record<string, string>; gitAttachments: ReturnType<typeof channelGitRepositoryAttachments> };
+type WireConcordChannel = { relays: string[]; channel: Channel; communityIdHex: string; banned: Set<string>; roleMentions?: HeldRoleMention[]; roleMentionAuthors?: Set<string>; sendDenied?: Set<string>; postAuthors?: Set<string>; reactDenied?: Set<string>; reactors?: Set<string>; timeouts?: { pk: string; fromSecs: number; until: number }[]; nicknames?: Record<string, string>; pictures?: Record<string, { url: string; key: string; nonce: string; hash: string }>; gitAttachments: ReturnType<typeof channelGitRepositoryAttachments> };
 
 function useWireConcordChannels(): WireConcordChannel[] {
   const { nostr } = useNostr();
@@ -569,11 +569,12 @@ function useWireConcordChannels(): WireConcordChannel[] {
     if (!extras.data) return channels;
     return channels.map((c) => {
       const x = extras.data.get(c.communityIdHex);
-      if (!x || (x.timeouts.length === 0 && Object.keys(x.nicknames).length === 0)) return c;
+      if (!x || (x.timeouts.length === 0 && Object.keys(x.nicknames).length === 0 && Object.keys(x.pictures).length === 0)) return c;
       return {
         ...c,
         ...(x.timeouts.length > 0 ? { timeouts: x.timeouts } : {}),
         ...(Object.keys(x.nicknames).length > 0 ? { nicknames: x.nicknames } : {}),
+        ...(Object.keys(x.pictures).length > 0 ? { pictures: x.pictures } : {}),
       };
     });
   }, [query.data, extras.data]);
