@@ -1663,6 +1663,32 @@ try {
             await page.keyboard.press("Enter");
           }],
         },
+        {
+          // A settings write nothing on screen reads (`hapticIntensity`), arriving as another
+          // tab's: the cost is whatever re-renders for a config change it doesn't use.
+          name: "unrelated settings write (#general)",
+          setup: () => softNavigate(page, channelPath(0)),
+          steps: ["light", "medium"].map((level) => async () => {
+            await page.evaluate((level) => {
+              // The account's config (`accountScopedKey`), which holds only what has been set.
+              const pubkey = localStorage.getItem("armada:active-pubkey");
+              const key = pubkey ? `armada:app-config:${pubkey}` : "armada:app-config";
+              const next = JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? "{}"), hapticIntensity: level });
+              localStorage.setItem(key, next);
+              window.dispatchEvent(new StorageEvent("storage", { key, newValue: next, storageArea: localStorage }));
+            }, level);
+          }),
+        },
+        {
+          // A settings write no message row reads (`memberListVisible`), over #general's loaded rows.
+          name: "toggle member list (#general)",
+          setup: () => softNavigate(page, channelPath(0)),
+          // The toggle lives in the channel header's "More options" menu.
+          steps: [0, 1].map(() => async () => {
+            await page.locator("header").getByRole("button", { name: "More options" }).first().click();
+            await page.getByRole("menuitem", { name: /^(Hide|Show) members$/ }).click();
+          }),
+        },
       ];
       /** Until the main thread is quiet: two 250 ms windows under 20 ms busy each, or `maxMs`. */
       const settle = async (maxMs = 6000) => {
@@ -1761,7 +1787,7 @@ try {
           hot: hot?.map(resolveSite),
           allocs,
           renders: flag("action-renders")
-            ? (await report(page)).runtime.react.components.slice(0, 15).map((c) => `${c.name} ×${((c.renders + c.mounts) / (reps * action.steps.length)).toFixed(1)}/action${c.selfMs ? ` ${(c.selfMs / (reps * action.steps.length)).toFixed(1)}ms` : ""}${c.why ? ` why: ${c.why}` : ""}`)
+            ? (await report(page)).runtime.react.components.slice(0, Number(opt("render-lines", "15"))).map((c) => `${c.name} ×${((c.renders + c.mounts) / (reps * action.steps.length)).toFixed(1)}/action${c.selfMs ? ` ${(c.selfMs / (reps * action.steps.length)).toFixed(1)}ms` : ""}${c.why ? ` why: ${c.why}` : ""}`)
             : undefined,
         };
         results.push(r);
