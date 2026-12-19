@@ -103,8 +103,24 @@ public final class ArmadaDbStore {
         }
 
         let db = try SqliteArmadaDb(db: try SqliteDriver(path: path))
+        excludeFromBackup(path)
         instances[path] = db
         return db
+    }
+
+    /// Keep decrypted history and stream secrets out of iCloud and Finder
+    /// backups. Marked on every open: SQLite recreates `-wal` and `-shm`, and a
+    /// recreated file does not carry the flag.
+    private static func excludeFromBackup(_ path: String) {
+        #if canImport(Darwin)
+        for file in [path, path + "-wal", path + "-shm"]
+        where FileManager.default.fileExists(atPath: file) {
+            var url = URL(fileURLWithPath: file)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? url.setResourceValues(values)
+        }
+        #endif
     }
 
     /// Forget the cached instances without closing them. For tests.

@@ -367,6 +367,19 @@ struct PushConfig {
                 )
             }
             try Data(json.utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            // It can hold the nsec and every stream key, and the WebView rewrites
+            // it on launch. An atomic write replaces the file, so mark each one.
+            #if canImport(Darwin)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var marked = url
+            do {
+                try marked.setResourceValues(values)
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
+            #endif
         }
 
         /// Delete the config, on push disable or logout.
