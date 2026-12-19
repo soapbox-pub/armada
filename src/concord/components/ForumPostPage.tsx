@@ -107,6 +107,7 @@ export function ForumPostPage({
     messages: ordered,
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,
+    textEffects: true,
   });
 
   const [replyingTo, setReplyingTo] = useState<ChatMsg | undefined>(undefined);
@@ -193,6 +194,7 @@ export function ForumPostPage({
   const composer = (parent: ChatMsg, opts: { inline: boolean }) => (
     <ChatComposer
       relayUrl="dm"
+      textEffects
       groupId={groupId}
       messages={[]}
       layout="document"

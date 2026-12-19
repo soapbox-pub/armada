@@ -27,6 +27,7 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 
 import { dmPeersOf } from "./conversation";
 import { nowSecs } from "@/lib/relayClock";
+import { withTextSpanTags } from "@/lib/textSpans/tags";
 
 /** NIP-17 chat message rumor. */
 export const KIND_DM_CHAT = 14;
@@ -246,6 +247,8 @@ export function buildDmEditRumors(
   peers: readonly string[],
   content: string,
   editedAt = nowSecs(),
+  /** The edited text's colour and time spans: the original's count the old text's code points. */
+  spanTags: readonly string[][] = [],
 ): DmEditRumors {
   if (original.kind !== KIND_DM_CHAT) throw new Error("Only NIP-17 chat messages can be edited");
 
@@ -254,7 +257,7 @@ export function buildDmEditRumors(
     kind: KIND_DM_CHAT,
     content,
     tags: [
-      ...original.tags.filter(([name]) => name !== "edited"),
+      ...withTextSpanTags(original.tags.filter(([name]) => name !== "edited"), spanTags),
       ["edited", String(editTimestamp)],
     ],
     pubkey: original.pubkey,

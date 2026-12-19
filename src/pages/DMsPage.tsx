@@ -764,10 +764,11 @@ const Conversation = memo(function Conversation({
   const sharedCommunity = useSharedCommunities(requestPeers, isRequest && !group).get(peer);
 
   const { editingId, startEditing, cancelEditing, handleEditSubmit, editLast } = useChatEditing({
-    edit: (original, content) => transport.editMessage?.(original, content),
+    edit: (original, content, tags) => transport.editMessage?.(original, content, tags),
     messages: transport.messages,
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,
+    textEffects: true,
   });
 
   // Quote-replies are NIP-17 only (kind 4 has no in-band convention).
@@ -1585,6 +1586,7 @@ const Conversation = memo(function Conversation({
           replyTo={replyTo}
           sealed
           carriesPrivateItems
+          textEffects
           onCancelReply={() => setReplyTo(undefined)}
           onJumpToReply={jumpToMessage}
           // Client-side AES-256-GCM attachments on NIP-17 only (kind 4 can't carry the key).

@@ -27,6 +27,9 @@ import { CodeBlock, InlineCode } from "@/components/chat/Markdown";
 import { ChatRouteEmbed } from "@/components/chat/ChatRouteEmbed";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
 import { renderInlineMarkdown, renderInlineNodes } from "@/components/chat/markdownRender";
+import { SpanPainter } from "@/components/chat/TextSpans";
+import { markTextSpans, stripSentinels } from "@/lib/textSpans/paint";
+import { hasSpanTags, readTextSpans } from "@/lib/textSpans/spans";
 import { VideoPlayer } from "@/components/chat/VideoPlayer";
 import { XdcAttachment } from "@/components/chat/XdcAttachment";
 import { DisplayName } from "@/components/DisplayName";
@@ -383,6 +386,24 @@ function applyEveryoneMentions(tokens: ContentToken[]): ContentToken[] {
 
 const NO_SEALED_EMOJI: ReadonlyMap<string, SealedEmoji> = new Map();
 
+/** Strip span sentinels from every string of every token but a text token's value, in place. */
+function scrubSentinels(value: unknown): void {
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => {
+      if (typeof v === "string") value[i] = stripSentinels(v);
+      else scrubSentinels(v);
+    });
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  for (const [key, v] of Object.entries(record)) {
+    if (typeof v === "string") {
+      if (!(record.type === "text" && key === "value")) record[key] = stripSentinels(v);
+    } else scrubSentinels(v);
+  }
+}
+
 function highlightText(
   text: string,
   term: string | undefined,
@@ -509,8 +530,17 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
   const cleanLinks =
     useContext(AppContext)?.config.stripTrackingParams ?? defaultConfig.stripTrackingParams;
 
+  // Coloured runs and shared times (Vector's `color`/`time` tags) count code points of the
+  // content as sent, so an override of other text carries none of them.
+  const marked = useMemo(() => {
+    if (!hasSpanTags(event.tags)) return undefined;
+    if (contentOverride !== undefined && contentOverride !== event.content) return undefined;
+    return markTextSpans(event.content, readTextSpans(event.tags, event.content));
+  }, [event.tags, event.content, contentOverride]);
+
   const rawTokens = useMemo(() => {
-    const text = contentOverride ?? event.content;
+    // Span edges ride the text as sentinels, which the tokenizer and markdown carry through.
+    const text = marked?.text ?? contentOverride ?? event.content;
     // The dialect is part of the cache identity.
     const cacheKey = `${documentMarkdown ? "doc" : "msg"}:${cleanLinks ? "c" : "r"}:${event.id}`;
     const cached = TOKEN_CACHE.get(cacheKey);
@@ -1013,12 +1043,15 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
       }
     }
 
+    // Only text leaves read span edges; anywhere else an edge would be a stray glyph.
+    if (marked) scrubSentinels(result);
+
     return cacheTokens(
       cacheKey,
       text,
       result.filter((t) => !(t.type === "text" && t.value === "")),
     );
-  }, [event, contentOverride, documentMarkdown, cleanLinks]);
+  }, [event, marked, contentOverride, documentMarkdown, cleanLinks]);
 
   // `@name` mentions via `p` tags (Buzz/legacy); NIP-27 is handled by the tokenizer.
   const mentions = useMentionNameMap(event);
@@ -1187,10 +1220,10 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
 
   const isEmojiOnly = groupedTokens.length === 1
     && groupedTokens[0].type === "text"
-    && isOnlyEmojisOrCustom(groupedTokens[0].value, emojiMap);
+    && isOnlyEmojisOrCustom(stripSentinels(groupedTokens[0].value), emojiMap);
   const isSingleEmoji = isEmojiOnly
     && groupedTokens[0].type === "text"
-    && countEmojiUnits(groupedTokens[0].value) === 1;
+    && countEmojiUnits(stripSentinels(groupedTokens[0].value)) === 1;
 
   // A line clamp breaks block media, so only for inline-only content.
   const clampSafe = clampLines != null && !isEmojiOnly && groupedTokens.every((t) =>
@@ -1242,7 +1275,13 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
   const emojiImgClass = isEmojiOnly
     ? cn("inline object-contain align-text-bottom", isSingleEmoji ? "h-12 w-12" : "h-10 w-10")
     : undefined;
-  const renderLeaf = (leaf: string) => highlightText(leaf, highlight, emojiMap, emojiImgClass, event.pubkey, sealedEmoji);
+  const plainLeaf = (leaf: string) => highlightText(leaf, highlight, emojiMap, emojiImgClass, event.pubkey, sealedEmoji);
+  // A fresh walk each render: leaves report in document order, then paint once all have.
+  // A search highlight keeps its own look, so colour stands down while one is shown.
+  const painter = marked || event.content.includes("<t:")
+    ? new SpanPainter(marked, !highlight?.trim(), emojiMap, plainLeaf)
+    : undefined;
+  const renderLeaf = painter ? (leaf: string, spoiler: boolean) => painter.leaf(leaf, spoiler) : plainLeaf;
 
   /**
    * Render a token list. Runs of spannable tokens are parsed for inline

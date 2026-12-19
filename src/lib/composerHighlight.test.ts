@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { HL, highlightRuns } from "@/lib/composerHighlight";
+import { inkOf } from "@/lib/textSpans/paint";
+import { composerColorPaint } from "@/lib/textSpans/preview";
+import { builtinThemes } from "@/themes";
 
 function flagsAt(text: string, needle: string) {
   const at = text.indexOf(needle);
@@ -59,5 +62,26 @@ describe("highlightRuns", () => {
   it("marks emoji as atoms", () => {
     const runs = highlightRuns("*a\u2B1Cb*", [{ emoji: { shortcode: "x", url: "u" }, cStart: 2, cEnd: 5, dStart: 2, dEnd: 3 }]);
     expect(runs.find((r) => r.text === "\u2B1C")?.flags).toBe(HL.EMOJI | HL.ITALIC);
+  });
+});
+
+describe("colour markup preview", () => {
+  const ink = inkOf(builtinThemes.dark);
+  const runsOf = (text: string) => highlightRuns(text, [], composerColorPaint(text, ink));
+
+  it("dims the markup and colours the text between it", () => {
+    const runs = runsOf("hi <rainbow>wow</rainbow> `code`");
+    expect(runs.filter((r) => r.color).map((r) => r.text).join("")).toBe("wow");
+    expect(runs.find((r) => r.text.startsWith("<rainbow>"))!.flags & HL.MARKER).toBeTruthy();
+  });
+
+  it("previews a colour command as the markup it sends", () => {
+    const runs = runsOf("/color pink hi `x`");
+    expect(runs.filter((r) => r.color).map((r) => r.text).join("")).toBe("hi");
+    expect(runs[0].flags & HL.MARKER).toBeTruthy();
+  });
+
+  it("leaves plain text unstyled", () => {
+    expect(composerColorPaint("no markup here", ink)).toBeUndefined();
   });
 });

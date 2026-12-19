@@ -13,6 +13,8 @@ import {
   type SlashOption,
 } from "@/lib/slashCommands";
 import { menuPickHandlers } from "@/lib/menuPick";
+import { hexRgb, readableColor } from "@/lib/textSpans/paint";
+import { useTextInk } from "@/contexts/TextInkContext";
 import { cn } from "@/lib/utils";
 import { useIntl } from "@/i18n";
 
@@ -112,6 +114,9 @@ export function SlashCommandAutocomplete({
   const [query, setQuery] = useState("");
   /** The command whose options are being typed (`/roll fi`), else null. */
   const [optionsOf, setOptionsOf] = useState<string | null>(null);
+  /** The arguments already typed before the one whose options show (`/gradient pink `). */
+  const [argsBefore, setArgsBefore] = useState("");
+  const ink = useTextInk();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   // Bottom-anchored so the menu grows upward from the composer.
@@ -188,7 +193,7 @@ export function SlashCommandAutocomplete({
     }
 
     // An empty `/` would list every option of every command; wait for a letter.
-    if (q) out.push(...optionSections(matchSlashOptions(allowed(matchSlashCommands("", canModerate, capabilities)), q)));
+    if (q) out.push(...optionSections(matchSlashOptions(allowed(matchSlashCommands("", canModerate, capabilities)).filter((c) => c.searchOptions !== false), q)));
 
     return out;
   }, [isOpen, query, optionsOf, canModerate, capabilities, commandFilter, botEntries, botRecents, intl]);
@@ -212,17 +217,20 @@ export function SlashCommandAutocomplete({
     // Whole message is `/word` with no whitespace yet (a space starts arguments),
     // or `/word partial` for a command that offers options.
     const match = value.match(/^\/([\w-]*)$/);
-    const optionMatch = match ? null : value.match(/^\/(\w+)\s+([\w-]*)$/);
+    // `/name earlier-args partial`: the arguments before the one being typed.
+    const optionMatch = match ? null : value.match(/^\/(\w+)((?:\s+\S+)*?)\s+([\w#-]*)$/);
     const optionCommand = optionMatch ? findSlashCommand(optionMatch[1]) : undefined;
-    if (!match && !optionCommand?.options) {
+    const before = optionMatch?.[2].trim() ? optionMatch[2].trim().split(/\s+/).length : 0;
+    if (!match && (!optionCommand?.options || before >= (optionCommand.optionArgs ?? 1))) {
       setIsOpen(false);
       return;
     }
 
-    setQuery(match ? match[1] : optionMatch![2]);
+    setQuery(match ? match[1] : optionMatch![3]);
     setOptionsOf(match ? null : optionCommand!.name);
+    setArgsBefore(match ? "" : optionMatch![2]);
     // Nothing chosen until arrowed to, so a bare `/roll ` still sends on Enter.
-    setSelectedIndex(optionMatch && !optionMatch[2] ? -1 : 0);
+    setSelectedIndex(optionMatch && !optionMatch[3] ? -1 : 0);
     setIsOpen(true);
 
     const rect = textarea.getBoundingClientRect();
@@ -245,7 +253,7 @@ export function SlashCommandAutocomplete({
     const textarea = textareaRef.current;
     const end = textarea?.value.length ?? query.length + 1;
     if (row.type === "option") {
-      onInsertCommand({ start: 0, end, replacement: `/${row.command.name} ${row.option.value} ` });
+      onInsertCommand({ start: 0, end, replacement: `/${row.command.name}${argsBefore.trimEnd()} ${row.option.value} ` });
       return;
     }
     const command = row.command;
@@ -255,7 +263,7 @@ export function SlashCommandAutocomplete({
       return;
     }
     onInsertCommand({ start: 0, end, replacement: `/${command.name} ` });
-  }, [textareaRef, query, onInsertCommand, onRunCommand, onRunBotCommand]);
+  }, [textareaRef, query, argsBefore, onInsertCommand, onRunCommand, onRunBotCommand]);
 
   useEffect(() => {
     if (!isOpen || (rows.length === 0 && !showLoading)) return;
@@ -340,6 +348,13 @@ export function SlashCommandAutocomplete({
                       )}
                       {...menuPickHandlers(() => selectRow(row))}
                     >
+                      {row.option.swatch && (
+                        <span
+                          aria-hidden
+                          className="size-3 shrink-0 self-center rounded-full ring-1 ring-foreground/20"
+                          style={{ background: readableColor(hexRgb(row.option.swatch), ink) }}
+                        />
+                      )}
                       <span className="font-mono text-sm font-semibold shrink-0">{row.option.value}</span>
                       {row.option.hint && (
                         <span className="font-mono text-xs shrink-0 text-foreground/70">{row.option.hint}</span>

@@ -7,6 +7,8 @@ import type { RichText } from "@/components/chat/useRichText";
 import { HL, highlightRuns, type HighlightRun } from "@/lib/composerHighlight";
 import type { AtomSpan } from "@/lib/composerText";
 import { useFontScale } from "@/lib/fontScale";
+import { composerColorPaint } from "@/lib/textSpans/preview";
+import { useTextInk } from "@/contexts/TextInkContext";
 import { cn } from "@/lib/utils";
 
 const LAYOUT_PROPS = [
@@ -56,6 +58,8 @@ interface Paint {
   at: number;
   text: string;
   className?: string;
+  /** A colour markup preview's colour. */
+  color?: string;
   emoji?: { shortcode: string; url: string };
   /** Which occurrence of its shortcode in the whole text, so its key holds while the drawn window moves. */
   nth?: number;
@@ -116,20 +120,20 @@ function measurePaint(
   };
 
   const out: Paint[] = [];
-  const push = (from: number, to: number, className: string | undefined, r: DOMRect, rtl: boolean) => {
+  const push = (from: number, to: number, className: string | undefined, color: string | undefined, r: DOMRect, rtl: boolean) => {
     let part = text.slice(from, to);
-    if (!className && !part.trim()) return;
+    if (!className && !color && !part.trim()) return;
     // A line broken at a soft hyphen shows a hyphen there.
     if (part.endsWith("\u00ad")) {
       const next = to < text.length ? rectOf(to, to + 1) : null;
       if (next && lineOf(next) !== lineOf(r)) part = `${part.slice(0, -1)}-`;
     }
     const { top, height } = lineBox(r);
-    out.push({ at: from, text: part, className, x: rtl ? box.left - r.right : r.left - box.left, rtl, top, height });
+    out.push({ at: from, text: part, className, color, x: rtl ? box.left - r.right : r.left - box.left, rtl, top, height });
   };
 
   /** Bisects `[from, to)` into its lines: a line holds a contiguous run of graphemes. */
-  const byLine = (from: number, to: number, className: string | undefined) => {
+  const byLine = (from: number, to: number, className: string | undefined, color: string | undefined) => {
     const k0 = graphemeAt(from);
     const k1 = graphemeAt(to - 1) + 1;
     const lo = (k: number) => Math.max(from, starts[k]);
@@ -170,7 +174,7 @@ function measurePaint(
     for (let i = 0; i + 1 < cuts.length; i++) {
       let k = cuts[i];
       while (k < cuts[i + 1] && !rect(k)) k++;
-      if (k < cuts[i + 1]) push(lo(cuts[i]), hi(cuts[i + 1] - 1), className, rect(k)!, false);
+      if (k < cuts[i + 1]) push(lo(cuts[i]), hi(cuts[i + 1] - 1), className, color, rect(k)!, false);
     }
   };
 
@@ -179,10 +183,10 @@ function measurePaint(
    * (bidi-override) lands glyph for glyph where the line put it, whatever the
    * paragraph's direction made of its neutrals.
    */
-  const byGlyph = (from: number, to: number, className: string | undefined) => {
+  const byGlyph = (from: number, to: number, className: string | undefined, color: string | undefined) => {
     let cur: { from: number; to: number; rect: DOMRect; first: DOMRect; rtl: boolean; glyphs: number } | null = null;
     const flush = () => {
-      if (cur) push(cur.from, cur.to, className, cur.rtl ? new DOMRect(cur.rect.left, cur.first.top, cur.rect.width, cur.first.height) : cur.first, cur.rtl);
+      if (cur) push(cur.from, cur.to, className, color, cur.rtl ? new DOMRect(cur.rect.left, cur.first.top, cur.rect.width, cur.first.height) : cur.first, cur.rtl);
     };
     for (let k = graphemeAt(from); k + 1 < starts.length && starts[k] < to; k++) {
       const a = Math.max(from, starts[k]);
@@ -255,7 +259,7 @@ function measurePaint(
     for (const m of run.text.matchAll(/[^\t\n]+/g)) {
       const a = Math.max(from + m.index, shownFrom);
       const b = Math.min(from + m.index + m[0].length, shownTo);
-      if (a < b) (bidi ? byGlyph : byLine)(a, b, className);
+      if (a < b) (bidi ? byGlyph : byLine)(a, b, className, run.color);
     }
   }
   return out;
@@ -296,7 +300,7 @@ const PaintLayer = memo(function PaintLayer({ paint }: { paint: Paint[] }) {
   // An emoji is keyed by which occurrence of its shortcode it is, not its offset:
   // typing before it would otherwise remount (and reload) its image every keystroke.
   return paint.map((p) => {
-    const style = { [p.rtl ? "right" : "left"]: `${p.x}px`, top: `${p.top}px`, lineHeight: `${p.height}px` };
+    const style = { [p.rtl ? "right" : "left"]: `${p.x}px`, top: `${p.top}px`, lineHeight: `${p.height}px`, ...(p.color ? { color: p.color } : {}) };
     if (p.emoji) {
       return (
         <span key={`e:${p.emoji.shortcode}:${p.nth}`} data-at={p.at} className="rt-piece rt-emoji" style={style}>
@@ -319,6 +323,8 @@ interface RichTextareaProps
   ref?: Ref<HTMLTextAreaElement>;
   /** The floating Bold/Italic/… bar over a selection. */
   formatToolbar?: boolean;
+  /** Preview colour markup and colour commands in the colours a send carries. */
+  textEffects?: boolean;
 }
 
 /**
@@ -329,7 +335,7 @@ interface RichTextareaProps
  * along a line), and draws each line's styled runs over it.
  * Its parent must be the positioned box the overlay is placed in.
  */
-export function RichTextarea({ rich, ref, className, onKeyDown, onCopy, onCut, formatToolbar = true, ...props }: RichTextareaProps) {
+export function RichTextarea({ rich, ref, className, onKeyDown, onCopy, onCut, formatToolbar = true, textEffects = false, ...props }: RichTextareaProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const paintRef = useRef<HTMLDivElement>(null);
@@ -339,10 +345,14 @@ export function RichTextarea({ rich, ref, className, onKeyDown, onCopy, onCut, f
   const [paint, setPaint] = useState<Paint[]>(NO_PAINT);
   const fontScale = useFontScale();
   const { textareaRef } = rich;
-  const runs = useMemo(() => highlightRuns(rich.display, rich.model.atoms), [rich.display, rich.model.atoms]);
+  const ink = useTextInk();
+  const runs = useMemo(
+    () => highlightRuns(rich.display, rich.model.atoms, textEffects ? composerColorPaint(rich.display, ink) : undefined),
+    [rich.display, rich.model.atoms, textEffects, ink],
+  );
   // Unstyled text is drawn by the textarea itself: measuring and redrawing every glyph
   // of it on each keystroke forced several layouts a key, most of typing's cost on a phone.
-  const plain = runs.every((run) => run.flags === 0);
+  const plain = runs.every((run) => run.flags === 0 && !run.color);
   const paintInput = useRef({ runs, atoms: rich.model.atoms, plain });
   paintInput.current = { runs, atoms: rich.model.atoms, plain };
 
@@ -496,7 +506,8 @@ export function RichTextarea({ rich, ref, className, onKeyDown, onCopy, onCut, f
   // A new value can scroll the field, or bring in a scrollbar, without an event reaching us first.
   useLayoutEffect(() => {
     if (started.current) syncText();
-  }, [rich.display, rich.model.atoms, syncText]);
+    // `runs` too: a theme change recolours a preview without changing the text.
+  }, [rich.display, rich.model.atoms, runs, syncText]);
 
   return (
     <>

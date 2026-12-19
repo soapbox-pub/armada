@@ -14,6 +14,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { customEmojiReactionTags } from "@/hooks/useReactions";
 import { emojiTags } from "@/concord/lib/emojiSet";
+import { isTextSpanTag } from "@/lib/textSpans/tags";
 import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
 import { KIND_CALENDAR_RSVP, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_REACTION, KIND_ZAP } from "@/concord/lib/kinds";
 import { markReactionDeleted, type OpenedChat } from "@/concord/lib/chat";
@@ -568,7 +569,9 @@ export function useTransport(
   const editMessage = useCallback(
     async (original: ChatMsg, content: string, emoji: string[][] = []) => {
       const trimmed = content.trim();
-      if (!trimmed || trimmed === original.content.trim()) return;
+      const spans = emoji.filter(isTextSpanTag);
+      const spansSame = JSON.stringify(spans) === JSON.stringify(original.tags.filter(isTextSpanTag));
+      if (!trimmed || (trimmed === original.content.trim() && spansSame)) return;
       await send({
         content: trimmed,
         kind: KIND_EDIT,
@@ -577,8 +580,9 @@ export function useTransport(
         // CORD-08 §2: keep the ORIGINAL's NIP-40 deadline verbatim (`null` = none),
         // or the edit could outlive or change the message's expiry.
         expiration: expirationOf(original.tags) ?? null,
-        // The edited text's emoji, which the fold draws it with (`withEditedEmoji`).
-        extraTags: emoji.filter(([name]) => name === "emoji" || name === "imeta"),
+        // The edited text's emoji, which the fold draws it with (`withEditedEmoji`), and
+        // its colour and time spans, which describe only the edited text.
+        extraTags: [...emoji.filter(([name]) => name === "emoji" || name === "imeta"), ...spans],
       });
     },
     [send],

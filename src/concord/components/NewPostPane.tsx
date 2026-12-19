@@ -130,6 +130,7 @@ export function NewPostPane({
             <ComposerBoundsProvider value={composerBoundsRef}>
               <ChatComposer
                 relayUrl="dm"
+                textEffects
                 groupId={groupId}
                 messages={[]}
                 layout="document"

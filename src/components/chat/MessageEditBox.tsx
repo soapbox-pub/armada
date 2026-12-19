@@ -9,6 +9,8 @@ import { useChatScope } from "@/hooks/useChatScope";
 import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { FormattedMessage, common } from "@/i18n";
 import { collectEmojiTags, emojisCarriedBy } from "@/lib/customEmoji";
+import { readTextSpans, restoreTextSpans } from "@/lib/textSpans/spans";
+import { isTextSpanTag } from "@/lib/textSpans/tags";
 
 interface MessageEditBoxProps {
   /** The message's canonical content. */
@@ -23,8 +25,14 @@ interface MessageEditBoxProps {
 
 /** In-place edit of a sent message: the composer's mention rendering and autocomplete, and its markdown. */
 export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel }: MessageEditBoxProps) {
-  const [text, setText] = useState(content);
-  useEffect(() => setText(content), [content]);
+  // Coloured runs and shared times come back as the markup they were written with.
+  const spanKey = JSON.stringify(tags.filter(isTextSpanTag));
+  const initial = useMemo(
+    () => (spanKey === "[]" ? content : restoreTextSpans(content, readTextSpans(JSON.parse(spanKey) as string[][], content))),
+    [content, spanKey],
+  );
+  const [text, setText] = useState(initial);
+  useEffect(() => setText(initial), [initial]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const { emojis } = useCustomEmojis();
@@ -35,6 +43,8 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
   }, [emojis, tags]);
   const rich = useRichText({ value: text, onValueChange: setText, textareaRef, emojiUrl });
   const scope = useChatScope();
+  // As the surfaces that send it: a Concord channel or a NIP-17 conversation, or text already coloured.
+  const textEffects = scope?.kind === "concord" || scope?.kind === "dm" || spanKey !== "[]";
   // The message's own emoji win over the palette's, as they do on screen; a community
   // emoji's keys ride only inside its Community's encryption (CORD-04 §11).
   const submit = () =>
@@ -70,6 +80,7 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
       <RichTextarea
         rich={rich}
         ref={setRef}
+        textEffects={textEffects}
         onKeyDown={(e) => {
           // The mention menu claims Enter/Tab/Escape while open; Enter may also be confirming an IME composition.
           if (e.defaultPrevented || e.nativeEvent.isComposing) return;

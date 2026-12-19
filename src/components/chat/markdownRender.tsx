@@ -8,23 +8,25 @@ import type { ReactNode } from "react";
 
 /**
  * Render an inline-markdown AST; leaf text goes through `renderLeaf` (emoji,
- * highlighting) and atoms from `parseInlineRun` through `renderAtom`.
+ * highlighting, coloured spans), told whether it sits inside a spoiler, and
+ * atoms from `parseInlineRun` through `renderAtom`.
  */
 export function renderInlineNodes<A = never>(
   nodes: InlineNode<A>[],
-  renderLeaf: (text: string) => ReactNode,
+  renderLeaf: (text: string, spoiler: boolean) => ReactNode,
   keyPrefix = "",
   renderAtom?: (atom: A, key: string) => ReactNode,
+  spoiler = false,
 ): ReactNode[] {
   return nodes.map((node: InlineNode<A>, i) => {
     const key = `${keyPrefix}md-${i}`;
     if (node.type === "text") {
-      return <Fragment key={key}>{renderLeaf(node.value)}</Fragment>;
+      return <Fragment key={key}>{renderLeaf(node.value, spoiler)}</Fragment>;
     }
     if (node.type === "atom") {
       return renderAtom ? renderAtom(node.atom, key) : null;
     }
-    const children = renderInlineNodes(node.children, renderLeaf, `${key}-`, renderAtom);
+    const children = renderInlineNodes(node.children, renderLeaf, `${key}-`, renderAtom, spoiler || node.type === "spoiler");
     switch (node.type) {
       case "strong":
         return <strong key={key} className="font-semibold">{children}</strong>;
@@ -42,7 +44,7 @@ export function renderInlineNodes<A = never>(
 
 export function renderInlineMarkdown(
   text: string,
-  renderLeaf: (text: string) => ReactNode,
+  renderLeaf: (text: string, spoiler: boolean) => ReactNode,
   keyPrefix = "",
 ): ReactNode[] {
   return renderInlineNodes(parseInline(text), renderLeaf, keyPrefix);

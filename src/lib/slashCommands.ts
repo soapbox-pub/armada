@@ -11,6 +11,7 @@ import {
 } from "@/lib/dice";
 import { ROLL_PRESETS, presetRoll } from "@/lib/dicePresets";
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { colorChoices, colorCommand, colorCommandToMarkup, colorWord } from "@/lib/textSpans/spans";
 
 /**
  * Composer slash commands, run locally instead of sent. "text" rewrites the
@@ -23,7 +24,7 @@ export type SlashCommandKind = "text" | "action" | "moderation";
  * A composer capability a command needs; commands needing one the composer
  * doesn't advertise are hidden and rejected (Concord's encrypted send has none).
  */
-export type SlashCapability = "poll" | "thread" | "moderation";
+export type SlashCapability = "poll" | "thread" | "moderation" | "textEffects";
 
 /** Marker prefix the renderer styles as an italic third-person action line. */
 export const ME_ACTION_PREFIX = "\u200b/me ";
@@ -68,14 +69,20 @@ export interface SlashCommand {
    * insert "/name " for the user to type the argument.
    */
   runsOnSelect?: boolean;
-  /** Named first arguments the menu offers after `/name `, like a manifest's commands. */
-  options?: () => SlashOption[];
+  /** Named arguments the menu offers after `/name `, like a manifest's commands, given what's typed. */
+  options?: (query: string) => SlashOption[];
+  /** How many leading arguments take `options` (default 1). */
+  optionArgs?: number;
+  /** Whether a bare `/word` search also lists this command's options (default true). */
+  searchOptions?: boolean;
   /** `arg` is everything after the command word, trimmed. */
   run: (arg: string, ctx: SlashCommandContext) => SlashRunResult;
 }
 
 export interface SlashOption {
   value: string;
+  /** A colour shown as a swatch beside the value (`#rrggbb`). */
+  swatch?: string;
   /** Shown beside the value, e.g. the dice a preset rolls. */
   hint?: string;
   description?: string;
@@ -94,6 +101,31 @@ const requireTarget = (
   const rest = trimmed.replace(/^\S+\s*/, "").trim();
   return build(pubkey, rest);
 };
+
+function colorOptions(query: string): SlashOption[] {
+  return colorChoices(query).map(({ value, hex }) => ({ value, swatch: hex }));
+}
+
+/** What a colour command is missing, said in the reader's spelling. */
+export function colorCommandError(error: "needsTwo" | "needsOne" | "needsText"): string {
+  const word = colorWord();
+  if (error === "needsTwo") {
+    return t({ id: "slashCommands.color.needsTwo", defaultMessage: "Needs two {word, select, colour {colours} other {colors}}, like /gradient pink #60a5fa text" }, { word });
+  }
+  if (error === "needsOne") {
+    return t({ id: "slashCommands.color.needsOne", defaultMessage: "Needs a {word, select, colour {colour} other {color}}, like /{word} pink text" }, { word });
+  }
+  return t({ id: "slashCommands.color.needsText", defaultMessage: "Needs some text to {word, select, colour {colour} other {color}}" }, { word });
+}
+
+/** A colour command's message as the markup a send takes out (`textSpans/spans.ts`), or what's missing. */
+function colorRun(effect: "rainbow" | "gradient" | "color", word: string, arg: string): SlashRunResult {
+  const src = `/${word || effect} ${arg}`;
+  const markup = colorCommandToMarkup(src);
+  if (markup) return { type: "send", text: markup };
+  const parsed = colorCommand(src);
+  return { type: "error", message: colorCommandError(parsed && "error" in parsed ? parsed.error : "needsText") };
+}
 
 export const SLASH_COMMANDS: SlashCommand[] = [
   {
@@ -231,6 +263,46 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
   {
+    name: "rainbow",
+    get description() {
+      return t({ id: "slashCommands.rainbow.description", defaultMessage: "Send your message in rainbow text" });
+    },
+    usage: "/rainbow <text>",
+    kind: "text",
+    requires: ["textEffects"],
+    run: (arg) => colorRun("rainbow", "", arg),
+  },
+  {
+    name: "gradient",
+    get description() {
+      return t({ id: "slashCommands.gradient.description", defaultMessage: "Send your message in a gradient between two colors" });
+    },
+    get usage() {
+      return `/gradient <${colorWord()}> <${colorWord()}> <text>`;
+    },
+    kind: "text",
+    requires: ["textEffects"],
+    options: colorOptions,
+    optionArgs: 2,
+    searchOptions: false,
+    run: (arg) => colorRun("gradient", "gradient", arg),
+  },
+  {
+    name: "color",
+    aliases: ["colour"],
+    get description() {
+      return t({ id: "slashCommands.color.description", defaultMessage: "Send your message in one color" });
+    },
+    get usage() {
+      return `/${colorWord()} <${colorWord()}> <text>`;
+    },
+    kind: "text",
+    requires: ["textEffects"],
+    options: colorOptions,
+    searchOptions: false,
+    run: (arg) => colorRun("color", "color", arg),
+  },
+  {
     name: "kick",
     aliases: ["remove"],
     get description() {
@@ -355,7 +427,7 @@ export function matchSlashOptions(
   const squash = (s: string) => s.toLowerCase().replace(/[-_]/g, "");
   const q = squash(query);
   const hits = commands.flatMap((command) =>
-    (command.options?.() ?? [])
+    (command.options?.(query) ?? [])
       .map((option) => ({ command, option, key: squash(option.value), words: option.value.toLowerCase().split(/[-_]/) }))
       .filter(({ key, words }) => key.startsWith(q) || words.some((w) => w.startsWith(q))),
   );

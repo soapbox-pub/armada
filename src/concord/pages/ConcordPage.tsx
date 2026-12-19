@@ -2915,6 +2915,7 @@ function ConcordCommunityPage() {
     messages: transport.messages,
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,
+    textEffects: true,
   });
 
   // Keep the open thread's read stamp advancing as replies land. Visibility-gated.
@@ -4543,6 +4544,7 @@ function ConcordCommunityPage() {
                           onPollSubmit={transport.sendPoll}
                           replyTo={replyTo}
                           sealed
+                          textEffects
                           onCancelReply={cancelReply}
                           onJumpToReply={jumpWithinChannel}
                           onTyping={publishTyping}

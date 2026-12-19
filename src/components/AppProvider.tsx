@@ -20,6 +20,8 @@ import { setPowDifficulty } from "@/lib/pow";
 import { setDataSaverMode } from "@/lib/dataSaver";
 import { setHapticIntensity } from "@/lib/haptics";
 import { useThemePreview } from "@/lib/themePreview";
+import { TextInkContext } from "@/contexts/TextInkContext";
+import { inkOf } from "@/lib/textSpans/paint";
 import { hslStringToHex, isDarkTheme } from "@/lib/colorUtils";
 import { applyPaneWidth } from "@/lib/paneWidth";
 import { isIosApp } from "@/lib/platform";
@@ -59,6 +61,19 @@ function deserializeConfig(raw: string): AppConfig {
   }
 
   return result as unknown as AppConfig;
+}
+
+const SCHEME_QUERY = "(prefers-color-scheme: dark)";
+
+function subscribeSystemScheme(onChange: () => void): () => void {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const mq = window.matchMedia(SCHEME_QUERY);
+  mq.addEventListener?.("change", onChange);
+  return () => mq.removeEventListener?.("change", onChange);
+}
+
+function systemSchemeDark(): boolean {
+  return typeof window === "undefined" || !window.matchMedia ? true : window.matchMedia(SCHEME_QUERY).matches;
 }
 
 function activeColors(config: AppConfig): CoreThemeColors {
@@ -148,6 +163,12 @@ export function AppProvider({ storageKey, children }: AppProviderProps) {
   );
   useApplyTheme(paintedConfig);
 
+  // Coloured message text reads against the theme actually painted, following the OS
+  // scheme while the theme is "system".
+  useSyncExternalStore(subscribeSystemScheme, systemSchemeDark, () => true);
+  const { background: inkBackground, text: inkText } = activeColors(paintedConfig);
+  const ink = useMemo(() => inkOf({ background: inkBackground, text: inkText }), [inkBackground, inkText]);
+
   // A layout effect runs ahead of every passive one, where publishes start.
   useLayoutEffect(() => {
     setPowDifficulty(config.powDifficulty);
@@ -192,7 +213,7 @@ export function AppProvider({ storageKey, children }: AppProviderProps) {
       <ThemeBackgroundSync config={paintedConfig} />
       <ThemeFontSync config={paintedConfig} />
       <PaneWidthSync config={config} />
-      {children}
+      <TextInkContext.Provider value={ink}>{children}</TextInkContext.Provider>
     </AppContext.Provider>
   );
 }

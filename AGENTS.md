@@ -502,6 +502,36 @@ LiveKit **server image** must be bumped to a matching/newer release in
 `armada-av` (signaling protocol skew makes clients full-reconnect every
 ~16s). Full voice/LiveKit hosting guidance lives in `armada-av`'s `AGENTS.md`.
 
+## Coloured text and shared times (the `color`/`time` tags)
+
+Wire-compatible with Vector, which defines the format, and implemented here
+independently (`src/lib/textSpans/`): share the format, never port its code. The
+sender types `<rainbow>`, `<gradient a b>`, `<color c>`/`<colour c>`, Element's
+`<font color>`, `/rainbow`·`/gradient`·`/color`, and Discord's `<t:UNIX:STYLE>`;
+at send the markup leaves the content and each span rides a rumor tag,
+`["color", from, to, effect, colours…]` or `["time", from, to, unix, style]`,
+offsets in CODE POINTS of the plain content. Concord and NIP-17 only
+(`textEffects` on the composer and `useChatEditing`).
+
+- **A tag with anything unknown is ignored whole**, and a time counts only over
+  its exact UTC fallback. `readTextSpans` is that check; render nothing else.
+- **An edit's spans replace the message's** (they count the edited text), in the
+  Concord fold and the NIP-17 replacement.
+- **A coloured message names its attachments only in `imeta`**: Vector strips an
+  attachment URL from the text and then drops every span.
+- **Painting walks the leaves in document order**: span edges ride the text as
+  private-use marks (`markTextSpans`), `SpanPainter` counts glyphs as
+  `ChatContent` renders, and `PaintedGlyphs` colours them after. An edge is
+  placed only where a mark can't change the parse (off atoms, block prefixes,
+  whole-line syntax, escapes and delimiter runs); `ChatContent.textSpans.test.tsx`
+  renders tricky messages with spans everywhere and requires the same markup as
+  uncoloured. Links, code, mentions, spoilers and custom emoji stay unpainted.
+  Don't mutate the rendered DOM instead.
+- **The readability floor is the reader's theme**: a colour blends toward the
+  theme's text colour by the least amount reaching 4.5:1 against its background
+  (`TextInkContext`, from the colours `AppProvider` paints). `paint.test.ts`
+  holds every built-in theme and preset to it.
+
 ## Call recording (Concord)
 
 Mumble's recorder, ported (`src/lib/callRecording/`, `src/components/chat/CallRecorder.tsx`):

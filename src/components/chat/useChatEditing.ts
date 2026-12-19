@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { lastEditableOwnMessage, type ChatMsg } from "@/components/chat/transport";
 import { toast } from "@/hooks/useToast";
 import { t } from "@/i18n";
+import { extractTextSpans, readTextSpans, sameTextSpans, textSpanTags, trimTextSpans } from "@/lib/textSpans/spans";
 
 /**
  * Inline message editing shared by every chat surface, including `editLast`
@@ -11,12 +12,14 @@ import { t } from "@/i18n";
  * Concord doesn't).
  */
 export function useChatEditing(input: {
-  /** `emoji`: the tags for the edited text's emoji, from the edit box. */
-  edit: (original: ChatMsg, content: string, emoji: string[][]) => Promise<unknown> | void;
+  /** `tags`: the edited text's emoji tags from the edit box, then its colour and time spans. */
+  edit: (original: ChatMsg, content: string, tags: string[][]) => Promise<unknown> | void;
   messages: readonly ChatMsg[];
   /** Whether an id is a still-pending/failed optimistic send (not editable). */
   isPending?: (id: string) => boolean;
   self: string | undefined;
+  /** Colour markup and `<t:…>` codes leave the edited text and ride as tags (Concord, NIP-17). */
+  textEffects?: boolean;
 }) {
   const latest = useRef(input);
   latest.current = input;
@@ -27,10 +30,18 @@ export function useChatEditing(input: {
 
   const handleEditSubmit = useCallback(async (original: ChatMsg, content: string, emoji: string[][] = []) => {
     setEditingId(undefined);
-    const trimmed = content.trim();
-    if (!trimmed || trimmed === original.content.trim()) return;
+    let trimmed = content.trim();
+    let tags = emoji;
+    if (latest.current.textEffects) {
+      const { plain, spans } = trimTextSpans(extractTextSpans(trimmed));
+      // Only the colour changed is still an edit.
+      if (plain === original.content.trim() && sameTextSpans(spans, readTextSpans(original.tags, original.content))) return;
+      trimmed = plain;
+      tags = [...emoji, ...textSpanTags(spans)];
+    } else if (trimmed === original.content.trim()) return;
+    if (!trimmed) return;
     try {
-      await latest.current.edit(original, trimmed, emoji);
+      await latest.current.edit(original, trimmed, tags);
     } catch {
       toast({
         title: t({ id: "useChatEditing.failedTitle", defaultMessage: "Edit failed" }),

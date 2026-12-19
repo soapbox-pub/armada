@@ -1,4 +1,5 @@
 import type { AtomSpan } from "@/lib/composerText";
+import type { ComposerColorPaint } from "@/lib/textSpans/preview";
 
 /**
  * Styles the composer's text as it is typed. Every run carries the exact source
@@ -27,7 +28,13 @@ export const HL = {
 export interface HighlightRun {
   text: string;
   flags: number;
+  /** A colour markup preview's colour for these glyphs. */
+  color?: string;
 }
+
+/** What keeps its own look under colour, as on a received message: code, links, mentions, emoji. */
+const UNPAINTED = HL.CODE | HL.CODE_BLOCK | HL.LINK | HL.MENTION | HL.EMOJI | HL.MARKER;
+const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : undefined;
 
 /** Stands in for an atom (code, link, mention, emoji, escaped char): neither word nor space. */
 const ATOM = "\uE000";
@@ -95,7 +102,7 @@ function highlightLine(line: string, flags: number[], base: number, lineFlags: n
   if (lineFlags) mark(flags, base, base + line.length, lineFlags);
 }
 
-export function highlightRuns(text: string, atoms: readonly AtomSpan[] = []): HighlightRun[] {
+export function highlightRuns(text: string, atoms: readonly AtomSpan[] = [], colorPaint?: ComposerColorPaint): HighlightRun[] {
   const flags = new Array<number>(text.length).fill(0);
   for (const a of atoms) mark(flags, a.dStart, a.dEnd, a.pubkey ? HL.MENTION : HL.EMOJI);
 
@@ -132,13 +139,41 @@ export function highlightRuns(text: string, atoms: readonly AtomSpan[] = []): Hi
     offset = end + 1;
   }
 
+  const colors = colorPaint ? paintColors(text, flags, colorPaint) : undefined;
   const runs: HighlightRun[] = [];
   let start = 0;
   for (let i = 1; i <= text.length; i++) {
-    if (i === text.length || flags[i] !== flags[start]) {
-      if (i > start) runs.push({ text: text.slice(start, i), flags: flags[start] });
+    if (i === text.length || flags[i] !== flags[start] || colors?.[i] !== colors?.[start]) {
+      if (i > start) runs.push(colors?.[start] ? { text: text.slice(start, i), flags: flags[start], color: colors[start] } : { text: text.slice(start, i), flags: flags[start] });
       start = i;
     }
   }
   return runs;
+}
+
+/** Each index's preview colour: markup recedes as a marker, and a later span paints over an earlier. */
+function paintColors(text: string, flags: number[], paint: ComposerColorPaint): Array<string | undefined> {
+  for (const [s, e] of paint.marks) mark(flags, s, e, HL.MARKER);
+  const colors = new Array<string | undefined>(text.length);
+  for (const span of paint.spans) {
+    const glyphs: Array<[number, number]> = [];
+    const piece = text.slice(span.from, span.to);
+    const segments: Array<readonly [number, string]> = [];
+    if (graphemes) for (const g of graphemes.segment(piece)) segments.push([g.index, g.segment]);
+    else for (let i = 0; i < piece.length;) {
+      const c = String.fromCodePoint(piece.codePointAt(i)!);
+      segments.push([i, c]);
+      i += c.length;
+    }
+    for (const [at, g] of segments) {
+      const i = span.from + at;
+      if (/\S/.test(g) && !(flags[i] & UNPAINTED)) glyphs.push([i, i + g.length]);
+    }
+    const at = span.colorsFor(glyphs.length);
+    glyphs.forEach(([s, e], k) => {
+      const c = at(k);
+      for (let i = s; i < e; i++) colors[i] = c;
+    });
+  }
+  return colors;
 }

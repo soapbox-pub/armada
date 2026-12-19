@@ -127,6 +127,7 @@ import { shareByRumorId } from "@/lib/shareRows";
 import type { NostrEvent, NostrFilter, NostrSigner } from "@nostrify/nostrify";
 import { t } from "@/i18n";
 import { nowSecs } from "@/lib/relayClock";
+import { isTextSpanTag } from "@/lib/textSpans/tags";
 import { withClientTag } from "@/lib/clientTag";
 import { publishAfterAuth } from "@/lib/relayAuthSettled";
 
@@ -1516,7 +1517,8 @@ export interface Dm17Thread {
   removeReaction: (reactionRumorId: string) => void;
   deleteMessage: (targetId: string, targetKind: number) => void;
   /** Edit an own kind-14 using NIP-17's replacement + delete pair. */
-  editMessage: (targetId: string, content: string) => Promise<void>;
+  /** `spanTags`: the edited text's colour and time spans, replacing the original's. */
+  editMessage: (targetId: string, content: string, spanTags?: string[][]) => Promise<void>;
   sendStatusFor: (id: string) => SendStatus | undefined;
   retry: (id: string) => void;
   discard: (id: string) => void;
@@ -2068,7 +2070,7 @@ export function useDm17Thread(
    * as one retry unit.
    */
   const editMessage = useCallback(
-    async (targetId: string, content: string) => {
+    async (targetId: string, content: string, spanTags: string[][] = []) => {
       if (!canSend || !self || peers.length === 0) {
         throw new Error(t({ id: "useDm17.unreachable", defaultMessage: "This conversation isn't reachable over private DMs yet." }));
       }
@@ -2077,7 +2079,8 @@ export function useDm17Thread(
         throw new Error(t({ id: "useDm17.onlyOwnEditable", defaultMessage: "Only your own NIP-17 chat messages can be edited" }));
       }
       const trimmed = content.trim();
-      if (!trimmed || trimmed === original.content.trim()) return;
+      const spansBefore = original.tags.filter(isTextSpanTag);
+      if (!trimmed || (trimmed === original.content.trim() && JSON.stringify(spanTags) === JSON.stringify(spansBefore))) return;
 
       const source: NostrRumor = {
         id: original.rumorId,
@@ -2088,7 +2091,7 @@ export function useDm17Thread(
         created_at: original.createdAt,
         pubkey: original.author,
       };
-      const { replacement, deletion } = buildDmEditRumors(source, peers, trimmed);
+      const { replacement, deletion } = buildDmEditRumors(source, peers, trimmed, undefined, spanTags);
       const items: PendingPublish[] = [replacement, deletion].map((rumor) => ({
         rumor,
         opened: openedOf(rumor),

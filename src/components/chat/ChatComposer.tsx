@@ -102,7 +102,8 @@ import { sendsOnEnter } from "@/lib/sendOnEnter";
 import { stripTrackingParamsInText } from "@/lib/trackingParams";
 import { processVideo } from "@/lib/video/processVideo";
 import { botCommandPick, draftNamesCommand, invocationTags, parseInvocation, usageLine, validateInvocation, type ArmedCommand, type BotCommandEntry } from "@/lib/botCommands";
-import { executeSlashCommand, parseSlashCommand, resolveNpubArg, type SlashAction, type SlashCapability, type SlashCommand } from "@/lib/slashCommands";
+import { colorCommandError, executeSlashCommand, parseSlashCommand, resolveNpubArg, type SlashAction, type SlashCapability, type SlashCommand } from "@/lib/slashCommands";
+import { colorCommand, colorCommandToMarkup, extractTextSpans, textSpanTags, trimTextSpans } from "@/lib/textSpans/spans";
 import { buildPollTags, KIND_POLL } from "@/lib/polls";
 import { cn } from "@/lib/utils";
 import { isTypingInput } from "@/lib/typingSignal";
@@ -338,6 +339,12 @@ interface ChatComposerProps {
    * reaches the whole community and NIP-29 is public.
    */
   carriesPrivateItems?: boolean;
+  /**
+   * Coloured text and shared times (Vector's `color`/`time` tags): markup and
+   * `<t:…>` codes leave the text at send and ride as tags, and `/rainbow`,
+   * `/gradient` and `/color` are offered. Concord and NIP-17 only, as in Vector.
+   */
+  textEffects?: boolean;
   onSent?: () => void;
   /**
    * Android Direct Share name/avatar for this room (see `lib/shareTargets`). Only
@@ -703,6 +710,7 @@ const ComposerField = memo(function ComposerField({
       <RichTextarea
         rich={rich}
         dir="auto"
+        textEffects={slashCapabilities.has("textEffects")}
         onInput={(e) => {
           if (isTypingInput(e.currentTarget.value, (e.nativeEvent as InputEvent).inputType)) onTyping();
         }}
@@ -769,7 +777,7 @@ function composerDraftKey({ relayUrl, groupId, draftScope }: Pick<ChatComposerPr
   return `${relayUrl}:${groupId}${draftScope ? `:${draftScope}` : ""}`;
 }
 
-function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, carriesPrivateItems = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
+function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, carriesPrivateItems = false, textEffects = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
   const isDocument = layout === "document";
   // Forum posts and comments (the document layout) have no length cap.
   const maxChars = isDocument ? Infinity : MAX_CHARS;
@@ -805,8 +813,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
       caps.add("thread");
       if (canModerate) caps.add("moderation");
     }
+    if (textEffects) caps.add("textEffects");
     return caps;
-  }, [sendOverride, pollsEnabled, onPollSubmit, onSlashAction, canModerate]);
+  }, [sendOverride, pollsEnabled, onPollSubmit, onSlashAction, canModerate, textEffects]);
 
   const draftKey = composerDraftKey({ relayUrl, groupId, draftScope });
 
@@ -1904,7 +1913,15 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   });
 
   /** `extraTags` carry routing the text can't express (the `bot` tag); sealed like the rest on Concord. */
-  const publishMessage = useStableCallback(async (finalText: string, extraTags?: string[][]) => {
+  const publishMessage = useStableCallback(async (typedText: string, extraTags?: string[][], attachmentUrls: readonly string[] = []) => {
+    // Colour markup and `<t:…>` codes leave the text and ride as tags. A coloured message
+    // names its attachments only in `imeta`: Vector strips a URL from the text and, the
+    // offsets no longer fitting, drops the colour with it.
+    const effects = textEffects ? trimTextSpans(extractTextSpans(typedText)) : undefined;
+    const spans = effects?.spans ?? [];
+    const body = effects?.plain ?? typedText;
+    const finalText = [body, ...(spans.length ? [] : attachmentUrls)].filter(Boolean).join("\n");
+    const tagText = [body, ...attachmentUrls].filter(Boolean).join("\n");
     if (!finalText || !user || finalText.length > maxChars) return;
     // Only the legacy publish path serializes on `isSending`; the others publish
     // in the background, serialized by the per-identity signer queue.
@@ -1918,8 +1935,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     }
 
     // Build tags BEFORE reset: `resetComposeState` clears the encryption ref.
-    const tags = buildMessageTags(finalText);
+    const tags = buildMessageTags(tagText);
     if (extraTags?.length) tags.push(...extraTags);
+    tags.push(...textSpanTags(spans));
 
     try {
       if (sendOverride) {
@@ -2119,7 +2137,17 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     // Its URL isn't in `attachments` yet; sending now would drop the file.
     if (isUploading) return;
 
-    const text = canonicalizeLinks(draftText.get().trim());
+    let text = canonicalizeLinks(draftText.get().trim());
+
+    // With attachments the slash path below is skipped; a colour command still colours the caption.
+    if (textEffects && attachments.length > 0) {
+      const command = colorCommand(text);
+      if (command && "error" in command) {
+        toast({ title: t(msg.commandFailed), description: colorCommandError(command.error), variant: "destructive" });
+        return;
+      }
+      if (command) text = colorCommandToMarkup(text) ?? text;
+    }
 
     if (text.startsWith("/") && attachments.length === 0) {
       const armed = armedRef.current;
@@ -2162,8 +2190,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     const extraUrls = attachments
       .map((a) => a.url)
       .filter((url) => !text.includes(url));
-    const finalText = [text, ...extraUrls].filter(Boolean).join("\n");
-    await publishMessage(finalText);
+    await publishMessage(text, undefined, extraUrls);
   });
 
   const pollFilledCount = pollOptions.filter((o) => o.label.trim()).length;

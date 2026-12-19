@@ -633,6 +633,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
     messages: [root, ...replies],
     isPending: (id) => transport.sendStatusFor?.(id) !== undefined,
     self: user?.pubkey,
+    textEffects: isRumor,
   });
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -865,6 +866,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
       {canWrite && !postNotice ? (
         <ChatComposer
           relayUrl={relayUrl}
+          textEffects={isRumor}
           botCommands={botCommands}
           conversationRelays={conversationRelays}
           encryptAttachments={encryptAttachments}
