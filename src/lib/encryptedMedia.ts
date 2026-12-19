@@ -125,7 +125,13 @@ const withDecryptSlot = createSemaphore(3);
  */
 export async function fetchCapped(
   urls: string | readonly string[],
-  opts: { signal?: AbortSignal; maxBytes?: number; onProgress?: (fraction: number) => void } = {},
+  opts: {
+    signal?: AbortSignal;
+    maxBytes?: number;
+    onProgress?: (fraction: number) => void;
+    /** `false` reads the media cache but never fills it: a bulk read would evict what the reader views. */
+    store?: boolean;
+  } = {},
 ): Promise<ArrayBuffer> {
   const list = typeof urls === "string" ? [urls] : urls;
   if (list.length === 0) throw new Error("attachment fetch failed: no source");
@@ -141,7 +147,7 @@ export async function fetchCapped(
       const res = await fetch(url, { signal: opts.signal });
       if (!res.ok) throw new Error(`attachment fetch failed: HTTP ${res.status}`);
       const body = await readCapped(res, opts.maxBytes ?? MAX_DECRYPT_BYTES, opts.onProgress);
-      if (hash) void storeBlob(hash, body, res.headers.get("content-type") ?? "");
+      if (hash && opts.store !== false) void storeBlob(hash, body, res.headers.get("content-type") ?? "");
       return body;
     } catch (e) {
       if (opts.signal?.aborted || e instanceof FileTooLargeError) throw e;

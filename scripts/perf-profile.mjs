@@ -150,7 +150,7 @@ const OUT = resolve(root, "perf-reports");
 /** Messages in the seeded community's #general. */
 const CONCORD_BIG = 3000;
 
-const LIVE = ["live-switch", "live-boot", "live-idle", "live-open-touch", "account-hop", "account-storage"];
+const LIVE = ["live-switch", "live-boot", "live-idle", "live-open-touch", "live-export", "account-hop", "account-storage"];
 const wants = (name) => (ONLY.length === 0 && !LIVE.includes(name)) || ONLY.includes(name);
 
 // ─── Build + serve ──────────────────────────────────────────────────────────
@@ -2594,6 +2594,141 @@ try {
           idle = await measureIdle(page, cdp, IDLE_SEC);
         });
         save("live-idle", { hot: idleHot, idle, errors: errorsSince(idleMark), report: await report(page) });
+      }
+
+      if (wants("live-export")) {
+        // The history export (verify & export, all of it, images embedded, downloaded),
+        // and whether the app is as fast after it: the same measurements before, after,
+        // and after a reload, since the export writes the whole history to the store.
+        console.log("▶ live-export (measure, export the whole history, measure again)");
+        const exportMark = errors.length;
+        const exportIdleSec = Number(opt("export-idle", "60"));
+        const hopRounds = Number(opt("export-hops", "3"));
+        // `--export-channels <idHex,…>`: the channels hopped between (the sidebar's rows are not links).
+        const channelPaths = async () =>
+          opt("export-channels", "").split(",").filter(Boolean).map((id) => `${communityPath}/${id}`);
+        const measure = async (label) => {
+          console.log(`  [${label}] idle ${exportIdleSec}s, switch-ins, channel hops`);
+          await softNavigate(page, communityPath);
+          await page.waitForTimeout(5000);
+          const idle = await measureIdle(page, cdp, exportIdleSec);
+          const switchInMs = [];
+          for (let round = 0; round < 4; round++) {
+            await softNavigate(page, "/dm");
+            await page.waitForTimeout(1500);
+            switchInMs.push(
+              await page.evaluate(
+                (path) =>
+                  new Promise((done) => {
+                    const start = performance.now();
+                    history.pushState({}, "", path);
+                    dispatchEvent(new PopStateEvent("popstate"));
+                    const check = () => {
+                      if (document.querySelector("main [data-scroll-anchor]")) done(Math.round(performance.now() - start));
+                      else if (performance.now() - start > 15_000) done(-1);
+                      else requestAnimationFrame(check);
+                    };
+                    requestAnimationFrame(check);
+                  }),
+                communityPath,
+              ),
+            );
+            await page.waitForTimeout(2000);
+          }
+          const paths = await channelPaths();
+          // Main-thread ms per hop, to the page going quiet (a fixed 1.5 s window each).
+          const hopMs = [];
+          const a = await metrics(cdp);
+          const t = Date.now();
+          for (let round = 0; round < hopRounds; round++) {
+            for (const p of paths) {
+              const before = (await metrics(cdp)).TaskDuration;
+              await softNavigate(page, p);
+              await page.waitForTimeout(1500);
+              hopMs.push(Math.round(((await metrics(cdp)).TaskDuration - before) * 1000));
+            }
+          }
+          const hops = cost(a, await metrics(cdp), (Date.now() - t) / 1000);
+          const sorted = [...hopMs].sort((x, y) => x - y);
+          const out = {
+            idle,
+            switchInMs,
+            channels: paths.length,
+            hopMs,
+            hopMedianMs: sorted[Math.floor(sorted.length / 2)] ?? null,
+            hopMaxMs: sorted.at(-1) ?? null,
+            hops,
+            heapFloorMB: await heapFloorMB(cdp),
+          };
+          console.log(
+            `  [${label}] idle cpu ${idle.cpuPct}%  switch-in ${switchInMs.join("/")} ms  hop median ${out.hopMedianMs} ms max ${out.hopMaxMs} ms  heap floor ${out.heapFloorMB} MB  dom ${hops.domNodes}  listeners ${hops.listeners}`,
+          );
+          return out;
+        };
+
+        const before = await measure("before");
+
+        await softNavigate(page, `${communityPath}/history`);
+        const runBtn = page.getByRole("button", { name: /run audit/i });
+        if (!(await until(page, () => runBtn.isEnabled(), 120_000))) throw new Error("Run audit never enabled");
+        await page.getByRole("button", { name: /^all$/i }).click();
+        const ea = await metrics(cdp);
+        const et = Date.now();
+        await runBtn.click();
+        const dl = page.getByRole("button", { name: /download html/i });
+        const exportMaxMin = Number(opt("export-max-min", "20"));
+        // The view's progress line, every 30 s, so a stall shows where it is.
+        let lastLog = 0;
+        const finished = await until(page, async () => {
+          if (Date.now() - lastLog > 30_000) {
+            lastLog = Date.now();
+            const line = await page.locator("[data-slot], div").filter({ has: page.locator(".animate-spin") }).last().textContent().catch(() => "");
+            const m = await metrics(cdp);
+            console.log(`    ${Math.round((Date.now() - et) / 1000)}s  ${(line ?? "").trim().slice(0, 120)}  heap ${Math.round(m.JSHeapUsedSize / 1048576)} MB`);
+          }
+          return dl.isVisible();
+        }, exportMaxMin * 60_000);
+        if (!finished) {
+          save("live-export", { before, export: { stalledAfterSec: (Date.now() - et) / 1000 }, errors: errorsSince(exportMark), report: await report(page) });
+          throw new Error("export never finished");
+        }
+        const auditSec = (Date.now() - et) / 1000;
+        const ready = await page.locator("text=/ready to export/").first().textContent().catch(() => "");
+        const download = page.waitForEvent("download", { timeout: 120_000 }).catch(() => undefined);
+        const dt = Date.now();
+        await dl.click();
+        const file = await download;
+        const downloadSec = (Date.now() - dt) / 1000;
+        let bytes;
+        if (file) {
+          const path = resolve(OUT, "live-export.html");
+          await file.saveAs(path).catch(() => undefined);
+          try { bytes = readFileSync(path).length; } catch { /* ignore */ }
+        }
+        const exportCost = cost(ea, await metrics(cdp), (Date.now() - et) / 1000);
+        const heapWithResult = await heapFloorMB(cdp);
+        console.log(`  export: ${ready?.trim()} in ${Math.round(auditSec)}s, download ${downloadSec.toFixed(1)}s, ${bytes ?? "?"} bytes, heap floor with the result open ${heapWithResult} MB`);
+        // Closed the way a user closes it.
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(1000);
+        if (new URL(page.url()).pathname.endsWith("/history")) await softNavigate(page, communityPath);
+        await page.waitForTimeout(5000);
+
+        const after = await measure("after");
+
+        await page.goto(communityPath);
+        await perfReady(page);
+        await page.waitForTimeout(30_000);
+        const reloaded = await measure("after reload");
+
+        save("live-export", {
+          export: { ready, auditSec, downloadSec, bytes, cost: exportCost, heapFloorWithResultMB: heapWithResult },
+          before,
+          after,
+          reloaded,
+          errors: errorsSince(exportMark),
+          report: await report(page),
+        });
       }
     }
   }

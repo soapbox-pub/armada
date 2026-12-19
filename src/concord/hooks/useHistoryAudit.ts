@@ -66,6 +66,19 @@ const ASSET_MAX_EACH = 8 * 1024 * 1024;
 const GCM_TAG_BYTES = 16;
 /** kind-0 authors per relay query. */
 const PROFILE_BATCH = 100;
+/** One asset's fetch, every mirror included; past it the asset stays a link. */
+const ASSET_DEADLINE_MS = 20_000;
+/** Assets fetched at once. */
+const ASSET_CONCURRENCY = 4;
+
+/** `fn` over `items`, at most `limit` at a time; stops taking new items once `signal` aborts. */
+async function eachLimited<T>(items: readonly T[], limit: number, signal: AbortSignal, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !signal.aborted) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
 
 export type AuditPhase = "idle" | "control" | "channels" | "profiles" | "assets" | "done" | "error";
 
@@ -119,14 +132,19 @@ async function fetchImageDataUri(
   servers: readonly string[],
   policy: MediaPolicy,
 ): Promise<{ dataUri?: string; mime?: string; failed: boolean }> {
+  // Spent: nothing more can be embedded, so don't fetch it to find that out.
+  if (budget.left <= 0) return { failed: Boolean(enc) };
   try {
     // Cap the READ at the budget (+ GCM tag) so oversized assets aren't buffered.
     // Walk other Blossom servers for content-addressed blobs, and route through the
     // media policy (proxy) like the timeline does.
     const { sources } = routeMediaCandidates(mediaCandidates(url, undefined, servers), policy);
     const raw = await fetchCapped(sources, {
-      signal,
+      // A host that accepts and never answers would otherwise hold the export.
+      signal: AbortSignal.any([signal, AbortSignal.timeout(ASSET_DEADLINE_MS)]),
       maxBytes: Math.min(ASSET_MAX_EACH, budget.left) + GCM_TAG_BYTES,
+      // The export's media is not what the reader views; don't evict that for it.
+      store: false,
     });
     let bytes = new Uint8Array(raw);
     if (enc) {
@@ -308,7 +326,8 @@ export function useHistoryAudit(community: Community | undefined) {
           const { wraps, exhausted, failed } = await collectChannelWraps(nostr, community, channel, signal, sinceSecs);
           const openedWire = await openChatBatch(wraps, channel, { signal });
           // Write THEN read back, so the export comes purely from durable rumors.
-          if (openedWire.length) await writeRumors(community.idHex, openedWire);
+          // History, like the background walk's: its seals would evict those of messages on screen.
+          if (openedWire.length) await writeRumors(community.idHex, openedWire, { holdSeals: false });
           const allRumors = await queryChannelRumors(community.idHex, channel.idHex, { limit: 1_000_000, signal });
           const rumors = sinceMs !== undefined ? allRumors.filter((r) => r.ms >= sinceMs) : allRumors;
 
@@ -372,8 +391,7 @@ export function useHistoryAudit(community: Community | undefined) {
           const total = authorList.length + pendingAssets.length;
           let done = 0;
           setProgress({ phase: "assets", done, total });
-          for (const pk of authorList) {
-            if (signal.aborted) throw new Error("cancelled");
+          await eachLimited(authorList, ASSET_CONCURRENCY, signal, async (pk) => {
             const pic = profiles[pk].picture;
             if (pic) {
               const r = await fetchImageDataUri(pic, undefined, signal, budget, servers, policy);
@@ -386,9 +404,9 @@ export function useHistoryAudit(community: Community | undefined) {
               }
             }
             setProgress({ phase: "assets", done: ++done, total });
-          }
-          for (const { ref, entry } of pendingAssets) {
-            if (signal.aborted) throw new Error("cancelled");
+          });
+          if (signal.aborted) throw new Error("cancelled");
+          await eachLimited(pendingAssets, ASSET_CONCURRENCY, signal, async ({ ref, entry }) => {
             const r = await fetchImageDataUri(entry.url, entry.encryption, signal, budget, servers, policy);
             if (r.dataUri) {
               ref.dataUri = r.dataUri;
@@ -397,7 +415,8 @@ export function useHistoryAudit(community: Community | undefined) {
               ref.failed = true;
             }
             setProgress({ phase: "assets", done: ++done, total });
-          }
+          });
+          if (signal.aborted) throw new Error("cancelled");
         }
 
         const now = Date.now();
