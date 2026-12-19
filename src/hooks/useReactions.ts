@@ -21,9 +21,11 @@ import { nowSecs } from "@/lib/relayClock";
  */
 export interface ReactionTally {
   key: string;
+  /** This chip, by key and image ({@link reactionGroup}): two `:party:` of different images are two chips. */
+  id?: string;
   /** Custom emoji image URL when the key is a `:shortcode:`. */
   url?: string;
-  /** Distinct pubkeys that reacted with this key. */
+  /** Distinct pubkeys that reacted in this chip. */
   count: number;
   pubkeys: string[];
   /**
@@ -34,7 +36,7 @@ export interface ReactionTally {
   /** Per reactor, parallel to {@link pubkeys}: the community emoji their reaction carried, keys and all. */
   sealed?: (SealedEmoji | undefined)[];
   mine: boolean;
-  /** The user's reaction event id for this key (to retract it). */
+  /** The user's reaction event id in this chip (to retract it). */
   mineEventId?: string;
 }
 
@@ -43,6 +45,12 @@ export interface ReactInput {
   /** Raw content to publish (e.g. `+`, the emoji, or `:shortcode:`). */
   content: string;
   emojiUrl?: string;
+  /**
+   * Joining a chip: the community emoji it is drawn with, keys and all (CORD-04 §11), or
+   * `null` for one drawn by its URL alone, so the reaction counts in that chip. Unset, a
+   * Concord transport takes the keys to `emojiUrl` from the Emoji Sets the user holds.
+   */
+  sealed?: SealedEmoji | null;
   /** Remove the user's prior reaction instead (NIP-09 kind-5 deletion). */
   mineEventId?: string;
 }
@@ -59,6 +67,22 @@ export function reactionKey(event: NostrRumor): string {
   return reactionContentKey(event.content);
 }
 
+/**
+ * The chip a reaction counts toward: its key, and for a custom emoji the image too, so
+ * two `:party:` drawn by different images aren't counted as one and shown with whichever
+ * came first. A community emoji is told by its `ox` (CORD-04 §11), any other by its URL.
+ * JSON, so no reaction's text can spell another chip's, nor a URL an `ox`.
+ */
+export function reactionGroup(key: string, image: { ox?: string; url?: string } = {}): string {
+  return JSON.stringify(image.ox ? [key, "ox", image.ox] : image.url ? [key, "url", image.url] : [key]);
+}
+
+/** NIP-30: only the `emoji` tag naming a `:shortcode:` reaction's own shortcode is its image. */
+export function reactionEmojiUrl(content: string, tags: readonly string[][]): string | undefined {
+  const code = /^:(.+):$/.exec(content)?.[1];
+  return code === undefined ? undefined : tags.find((t) => t[0] === "emoji" && t[1] === code)?.[2];
+}
+
 export function reactionContentKey(content: string): string {
   if (content === "+" || content === "") return "👍";
   if (content === "-") return "👎";
@@ -66,16 +90,16 @@ export function reactionContentKey(content: string): string {
 }
 
 /** `muted` reactors are dropped before counting, so counts, names and `mine` agree. */
-function tallyReactions(
+export function tallyReactions(
   reactions: NostrRumor[],
   userPubkey: string | undefined,
   muted: ReadonlySet<string>,
 ): ReactionTally[] {
-  // One reaction per (pubkey, key); the latest event wins.
+  // One reaction per (pubkey, chip); the latest event wins.
   const latest = new Map<string, NostrRumor>();
   for (const reaction of reactions) {
     if (muted.has(reaction.pubkey)) continue;
-    const key = `${reaction.pubkey}:${reactionKey(reaction)}`;
+    const key = `${reaction.pubkey}:${reactionGroup(reactionKey(reaction), { url: reactionEmojiUrl(reaction.content, reaction.tags) })}`;
     const existing = latest.get(key);
     if (!existing || reaction.created_at > existing.created_at) {
       latest.set(key, reaction);
@@ -85,8 +109,9 @@ function tallyReactions(
   const byKey = new Map<string, ReactionTally>();
   for (const reaction of latest.values()) {
     const key = reactionKey(reaction);
-    const url = reaction.tags.find(([n]) => n === "emoji")?.[2];
-    const tally = byKey.get(key) ?? { key, url, count: 0, pubkeys: [], mine: false };
+    const url = reactionEmojiUrl(reaction.content, reaction.tags);
+    const group = reactionGroup(key, { url });
+    const tally = byKey.get(group) ?? { key, id: group, url, count: 0, pubkeys: [], mine: false };
     tally.count += 1;
     tally.pubkeys.push(reaction.pubkey);
     if (url && !tally.url) tally.url = url;
@@ -94,7 +119,7 @@ function tallyReactions(
       tally.mine = true;
       tally.mineEventId = reaction.id;
     }
-    byKey.set(key, tally);
+    byKey.set(group, tally);
   }
 
   return [...byKey.values()].sort((a, b) => b.count - a.count);

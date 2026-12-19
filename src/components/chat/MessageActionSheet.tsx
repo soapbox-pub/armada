@@ -9,7 +9,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { recordReaction } from "@/hooks/useFrequentReactions";
 import { useQuickReactions } from "@/hooks/useQuickReactionList";
-import { QUICK_SLOTS_SHEET, toggleInput } from "@/lib/reactionToggle";
+import { QUICK_SLOTS_SHEET, findTally, toggleInput } from "@/lib/reactionToggle";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
@@ -134,7 +134,7 @@ export function MessageActionSheet({
               <div className="flex items-center gap-2 px-3 pb-2">
                 <div className="flex flex-1 items-center gap-0.5 clip-corner-lg bg-muted/60 p-1">
                   {frequent.map((f) => {
-                    const mine = reactions.tallies.find((t) => t.key === f.key)?.mine ?? false;
+                    const mine = findTally(reactions.tallies, f.key, f.url)?.mine ?? false;
                     return (
                       <button
                         key={f.key}

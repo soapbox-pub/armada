@@ -134,3 +134,17 @@ describe("ReactionPill keyboard focus", () => {
     expect(cancelReply).not.toHaveBeenCalled();
   });
 });
+
+describe("one shortcode drawn by two images", () => {
+  it("shows a chip for each, apart", () => {
+    const party = (id: string, count: number) => ({ key: ":party:", id, count, pubkeys: Array.from({ length: count }, (_, i) => `${i}`.repeat(64)), mine: false }) as unknown as ReactionTally;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<ReactionBar tallies={[party("party-1", 2), party("party-2", 1)]} canReact onReact={() => {}} />);
+      expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    } finally {
+      errors.mockRestore();
+    }
+    expect(screen.getAllByRole("button", { name: /:party:/ })).toHaveLength(2);
+  });
+});

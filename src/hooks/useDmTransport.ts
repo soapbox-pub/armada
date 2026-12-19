@@ -4,7 +4,7 @@ import { sameReactionTallies, setCapped, toChatMsg } from "@/components/chat/tra
 import { KIND_DM, useDirectMessages } from "@/hooks/useDirectMessages";
 import { useDm17Thread } from "@/hooks/useDm17";
 import { useDmProtocolPref } from "@/hooks/useDmProtocolPref";
-import { reactionContentKey } from "@/hooks/useReactions";
+import { reactionContentKey, reactionEmojiUrl, reactionGroup } from "@/hooks/useReactions";
 import { dmOrderTimes, dmTimerSeconds, KIND_DM_CHAT, KIND_DM_FILE } from "@/lib/nip17/protocol";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 
@@ -311,28 +311,31 @@ export function useDmTransport(
     [dm17.discard], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  // Reactions (NIP-17 only): one per (pubkey, key), latest wins.
+  // Reactions (NIP-17 only): one per (pubkey, chip), latest wins.
   const talliesById = useMemo(() => {
     const out = new Map<string, ReactionTally[]>();
     for (const [targetId, reactions] of dm17.reactionsByTarget) {
       const latest = new Map<string, OpenedDm>();
       for (const r of reactions) {
-        const key = `${r.author}:${reactionContentKey(r.content)}`;
+        const key = `${r.author}:${reactionGroup(reactionContentKey(r.content), { url: reactionEmojiUrl(r.content, r.tags) })}`;
         const existing = latest.get(key);
         if (!existing || r.createdAt > existing.createdAt) latest.set(key, r);
       }
-      const byKey = new Map<string, { url?: string; pubkeys: string[]; mineEventId?: string }>();
+      const byKey = new Map<string, { key: string; url?: string; pubkeys: string[]; mineEventId?: string }>();
       for (const r of latest.values()) {
         const key = reactionContentKey(r.content);
-        let entry = byKey.get(key);
+        const url = reactionEmojiUrl(r.content, r.tags);
+        const group = reactionGroup(key, { url });
+        let entry = byKey.get(group);
         if (!entry) {
-          byKey.set(key, (entry = { url: r.tags.find(([n]) => n === "emoji")?.[2], pubkeys: [] }));
+          byKey.set(group, (entry = { key, url, pubkeys: [] }));
         }
         entry.pubkeys.push(r.author);
         if (self && r.author === self) entry.mineEventId = r.rumorId;
       }
-      const tallies: ReactionTally[] = [...byKey.entries()].map(([key, e]) => ({
-        key,
+      const tallies: ReactionTally[] = [...byKey.entries()].map(([group, e]) => ({
+        key: e.key,
+        id: group,
         url: e.url,
         count: e.pubkeys.length,
         pubkeys: e.pubkeys,

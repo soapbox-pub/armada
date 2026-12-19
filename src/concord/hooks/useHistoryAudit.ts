@@ -202,9 +202,15 @@ function buildExportMessages(timeline: ReturnType<typeof foldTimeline>): {
     .filter((m) => expirationOf(m.tags) === undefined)
     .map((m): ExportMessage => {
     const byEmoji = timeline.reactions.get(m.rumorId);
-    const reactions = byEmoji
-      ? [...byEmoji.entries()].map(([emoji, entry]) => ({ emoji, count: entry.reactors.size }))
-      : [];
+    // By emoji: an export shows no image, so a key drawn by two images is one line, of
+    // its reactors once each.
+    const reactors = new Map<string, Set<string>>();
+    for (const entry of byEmoji?.values() ?? []) {
+      let set = reactors.get(entry.key);
+      if (!set) reactors.set(entry.key, (set = new Set()));
+      for (const pk of entry.reactors.keys()) set.add(pk);
+    }
+    const reactions = [...reactors].map(([emoji, set]) => ({ emoji, count: set.size }));
     const attachments: ExportAttachment[] = [];
     const emoji = emojiImetaUrls(m.tags);
     for (const entry of parseImetaMap(m.tags).values()) {

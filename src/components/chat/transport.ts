@@ -152,6 +152,7 @@ export function sameReactionTallies(a: readonly ReactionTally[], b: readonly Rea
   return a.every((t, i) => {
     const u = b[i];
     return t.key === u.key
+      && t.id === u.id
       && t.url === u.url
       && t.count === u.count
       && t.mine === u.mine

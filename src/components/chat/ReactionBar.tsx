@@ -20,7 +20,7 @@ import { useQuickReactions } from "@/hooks/useQuickReactionList";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { isRenderableReactionKey } from "@/lib/customEmoji";
-import { QUICK_SLOTS_POINTER, toggleInput } from "@/lib/reactionToggle";
+import { QUICK_SLOTS_POINTER, findTally, toggleInput } from "@/lib/reactionToggle";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
@@ -226,8 +226,9 @@ function ReactionPill({
 
   const toggle = () => {
     if (!canReact) return;
-    // The shown image, so joining a pill never re-signs a held reactor's URL.
-    const input = { ...toggleInput(tally.key, shown.url, [tally]), emojiUrl: shown.url };
+    // The shown image, so joining a pill never re-signs a held reactor's URL, with the keys
+    // it is drawn with, so the reaction counts in this chip and not another.
+    const input = { ...toggleInput(tally.key, shown.url, [tally]), emojiUrl: shown.url, sealed: shown.url ? (shown.sealed ?? null) : undefined };
     // A community emoji means nothing outside its Community, and the frequent list syncs everywhere.
     if (!input.mineEventId) recordReaction(user?.pubkey, input.key, input.emojiUrl, undefined, Boolean(shown.sealed));
     onReact(input);
@@ -398,7 +399,7 @@ export function ReactionBar({ tallies, canReact, onReact, leading }: ReactionBar
     <div className="flex flex-wrap items-center gap-1.5 touch:gap-2 my-1.5">
       {leading}
       {tallies.map((tally) => (
-        <ReactionPill key={tally.key} tally={tally} canReact={canReact} onReact={onReact} />
+        <ReactionPill key={tally.id ?? tally.key} tally={tally} canReact={canReact} onReact={onReact} />
       ))}
     </div>
   );
@@ -477,7 +478,7 @@ export function ReactionActions({
   return (
     <>
       {frequent.map((f) => {
-        const mine = tallies.find((t) => t.key === f.key)?.mine ?? false;
+        const mine = findTally(tallies, f.key, f.url)?.mine ?? false;
         const button = (
           <Button
             variant="ghost"

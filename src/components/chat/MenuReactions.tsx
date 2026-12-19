@@ -6,7 +6,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdow
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useQuickReactions } from "@/hooks/useQuickReactionList";
-import { QUICK_SLOTS_MENU } from "@/lib/reactionToggle";
+import { QUICK_SLOTS_MENU, findTally } from "@/lib/reactionToggle";
 import { cn } from "@/lib/utils";
 import { useIntl } from "@/i18n";
 
@@ -29,7 +29,7 @@ export function MenuReactionRow({
     <>
       <div role="group" aria-label={intl.formatMessage({ id: "menuReactions.reactions", defaultMessage: "Reactions" })} className="flex items-center justify-between gap-0.5">
         {frequent.map((f) => {
-          const mine = reactions.tallies.find((t) => t.key === f.key)?.mine ?? false;
+          const mine = findTally(reactions.tallies, f.key, f.url)?.mine ?? false;
           return (
             <DropdownMenuItem
               key={f.key}

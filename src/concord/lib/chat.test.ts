@@ -14,7 +14,10 @@ import { parseCalendarEvents, tallyRsvps } from "@/lib/calendar";
 import { parsePoll, tallyPollVotes } from "@/lib/polls";
 import { MOCK_PREIMAGE as ZAP_PREIMAGE, paymentHashOf } from "@/test/bolt11Mock";
 import type { Channel } from "@/concord/lib/types";
-import type { OpenedChat } from "@/concord/lib/chat";
+import type { OpenedChat, ReactionEntry } from "@/concord/lib/chat";
+
+/** A target's reactions by emoji, for a shortcode drawn by one image (the fold keys by image too). */
+const byEmoji = (groups: Map<string, ReactionEntry>) => new Map([...groups.values()].map((entry) => [entry.key, entry]));
 
 // Synthetic "lnmock…" invoices decode to controlled sections so the CORD.md
 // fold can be tested without a bolt11 encoder (shared with zaps.test.ts).
@@ -193,6 +196,41 @@ describe("chat plane (CORD-03)", () => {
     expect([...readRumorEmoji(folded.tags).sealed.keys()]).toEqual(["wave"]);
   });
 
+  it("counts reactions of one shortcode by image: a community emoji by its ox, a plain one by its URL", async () => {
+    const channel = makeChannel();
+    const [alice, bob, carol, dave, erin, frank] = Array.from({ length: 6 }, () => signer());
+    const msg = chatRumor(alice, KIND_MESSAGE, "hi", 1000);
+    const plain = (s: ReturnType<typeof signer>, url: string, ms: number) => chatRumor(s, KIND_REACTION, ":party:", ms, [["e", msg.id], ["emoji", "party", url]]);
+    // One image (one ox) in two copies, each under its own URL and keys.
+    const image = (n: number) => ({ url: `https://blossom.example/${n.toString(16).padStart(64, "0")}`, key: n.toString(16).padStart(64, "a"), nonce: "b".repeat(32), hash: "9".repeat(64) });
+    const sealed = (s: ReturnType<typeof signer>, n: number, ms: number) =>
+      chatRumor(s, KIND_REACTION, ":party:", ms, [["e", msg.id], ...emojiTags({ shortcode: "party", image: image(n), m: "image/png" })]);
+    const rows: Array<[NostrRumor, ReturnType<typeof signer>]> = [
+      [msg, alice],
+      [plain(bob, "https://x/1.png", 1100), bob],
+      [plain(carol, "https://x/2.png", 1200), carol],
+      [plain(dave, "https://x/1.png", 1300), dave],
+      [sealed(erin, 1, 1400), erin],
+      [sealed(frank, 2, 1500), frank],
+    ];
+    const wraps = await Promise.all(rows.map(([r, s]) => wrapChat(r, channel, s)));
+    const byImage = foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!;
+    const reactors = [...byImage.values()].map((e) => [...e.reactors.keys()].sort());
+    expect(reactors.sort((a, b) => a.length - b.length || a[0].localeCompare(b[0]))).toEqual(
+      [[carol.pubkey], [bob.pubkey, dave.pubkey].sort(), [erin.pubkey, frank.pubkey].sort()].sort((a, b) => a.length - b.length || a[0].localeCompare(b[0])),
+    );
+  });
+
+  it("keeps a reaction's whole text as its key, a NUL in it included", async () => {
+    const channel = makeChannel();
+    const [alice, bob] = [signer(), signer()];
+    const msg = chatRumor(alice, KIND_MESSAGE, "hi", 1000);
+    const odd = chatRumor(bob, KIND_REACTION, "a\u0000b", 1100, [["e", msg.id]]);
+    const wraps = await Promise.all([wrapChat(msg, channel, alice), wrapChat(odd, channel, bob)]);
+    const entries = [...foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!.values()];
+    expect(entries.map((e) => e.key)).toEqual(["a\u0000b"]);
+  });
+
   it("honors moderation: banned authors dropped, authorized in-batch deletes applied", async () => {
     const channel = makeChannel();
     const alice = signer();
@@ -309,7 +347,7 @@ describe("chat plane (CORD-03)", () => {
       wrapChat(r2, channel, alice),
     ]);
     const folded = foldTimeline(await openChatBatch(wraps, channel));
-    const tally = folded.reactions.get(msg.id)!;
+    const tally = byEmoji(folded.reactions.get(msg.id)!);
     expect(tally.get("🔥")?.reactors.has(bob.pubkey)).toBe(true);
     expect(tally.get(":pepe:")?.url).toBe("https://x/pepe.png");
   });
@@ -326,7 +364,7 @@ describe("chat plane (CORD-03)", () => {
       chatRumor(alice, KIND_REACTION, ":pepe:", 1130, [["e", msg.id], ["emoji", "other", "https://x/o.png"], ["emoji", "pepe", "https://x/pepe.png"]]),
     ];
     const wraps = await Promise.all([wrapChat(msg, channel, alice), ...reactions.map((r) => wrapChat(r, channel, r.pubkey === bob.pubkey ? bob : alice))]);
-    const tally = foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!;
+    const tally = byEmoji(foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!);
     expect([...tally.keys()].sort()).toEqual([":catJAM:", ":pepe:"]);
     expect(tally.get(":catJAM:")?.url).toBeUndefined();
     expect(tally.get(":pepe:")?.url).toBe("https://x/pepe.png");
@@ -342,7 +380,8 @@ describe("chat plane (CORD-03)", () => {
     // Bob's keys are wrong: they draw only his own reaction, never Alice's, nor anyone's message.
     const reactions = [chatRumor(alice, KIND_REACTION, ":lgtm:", 1100, sealedTags("a")), chatRumor(bob, KIND_REACTION, ":lgtm:", 1200, sealedTags("d"))];
     const wraps = await Promise.all([wrapChat(msg, channel, alice), wrapChat(reactions[0], channel, alice), wrapChat(reactions[1], channel, bob)]);
-    const entry = foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!.get(":lgtm:")!;
+    // One image (one ox), so one reaction, each reactor's keys still its own.
+    const entry = byEmoji(foldTimeline(await openChatBatch(wraps, channel)).reactions.get(msg.id)!).get(":lgtm:")!;
     expect(entry.sealed?.get(alice.pubkey)?.pointer.key).toBe("a".repeat(64));
     expect(entry.sealed?.get(bob.pubkey)?.pointer.key).toBe("d".repeat(64));
     expect(sealedEmojiFor("https://blossom.test/lgtm")).toBeUndefined();
@@ -382,7 +421,7 @@ describe("chat plane (CORD-03)", () => {
       wrapChat(r2, channel, bob),
     ]);
     const folded = foldTimeline(await openChatBatch(wraps, channel));
-    const tally = folded.reactions.get(msg.id)!;
+    const tally = byEmoji(folded.reactions.get(msg.id)!);
     expect(tally.size).toBe(1);
     expect(tally.get("👍")?.reactors.size).toBe(2);
   });

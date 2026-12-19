@@ -54,13 +54,14 @@ describe("reactions readers count (CORD-04 §8)", () => {
     const deny = denyReactions(c, idHex, denied);
     const folded = foldControlState([...base, deny], c.id, c.owner);
     const rules = channelRules(folded, idHex, c.id, new Map(), undefined, Date.now());
-    const tally = foldTimeline(rows, undefined, rules).reactions.get(msg.rumorId)?.get("🔥");
+    const fire = (folded: ReturnType<typeof foldTimeline>) => [...(folded.reactions.get(msg.rumorId)?.values() ?? [])].find((e) => e.key === "🔥");
+    const tally = fire(foldTimeline(rows, undefined, rules));
     expect([...(tally?.reactors.keys() ?? [])]).toEqual([allowed]);
 
     const lifted = { scope: idHex, target: { kind: "member" as const, id: denied }, allow: 0n, deny: 0n };
     const lift = c.edition({ vsk: "14", eid: overwriteLocator(c.id, lifted), author: c.owner, content: overwriteToJSON(lifted), prev: deny });
     const again = foldControlState([...base, deny, lift], c.id, c.owner);
-    const back = foldTimeline(rows, undefined, channelRules(again, idHex, c.id, new Map(), undefined, Date.now())).reactions.get(msg.rumorId)?.get("🔥");
+    const back = fire(foldTimeline(rows, undefined, channelRules(again, idHex, c.id, new Map(), undefined, Date.now())));
     expect([...(back?.reactors.keys() ?? [])].sort()).toEqual([allowed, denied].sort());
   });
 

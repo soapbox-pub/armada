@@ -70,10 +70,17 @@ interface ConcordReactDeps {
   canReact: boolean;
 }
 
-/** A reaction's NIP-30 tag, plus the keys when it shows a community emoji (CORD-04 §11). */
-function concordEmojiReactionTags(content: string, emojiUrl: string | undefined): string[][] {
-  const tags = customEmojiReactionTags(content, emojiUrl);
-  const sealed = tags.length > 0 ? sealedEmojiFor(emojiUrl) : undefined;
+/**
+ * A reaction's NIP-30 tag, plus the keys when it shows a community emoji (CORD-04 §11):
+ * a chip's own when joining one, so it counts there, else the Emoji Set's for the URL.
+ * The Set's are taken for the chip's image too, as a reactor's keys may not open it.
+ */
+export function concordEmojiReactionTags(input: ReactInput): string[][] {
+  const tags = customEmojiReactionTags(input.content, input.emojiUrl);
+  if (tags.length === 0) return tags;
+  const set = sealedEmojiFor(input.emojiUrl);
+  const chip = input.sealed;
+  const sealed = chip === undefined || (chip && set?.pointer.hash === chip.pointer.hash) ? set : chip;
   return sealed ? emojiTags({ shortcode: tags[0][1], image: sealed.pointer, m: sealed.m }) : tags;
 }
 
@@ -110,7 +117,7 @@ function concordReactFn(deps: { readonly current: ConcordReactDeps }, id: string
         target: id,
         targetKind: reacted?.kind,
         targetPubkey: reacted?.pubkey,
-        extraTags: concordEmojiReactionTags(input.content, input.emojiUrl),
+        extraTags: concordEmojiReactionTags(input),
       }).catch(() => {});
     }
   };
@@ -253,15 +260,17 @@ export function useTransport(
     const out = new Map<string, ReactionTally[]>();
     for (const [targetId, byEmoji] of folded.reactions) {
       const tallies: ReactionTally[] = [];
-      for (const [emoji, entry] of byEmoji) {
+      for (const [group, entry] of byEmoji) {
         const mine = Boolean(user && entry.reactors.has(user.pubkey));
         // Concord folds its own tallies, so apply the mute filter here; a tally emptied
         // by muting is dropped.
         const reactors = [...entry.reactors.keys()].filter((pk) => !mutedPubkeys.has(pk));
         if (reactors.length === 0) continue;
         tallies.push({
-          key: emoji,
-          url: entry.url,
+          key: entry.key,
+          id: group,
+          // A reactor shown, not one muted: their copy is the one drawn with keys.
+          url: entry.urls?.get(reactors[0]) ?? entry.url,
           count: reactors.length,
           pubkeys: reactors,
           ...(entry.urls ? { urls: reactors.map((pk) => entry.urls!.get(pk)) } : {}),

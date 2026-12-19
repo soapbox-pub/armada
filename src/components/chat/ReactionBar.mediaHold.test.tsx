@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MediaHoldContext, type MediaHold } from "@/components/chat/mediaHold";
 import { ReactionBar } from "./ReactionBar";
 
+import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import type { ReactInput, ReactionTally } from "@/hooks/useReactions";
 
 /**
@@ -55,5 +56,24 @@ describe("ReactionBar media hold", () => {
     expect(container.querySelector("img")?.getAttribute("data-url")).toBe(SPAM_URL);
     fireEvent.click(screen.getByRole("button", { name: /:heart:/ }));
     expect(onReact).toHaveBeenCalledWith(expect.objectContaining({ key: ":heart:", emojiUrl: SPAM_URL }));
+  });
+
+  it("joins a chip with the keys it is drawn with, and one drawn by its URL with none", () => {
+    const sealed = { shortcode: "heart", pointer: { url: ANA_URL, key: "a".repeat(64), nonce: "b".repeat(32), hash: "9".repeat(64) }, m: "image/png" } as SealedEmoji;
+    const onReact = vi.fn();
+    render(
+      <MediaHoldContext.Provider value={holdSpam}>
+        <ReactionBar
+          tallies={[
+            { key: ":heart:", id: "community", url: ANA_URL, count: 1, pubkeys: [ANA], urls: [ANA_URL], sealed: [sealed], mine: false },
+            { key: ":heart:", id: "plain", url: SPAM_URL, count: 1, pubkeys: [ANA], urls: [SPAM_URL], mine: false },
+          ]}
+          canReact
+          onReact={onReact}
+        />
+      </MediaHoldContext.Provider>,
+    );
+    for (const pill of screen.getAllByRole("button", { name: /:heart:/ })) fireEvent.click(pill);
+    expect(onReact.mock.calls.map(([input]: [ReactInput]) => [input.emojiUrl, input.sealed])).toEqual([[ANA_URL, sealed], [SPAM_URL, null]]);
   });
 });

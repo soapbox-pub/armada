@@ -18,7 +18,7 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { KIND_CALENDAR_DATE, KIND_CALENDAR_RSVP, KIND_CALENDAR_TIME, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PAGE, KIND_TIMER_NOTICE, KIND_ZAP } from "@/concord/lib/kinds";
 import { isSealedWrap } from "@/concord/lib/sealWalk";
 import { dmTimerSeconds, isExpired } from "@/lib/nip17/protocol";
-import { reactionContentKey } from "@/hooks/useReactions";
+import { reactionContentKey, reactionGroup } from "@/hooks/useReactions";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
 import { readRumorEmoji, withEditedEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
 import type { RsvpVote } from "@/lib/calendar";
@@ -533,6 +533,8 @@ export interface ChatModeration {
 
 /** A tallied reaction: reactors (pubkey→rumorId) plus the NIP-30 custom-emoji URL (if any). */
 export interface ReactionEntry {
+  /** The reaction's key (`reactionContentKey`); a target's entries are one per key and image. */
+  key: string;
   reactors: Map<string, string>;
   url?: string;
   /** reactor → the emoji image THEIR reaction named, so a held reactor's can be skipped. */
@@ -574,7 +576,7 @@ export interface FoldedTimeline {
    * their author's Timeout, or by an author who can't send in an open Channel.
    */
   ruled: Set<string>;
-  /** target rumor id → emoji → tally. */
+  /** target rumor id → chip (`reactionGroup`) → tally. */
   reactions: Map<string, Map<string, ReactionEntry>>;
   /** target rumor id → VERIFIED zaps (CORD.md §4; unverified never enter). */
   zaps: Map<string, ZapEntry[]>;
@@ -744,14 +746,16 @@ export function foldTimeline(
       // NIP-30: only the tag naming this reaction's own `:shortcode:` is its image (Vector `parse_chat_rumor`).
       const code = /^:(.+):$/.exec(ev.content)?.[1];
       const url = code === undefined ? undefined : ev.tags.find((t) => t[0] === "emoji" && t[1] === code)?.[2];
+      // A community emoji's keys ride the reaction (CORD-04 §11), and stay with it.
+      const sealed = url ? readRumorEmoji(ev.tags).sealed.get(code!) : undefined;
       let byEmoji = reactions.get(target);
       if (!byEmoji) reactions.set(target, (byEmoji = new Map()));
-      let entry = byEmoji.get(key);
-      if (!entry) byEmoji.set(key, (entry = { reactors: new Map() }));
+      // Keyed by image too: two `:party:` drawn differently are two reactions.
+      const group = reactionGroup(key, { ox: sealed?.pointer.hash, url });
+      let entry = byEmoji.get(group);
+      if (!entry) byEmoji.set(group, (entry = { key, reactors: new Map() }));
       entry.reactors.set(ev.author, ev.rumorId);
       if (url) {
-        // A community emoji's keys ride the reaction (CORD-04 §11), and stay with it.
-        const sealed = readRumorEmoji(ev.tags).sealed.get(code!);
         if (sealed) (entry.sealed ??= new Map()).set(ev.author, sealed);
         if (!entry.url) entry.url = url;
         (entry.urls ??= new Map()).set(ev.author, url);
