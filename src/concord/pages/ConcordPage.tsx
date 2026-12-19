@@ -153,7 +153,7 @@ import { usePerfMilestone } from "@/hooks/usePerfMilestone";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import { useCall } from "@/hooks/useCall";
 import { useVoiceSwitchGuard } from "@/components/VoiceSwitchGuard";
-import { useVoiceActivity } from "@/hooks/useVoiceActivity";
+import { useVoiceActivityField } from "@/hooks/useVoiceActivity";
 import { useChannelNavValue } from "@/hooks/useChannelNav";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsTouch } from "@/hooks/useIsMobile";
@@ -556,8 +556,6 @@ export const ChannelRow = memo(function ChannelRow({
   active,
   inCall,
   me,
-  speaking,
-  muted: mutedVoice,
   unread,
   onSelect,
   onOpenChat,
@@ -578,10 +576,6 @@ export const ChannelRow = memo(function ChannelRow({
   inCall: boolean;
   /** The viewer, to tell whether their own presence is off the SFU. */
   me?: string;
-  /** Live speaker set (only passed when `inCall`), for roster voice activity. */
-  speaking?: ReadonlySet<string>;
-  /** Live muted set (only passed when `inCall`), for the roster mute indicator. */
-  muted?: ReadonlySet<string>;
   unread?: ConcordUnread;
   onSelect: (channelIdHex: string) => void;
   /** Opens a voice channel's text chat without joining its call. */
@@ -609,7 +603,11 @@ export const ChannelRow = memo(function ChannelRow({
   // switch); `handleJoinVoice` resolves it lazily.
   const intl = useIntl();
   const fold = useVoicePresence(community, channel);
-  const { voiceRoomPubkeys, streamingPubkeys } = useVoiceActivity();
+  // Only the call's own row subscribes: the sets change with every turn of who's talking.
+  const voiceRoomPubkeys = useVoiceActivityField("voiceRoomPubkeys", inCall);
+  const streamingPubkeys = useVoiceActivityField("streamingPubkeys", inCall);
+  const speaking = useVoiceActivityField("speakingPubkeys", inCall);
+  const mutedVoice = useVoiceActivityField("mutedPubkeys", inCall);
   const { isConcordChannelMuted } = useMutes();
   const { chosen, setLevel: setNotifLevel, muteUntil, setMute, unmute } = useNotifLevels();
   const notificationLevel = community
@@ -2217,7 +2215,6 @@ function ConcordCommunityPage() {
 
   // Voice (CORD-07): broker from config; channel rows subscribe to presence themselves.
   const { joinConcordCall, activeCall } = useCall();
-  const { speakingPubkeys, mutedPubkeys } = useVoiceActivity();
   // Community brokers (CORD-02 §6) from the fold already held.
   const avBrokers = useMemo(() => communityAvBrokers(folded?.metadata), [folded?.metadata]);
   const voiceRelays = useMemo(() => communityVoiceRelays(folded?.metadata), [folded?.metadata]);
@@ -3426,8 +3423,6 @@ function ConcordCommunityPage() {
         active={Boolean(view === "channel" && channel && channel.idHex === c.idHex)}
         inCall={inCall}
         me={user?.pubkey}
-        speaking={inCall ? speakingPubkeys : undefined}
-        muted={inCall ? mutedPubkeys : undefined}
         unread={unreadByChannel[c.idHex]}
         onSelect={handleSelectChannel}
         onOpenChat={handleOpenChannelChat}

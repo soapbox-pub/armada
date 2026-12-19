@@ -24,13 +24,17 @@ vi.mock("@/concord/hooks/useVoice", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/hooks/useVoiceActivity", () => ({
-  useVoiceActivity: () => ({
+vi.mock("@/hooks/useVoiceActivity", () => {
+  const activity = {
     voiceRoomPubkeys: undefined,
     speakingPubkeys: new Set<string>(),
     mutedPubkeys: new Set<string>(),
-  }),
-}));
+  };
+  return {
+    useVoiceActivity: () => activity,
+    useVoiceActivityField: (key: keyof typeof activity, enabled = true) => (enabled ? activity[key] : undefined),
+  };
+});
 vi.mock("@/hooks/useMutes", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useMutes")>();
   return {

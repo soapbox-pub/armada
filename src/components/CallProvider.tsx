@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { FloatingCallStage } from "@/components/chat/FloatingCallStage";
 import { MobileCallPreview } from "@/components/chat/MobileCallPreview";
@@ -12,7 +12,7 @@ import {
   type ConcordVoiceContext,
   type DmVoiceContext,
 } from "@/contexts/CallContext";
-import { VoiceActivityContext } from "@/contexts/VoiceActivityContext";
+import { createVoiceActivityStore, VoiceActivityContext, VoiceActivityStoreContext } from "@/contexts/VoiceActivityContext";
 import { holdBackgroundActivity } from "@/lib/backgroundQuiet";
 import { cn } from "@/lib/utils";
 
@@ -344,10 +344,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     () => ({ speakingPubkeys, mutedPubkeys, streamingPubkeys, watchedStreams, raisedHands, voiceRoomPubkeys }),
     [speakingPubkeys, mutedPubkeys, streamingPubkeys, watchedStreams, raisedHands, voiceRoomPubkeys],
   );
+  // Per-set readers (`useVoiceActivityField`) see the committed sets.
+  const [voiceActivityStore] = useState(() => createVoiceActivityStore(voiceActivityValue));
+  useLayoutEffect(() => voiceActivityStore.set(voiceActivityValue), [voiceActivityStore, voiceActivityValue]);
 
   return (
     <CallContext.Provider value={callValue}>
       <VoiceActivityContext.Provider value={voiceActivityValue}>
+      <VoiceActivityStoreContext.Provider value={voiceActivityStore}>
       <div
         ref={shellRef}
         className={cn(
@@ -397,6 +401,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           </>
         )}
       </div>
+      </VoiceActivityStoreContext.Provider>
       </VoiceActivityContext.Provider>
     </CallContext.Provider>
   );

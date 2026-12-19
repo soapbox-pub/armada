@@ -97,7 +97,10 @@ vi.mock("@/hooks/useDmRelayList", () => ({ useDmRelayList: () => ({ relays: [] }
 const known = vi.hoisted(() => ({ peers: [] as string[] }));
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/useKnownDmPeers", () => ({ useKnownDmPeers: () => ({ knownPeers: known.peers }) }));
-vi.mock("@/hooks/useVoiceActivity", () => ({ useVoiceActivity: () => ({ voiceRoomPubkeys: [] }) }));
+vi.mock("@/hooks/useVoiceActivity", () => {
+  const room: string[] = [];
+  return { useVoiceActivity: () => ({ voiceRoomPubkeys: room }), useVoiceActivityField: () => room };
+});
 vi.mock("@/hooks/useToast", () => ({ useToast: () => ({ toast: toastMock }) }));
 vi.mock("@/lib/callSounds", () => ({
   startIncomingRing: vi.fn(),

@@ -85,7 +85,7 @@ import { PaneCoveredContext, useListShowing } from "@/contexts/PaneCoveredContex
 import { useAppContext } from "@/hooks/useAppContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCall } from "@/hooks/useCall";
-import { useVoiceActivity } from "@/hooks/useVoiceActivity";
+import { useVoiceActivityField } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMuteToggle, useMuteUser, useMutedPubkeys } from "@/hooks/useMuteList";
 import { useMutedWordFilter } from "@/hooks/useMutedWords";
@@ -745,7 +745,7 @@ const Conversation = memo(function Conversation({
   const muteStatus = useMuteStatus();
   const { toast } = useToast();
   const { activeCall } = useCall();
-  const { voiceRoomPubkeys } = useVoiceActivity();
+  const voiceRoomPubkeys = useVoiceActivityField("voiceRoomPubkeys");
   const muteUser = useMuteUser();
   const mute = useMuteToggle(peer);
   // NIP-04 has no group form, so the protocol choice is 1:1 only.

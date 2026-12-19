@@ -27,3 +27,28 @@ export interface VoiceActivityContextType {
 export const VoiceActivityContext = createContext<VoiceActivityContextType | undefined>(
   undefined,
 );
+
+/** The same sets as a store, so a reader re-renders only for the one set it reads. */
+export interface VoiceActivityStore {
+  get(): VoiceActivityContextType;
+  subscribe(listener: () => void): () => void;
+}
+
+export function createVoiceActivityStore(initial: VoiceActivityContextType): VoiceActivityStore & { set(next: VoiceActivityContextType): void } {
+  let current = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => current,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set(next) {
+      if (next === current) return;
+      current = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+export const VoiceActivityStoreContext = createContext<VoiceActivityStore | undefined>(undefined);

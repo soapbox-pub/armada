@@ -10,7 +10,7 @@ import { ChromeDialogContent, Dialog } from "@/components/ui/dialog";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCall } from "@/hooks/useCall";
-import { useVoiceActivity } from "@/hooks/useVoiceActivity";
+import { useVoiceActivityField } from "@/hooks/useVoiceActivity";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useDmRelayList } from "@/hooks/useDmRelayList";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
@@ -120,7 +120,7 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
   const { relays: publishedRelays } = useDmRelayList();
   const { knownPeers } = useKnownDmPeers();
   const { activeCall, joinDmCall, leaveCall } = useCall();
-  const { voiceRoomPubkeys } = useVoiceActivity();
+  const voiceRoomPubkeys = useVoiceActivityField("voiceRoomPubkeys");
   const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
