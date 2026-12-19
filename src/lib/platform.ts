@@ -308,10 +308,19 @@ export const LINK_PREVIEW_ENDPOINT: string = (
   config("LINK_PREVIEW_ENDPOINT") ?? "https://api.ditto.pub/link-preview/{url}"
 ).trim();
 
+/**
+ * A link without its `#fragment`. Browsers never send one to a server, and
+ * links put secrets there (paste and drawing keys), so neither may a preview.
+ */
+export function withoutFragment(url: string): string {
+  const hash = url.indexOf("#");
+  return hash === -1 ? url : url.slice(0, hash);
+}
+
 /** Build the proxy request URL for a link preview, or null if no proxy is configured. */
 export function linkPreviewUrl(url: string): string | null {
   if (!LINK_PREVIEW_ENDPOINT) return null;
-  const encoded = encodeURIComponent(url);
+  const encoded = encodeURIComponent(withoutFragment(url));
   return LINK_PREVIEW_ENDPOINT.includes("{url}")
     ? LINK_PREVIEW_ENDPOINT.replaceAll("{url}", encoded)
     : `${LINK_PREVIEW_ENDPOINT}${encoded}`;

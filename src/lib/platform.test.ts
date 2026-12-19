@@ -42,6 +42,13 @@ describe("linkPreviewUrl", () => {
     );
   });
 
+  it("never sends the link's #fragment, which browsers keep from servers", async () => {
+    const linkPreviewUrl = await loadLinkPreviewUrl();
+    expect(linkPreviewUrl("https://paste.example/?id=1#decryption-key")).toBe(
+      "https://api.ditto.pub/link-preview/https%3A%2F%2Fpaste.example%2F%3Fid%3D1",
+    );
+  });
+
   it("returns null when set empty, disabling generic previews", async () => {
     const linkPreviewUrl = await loadLinkPreviewUrl("   ");
     expect(linkPreviewUrl("https://example.com/a")).toBeNull();

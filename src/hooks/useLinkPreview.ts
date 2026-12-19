@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { useIntl } from "@/i18n";
-import { linkPreviewUrl } from "@/lib/platform";
+import { linkPreviewUrl, withoutFragment } from "@/lib/platform";
 import {
   BlueskyPostSchema,
   GitHubIssueSchema,
@@ -85,7 +85,8 @@ async function tryFetchOEmbed(endpoint: string, signal?: AbortSignal): Promise<O
  * Known providers (YouTube, Spotify) natively; everything else via the optional preview proxy.
  * Not Reddit: its oEmbed sends no CORS header.
  */
-async function fetchLinkPreview(url: string, signal?: AbortSignal): Promise<OEmbedData | null> {
+async function fetchLinkPreview(link: string, signal?: AbortSignal): Promise<OEmbedData | null> {
+  const url = withoutFragment(link);
   const native = await tryNativeOEmbed(url, signal);
   if (native) return native;
 
