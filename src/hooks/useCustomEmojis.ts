@@ -122,19 +122,66 @@ export function CustomEmojisProvider({ children }: { children: ReactNode }) {
   return createElement(CustomEmojisContext.Provider, { value }, children);
 }
 
+/**
+ * {@link CustomEmojisProvider} for a surface whose events leave the chat around it, such
+ * as a public git comment inside a Community: the user's own palette alone, never the
+ * Community's emoji, whose keys ride only inside its encryption (CORD-04 §11). The chat
+ * scope is kept, for what else reads it (reports, apps).
+ */
+export function OwnEmojisProvider({ children }: { children: ReactNode }) {
+  // The chat's own provider keeps the palette fresh; opening a panel needn't read it again.
+  const query = useOwnPalette({ refetchOnMount: false });
+  const value = useMemo(() => ({ emojis: query.data ?? NO_EMOJIS, isLoading: query.isLoading }), [query.data, query.isLoading]);
+  return createElement(CustomEmojisContext.Provider, { value }, children);
+}
+
+const NO_EMOJIS: CustomEmoji[] = [];
+
 function useCustomEmojisSource(): CustomEmojisResult {
+  const query = useOwnPalette();
+
+  // Merge a Buzz relay's community palette; the user's own emojis win collisions.
+  const scope = useChatScope();
+  const scopeRelay = scope?.kind === "nip29" ? scope.relayUrl : undefined;
+  const buzzPalette = useBuzzEmojiPalette(scopeRelay);
+  // A Concord Community's own emoji win instead: their shortcodes are its namespace there.
+  const communityPalette = useCommunityEmojiPalette(scope?.kind === "concord" ? scope.community : undefined);
+
+  const emojis = useMemo(() => {
+    const own = query.data ?? [];
+    if (buzzPalette.length === 0 && communityPalette.length === 0) return own;
+    const seen = new Set(communityPalette.map((e) => e.shortcode));
+    const merged = [...communityPalette];
+    for (const e of [...own, ...buzzPalette]) {
+      if (!seen.has(e.shortcode)) {
+        seen.add(e.shortcode);
+        merged.push(e);
+      }
+    }
+    return merged;
+  }, [query.data, buzzPalette, communityPalette]);
+
+  return {
+    emojis,
+    isLoading: query.isLoading,
+  };
+}
+
+/** The user's own palette, read once per key and kept on this device. */
+function useOwnPalette({ refetchOnMount = true }: { refetchOnMount?: boolean } = {}) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const { config } = useAppContext();
   const eventStore = useEventStore();
 
-  const query = useQuery({
+  return useQuery({
     queryKey: ["custom-emojis", user?.pubkey ?? ""],
     enabled: !!user,
     // Show the durable palette instantly on mount; the read below reconciles.
     initialData: () => (user ? loadPalette(user.pubkey) : []),
     initialDataUpdatedAt: 0, // still stale, so mount triggers a reconcile
     staleTime: 5 * 60_000,
+    refetchOnMount,
     gcTime: 10 * 60_000,
     queryFn: async ({ signal }): Promise<CustomEmoji[]> => {
       if (!user) return [];
@@ -178,30 +225,4 @@ function useCustomEmojisSource(): CustomEmojisResult {
       return palette;
     },
   });
-
-  // Merge a Buzz relay's community palette; the user's own emojis win collisions.
-  const scope = useChatScope();
-  const scopeRelay = scope?.kind === "nip29" ? scope.relayUrl : undefined;
-  const buzzPalette = useBuzzEmojiPalette(scopeRelay);
-  // A Concord Community's own emoji win instead: their shortcodes are its namespace there.
-  const communityPalette = useCommunityEmojiPalette(scope?.kind === "concord" ? scope.community : undefined);
-
-  const emojis = useMemo(() => {
-    const own = query.data ?? [];
-    if (buzzPalette.length === 0 && communityPalette.length === 0) return own;
-    const seen = new Set(communityPalette.map((e) => e.shortcode));
-    const merged = [...communityPalette];
-    for (const e of [...own, ...buzzPalette]) {
-      if (!seen.has(e.shortcode)) {
-        seen.add(e.shortcode);
-        merged.push(e);
-      }
-    }
-    return merged;
-  }, [query.data, buzzPalette, communityPalette]);
-
-  return {
-    emojis,
-    isLoading: query.isLoading,
-  };
 }

@@ -10,6 +10,8 @@ import { DisplayName } from "@/components/DisplayName";
 import { withoutSealedEmoji } from "@/concord/lib/emojiSet";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuthor } from "@/hooks/useAuthor";
+import { OwnEmojisProvider } from "@/hooks/useCustomEmojis";
+import { PublicNoteContext } from "@/components/chat/publicNote";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/useToast";
@@ -724,16 +726,22 @@ export function TicketSidePanel({ ticket, members, activities, onClose, onExpand
   return (
     <ThreadPanelSlot open={Boolean(ticket)} expanded={expanded}>
       {shown && (
-        <TicketThread
-          key={shown.id}
-          ticket={shown}
-          members={members}
-          activities={activities}
-          open={Boolean(ticket)}
-          onClose={onClose}
-          onExpandChange={handleExpandChange}
-          actions={actions}
-        />
+        // Its comments are public, so a community emoji is neither offered nor drawn
+        // from them: the user's own emoji, and text for one a comment claims (CORD-04 §11).
+        <OwnEmojisProvider>
+          <PublicNoteContext.Provider value>
+            <TicketThread
+              key={shown.id}
+              ticket={shown}
+              members={members}
+              activities={activities}
+              open={Boolean(ticket)}
+              onClose={onClose}
+              onExpandChange={handleExpandChange}
+              actions={actions}
+            />
+          </PublicNoteContext.Provider>
+        </OwnEmojisProvider>
       )}
     </ThreadPanelSlot>
   );
