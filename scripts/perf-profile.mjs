@@ -277,6 +277,80 @@ const browser = await chromium.launch({
 // worker's `clearAppBadge()` gets the renderer killed for a bad IPC message.
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: ORIGIN, serviceWorkers: "block" });
 const page = await context.newPage();
+
+/**
+ * `--req-log`: every REQ off the page's sockets with what it brought back, and
+ * how much of that this run had already received (before a reload included),
+ * so a read that re-downloads stored history shows as such. `reqLog.phase` names
+ * the slice the rows are filed under.
+ */
+const reqLog = { phase: "start", seen: new Map(), rows: new Map() };
+if (flag("req-log")) {
+  page.on("websocket", (ws) => {
+    const host = new URL(ws.url()).host;
+    const subs = new Map();
+    ws.on("framesent", ({ payload }) => {
+      if (typeof payload !== "string" || !payload.startsWith('["REQ"')) return;
+      try {
+        const [, id, ...filters] = JSON.parse(payload);
+        const shape = filters
+          .map((f) => {
+            const parts = [];
+            for (const [k, v] of Object.entries(f)) {
+              if (k === "kinds") parts.push(`kinds:${v.join(",")}`);
+              else if (Array.isArray(v)) parts.push(`${k}×${v.length}`);
+              else if (k === "limit") parts.push(`limit=${v}`);
+              else parts.push(k);
+            }
+            return `{${parts.join(" ")}}`;
+          })
+          .join(" ");
+        const authors = filters.flatMap((f) => f.authors ?? []).map((a) => a.slice(0, 8)).join(",");
+        subs.set(id, { key: `${reqLog.phase}|${shape}`, authors });
+        const row = reqLog.rows.get(`${reqLog.phase}|${shape}`) ?? { phase: reqLog.phase, shape, reqs: 0, events: 0, again: 0, dup: 0, bytes: 0, againBytes: 0, hosts: new Set(), authors: new Map() };
+        row.reqs++;
+        row.hosts.add(host);
+        row.authors.set(authors, (row.authors.get(authors) ?? 0) + 1);
+        reqLog.rows.set(`${reqLog.phase}|${shape}`, row);
+      } catch { /* ignore */ }
+    });
+    ws.on("framereceived", ({ payload }) => {
+      if (typeof payload !== "string" || !payload.startsWith('["EVENT"')) return;
+      try {
+        const [, id, ev] = JSON.parse(payload);
+        const sub = subs.get(id);
+        const row = sub && reqLog.rows.get(sub.key);
+        if (!row) return;
+        row.events++;
+        row.bytes += payload.length;
+        // `again`: received in an earlier phase (stored history read anew); `dup`: this phase, another relay or read.
+        const at = reqLog.seen.get(ev.id);
+        if (at !== undefined && at !== reqLog.phase) {
+          row.again++;
+          row.againBytes += payload.length;
+        } else if (at !== undefined) row.dup++;
+        if (at === undefined) reqLog.seen.set(ev.id, reqLog.phase);
+      } catch { /* ignore */ }
+    });
+  });
+}
+/** The req log's rows for `phase`, biggest first, as plain JSON. */
+function reqLogRows(phase) {
+  return [...reqLog.rows.values()]
+    .filter((r) => r.phase === phase)
+    .sort((a, b) => b.bytes - a.bytes)
+    .map((r) => ({
+      shape: r.shape,
+      reqs: r.reqs,
+      events: r.events,
+      again: r.again,
+      dup: r.dup,
+      KB: Math.round(r.bytes / 1024),
+      againKB: Math.round(r.againBytes / 1024),
+      hosts: [...r.hosts],
+      topAuthors: [...r.authors].sort((a, b) => b[1] - a[1]).slice(0, 6),
+    }));
+}
 // `--reduced-motion`: the OS setting; `--app-reduce-motion`: the app's own switch.
 if (flag("reduced-motion")) await page.emulateMedia({ reducedMotion: "reduce" });
 if (flag("app-reduce-motion")) await context.addInitScript(() => localStorage.setItem("armada:reduce-motion", "1"));
@@ -2549,6 +2623,7 @@ try {
         const bootMark = errors.length;
         const a2 = await metrics(cdp);
         const t2 = Date.now();
+        reqLog.phase = "boot";
         const { hot: bootHot } = await cpuProfile("live-boot", async () => {
           await page.goto(communityPath);
           await perfReady(page);
@@ -2562,8 +2637,15 @@ try {
           hot: bootHot,
           cost: cost(b2.TaskDuration < a2.TaskDuration ? zero : a2, b2, (Date.now() - t2) / 1000),
           errors: errorsSince(bootMark),
+          ...(flag("req-log") ? { reqLog: { before: reqLogRows("start"), boot: reqLogRows("boot") } } : {}),
           report: await report(page),
         });
+        if (flag("req-log")) {
+          console.log("  boot REQs by shape (again = received before the reload, dup = twice in the boot):");
+          for (const r of reqLogRows("boot").slice(0, 12)) {
+            console.log(`    ${r.KB} KB (${r.againKB} KB again) ${r.reqs} REQ ${r.events} ev, ${r.again} again ${r.dup} dup  ${r.shape}  authors ${JSON.stringify(r.topAuthors.slice(0, 3))}`);
+          }
+        }
       }
 
       if (wants("live-open-touch")) {
