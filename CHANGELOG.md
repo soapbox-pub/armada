@@ -4,6 +4,31 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.70.1] - 2026-12-19
+
+Coloured text and shared times arrive in communities and direct messages,
+readable by Vector too, with a colour panel in the composer's selection
+toolbar. Chat stays snappier when settings change or someone speaks in a call,
+history exports are faster and more reliable, and link previews and backups
+keep private data on your device.
+
+### Added
+- Coloured text: rainbow, gradient and colour markup, plus /rainbow, /gradient and /color commands, kept readable on every theme
+- Shared times that show in each reader's own time zone and language
+- A colour panel in the composer's selection toolbar to colour the selected text, with a cheat sheet of the typed syntax
+
+### Changed
+- Messages, member lists and channel rows no longer redraw when an unrelated setting changes or someone starts speaking in a call
+- History exports give up on a slow file sooner, fetch several at once and use less memory
+- Reactions drawn with different images under the same name show as separate chips
+
+### Fixed
+- Link previews no longer send the private part of a link (such as an invite's secret) to the preview service
+- Local message storage is left out of Android and iOS cloud backups and device transfers
+- The desktop app ignores a development URL override in packaged builds
+- Discord imports join only the community they created, and the owner's founding records bind to that new community
+- A community's git ticket panel no longer shows custom emoji from comments published outside the community
+
 ## [0.70.0] - 2026-12-18
 
 Communities get their own custom emoji. Log in on a new device by typing the
