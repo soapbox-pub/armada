@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { AppConfigSchema } from "@/lib/schemas";
-import { AppConfigStoreContext, createAppConfigStore } from "@/contexts/AppConfigStore";
+import { AppConfigGetterContext, AppConfigUpdateContext, pickRowConfig, RowConfigContext, type RowConfig } from "@/contexts/AppConfigStore";
 import { AppContext, defaultConfig, type AppConfig } from "@/contexts/AppContext";
 import {
   accountScopedKey,
@@ -209,21 +209,36 @@ export function AppProvider({ storageKey, children }: AppProviderProps) {
     [config, setConfig],
   );
 
-  // Per-field readers (`useAppConfigField`) see the committed config; the updater goes
-  // through a ref so a re-scoped `setConfig` (account switch) is still the one called.
+  // What per-row readers (`useAppConfigField`) see: replaced only when a row field changes.
+  const rowConfigRef = useRef<RowConfig | undefined>(undefined);
+  const rowConfig = pickRowConfig(value.config, rowConfigRef.current);
+  useLayoutEffect(() => {
+    rowConfigRef.current = rowConfig;
+  }, [rowConfig]);
+  // Through a ref, so a re-scoped `setConfig` (account switch) is still the one called.
   const setConfigRef = useRef(setConfig);
-  setConfigRef.current = setConfig;
-  const [store] = useState(() => createAppConfigStore(value.config, (updater) => setConfigRef.current(updater)));
-  useLayoutEffect(() => store.set(value.config), [store, value.config]);
+  useLayoutEffect(() => {
+    setConfigRef.current = setConfig;
+  }, [setConfig]);
+  const [update] = useState(() => (updater: (current: AppConfig) => AppConfig) => setConfigRef.current(updater));
+  const configRef = useRef(value.config);
+  useLayoutEffect(() => {
+    configRef.current = value.config;
+  }, [value.config]);
+  const [getConfig] = useState(() => () => configRef.current);
 
   return (
     <AppContext.Provider value={value}>
-      <AppConfigStoreContext.Provider value={store}>
-        <ThemeBackgroundSync config={paintedConfig} />
-        <ThemeFontSync config={paintedConfig} />
-        <PaneWidthSync config={config} />
-        <TextInkContext.Provider value={ink}>{children}</TextInkContext.Provider>
-      </AppConfigStoreContext.Provider>
+      <AppConfigUpdateContext.Provider value={update}>
+      <AppConfigGetterContext.Provider value={getConfig}>
+        <RowConfigContext.Provider value={rowConfig}>
+          <ThemeBackgroundSync config={paintedConfig} />
+          <ThemeFontSync config={paintedConfig} />
+          <PaneWidthSync config={config} />
+          <TextInkContext.Provider value={ink}>{children}</TextInkContext.Provider>
+        </RowConfigContext.Provider>
+      </AppConfigGetterContext.Provider>
+      </AppConfigUpdateContext.Provider>
     </AppContext.Provider>
   );
 }

@@ -47,15 +47,17 @@ vi.mock("@nostrify/react", () => ({
 vi.mock("@/hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ user: h.user }),
 }));
+const appConfig = vi.hoisted(() => ({
+  useAppRelays: true,
+  appRelays: ["wss://app.example/"],
+  useUserRelays: false,
+  relayMetadata: { relays: [], updatedAt: 0 },
+}));
 vi.mock("@/hooks/useAppContext", () => ({
-  useAppContext: () => ({
-    config: {
-      useAppRelays: true,
-      appRelays: ["wss://app.example/"],
-      useUserRelays: false,
-      relayMetadata: { relays: [], updatedAt: 0 },
-    },
-  }),
+  useAppContext: () => ({ config: appConfig }),
+}));
+vi.mock("@/hooks/useAppConfigField", () => ({
+  useAppConfigGetter: () => () => appConfig,
 }));
 vi.mock("@/hooks/useNostrPublish", () => ({
   useNostrPublish: () => ({ mutateAsync: h.publish }),

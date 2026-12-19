@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import { MutedPubkeysContext, type MutedPubkeysResult } from "@/contexts/MutedPubkeysContext";
-import { selfStateRelays, type AppConfig } from "@/contexts/AppContext";
+import { defaultConfig, selfStateRelays, type AppConfig } from "@/contexts/AppContext";
+import { useAppConfigGetter } from "@/hooks/useAppConfigField";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
@@ -427,10 +428,6 @@ async function editMuteList(
 }
 
 /** Memoized: every message row mounts both mutation hooks, and deriving normalizes every URL. */
-function useMuteRelayKey(config: AppConfig, pubkey: string | undefined): string {
-  return useMemo(() => muteRelayKey(config, pubkey), [config, pubkey]);
-}
-
 const muteRelayKeys = new WeakMap<AppConfig, Map<string, string>>();
 
 function muteRelayKey(config: AppConfig, pubkey: string | undefined): string {
@@ -448,17 +445,20 @@ function muteRelayKey(config: AppConfig, pubkey: string | undefined): string {
 export function useMuteUser(): UseMutationResult<void, Error, string> {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { config } = useAppContext();
+  // Read at mutate time: every message and member row mounts this, and a subscription
+  // to the whole config re-rendered them all on any settings write.
+  const getConfig = useAppConfigGetter();
   const queryClient = useQueryClient();
   const publish = useNostrPublish();
-  const relayKey = useMuteRelayKey(config, user?.pubkey);
-  const queryKey = ["mute-list", user?.pubkey, relayKey] as const;
+  const configNow = () => getConfig() ?? defaultConfig;
+  const keyNow = () => ["mute-list", user?.pubkey, muteRelayKey(configNow(), user?.pubkey)] as const;
 
   return useMutation({
     onMutate: async (pubkey: string) => {
       if (!user) return;
 
       // Cancel in-flight reads so they can't undo the optimistic mute.
+      const queryKey = keyNow();
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<MuteListQueryData>(queryKey);
       queryClient.setQueryData<MuteListQueryData>(queryKey, (current = {
@@ -480,7 +480,7 @@ export function useMuteUser(): UseMutationResult<void, Error, string> {
       }
 
       const next = await editMuteList(
-        { user, nostr, relays: selfStateRelays(config, user.pubkey), publish: publish.mutateAsync },
+        { user, nostr, relays: selfStateRelays(configNow(), user.pubkey), publish: publish.mutateAsync },
         ({ publicTags, privateTags }) => {
           const alreadyMuted = [...publicTags, ...privateTags].some(
             ([name, value]) => name === "p" && value === pubkey,
@@ -492,7 +492,7 @@ export function useMuteUser(): UseMutationResult<void, Error, string> {
 
       // Don't refetch: a relay may still echo the superseded event and undo the mute.
       if (next) {
-        queryClient.setQueryData<MuteListQueryData>(queryKey, {
+        queryClient.setQueryData<MuteListQueryData>(keyNow(), {
           pubkeys: next.pubkeys,
           wireReady: false,
           configReady: true,
@@ -502,6 +502,7 @@ export function useMuteUser(): UseMutationResult<void, Error, string> {
     }),
     onError: (_error, _pubkey, context) => {
       if (!user) return;
+      const queryKey = keyNow();
       if (context?.previous === undefined) {
         queryClient.removeQueries({ queryKey, exact: true });
       } else {
@@ -518,15 +519,18 @@ export function useMuteUser(): UseMutationResult<void, Error, string> {
 export function useUnmuteUser(): UseMutationResult<void, Error, string> {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
-  const { config } = useAppContext();
+  // Read at mutate time: every message and member row mounts this, and a subscription
+  // to the whole config re-rendered them all on any settings write.
+  const getConfig = useAppConfigGetter();
   const queryClient = useQueryClient();
   const publish = useNostrPublish();
-  const relayKey = useMuteRelayKey(config, user?.pubkey);
-  const queryKey = ["mute-list", user?.pubkey, relayKey] as const;
+  const configNow = () => getConfig() ?? defaultConfig;
+  const keyNow = () => ["mute-list", user?.pubkey, muteRelayKey(configNow(), user?.pubkey)] as const;
 
   return useMutation({
     onMutate: async (pubkey: string) => {
       if (!user) return;
+      const queryKey = keyNow();
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<MuteListQueryData>(queryKey);
       queryClient.setQueryData<MuteListQueryData>(queryKey, (current = {
@@ -544,7 +548,7 @@ export function useUnmuteUser(): UseMutationResult<void, Error, string> {
 
       const isTarget = ([name, value]: string[]) => name === "p" && value === pubkey;
       const next = await editMuteList(
-        { user, nostr, relays: selfStateRelays(config, user.pubkey), publish: publish.mutateAsync },
+        { user, nostr, relays: selfStateRelays(configNow(), user.pubkey), publish: publish.mutateAsync },
         ({ publicTags, privateTags }) => {
           if (![...publicTags, ...privateTags].some(isTarget)) return null;
           return {
@@ -555,7 +559,7 @@ export function useUnmuteUser(): UseMutationResult<void, Error, string> {
       );
 
       if (next) {
-        queryClient.setQueryData<MuteListQueryData>(queryKey, {
+        queryClient.setQueryData<MuteListQueryData>(keyNow(), {
           pubkeys: next.pubkeys,
           wireReady: false,
           configReady: true,
@@ -565,6 +569,7 @@ export function useUnmuteUser(): UseMutationResult<void, Error, string> {
     }),
     onError: (_error, _pubkey, context) => {
       if (!user) return;
+      const queryKey = keyNow();
       if (context?.previous === undefined) {
         queryClient.removeQueries({ queryKey, exact: true });
       } else {
