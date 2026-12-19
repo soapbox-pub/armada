@@ -4,10 +4,22 @@
         <exclude domain="sharedpref" path="bitchat_crypto_secure.xml" />
         <exclude domain="sharedpref" path="bitchat_identity.xml" />
         <exclude domain="sharedpref" path="armada_notification_config.xml" />
+        <!-- ArmadaDB: decrypted NIP-17 and Concord history and stream secrets.
+             A restore starts from what the relays still hold. -->
+        <exclude domain="database" path="armada-db.sqlite" />
+        <exclude domain="database" path="armada-db.sqlite-wal" />
+        <exclude domain="database" path="armada-db.sqlite-shm" />
+        <exclude domain="database" path="armada-db.sqlite-journal" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="bitchat_crypto_secure.xml" />
         <exclude domain="sharedpref" path="bitchat_identity.xml" />
         <exclude domain="sharedpref" path="armada_notification_config.xml" />
+        <!-- ArmadaDB: decrypted NIP-17 and Concord history and stream secrets.
+             A restore starts from what the relays still hold. -->
+        <exclude domain="database" path="armada-db.sqlite" />
+        <exclude domain="database" path="armada-db.sqlite-wal" />
+        <exclude domain="database" path="armada-db.sqlite-shm" />
+        <exclude domain="database" path="armada-db.sqlite-journal" />
     </device-transfer>
 </data-extraction-rules>
