@@ -142,6 +142,58 @@ export function colorMarkupPairs(src: string): MarkupPair[] {
   return pairs.sort((a, b) => a.open[0] - b.open[0]);
 }
 
+/** What a colour picker applies: an effect and its colours as typed (names or `#hex`). */
+export type ColorChoice = { effect: "solid"; color: string } | { effect: "rainbow" } | { effect: "gradient"; colors: readonly string[] };
+
+/** The pair wrapping exactly `[s, e)` (its tags hug the range), if any. */
+function pairAround(src: string, s: number, e: number): MarkupPair | undefined {
+  return colorMarkupPairs(src).find((p) => p.open[1] === s && p.close[0] === e);
+}
+
+/** The colour on exactly the selection, if a pair of tags hugs it (whitespace trimmed). */
+export function selectionColor(src: string, start: number, end: number): Pick<MarkupPair, "effect" | "colors"> | undefined {
+  const [s, e] = trimRange(src, start, end);
+  const p = pairAround(src, s, e);
+  return p && { effect: p.effect, colors: p.colors };
+}
+
+function trimRange(src: string, start: number, end: number): [number, number] {
+  let s = start;
+  let e = end;
+  while (s < e && /\s/.test(src[s])) s++;
+  while (e > s && /\s/.test(src[e - 1])) e--;
+  return [s, e];
+}
+
+/**
+ * `src` with the selection coloured as markup, the new selection on the same text. A pair
+ * already hugging the selection is replaced rather than nested, and `null` removes it.
+ */
+export function applyColor(
+  src: string,
+  start: number,
+  end: number,
+  choice: ColorChoice | null,
+  word: "color" | "colour" = colorWord(),
+): { text: string; start: number; end: number } {
+  const [s, e] = trimRange(src, start, end);
+  const pair = pairAround(src, s, e);
+  const [from, to] = pair ? [pair.open[0], pair.close[1]] : [s, e];
+  const body = src.slice(s, e);
+  if (!choice) {
+    if (!pair) return { text: src, start, end };
+    return { text: src.slice(0, from) + body + src.slice(to), start: from, end: from + body.length };
+  }
+  const [open, close] = choice.effect === "rainbow" ? ["<rainbow>", "</rainbow>"]
+    : choice.effect === "gradient" ? [`<gradient ${choice.colors.join(" ")}>`, "</gradient>"]
+    : [`<${word} ${choice.color}>`, `</${word}>`];
+  return {
+    text: src.slice(0, from) + open + body + close + src.slice(to),
+    start: from + open.length,
+    end: from + open.length + body.length,
+  };
+}
+
 /** The fixed UTC text a time travels as: `YYYY-MM-DD HH:MM UTC`, with `:SS` off the minute. */
 export function timeFallback(unix: number): string | undefined {
   if (!Number.isInteger(unix) || unix < EARLIEST || unix > LATEST) return undefined;

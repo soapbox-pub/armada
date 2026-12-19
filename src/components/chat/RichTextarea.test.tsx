@@ -12,7 +12,7 @@ import { useRichText } from "@/components/chat/useRichText";
 
 const ref = `nostr:${nip19.npubEncode("a".repeat(64))}`;
 
-function Field({ initial, onValue }: { initial: string; onValue: (v: string) => void }) {
+function Field({ initial, onValue, textEffects = false }: { initial: string; onValue: (v: string) => void; textEffects?: boolean }) {
   const [value, setValue] = useState(initial);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const rich = useRichText({
@@ -25,7 +25,7 @@ function Field({ initial, onValue }: { initial: string; onValue: (v: string) => 
   });
   return (
     <div className="relative">
-      <RichTextarea rich={rich} aria-label="field" />
+      <RichTextarea rich={rich} aria-label="field" textEffects={textEffects} />
     </div>
   );
 }
@@ -53,6 +53,40 @@ describe("RichTextarea", () => {
     fireEvent.keyDown(field, { key: "b", ctrlKey: true });
     expect(onValue).toHaveBeenLastCalledWith("say **hi**");
     expect(field.value).toBe("say **hi**");
+  });
+
+  it("colours the selection from the toolbar's panel, and takes it off again", async () => {
+    const frame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+    const onValue = vi.fn();
+    render(<Field initial="say hi" onValue={onValue} textEffects />);
+    const field = screen.getByLabelText("field") as HTMLTextAreaElement;
+    field.focus();
+    field.setSelectionRange(4, 6);
+    fireEvent.select(field);
+    await frame();
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^colou?r$/i }));
+    await frame();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "red" }));
+    expect(onValue).toHaveBeenLastCalledWith(expect.stringMatching(/^say <colou?r red>hi<\/colou?r>$/));
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe("hi");
+    expect(document.activeElement).toBe(field);
+
+    fireEvent.select(field);
+    await frame();
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^remove colou?r$/i }));
+    expect(onValue).toHaveBeenLastCalledWith("say hi");
+  });
+
+  it("offers no colour where the composer can't send it", async () => {
+    render(<Field initial="say hi" onValue={() => {}} />);
+    const field = screen.getByLabelText("field") as HTMLTextAreaElement;
+    field.focus();
+    field.setSelectionRange(4, 6);
+    fireEvent.select(field);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
+    expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^colou?r$/i })).toBeNull();
   });
 
   it("lays the text out unsplit in the overlay", () => {

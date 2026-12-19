@@ -551,7 +551,7 @@ export function RichTextarea({ rich, ref, className, onKeyDown, onCopy, onCut, f
         }}
         className={cn(className, ready && !plain && "rt-input")}
       />
-      {formatToolbar && <FormatToolbar rich={rich} />}
+      {formatToolbar && <FormatToolbar rich={rich} textEffects={textEffects} />}
     </>
   );
 }

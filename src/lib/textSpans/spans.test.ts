@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyColor,
   colorChoices,
   colorCommand,
   colorCommandToMarkup,
@@ -199,5 +200,36 @@ describe("colours and commands", () => {
     expect(colorChoices("")).toHaveLength(12);
     expect(colorChoices("re")[0].value).toBe("red");
     expect(colorChoices("#abc")).toEqual([{ value: "#abc", hex: "#aabbcc" }]);
+  });
+});
+
+describe("applyColor", () => {
+  const sel = (r: { text: string; start: number; end: number }) => r.text.slice(r.start, r.end);
+
+  it("wraps the selection, trimmed, and keeps it selected", () => {
+    const r = applyColor("we ship friday now", 7, 15, { effect: "solid", color: "red" }, "color");
+    expect(r.text).toBe("we ship <color red>friday</color> now");
+    expect(sel(r)).toBe("friday");
+    expect(extractTextSpans(r.text).spans).toEqual([{ kind: "color", from: 8, to: 14, effect: "solid", colors: ["#ff0000"] }]);
+  });
+
+  it("writes each effect as markup a send reads", () => {
+    expect(applyColor("hi", 0, 2, { effect: "rainbow" }).text).toBe("<rainbow>hi</rainbow>");
+    expect(applyColor("hi", 0, 2, { effect: "gradient", colors: ["pink", "#60a5fa"] }).text).toBe("<gradient pink #60a5fa>hi</gradient>");
+    expect(applyColor("hi", 0, 2, { effect: "solid", color: "red" }, "colour").text).toBe("<colour red>hi</colour>");
+  });
+
+  it("replaces a pair hugging the selection rather than nesting", () => {
+    const first = applyColor("a hi b", 2, 4, { effect: "solid", color: "red" }, "color");
+    const second = applyColor(first.text, first.start, first.end, { effect: "rainbow" });
+    expect(second.text).toBe("a <rainbow>hi</rainbow> b");
+    expect(sel(second)).toBe("hi");
+  });
+
+  it("removes a hugging pair with null, and leaves other text alone", () => {
+    const r = applyColor("a <color red>hi</color> b", 13, 15, null);
+    expect(r.text).toBe("a hi b");
+    expect(sel(r)).toBe("hi");
+    expect(applyColor("a hi b", 2, 4, null).text).toBe("a hi b");
   });
 });

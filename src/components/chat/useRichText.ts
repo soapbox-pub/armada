@@ -13,6 +13,7 @@ import {
   type DisplayModel,
 } from "@/lib/composerText";
 import { activeFormats, toggleFormat, type FormatKind } from "@/lib/markdownFormat";
+import { applyColor, selectionColor, type ColorChoice, type ColorEffect } from "@/lib/textSpans/spans";
 
 /** Imperative edits, in DISPLAY offsets (what `textarea.value` and its selection report). */
 export interface RichTextHandle {
@@ -22,6 +23,10 @@ export interface RichTextHandle {
   format(kind: FormatKind): void;
   /** Formats already applied to the current selection. */
   selectionFormats(): Set<FormatKind>;
+  /** Wrap the selection in colour markup, replacing a pair hugging it; `null` removes that pair. */
+  color(choice: ColorChoice | null): void;
+  /** The colour a pair of tags hugging the selection gives it, if any. */
+  selectionColor(): { effect: ColorEffect; colors: string[] } | undefined;
   /** True where a mention starts, so `@Name` doesn't reopen the mention picker. */
   isMentionStart(pos: number): boolean;
   /**
@@ -221,6 +226,17 @@ export function useRichText({ value, onValueChange, textareaRef, maxLength = Inf
         const m = modelRef.current;
         const [start, end] = selection();
         return activeFormats(m.canonical, toCanonical(m, start, "start"), toCanonical(m, end));
+      },
+      color(choice) {
+        const m = modelRef.current;
+        const [start, end] = selection();
+        const r = applyColor(m.canonical, toCanonical(m, start, "start"), toCanonical(m, end), choice);
+        commit(r.text, r.start, r.end);
+      },
+      selectionColor() {
+        const m = modelRef.current;
+        const [start, end] = selection();
+        return selectionColor(m.canonical, toCanonical(m, start, "start"), toCanonical(m, end));
       },
       isMentionStart(pos) {
         return modelRef.current.atoms.some((m) => m.pubkey && m.dStart === pos);
