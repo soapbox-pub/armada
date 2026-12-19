@@ -74,7 +74,12 @@ import type { ChatMsg, ChatTransport, MessageReactions, MessageZaps, OnchainZapA
 import { reducedMotion } from "@/lib/reducedMotion";
 import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
 import { useRefreshScrollerOnSettle } from "@/hooks/useRefreshScrollerOnSettle";
+import { useStableCallback } from "@/hooks/useStableCallback";
+import type { NostrRumor } from "@/lib/nostrRumor";
 import { LabelledRule } from "@/components/ui/labelled-rule";
+
+/** The thread composer reads no timeline: one array, so its memo holds. */
+const NO_COMPOSER_MESSAGES: NostrRumor[] = [];
 
 /** Continuation window; matches MessageTimeline's `CONTINUATION_WINDOW_SECONDS`. */
 const CONTINUATION_WINDOW_SECONDS = 5 * 60;
@@ -728,6 +733,11 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
     // A closed (sliding-out) panel must not consume the location's focus.
     enabled: open,
   });
+  const sendReply = useStableCallback(async (text: string, tags: string[][]) => {
+    await transport.sendThreadReply?.(root, text, tags);
+    // Replying drops any `/m/` focus, since the panel snaps to the new reply.
+    clearReplyFocus();
+  });
 
   // Unlike the main timeline, always snap to a newly-arrived reply.
   useLayoutEffect(() => {
@@ -872,7 +882,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
           encryptAttachments={encryptAttachments}
           disappearingTimer={disappearingTimer}
           groupId={groupId}
-          messages={[]}
+          messages={NO_COMPOSER_MESSAGES}
           mentionPubkeys={mentionPubkeys}
           canMentionEveryone={transport.canMentionEveryone}
           mentionRoles={transport.mentionRoles}
@@ -883,11 +893,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
           // without raising the keyboard, and the thread won't scroll until it is blurred.
           autoFocus={autoFocus && !isTouch}
           canSend={transport.canSend}
-          sendOverride={async (text, tags) => {
-            await transport.sendThreadReply?.(root, text, tags);
-            // Replying drops any `/m/` focus, since the panel snaps to the new reply.
-            clearReplyFocus();
-          }}
+          sendOverride={sendReply}
           onEditLast={editMessage ? editLast : undefined}
         />
       ) : (

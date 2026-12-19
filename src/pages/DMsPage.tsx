@@ -164,6 +164,9 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { compactPreview } from "@/lib/compactPreview";
 
+/** A DM composer reads no timeline: one array, so its memo holds. */
+const NO_COMPOSER_MESSAGES: NostrRumor[] = [];
+
 /**
  * Highlight case-insensitive `query` matches in `text`, rendering NIP-30 emoji
  * from the message's own `emoji` tags (kind-4 has none, so shortcodes stay literal).
@@ -997,7 +1000,8 @@ const Conversation = memo(function Conversation({
     return onReadingResumed(stamp);
   }, [messages, latestAt, conversation, markRead, covered]);
 
-  const handleSubmit = useCallback(
+  // Stable: a memoized composer would otherwise re-render with every reply or send change.
+  const handleSubmit = useStableCallback(
     async (text: string, tags: string[][]) => {
       try {
         // Resolves once signed and optimistically rendered; delivery status is
@@ -1027,8 +1031,8 @@ const Conversation = memo(function Conversation({
         throw e;
       }
     },
-    [send, toast, replyTo, legacyAllowed, isRequest, onAccept, pinToPresent],
   );
+  const cancelReply = useCallback(() => setReplyTo(undefined), []);
 
   const handleMute = useCallback(async () => {
     setMuteConfirmOpen(false);
@@ -1575,7 +1579,7 @@ const Conversation = memo(function Conversation({
         <ChatComposer
           relayUrl="dm"
           groupId={conversation}
-          messages={[]}
+          messages={NO_COMPOSER_MESSAGES}
           // From the conversation key, not the location, so the page being left can't claim it.
           shareRoute={chatRoute({ kind: "dm", peer: dmRouteParam(conversation) })}
           // A DM's recipient IS the bot, so invocations send untagged.
@@ -1587,7 +1591,7 @@ const Conversation = memo(function Conversation({
           sealed
           carriesPrivateItems
           textEffects
-          onCancelReply={() => setReplyTo(undefined)}
+          onCancelReply={cancelReply}
           onJumpToReply={jumpToMessage}
           // Client-side AES-256-GCM attachments on NIP-17 only (kind 4 can't carry the key).
           encryptAttachments={dm17Enabled}
