@@ -186,6 +186,23 @@ describe("schema migrations", { timeout: 30_000 }, () => {
 
     expect(await mod.kv.get(control)).toEqual({ kind: 20014, content: "edition" });
     expect(await mod.kv.list({ prefix: "c2seal:" })).toHaveLength(1);
-    expect(await mod.kv.get(mod.SCHEMA_VERSION_KEY)).toBe(8);
+    expect(await mod.kv.get(mod.SCHEMA_VERSION_KEY)).toBe(mod.ARMADA_DB_VERSION);
+  });
+
+  it("turns each account's opened-wrap value into the log's chunks, newest ids kept (v9)", async () => {
+    const mod = await freshModules();
+    const ids = Array.from({ length: 4_500 }, (_, i) => i.toString(16).padStart(64, "0"));
+    await mod.kv.set(`folded:dm17-seen:${A}`, JSON.stringify(ids));
+    await mod.kv.set(`folded:dm17-seen:${B}`, JSON.stringify(ids.slice(0, 10)));
+    await mod.kv.set(mod.SCHEMA_VERSION_KEY, 8);
+
+    expect((await mod.pendingUpgrades()).schema.map((m) => m.to)).toEqual([9]);
+    await mod.runMigrations([A, B]);
+
+    expect(await mod.kv.list({ prefix: "folded:dm17-seen:" })).toHaveLength(0);
+    const { readDm17SeenWrapIds } = await import("@/lib/nip17/dm17Store");
+    expect(await readDm17SeenWrapIds(A)).toEqual(ids.slice(-4096));
+    expect(await readDm17SeenWrapIds(B)).toEqual(ids.slice(0, 10));
+    expect(await mod.kv.get(mod.SCHEMA_VERSION_KEY)).toBe(9);
   });
 });

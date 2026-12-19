@@ -13,6 +13,7 @@
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
 import { getArmadaDB } from "@/lib/db/armadaDB";
+import { IdLog } from "@/lib/db/idLog";
 import { literalSearch } from "@/lib/db/ParsedFilter";
 import { tenantOptsFor } from "@/lib/db/termPolicies";
 import type { NRumorStore } from "@/lib/db/types";
@@ -990,17 +991,48 @@ async function writeDm17Cursor(
 // NIP-59 rescan doesn't re-decrypt a full page on every cold start (Android kills
 // the WebView often). Wiped on logout; a lost id just re-decrypts once.
 
-const seenWrapsKey = (self: string) => `dm17-seen:${self}`;
-
 /** Cap on persisted opened-wrap ids (callers half-evict at this bound). */
 export const DM17_SEEN_CAP = 4096;
 
-export function readDm17SeenWrapIds(self: string): Promise<string[] | undefined> {
-  return readFolded<string[]>(seenWrapsKey(self));
+/** Ids per KV chunk of the log: a note rewrites only the open chunk, at most this many ids. */
+export const DM17_SEEN_CHUNK_IDS = 256;
+
+/** Where an account's opened-wrap log keeps its chunks (`IdLog`). */
+export const dm17SeenWrapsPrefix = (self: string) => `dm17-seen-log:${self}:`;
+
+/** One per account opened this session; forgotten on logout. */
+const seenWrapLogs = new Map<string, IdLog>();
+
+function seenWrapLog(self: string): IdLog {
+  let log = seenWrapLogs.get(self);
+  if (!log) {
+    log = new IdLog(() => getArmadaDB().kv, {
+      prefix: dm17SeenWrapsPrefix(self),
+      idChars: 64,
+      chunkIds: DM17_SEEN_CHUNK_IDS,
+      keepChunks: DM17_SEEN_CAP / DM17_SEEN_CHUNK_IDS,
+      flushMs: 2_000,
+    });
+    seenWrapLogs.set(self, log);
+  }
+  return log;
 }
 
-export async function writeDm17SeenWrapIds(self: string, ids: Iterable<string>): Promise<void> {
-  await writeFolded(seenWrapsKey(self), [...ids]);
+/** The account's persisted opened-wrap ids, oldest first. Never rejects. */
+export function readDm17SeenWrapIds(self: string): Promise<string[]> {
+  return seenWrapLog(self).load();
+}
+
+/** Append newly opened wrap ids (the caller dedupes); persisted within seconds. */
+export function noteDm17SeenWrapIds(self: string, ids: Iterable<string>): void {
+  const log = seenWrapLog(self);
+  for (const id of ids) log.add(id);
+}
+
+/** Drop the logs' in-memory state; for logout, whose purge empties the store itself. */
+export function forgetDm17SeenWrapLogs(): void {
+  for (const log of seenWrapLogs.values()) log.forget();
+  seenWrapLogs.clear();
 }
 
 // Live inbound-wrap buffer: the wire receives DM wraps live but can't decrypt

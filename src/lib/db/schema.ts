@@ -7,8 +7,11 @@
  */
 import { KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
 import { guestbookAddrKey, SEAL_PREFIX, SNAPSHOT_PREFIX, snapshotKey } from "@/concord/lib/rumorStore";
+import { decode } from "@/lib/foldedCache";
+import { DM17_SEEN_CAP, DM17_SEEN_CHUNK_IDS, dm17SeenWrapsPrefix } from "@/lib/nip17/dm17Store";
 
 import { getArmadaDB } from "./armadaDB";
+import { idLogChunkKey } from "./idLog";
 
 /**
  * The shape this build writes and expects.
@@ -23,8 +26,10 @@ import { getArmadaDB } from "./armadaDB";
  *     the forward cursors written since v6 say nothing about how deep a read went.
  * 8 — a chat message's seal is held for the session, not stored (`c2seal:` keeps only
  *     plaintext control seals); the ones stored before grew without bound.
+ * 9 — an account's opened NIP-17 wraps are an append-only log (`dm17-seen-log:<self>:`),
+ *     not one `folded:dm17-seen:<self>` value rewritten whole on every DM.
  */
-export const ARMADA_DB_VERSION = 8;
+export const ARMADA_DB_VERSION = 9;
 
 export const SCHEMA_VERSION_KEY = "db:version";
 
@@ -127,7 +132,31 @@ export const SCHEMA_MIGRATIONS: SchemaMigration[] = [
       }
     },
   },
+  {
+    to: 9,
+    label: "NIP-17 opened wraps",
+    needed: async () => (await getArmadaDB().kv.list({ prefix: OLD_DM17_SEEN_PREFIX }, { limit: 1 })).length > 0,
+    async run() {
+      const kv = getArmadaDB().kv;
+      for (const { key, value } of await kv.list<unknown>({ prefix: OLD_DM17_SEEN_PREFIX })) {
+        const self = key.slice(OLD_DM17_SEEN_PREFIX.length);
+        const ids = typeof value === "string" ? decode<unknown[]>(value) : undefined;
+        const kept = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && id.length === 64).slice(-DM17_SEEN_CAP) : [];
+        // Written as the log's own chunks from seq 0, which the log reads on its next load.
+        const prefix = dm17SeenWrapsPrefix(self);
+        const writes: Promise<void>[] = [];
+        for (let i = 0, seq = 0; i < kept.length; i += DM17_SEEN_CHUNK_IDS, seq++) {
+          writes.push(kv.set(idLogChunkKey(prefix, seq), kept.slice(i, i + DM17_SEEN_CHUNK_IDS).join("")));
+        }
+        await Promise.all(writes);
+        await kv.delete(key);
+      }
+    },
+  },
 ];
+
+/** The whole-set value v9 replaces (`foldedCache` prefixes its keys with `folded:`). */
+const OLD_DM17_SEEN_PREFIX = "folded:dm17-seen:";
 
 const SEAL_PAGE = 500;
 

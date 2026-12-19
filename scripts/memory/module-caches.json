@@ -381,6 +381,7 @@
   "src/lib/nip17/dm17Store.ts#liveWrapSeen": "unreviewed",
   "src/lib/nip17/dm17Store.ts#pendingDms": "unreviewed",
   "src/lib/nip17/dm17Store.ts#screens": "unreviewed",
+  "src/lib/nip17/dm17Store.ts#seenWrapLogs": "one IdLog per account opened this session (its open chunk holds at most DM17_SEEN_CHUNK_IDS ids); cleared on logout",
   "src/lib/nip17/ephemeralInbox.ts#lines": "unreviewed",
   "src/lib/nip17/ephemeralInbox.ts#opened": "unreviewed",
   "src/lib/nip17/ephemeralInbox.ts#seen": "unreviewed",

@@ -21,6 +21,11 @@ export interface IdLogOptions {
   flushMs: number;
 }
 
+/** The KV key of chunk `seq` of the log at `prefix`. */
+export function idLogChunkKey(prefix: string, seq: number): string {
+  return `${prefix}${String(seq).padStart(10, "0")}`;
+}
+
 export class IdLog {
   private seq = 0;
   private open: string[] = [];
@@ -39,7 +44,7 @@ export class IdLog {
   }
 
   private chunkKey(seq: number): string {
-    return `${this.opts.prefix}${String(seq).padStart(10, "0")}`;
+    return idLogChunkKey(this.opts.prefix, seq);
   }
 
   /** Every persisted id, oldest first. Loaded once; never rejects. */

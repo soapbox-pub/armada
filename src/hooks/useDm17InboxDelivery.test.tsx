@@ -152,7 +152,8 @@ vi.mock("@/lib/nip17/dm17Store", async (importOriginal) => {
     writeDm17Rumors: async (_self: string, opened: OpenedDm[]) => {
       h.written.push(...opened);
     },
-    writeDm17SeenWrapIds: async () => undefined,
+    noteDm17SeenWrapIds: () => undefined,
+    forgetDm17SeenWrapLogs: () => undefined,
     sweepExpiredDm17Rumors: async () => 0,
   };
 });

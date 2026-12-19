@@ -154,7 +154,8 @@ vi.mock("@/lib/nip17/dm17Store", async (importOriginal) => {
       for (const row of opened) byId.set(row.rumorId, row);
       h.rows = [...byId.values()];
     },
-    writeDm17SeenWrapIds: async () => undefined,
+    noteDm17SeenWrapIds: () => undefined,
+    forgetDm17SeenWrapLogs: () => undefined,
     sweepExpiredDm17Rumors: async () => 0,
   };
 });

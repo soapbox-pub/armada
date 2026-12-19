@@ -86,7 +86,8 @@ import {
   writeDm17Rumors,
   takeLiveWrapArrival,
   withArrival,
-  writeDm17SeenWrapIds,
+  noteDm17SeenWrapIds,
+  forgetDm17SeenWrapLogs,
   type Dm17ConversationRow,
   type Dm17Cursor,
 } from "@/lib/nip17/dm17Store";
@@ -265,6 +266,7 @@ export function clearDm17SessionState(): void {
   lastSyncDeclined.clear();
   seenWrapIds.clear();
   seenWrapsLoaded.clear();
+  forgetDm17SeenWrapLogs();
   walkedWrapIds.clear();
   heldHistoryPages.clear();
   for (const timer of historyPauses.values()) clearTimeout(timer);
@@ -288,7 +290,6 @@ function loadSeenWraps(self: string): Promise<void> {
   if (!p) {
     p = readDm17SeenWrapIds(self)
       .then((ids) => {
-        if (!ids) return;
         const seen = seenSetFor(self);
         for (const id of ids) seen.add(id);
       })
@@ -298,19 +299,17 @@ function loadSeenWraps(self: string): Promise<void> {
   return p;
 }
 
-/** Gated behind the load so a write can't clobber persisted ids with a partial set. */
-function persistSeenWraps(self: string): void {
-  void loadSeenWraps(self).then(() => {
-    const seen = seenSetFor(self);
-    if (seen.size > DM17_SEEN_CAP) {
-      let drop = seen.size - (DM17_SEEN_CAP >> 1);
-      for (const id of seen) {
-        if (drop-- <= 0) break;
-        seen.delete(id);
-      }
+/** Appends what this pass opened to the persisted log; the session set is trimmed in memory only. */
+function persistSeenWraps(self: string, opened: readonly string[]): void {
+  const seen = seenSetFor(self);
+  if (seen.size > DM17_SEEN_CAP) {
+    let drop = seen.size - (DM17_SEEN_CAP >> 1);
+    for (const id of seen) {
+      if (drop-- <= 0) break;
+      seen.delete(id);
     }
-    return writeDm17SeenWrapIds(self, seen);
-  }).catch(() => undefined);
+  }
+  if (opened.length > 0) noteDm17SeenWrapIds(self, opened);
 }
 
 // Mini App peer signals (Vector's DM realtime discovery): kind-30078 rumors inside gift
@@ -405,6 +404,7 @@ async function openAndStore(
   const opened: OpenedDm[] = [];
   const peerSignals: OpenedDm[] = [];
   const openedWrapIds: string[] = [];
+  const newlySeen: string[] = [];
   const tally = opts?.stats?.rejected;
   const openOpts = {
     ...(remember ? {} : { cache: false }),
@@ -418,7 +418,10 @@ async function openAndStore(
       wraps.slice(i, i + DECRYPT_WAVE).map(async (wrap) => {
         const arrivedAt = takeLiveWrapArrival(wrap.id);
         const unwrapped = await openDmWrap(wrap, ctx.signer as Dm17Signer, ctx.self, openOpts);
-        if (remember) seen.add(wrap.id);
+        if (remember && !seen.has(wrap.id)) {
+          seen.add(wrap.id);
+          newlySeen.push(wrap.id);
+        }
         if (!unwrapped) return;
         const dm = withArrival(unwrapped, arrivedAt, ctx.self);
         openedWrapIds.push(wrap.id);
@@ -441,7 +444,7 @@ async function openAndStore(
   await writeDm17Rumors(ctx.self, opened);
   feedNotifyCandidates(dm17NotifyCandidates(opened, ctx.self));
   noteWrapsOpened(openedWrapIds);
-  if (remember) persistSeenWraps(ctx.self);
+  if (remember) persistSeenWraps(ctx.self, newlySeen);
   for (const signal of peerSignals) dispatchDmPeerSignal(signal);
 
   return true;
