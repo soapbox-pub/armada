@@ -1,9 +1,9 @@
 import { useContext, useMemo, useSyncExternalStore } from "react";
 
-import { AppContext } from "@/contexts/AppContext";
 import { MutedWordExemptContext } from "@/contexts/MutedWordExemptContext";
 import { getActivePubkey, subscribeActivePubkey } from "@/lib/activeAccount";
 import { compileMutedWords, type MutedWordFilter } from "@/lib/mutedWords";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const NO_WORDS: string[] = [];
 
@@ -25,7 +25,7 @@ function filterFor(words: string[], self: string | null, exempt: ReadonlySet<str
  */
 export function useMutedWordFilter(): MutedWordFilter | null {
   // Context and account-marker reads, so timelines still render without the app's providers.
-  const words = useContext(AppContext)?.config.mutedWords ?? NO_WORDS;
+  const words = useAppConfigField("mutedWords") ?? NO_WORDS;
   const exempt = useContext(MutedWordExemptContext);
   const self = useSyncExternalStore(subscribeActivePubkey, getActivePubkey);
   return useMemo(() => filterFor(words, self, exempt), [words, self, exempt]);

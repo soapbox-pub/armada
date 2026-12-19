@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -9,7 +9,6 @@ import {
   useSendStatus,
   type ChannelTimelineFocus,
 } from "@/concord/hooks/useChannel";
-import { AppContext } from "@/contexts/AppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { customEmojiReactionTags } from "@/hooks/useReactions";
@@ -32,6 +31,7 @@ import { sameReactionTallies, setCapped, stableZapsFor, toChatMsg } from "@/comp
 import type { ChatMsg, ChatTransport, MessageCalendar, MessagePoll, MessageReactions, OnchainZapAnnouncement, PollDraft, ReactInput, ReactionTally, ZapPayment } from "@/components/chat/transport";
 import { t } from "@/i18n";
 import { toast } from "@/hooks/useToast";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /** Stable empties, so memoized rows keep constant props. */
 const EMPTY_TALLIES: ReactionTally[] = [];
@@ -496,8 +496,7 @@ export function useTransport(
 
   // Calendar events also render inline, slotted by announcement time.
   const calendarMsgs = useMemo<ChatMsg[]>(() => calendarEvents.map((c) => c.event as ChatMsg), [calendarEvents]);
-  const appConfig = useContext(AppContext)?.config;
-  const hideSilenced = appConfig?.hideSilencedPosts ?? false;
+  const hideSilenced = useAppConfigField("hideSilencedPosts") ?? false;
   // Clipped to the span the channel has loaded whole, so no row sits beside a
   // silent gap. Threads and member lists keep reading every loaded row.
   const timeline = useMemo<ChatMsg[]>(() => {
@@ -531,7 +530,7 @@ export function useTransport(
   // From the fold, which saw thread replies too (so only ever `has()`, never
   // counted). `undefined` when empty.
   // With folding off, only a community pause and the Roster still collapse rows.
-  const foldSimilar = appConfig?.foldSimilarMessages ?? true;
+  const foldSimilar = useAppConfigField("foldSimilarMessages") ?? true;
   const quarantinedIds = useMemo<ReadonlySet<string> | undefined>(() => {
     const ids = foldSimilar
       ? folded.quarantined

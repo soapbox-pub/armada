@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useChatModeration } from "@/concord/hooks/useChannel";
@@ -12,7 +12,6 @@ import {
   subscribeQuarantineMemory,
 } from "@/concord/lib/quarantineMemory";
 import { CHAT_ROW_KINDS, queryRumorsByChannel } from "@/concord/lib/rumorStore";
-import { AppContext } from "@/contexts/AppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { STORE_READ } from "@/lib/storeQuery";
@@ -21,6 +20,7 @@ import { useWireScopes } from "@/wire/useWireScopes";
 import type { OpenedChat } from "@/concord/lib/chat";
 import type { Channel, Community } from "@/concord/lib/types";
 import type { ChatMsg } from "@/components/chat/transport";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /** Rumors read per channel per page. Widened by `loadOlder`, never narrowed. */
 const PAGE = 100;
@@ -97,7 +97,7 @@ export function useCommunityFeed(
   // Re-fold when the persisted quarantine memory warms or grows.
   const memoryRev = useSyncExternalStore(subscribeQuarantineMemory, quarantineMemoryRevision);
   const floodPolicy = useFloodPolicy();
-  const foldSimilar = useContext(AppContext)?.config.foldSimilarMessages ?? true;
+  const foldSimilar = useAppConfigField("foldSimilarMessages") ?? true;
 
   // Kept outside the query so a mute/fold/roster change re-derives without re-scanning.
   const { messages, hasMore } = useMemo(() => {

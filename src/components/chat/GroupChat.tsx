@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ComposerBoundsProvider } from "@/contexts/ComposerBoundsContext";
 import { useAuthor } from "@/hooks/useAuthor";
-import { useAppContext } from "@/hooks/useAppContext";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEvent } from "@/hooks/useEvent";
@@ -54,6 +53,7 @@ import type { CalendarTransport } from "@/lib/calendar";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const EMPTY_MESSAGES: NostrRumor[] = [];
 
@@ -139,7 +139,7 @@ function Nip29ChatMessage({
   onReply,
   replyParent,
 }: Nip29ChatMessageProps) {
-  const { config } = useAppContext();
+  const zapsEnabled = useAppConfigField("zapsEnabled") ?? false;
   // The transport is rebuilt on every message/page, so memoize derived props and
   // read it through a ref, or ChatMessage's memo breaks for the whole window.
   const transportRef = useRef(transport);
@@ -181,7 +181,7 @@ function Nip29ChatMessage({
       pollContext={pollContext}
       calendar={transport.calendarFor?.(event.id)}
       reactions={transport.reactionsFor?.(event.id)}
-      zapEnabled={config.zapsEnabled && Boolean(transport.zapsFor)}
+      zapEnabled={zapsEnabled && Boolean(transport.zapsFor)}
       zaps={transport.zapsFor?.(event.id)}
       onSendZap={transport.sendZap}
       onSendOnchainZap={transport.sendOnchainZap}

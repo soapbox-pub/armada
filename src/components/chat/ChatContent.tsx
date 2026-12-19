@@ -33,7 +33,7 @@ import { hasSpanTags, readTextSpans } from "@/lib/textSpans/spans";
 import { VideoPlayer } from "@/components/chat/VideoPlayer";
 import { XdcAttachment } from "@/components/chat/XdcAttachment";
 import { DisplayName } from "@/components/DisplayName";
-import { AppContext, defaultConfig } from "@/contexts/AppContext";
+import { defaultConfig } from "@/contexts/AppContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useChannelNav } from "@/hooks/useChannelNav";
 import { type MentionNameMap, useMentionNameMap } from "@/hooks/useMentionNameMap";
@@ -94,6 +94,7 @@ import type { Key, ReactNode } from "react";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { findPrivateItem, parsePrivateItems } from "@/lib/privateItem";
 import { MotionImg } from "@/components/ui/MotionImg";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 interface ChatContentProps {
   event: NostrRumor;
@@ -528,7 +529,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
   // Canonicalize links on render too (the preview unfurler fetches before any
   // click). `useContext`, not `useAppContext`, so this renders without a provider.
   const cleanLinks =
-    useContext(AppContext)?.config.stripTrackingParams ?? defaultConfig.stripTrackingParams;
+    useAppConfigField("stripTrackingParams") ?? defaultConfig.stripTrackingParams;
 
   // Coloured runs and shared times (Vector's `color`/`time` tags) count code points of the
   // content as sent, so an override of other text carries none of them.

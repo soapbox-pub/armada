@@ -1,9 +1,9 @@
-import { useContext, useEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 import { formatDayLabel } from "@/components/chat/dayLabel";
-import { AppContext } from "@/contexts/AppContext";
 import { useIntl } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /** How long the badge stays after the last scroll. */
 const IDLE_MS = 1000;
@@ -92,7 +92,7 @@ export function FloatingDateBadge({
   belowPill: boolean;
 }) {
   const intl = useIntl();
-  const enabled = useContext(AppContext)?.config.floatingDates ?? true;
+  const enabled = useAppConfigField("floatingDates") ?? true;
   const [day, setDay] = useState<number | null>(null);
   const [visible, setVisible] = useState(false);
 

@@ -1,6 +1,6 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { AppContext, defaultConfig } from "@/contexts/AppContext";
+import { defaultConfig } from "@/contexts/AppContext";
 import { PaneCoveredContext, setPaneCovered } from "@/contexts/PaneCoveredContext";
 import { leaveApp, useAndroidBack } from "@/hooks/useAndroidBack";
 import { useEdgeSwipe } from "@/hooks/useEdgeSwipe";
@@ -9,6 +9,7 @@ import { onAppStateChange } from "@/lib/appStateEvents";
 import { isRecentDeepLinkNavigation } from "@/lib/deepLinkNav";
 import { cn } from "@/lib/utils";
 import { viewportWidth } from "@/lib/viewportWidth";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const SETTLE_MS = 200;
 /** Bounds of a gesture's settle animation, scaled by the distance left. */
@@ -163,7 +164,7 @@ export function SwipeReveal({ underlay, children, open, onReveal, onClose, canCl
   // root screen); `androidBackLeavesApp` off returns to the chat behind the list,
   // so back toggles the two and never walks history out of the app.
   const backLeavesApp =
-    useContext(AppContext)?.config.androidBackLeavesApp ?? defaultConfig.androidBackLeavesApp;
+    useAppConfigField("androidBackLeavesApp") ?? defaultConfig.androidBackLeavesApp;
   useAndroidBack(() => {
     settleMs.current = null;
     if (!effectiveOpen) {

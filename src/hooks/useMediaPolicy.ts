@@ -1,20 +1,20 @@
-import { useContext, useMemo } from "react";
+import { useMemo } from "react";
 
-import { AppContext, defaultConfig } from "@/contexts/AppContext";
+import { defaultConfig } from "@/contexts/AppContext";
 import {
   mediaSrc,
   parseProxyList,
   type MediaPolicy,
   type MediaPolicyConfig,
 } from "@/lib/mediaPolicy";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /**
  * Reads the context directly: avatars render outside the provider too, where the default
  * (proxying off) applies.
  */
 function useProxyPool(): readonly string[] {
-  const config = useContext(AppContext)?.config;
-  const list = config?.mediaProxies ?? defaultConfig.mediaProxies;
+  const list = useAppConfigField("mediaProxies") ?? defaultConfig.mediaProxies;
   return useMemo(() => parseProxyList(list.join("\n")), [list]);
 }
 

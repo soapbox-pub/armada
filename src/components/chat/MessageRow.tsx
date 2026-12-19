@@ -10,7 +10,6 @@ import { ProxyPill } from "@/components/ProxyPill";
 import { StaffPill } from "@/components/StaffPill";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { AppContext } from "@/contexts/AppContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedIdentity } from "@/hooks/useScopedDisplayName";
 import { getAvatarShape } from "@/lib/avatarShape";
@@ -28,6 +27,7 @@ import type { ProxyInfo } from "@/lib/nip48";
 import type { ReactNode } from "react";
 import { UserAvatar } from "@/components/UserAvatar";
 import { nowSecs } from "@/lib/relayClock";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const NO_TAGS: string[][] = [];
 
@@ -157,7 +157,7 @@ export const MessageRow = memo(function MessageRow({
 }: MessageRowProps) {
   const longPress = useLongPress(onLongPress);
   const doubleTap = useDoubleTap(onDoubleTapReply);
-  const absoluteTime = useContext(AppContext)?.config.absoluteTimestamps ?? false;
+  const absoluteTime = useAppConfigField("absoluteTimestamps") ?? false;
   const undivided = useContext(UndividedRowsContext);
   const intl = useIntl();
   const timeTitle = sentLabel(intl, createdAt, client);

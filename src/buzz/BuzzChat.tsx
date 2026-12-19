@@ -42,7 +42,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ComposerBoundsProvider } from "@/contexts/ComposerBoundsContext";
 import { useAuthor } from "@/hooks/useAuthor";
-import { useAppContext } from "@/hooks/useAppContext";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGroup } from "@/hooks/useGroup";
@@ -72,6 +71,7 @@ import { threadSummary } from "@/components/chat/transport";
 import type { ChatMsg, ChatTransport } from "@/components/chat/transport";
 import { useChatEditing } from "@/components/chat/useChatEditing";
 import type { NostrEvent } from "@nostrify/nostrify";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /**
  * Kinds rendered through the shared ChatMessage row. Agent job events
@@ -123,7 +123,7 @@ function BuzzChatMessage({
   permalink,
 }: BuzzChatMessageProps) {
   const intl = useIntl();
-  const { config } = useAppContext();
+  const zapsEnabled = useAppConfigField("zapsEnabled") ?? false;
   const threadInfo = threadSummary(transport.threadRepliesFor?.(event.id) ?? []);
   // Buzz's "Send to channel": a top-level message naming the thread it came from.
   const sentFrom = sentFromThreadRef(event.tags);
@@ -137,7 +137,7 @@ function BuzzChatMessage({
         canWrite={transport.canWrite}
         canModerate={transport.canModerate}
         reactions={transport.reactionsFor?.(event.id)}
-        zapEnabled={config.zapsEnabled && Boolean(transport.zapsFor)}
+        zapEnabled={zapsEnabled && Boolean(transport.zapsFor)}
         zaps={transport.zapsFor?.(event.id)}
         sendStatus={sendStatus}
         highlight={highlight}

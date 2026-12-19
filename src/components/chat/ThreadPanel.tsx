@@ -75,6 +75,7 @@ import { reducedMotion } from "@/lib/reducedMotion";
 import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
 import { useRefreshScrollerOnSettle } from "@/hooks/useRefreshScrollerOnSettle";
 import { useStableCallback } from "@/hooks/useStableCallback";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { LabelledRule } from "@/components/ui/labelled-rule";
 
@@ -147,7 +148,12 @@ export function ThreadMessage({
   onEditCancel?: () => void;
 }) {
   const { user } = useCurrentUser();
-  const { config } = useAppContext();
+  // Per field: a reply re-renders only when a setting it reads changes.
+  const config = {
+    sendOnEnter: useAppConfigField("sendOnEnter"),
+    messageHoverActions: useAppConfigField("messageHoverActions"),
+    absoluteTimestamps: useAppConfigField("absoluteTimestamps"),
+  };
   const isTouch = useIsTouch();
   const composerBoundsRef = useComposerBoundsRef();
   const author = useAuthor(event.pubkey);

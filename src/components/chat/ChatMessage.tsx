@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Braces, Copy, CornerDownRight, EyeOff, Flag, Forward, Link, Link2, MessagesSquare, Pencil, Pin, PinOff, Quote, Reply, Trash2, User, Zap } from "lucide-react";
 import { nip19 } from "nostr-tools";
-import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 
 import { ChatContent } from "@/components/chat/ChatContent";
 import { emojify } from "@/components/chat/emojify";
@@ -51,7 +51,6 @@ import { useMediaWithFallback } from "@/hooks/useMediaWithFallback";
 import { useOpenProfile } from "@/hooks/useOpenProfile";
 import { useToast } from "@/hooks/useToast";
 import { common, defineMessage, FormattedMessage, t, useIntl } from "@/i18n";
-import { AppContext } from "@/contexts/AppContext";
 import { isIosApp } from "@/lib/platform";
 import { sendsOnEnter } from "@/lib/sendOnEnter";
 import { getComposerCollisionPadding, useComposerBoundsRef } from "@/contexts/ComposerBoundsContext";
@@ -85,6 +84,7 @@ import type { ReactNode } from "react";
 import { KIND_CALENDAR_DATE, KIND_CALENDAR_TIME } from "@/lib/calendar";
 import { KIND_POLL } from "@/lib/polls";
 import { MotionImg } from "@/components/ui/MotionImg";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /** A `nostr:`/bare-bech32 mention or event reference inside preview text. */
 const REPLY_NOSTR_RE =
@@ -538,11 +538,10 @@ const ChatMessageInner = memo(function ChatMessageInner({
   const { user } = useCurrentUser();
   const isTouch = useIsTouch();
   const banned = useIsUserBanned()(event.pubkey);
-  // `useContext`, not `useAppContext` (which throws): mountable bare in tests.
-  const appConfig = useContext(AppContext)?.config;
-  const sendOnEnter = sendsOnEnter(appConfig?.sendOnEnter, isTouch);
-  const hoverActions = appConfig?.messageHoverActions ?? true;
-  const replyGestures = appConfig?.replyGestures ?? "swipe";
+  // Per field: a row re-renders only when a setting it reads changes. Mountable bare in tests.
+  const sendOnEnter = sendsOnEnter(useAppConfigField("sendOnEnter"), isTouch);
+  const hoverActions = useAppConfigField("messageHoverActions") ?? true;
+  const replyGestures = useAppConfigField("replyGestures") ?? "swipe";
   const composerBoundsRef = useComposerBoundsRef();
   // The author name is resolved by MessageRow, not here. A bot command reads as
   // an action line rather than raw arguments.

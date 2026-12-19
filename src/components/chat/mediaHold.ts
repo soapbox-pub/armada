@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
 
 import { isMessageRevealed, subscribeRevealed } from "@/components/chat/revealedMedia";
-import { AppContext } from "@/contexts/AppContext";
 import { MutedPubkeysContext } from "@/contexts/MutedPubkeysContext";
+import { useAppConfigUpdate } from "@/hooks/useAppConfigField";
 
 /**
  * Which authors' message media waits behind an explicit "Load" (see
@@ -63,7 +63,7 @@ export function useMediaHoldMode(): MediaHold["mode"] | undefined {
 
 /** Adds a host to `trustedMediaHosts`, so its media loads from then on; undefined outside the app's config. */
 export function useTrustMediaHost(): ((host: string) => void) | undefined {
-  const updateConfig = useContext(AppContext)?.updateConfig;
+  const updateConfig = useAppConfigUpdate();
   const trust = useCallback(
     (host: string) => {
       const h = host.toLowerCase();

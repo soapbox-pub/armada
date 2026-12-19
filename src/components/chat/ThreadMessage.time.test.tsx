@@ -8,6 +8,7 @@ import type { ChatMsg } from "@/components/chat/transport";
 
 const config: { absoluteTimestamps?: boolean } = {};
 vi.mock("@/hooks/useAppContext", () => ({ useAppContext: () => ({ config }) }));
+vi.mock("@/hooks/useAppConfigField", () => ({ useAppConfigField: (key: keyof typeof config) => config[key] }));
 vi.mock("@/hooks/useIsMobile", () => ({ useIsTouch: () => false, useIsMobile: () => false }));
 vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: undefined }) }));

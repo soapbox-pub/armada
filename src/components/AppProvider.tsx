@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { AppConfigSchema } from "@/lib/schemas";
+import { AppConfigStoreContext, createAppConfigStore } from "@/contexts/AppConfigStore";
 import { AppContext, defaultConfig, type AppConfig } from "@/contexts/AppContext";
 import {
   accountScopedKey,
@@ -208,12 +209,21 @@ export function AppProvider({ storageKey, children }: AppProviderProps) {
     [config, setConfig],
   );
 
+  // Per-field readers (`useAppConfigField`) see the committed config; the updater goes
+  // through a ref so a re-scoped `setConfig` (account switch) is still the one called.
+  const setConfigRef = useRef(setConfig);
+  setConfigRef.current = setConfig;
+  const [store] = useState(() => createAppConfigStore(value.config, (updater) => setConfigRef.current(updater)));
+  useLayoutEffect(() => store.set(value.config), [store, value.config]);
+
   return (
     <AppContext.Provider value={value}>
-      <ThemeBackgroundSync config={paintedConfig} />
-      <ThemeFontSync config={paintedConfig} />
-      <PaneWidthSync config={config} />
-      <TextInkContext.Provider value={ink}>{children}</TextInkContext.Provider>
+      <AppConfigStoreContext.Provider value={store}>
+        <ThemeBackgroundSync config={paintedConfig} />
+        <ThemeFontSync config={paintedConfig} />
+        <PaneWidthSync config={config} />
+        <TextInkContext.Provider value={ink}>{children}</TextInkContext.Provider>
+      </AppConfigStoreContext.Provider>
     </AppContext.Provider>
   );
 }

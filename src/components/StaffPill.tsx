@@ -1,11 +1,10 @@
 import { Crown, Shield } from 'lucide-react';
-import { useContext } from 'react';
 
-import { AppContext } from '@/contexts/AppContext';
 
 import { useStaffRole, useStaffTier } from '@/hooks/useMemberRoles';
 import { defineMessages, FormattedMessage, useIntl } from '@/i18n';
 import { cn } from '@/lib/utils';
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const LABEL = defineMessages({
   owner: { id: 'staffPill.owner', defaultMessage: 'Owner' },
@@ -29,7 +28,7 @@ const TINT = {
  * Renders nothing outside a community scope or for a regular member.
  */
 export function StaffPill(props: { pubkey: string; className?: string }) {
-  const show = useContext(AppContext)?.config.showStaffBadges ?? true;
+  const show = useAppConfigField("showStaffBadges") ?? true;
   return show ? <StaffPillInner {...props} /> : null;
 }
 

@@ -1,7 +1,7 @@
-import { useContext, useMemo } from "react";
+import { useMemo } from "react";
 
-import { AppContext } from "@/contexts/AppContext";
 import { APP_BLOSSOM_SERVERS, lookupBlossomServers } from "@/lib/blossom";
+import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /**
  * The viewer's Blossom servers to find blobs on, stable across renders. Reads
@@ -10,7 +10,7 @@ import { APP_BLOSSOM_SERVERS, lookupBlossomServers } from "@/lib/blossom";
  * and `useMediaPolicy`.
  */
 export function useBlossomServers(): string[] {
-  const blossomServerMetadata = useContext(AppContext)?.config.blossomServerMetadata;
+  const blossomServerMetadata = useAppConfigField("blossomServerMetadata");
   return useMemo(
     () => blossomServerMetadata ? lookupBlossomServers(blossomServerMetadata) : [...APP_BLOSSOM_SERVERS],
     [blossomServerMetadata],
