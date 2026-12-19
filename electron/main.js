@@ -336,9 +336,12 @@ const APP_START_URL = `${ORIGIN}/`;
 // rather than letting a work-in-progress build write the real armada.db.
 // Anything origin-gated below has to accept this origin; with the variable
 // unset there is no second origin and nothing changes.
+// Never in a packaged build: the origin gets the preload bridge, the app's
+// media grants and its profile, so anything able to set the environment of
+// the signed binary would get them too, past the fuses.
 const DEV_URL = (() => {
   const raw = process.env.ARMADA_DEV_URL;
-  if (!raw) return "";
+  if (!raw || app.isPackaged) return "";
   try {
     return new URL(raw).href;
   } catch {
