@@ -464,7 +464,9 @@ function testFilesFor(extensions: string) {
 // https://vitejs.dev/config/
 export default defineConfig({
   server: {
-    host: "::",
+    // Loopback only: anyone who can reach the dev server can read what it
+    // serves. `npm run dev -- --host` opens it to the LAN (testing on a phone).
+    host: "localhost",
     port: 8080,
     // The dev-server file watcher (chokidar) must never descend into a local
     // flatpak/OSTree build tree. It holds root-owned CIRCULAR symlinks (e.g.
