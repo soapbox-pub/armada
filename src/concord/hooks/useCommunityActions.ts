@@ -126,6 +126,14 @@ export async function assertNotDissolved(
   if (grave !== undefined) throw new DissolvedCommunityError();
 }
 
+/** The invite is to another community than the one the join expected ({@link JoinExpectation}). */
+export class UnexpectedCommunityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnexpectedCommunityError";
+  }
+}
+
 export class BlockedCommunityError extends Error {
   constructor() {
     super(t({ id: "useCommunityActions.blocked", defaultMessage: "This community is unavailable in Armada." }));
@@ -166,6 +174,7 @@ export function isJoinRejected(error: unknown): boolean {
     error instanceof DissolvedCommunityError ||
     error instanceof ForgedInviteError ||
     error instanceof UnusableRelaysError ||
+    error instanceof UnexpectedCommunityError ||
     error instanceof InviteError
   );
 }
@@ -360,6 +369,27 @@ async function queryBundleCoordinate(
     }
   });
   return valid.sort((a, b) => b.created_at - a.created_at);
+}
+
+/** Whose community a join must be, and which where the caller knows (the import wizard's own). */
+export interface JoinExpectation {
+  owner: string;
+  communityId?: string;
+}
+
+/**
+ * Refuse a bundle for another community than the caller expects. The owner is proven
+ * later by the id's commitment and the root's anchor (CORD-05 §1); this is only whose
+ * and which the caller expected.
+ */
+function assertExpected(bundle: InviteBundle, expected: JoinExpectation | undefined): void {
+  if (!expected) return;
+  if (bundle.owner.toLowerCase() !== expected.owner.toLowerCase()) {
+    throw new UnexpectedCommunityError(t({ id: "useCommunityActions.notTheOwner", defaultMessage: "This invite is to someone else's community, so it wasn't joined." }));
+  }
+  if (expected.communityId !== undefined && bundle.community_id.toLowerCase() !== expected.communityId.toLowerCase()) {
+    throw new UnexpectedCommunityError(t({ id: "useCommunityActions.notThisCommunity", defaultMessage: "This invite is to another of your communities, so it wasn't joined." }));
+  }
 }
 
 /** Result of resolveBundle's non-blocking home-relay second hop. */
@@ -712,9 +742,15 @@ export function useCommunityActions() {
   const completeJoin = async (
     invite: ParsedInviteLink,
     pendingId?: string,
+    expected?: JoinExpectation,
   ): Promise<JoinResult> => {
       if (!user) throw new Error(t({ id: "useCommunityActions.signInToJoin", defaultMessage: "Sign in to join an encrypted community." }));
       const bundle = await resolveBundle(nostr, invite, bootstrapRelays);
+      assertExpected(bundle, expected);
+      // A link re-pointed since the click leads elsewhere; a Refounding keeps the id.
+      if (pendingId !== undefined && bundle.community_id.toLowerCase() !== pendingId.toLowerCase()) {
+        throw new UnexpectedCommunityError(t({ id: "useCommunityActions.inviteMoved", defaultMessage: "This invite now leads to another community, so it wasn't joined." }));
+      }
       await assertNotBlocked(nostr, bundle.community_id);
       const unusable = unusableRelaysReason(bundle.relays);
       if (unusable) throw new UnusableRelaysError(unusable);
@@ -723,7 +759,9 @@ export function useCommunityActions() {
       const entry = bundleToEntry(bundle, { inviteRef: inviteRefOf(invite) });
       // CORD-05 §1, CORD-04 §4: check before recording or publishing anything.
       const community = rehydrateCommunity(entry);
-      if (community) await assertJoinable(nostr, community, user.pubkey);
+      // Unreadable keys: its root couldn't be checked, and the entry couldn't be used.
+      if (!community) throw new InviteError("bad-bundle", "the invite's community keys don't hold together");
+      await assertJoinable(nostr, community, user.pubkey);
       const walkedAway = () => pendingId !== undefined && !hasPendingJoin(user.pubkey, pendingId);
       if (walkedAway()) return { communityId: bundle.community_id, name: bundle.name };
       // Date by the CLICK, not this (possibly resumed) run, so a replay can't
@@ -750,7 +788,7 @@ export function useCommunityActions() {
       // Guestbook Join (CORD-02 §5 / CORD-05 §1), recorded before the signer is
       // asked so a signer or relay that fails it is retried (`pendingGuestbookJoin`),
       // not dropped. A Leave forgets the record, so it never goes out after one.
-      if (community && !walkedAway()) {
+      if (!walkedAway()) {
         const attribution = bundle.creator_npub
           ? { creator: bundle.creator_npub, label: bundle.label }
           : undefined;
@@ -818,11 +856,18 @@ export function useCommunityActions() {
   const join = useMutation<
     JoinResult,
     Error,
-    { invite: ParsedInviteLink; bundle?: InviteBundle }
+    {
+      invite: ParsedInviteLink;
+      bundle?: InviteBundle;
+      /** Whose community it must be, or which, or nothing is joined. */
+      expected?: JoinExpectation;
+    }
   >({
-    mutationFn: async ({ invite, bundle: resolved }) => {
+    mutationFn: async ({ invite, bundle: resolved, expected }) => {
       if (!user) throw new Error(t({ id: "useCommunityActions.signInToJoin", defaultMessage: "Sign in to join an encrypted community." }));
-      if (!resolved) return completeJoin(invite);
+      // An expectation is checked by the run that writes, so such a join is never left
+      // pending: a resumed run wouldn't know it.
+      if (!resolved || expected) return completeJoin(invite, undefined, expected);
 
       // Optimistic path: record a pending entry on disk and answer NOW; the durable
       // chain (with the ban check before any publish) runs behind it.

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useCommunityActions } from "@/concord/hooks/useCommunityActions";
-import { bytesToHex, random32 } from "@/concord/lib/derive";
+import { bytesToHex, communityIdOf, hexToBytes, random32 } from "@/concord/lib/derive";
 import { parseInviteLink } from "@/concord/lib/invite";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
@@ -89,6 +89,8 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
   const [signingStep, setSigningStep] = useState("");
   const [status, setStatus] = useState<ImportStatus | null>(null);
   const [joining, setJoining] = useState(false);
+  // The community this import's founding seals bind to, the one it opens.
+  const foundedRef = useRef<string | null>(null);
 
   const loadMe = useCallback(async () => {
     try {
@@ -206,6 +208,7 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
           }),
         );
       }
+      foundedRef.current = bytesToHex(communityIdOf(hexToBytes(user.pubkey), hexToBytes(ownerSalt)));
       const signed: NostrEvent[] = [];
       for (let i = 0; i < toSign.length; i++) {
         setSigningStep(
@@ -314,13 +317,15 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
 
   /** Join the finished community like any invite: the owner signed genesis but has no local membership yet. */
   async function openCommunity() {
-    if (!status?.inviteUrl) return;
+    if (!status?.inviteUrl || !user) return;
     setJoining(true);
     setError("");
     try {
       const invite = parseInviteLink(status.inviteUrl);
       if (!invite) throw new Error(t({ id: "discordImportWizard.badInvite", defaultMessage: "The portal returned an invite link Armada couldn't read." }));
-      const { communityId, name } = await join({ invite });
+      // The community this import founded is the owner's: an invite to any other isn't it.
+      const founded = foundedRef.current;
+      const { communityId, name } = await join({ invite, expected: { owner: user.pubkey, ...(founded ? { communityId: founded } : {}) } });
       toast({ title: t({ id: "discordImportWizard.importedToast", defaultMessage: "Imported from Discord" }), description: name });
       // Navigating away IS the close (the wizard is the route); onClose would race a history pop.
       navigate(`/c/${encodeURIComponent(communityId)}`, { replace: true });

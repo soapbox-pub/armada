@@ -203,3 +203,19 @@ describe("a pending join resumed after a restart", () => {
     expect(h.published).toBe(0);
   });
 });
+
+describe("a pending join whose link now leads to another community", () => {
+  it("is dropped, and nothing is written", async () => {
+    const me = signer();
+    h.user = me;
+    const clicked = await liveInvite();
+    // The link now resolves to another community than the one recorded at the click.
+    const { invite } = await liveInvite();
+    await persistPendingJoin(me.pubkey, bundleToEntry(clicked.bundle, { inviteRef: inviteRefOf(invite) }));
+    const { result } = renderHook(() => useCommunityActions(), { wrapper });
+    result.current.settleJoin(invite, clicked.bundle.community_id, clicked.bundle.name, true);
+    await waitFor(() => expect(hasPendingJoin(me.pubkey, clicked.bundle.community_id)).toBe(false));
+    expect(h.lastAdd).toBeUndefined();
+    expect(h.published).toBe(0);
+  });
+});
