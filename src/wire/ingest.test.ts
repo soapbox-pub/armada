@@ -812,6 +812,27 @@ describe("ingestWireEvents — foreground notify candidates", () => {
     expect(boundary.captured.map((candidate) => candidate.channelIdHex)).toEqual(["one"]);
   });
 
+  it("routes a ticket by the attached coordinate, wherever it falls among its a-tags", async () => {
+    const owners = ["1", "2", "3"].map((c) => c.repeat(64));
+    const coords = owners.map((o) => `30617:${o}:armada`);
+    const attached = coords[1];
+    const attachment = { address: { kind: 30617 as const, owner: owners[1], identifier: "armada", coordinate: attached }, relayHints: [], attachedAt: 0 };
+    for (const order of [[0, 1, 2], [1, 0, 2], [2, 0, 1]]) {
+      const pr = plainEvent(1618, [...order.map((i) => ["a", coords[i]]), ["subject", "Fix"]]);
+      pr.pubkey = PEER;
+      pr.created_at = 15;
+      const { captured, off, sinks } = withSink({
+        gitByRepository: new Map([[attached, [{ channelId: "chan", communityId: "comm", attachment }]]]),
+      });
+      try {
+        await ingestWireEvents(sinks, [pr]);
+      } finally {
+        off();
+      }
+      expect(captured.map((c) => c.channelIdHex)).toEqual(["chan"]);
+    }
+  });
+
   it("never emits a DM candidate for a NIP-17 wrap (can't attribute without decrypting)", async () => {
     // The wire holds no NIP-44 keys, so an inbound gift wrap can't be
     // attributed to a sender here — it only buffers the wrap and rings

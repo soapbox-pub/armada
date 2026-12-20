@@ -529,7 +529,9 @@ function gitCandidates(ev: NostrEvent, spec: WireSpec | undefined): NotifyCandid
   let action: GitNotifyAction | undefined;
   const ticket = parseGitTicket(ev);
   if (ticket?.repositoryAddress) {
-    repository = ticket.repositoryAddress.coordinate;
+    // A ticket tags every maintainer's coordinate; route by the one a channel attached.
+    repository = (spec ? matchGitTicketRepository(ticket, spec.gitByRepository)?.coordinate : undefined)
+      ?? ticket.repositoryAddress.coordinate;
     ticketId = ticket.id;
     ticketTitle = ticket.subject;
     action = ticket.type === "issue" ? "issue" : "pr";
