@@ -33,27 +33,6 @@ export function useLazyContextMenu(): LazyContextMenu {
   return { open, point, setOpen, onContextMenu };
 }
 
-/**
- * An outside press closes the menu on `pointerdown`, which hands pointer events
- * back to the page before `pointerup`, so the click that follows would land on
- * whatever is under the pointer (a link card opens its link, an image its
- * lightbox). Swallow that one click; the next press disarms it, so a press that
- * never becomes a click can't eat a later one.
- */
-function swallowNextClick() {
-  const swallow = (event: MouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    disarm();
-  };
-  const disarm = () => {
-    document.removeEventListener("click", swallow, true);
-    document.removeEventListener("pointerdown", disarm, true);
-  };
-  document.addEventListener("click", swallow, true);
-  document.addEventListener("pointerdown", disarm, true);
-}
-
 /** Anchored at the click point, placed like Radix's context menu. Latched once built so closing animates. */
 export function LazyContextMenuContent({
   menu,
@@ -90,10 +69,6 @@ export function LazyContextMenuContent({
         // Inert while closing: Radix items focus on pointermove and would steal focus
         // from where the action put it.
         className={cn("data-[state=closed]:pointer-events-none", className)}
-        // Only close: the outside click must not also activate what it lands on.
-        onPointerDownOutside={(event) => {
-          if (event.detail.originalEvent.button === 0) swallowNextClick();
-        }}
         // Never return focus to the invisible anchor.
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);

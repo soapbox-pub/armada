@@ -18,6 +18,7 @@ import {
   type MenuSheetIdentity,
 } from "@/components/ui/menu-sheet"
 import { Switch } from "@/components/ui/switch"
+import { guardOutsidePresses } from "@/lib/swallowNextClick"
 import { useBackDismiss } from "@/hooks/useAndroidBack"
 import { useIsTouch } from "@/hooks/useIsMobile"
 import { MenuSheetContext, useMenuSheet } from "@/hooks/useMenuSheet"
@@ -193,6 +194,12 @@ const DropdownMenuSubContent = React.forwardRef<
 DropdownMenuSubContent.displayName =
   DropdownMenuPrimitive.SubContent.displayName
 
+/** Mounted with an open menu's content: an outside press only closes the menu. */
+function OutsidePressGuard() {
+  React.useEffect(() => guardOutsidePresses(), [])
+  return null
+}
+
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & {
@@ -200,7 +207,7 @@ const DropdownMenuContent = React.forwardRef<
     /** What the menu is about, heading the touch sheet. */
     sheetIdentity?: MenuSheetIdentity
   }
->(({ className, sideOffset = 4, collisionPadding = 8, portalContainer, sheetIdentity, ...props }, ref) => {
+>(({ className, sideOffset = 4, collisionPadding = 8, portalContainer, sheetIdentity, onPointerDownOutside, ...props }, ref) => {
   const inheritedPortalContainer = usePortalContainer()
   const sheet = React.useContext(SheetContext)
   if (sheet) {
@@ -222,12 +229,16 @@ const DropdownMenuContent = React.forwardRef<
         ref={ref}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
+        onPointerDownOutside={onPointerDownOutside}
         className={cn(
           "z-[260] max-w-[calc(100vw-1rem)] min-w-[8rem] overflow-hidden vessel p-1 text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
           className
         )}
         {...props}
-      />
+      >
+        <OutsidePressGuard />
+        {props.children}
+      </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   )
 })
