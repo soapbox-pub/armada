@@ -199,10 +199,11 @@ describe("concord rumor store", () => {
     const alice = signer();
     const bob = signer();
 
+    const second = chatRumor(idHex, bob, KIND_MESSAGE, "second", 2000);
     const wraps = await Promise.all([
       wrapChat(chatRumor(idHex, alice, KIND_MESSAGE, "first", 1000), channel, alice),
-      wrapChat(chatRumor(idHex, bob, KIND_MESSAGE, "second", 2000), channel, bob),
-      wrapChat(chatRumor(idHex, alice, KIND_REACTION, "🔥", 2100, [["e", "x"]]), channel, alice),
+      wrapChat(second, channel, bob),
+      wrapChat(chatRumor(idHex, alice, KIND_REACTION, "🔥", 2100, [["e", second.id]]), channel, alice),
     ]);
     const opened = await openChatBatch(wraps, channel);
     writeRumors(CID, opened);
@@ -856,7 +857,7 @@ describe("concord rumor store", () => {
       chatRumor(idHex, alice, KIND_MESSAGE, `note ${i}`, 1000 + i * 1000),
     );
     const reacts = Array.from({ length: 12 }, (_, i) =>
-      chatRumor(idHex, reactor, KIND_REACTION, "+", 50_000 + i * 1000, [["e", "ab".repeat(32)]]),
+      chatRumor(idHex, reactor, KIND_REACTION, "+", 50_000 + i * 1000, [["e", msgs[4].id]]),
     );
     const wraps = [
       ...(await Promise.all(msgs.map((r) => wrapChat(r, channel, alice)))),

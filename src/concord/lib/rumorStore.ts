@@ -455,11 +455,9 @@ export async function queryChannelRumors(
     if (opts.before !== undefined) f.until = opts.before - 1;
     return f;
   };
-  const events = await rumorStore(communityIdHex).query(
-    [bound(CHAT_ROW_KINDS, opts.limit), bound(CHAT_SIDE_KINDS, opts.limit * SIDE_EVENT_FACTOR)],
-    { signal: opts.signal },
-  );
-  return notExpired(events).map((ev) => storedToOpenedChat(ev, channelIdHex));
+  const store = rumorStore(communityIdHex);
+  const rows = await store.query([bound(CHAT_ROW_KINDS, opts.limit)], { signal: opts.signal });
+  return withSideEvents(store, channelIdHex, rows, opts.signal);
 }
 
 /** Whether this device holds a post `author` sent in any Channel after `afterMs` (Vector `community_member_activity`). */
@@ -531,24 +529,39 @@ async function withSideEvents(
   rows: NostrRumor[],
   signal: AbortSignal | undefined,
 ): Promise<OpenedChat[]> {
-  const rowIds = rows.map((ev) => ev.id);
-  // Keyed by `#e` alone, channel checked here: with `#channel` beside it the
-  // IndexedDB planner walks the one-value tag, i.e. the whole channel, per page.
-  const inChannel = (ev: { tags: string[][] }) => ev.tags.some(([n, v]) => n === "channel" && v === channelIdHex);
-  const side = rowIds.length
+  const side = await sideEventsOf(store, rows, signal);
+  return notExpired([...rows, ...side]).map((ev) => storedToOpenedChat(ev, channelIdHex));
+}
+
+/** A stored rumor's channel (its binding tag). */
+const channelOf = (ev: { tags: string[][] }) => ev.tags.find((t) => t[0] === TAG_CHANNEL)?.[1];
+
+/**
+ * The side-events (reactions, edits, deletes, …) aimed at `rows`, and the deletes
+ * retracting those, each kept only in its target's channel. Keyed by `#e` alone:
+ * with `#channel` beside it the IndexedDB planner walks the one-value tag, i.e.
+ * the channel's whole history, until the side budget fills.
+ */
+async function sideEventsOf(store: NRumorStore, rows: NostrRumor[], signal: AbortSignal | undefined): Promise<NostrRumor[]> {
+  if (rows.length === 0) return [];
+  const channelById = new Map(rows.map((ev) => [ev.id, channelOf(ev)]));
+  const sameChannel = (ev: NostrRumor, targets: ReadonlyMap<string, string | undefined>) => {
+    const own = channelOf(ev);
+    return own !== undefined && ev.tags.some(([n, v]) => n === "e" && targets.has(v) && targets.get(v) === own);
+  };
+  const rowIds = [...channelById.keys()];
+  const side = (await store.query(
+    [{ kinds: CHAT_SIDE_KINDS, "#e": rowIds, limit: rowIds.length * SIDE_EVENT_FACTOR }],
+    { signal },
+  )).filter((ev) => sameChannel(ev, channelById));
+  const retractable = new Map(side.filter((ev) => ev.kind !== KIND_DELETE).map((ev) => [ev.id, channelOf(ev)]));
+  const retractions = retractable.size
     ? (await store.query(
-        [{ kinds: CHAT_SIDE_KINDS, "#e": rowIds, limit: rowIds.length * SIDE_EVENT_FACTOR }],
+        [{ kinds: [KIND_DELETE], "#e": [...retractable.keys()], limit: retractable.size }],
         { signal },
-      )).filter(inChannel)
+      )).filter((ev) => sameChannel(ev, retractable))
     : [];
-  const retractable = side.filter((ev) => ev.kind !== KIND_DELETE).map((ev) => ev.id);
-  const retractions = retractable.length
-    ? (await store.query(
-        [{ kinds: [KIND_DELETE], "#e": retractable, limit: retractable.length }],
-        { signal },
-      )).filter(inChannel)
-    : [];
-  return notExpired([...rows, ...side, ...retractions]).map((ev) => storedToOpenedChat(ev, channelIdHex));
+  return [...side, ...retractions];
 }
 
 /**
@@ -770,10 +783,10 @@ export async function queryWebxdcRumors(
 }
 
 /**
- * Newest `perChannel` chat rumors for EACH channel in ONE store transaction,
- * grouped by channel id. One `#channel` filter per channel so each is
- * independently limited (a busy channel can't starve a quiet one). Channels with
- * nothing cached are omitted.
+ * Newest `perChannel` chat rows for EACH channel, with their side-events, grouped
+ * by channel id. One `#channel` filter per channel so each is independently
+ * limited (a busy channel can't starve a quiet one). Channels with nothing cached
+ * are omitted.
  */
 export async function queryRumorsByChannel(
   communityIdHex: string,
@@ -783,14 +796,13 @@ export async function queryRumorsByChannel(
   const out = new Map<string, OpenedChat[]>();
   if (channelIdsHex.length === 0) return out;
 
-  // Rows and side-events under separate budgets, like queryChannelRumors.
-  const events = await rumorStore(communityIdHex).query(
-    channelIdsHex.flatMap((idHex) => [
-      { kinds: CHAT_ROW_KINDS, "#channel": [idHex], limit: opts.perChannel },
-      { kinds: CHAT_SIDE_KINDS, "#channel": [idHex], limit: opts.perChannel },
-    ]),
+  // Each channel's newest rows, then the side-events aimed at them (see sideEventsOf).
+  const store = rumorStore(communityIdHex);
+  const rows = await store.query(
+    channelIdsHex.map((idHex) => ({ kinds: CHAT_ROW_KINDS, "#channel": [idHex], limit: opts.perChannel })),
     { signal: opts.signal },
   );
+  const events = [...rows, ...(await sideEventsOf(store, rows, opts.signal))];
 
   // query() merges across filters, so recover each row's channel from its binding tag.
   for (const ev of notExpired(events)) {

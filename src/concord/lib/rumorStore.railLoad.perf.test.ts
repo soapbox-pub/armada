@@ -19,21 +19,15 @@
  *
  * WHAT IT ASSERTS, AND WHY EACH NUMBER IS THE STORY
  *
- *   1. A single community's rail read splits into a WINDOW-bounded part and a
- *      HISTORY-linear part, and the benchmark measures both rather than assuming
- *      the first. `queryRumorsByChannel` issues, per channel, one filter over
- *      the timeline-ROW kinds (`CHAT_ROW_KINDS`, always dense) and one over the
- *      SIDE kinds (`CHAT_SIDE_KINDS` — deletes/reactions/edits). The row filter
- *      fills its 200-row budget near the head and stops, so it is window-bounded
- *      and does not grow with a channel's depth. The side filter does NOT: it
- *      walks a channel newest-first until it collects 200 side events, so a
- *      channel with fewer than 200 lifetime side events is scanned to its floor.
- *      On IndexedDB (web) this shows up directly as rows materialized; on SQLite
- *      the same scan happens inside the engine but is invisible to a
- *      rows-returned counter. This is a SEPARATE lever from the interval removal
- *      — a per-read cost worth its own fix (a composite `(channel,kind)` index,
- *      or a depth cap on the side budget) — surfaced here because measuring is
- *      how it was found.
+ *   1. A single community's rail read is WINDOW-bounded, side-events included.
+ *      `queryRumorsByChannel` reads, per channel, the timeline-ROW kinds
+ *      (`CHAT_ROW_KINDS`, always dense), which fill their 200-row budget near
+ *      the head and stop, then the SIDE kinds (`CHAT_SIDE_KINDS` — deletes,
+ *      reactions, edits) aimed at those rows, by `#e`. A side filter keyed by
+ *      `#channel` instead walks a channel newest-first until it collects 200
+ *      side events, so a channel with fewer than that is scanned to its floor
+ *      (rows materialized on IndexedDB; inside the engine on SQLite); it is
+ *      measured beside the whole read as the contrast.
  *
  *   2. A FULL rail sweep is linear in community count — sweeping 8 communities
  *      costs exactly twice sweeping 4. This is the recurring work the removed
@@ -405,14 +399,13 @@ describe.each(backends)("$name — rail-driven read cost", ({ name, create }) =>
     current = undefined;
   });
 
-  it("splits into a window-bounded row read and a floor-scanning side read", { timeout: 300_000 }, async () => {
+  it("reads a community's window, not its history, side-events included", { timeout: 300_000 }, async () => {
     const id = communityIds[0];
     const channels = channelIdsOf(id);
     const store = db.tenant(communityTenant(id));
 
-    // The two filters `queryRumorsByChannel` issues, measured APART, so the
-    // window-bounded half and the history-linear half are visible separately
-    // rather than summed into one number that hides which is which.
+    // The row filter, and the `#channel` side filter `queryRumorsByChannel` used to
+    // issue beside it, measured APART as the contrast for the whole read.
     const rowRead = await measure(3, () =>
       store.query(channels.map((c) => ({ kinds: CHAT_ROW_KINDS, "#channel": [c], limit: PER_CHANNEL }))));
     const sideRead = await measure(3, () =>
@@ -422,27 +415,23 @@ describe.each(backends)("$name — rail-driven read cost", ({ name, create }) =>
     console.log(
       `[perf][${name}] one community (${COMMUNITY_ROWS} msgs + ${COMMUNITY_SIDE} reactions ` +
         `= ${COMMUNITY_DEPTH} deep, ${CHANNEL_SIZES.length} channels, ${CHANNEL_SIZES[0]}-msg busiest):\n` +
-        `    row filter  ${show(rowRead)}  (window ≈ ${COMMUNITY_WINDOW})\n` +
-        `    side filter ${show(sideRead)}  (depth = ${COMMUNITY_DEPTH})\n` +
-        `    whole read  ${show(whole)}`,
+        `    row filter          ${show(rowRead)}  (window ≈ ${COMMUNITY_WINDOW})\n` +
+        `    #channel side filter ${show(sideRead)}  (depth = ${COMMUNITY_DEPTH})\n` +
+        `    whole read          ${show(whole)}`,
     );
 
-    // The ROW filter is window-bounded on BOTH engines: it fills its 200-row
-    // budget near each channel's head and stops, so its cost is the window sum,
-    // not the history. This is the half that behaves.
+    // The ROW filter fills its 200-row budget near each channel's head and stops.
     expect(rowRead.work.rows).toBeLessThan(COMMUNITY_WINDOW * 2);
+    // The whole read takes the side-events aimed at those rows (by `#e`), so it is
+    // window-bounded too: the window's rows, plus their reactions, read twice over at most.
+    expect(whole.work.rows).toBeLessThan(COMMUNITY_WINDOW * 2);
 
-    // The SIDE filter is NOT: fewer than 200 reactions exist per channel, so it
-    // walks each channel to its FLOOR looking for a budget it never fills. That
-    // scan is only VISIBLE to a rows-materialized counter on IndexedDB — SQLite
-    // does the same walk inside the b-tree and reports only the rows it
-    // returned — so the assertion that proves the floor scan is web-only. This
-    // is a SEPARATE lever from the interval removal: a per-read cost that a
-    // composite `(channel,kind)` index or a depth-capped side budget would fix.
+    // A `#channel` side filter walks each channel to its FLOOR looking for a budget it
+    // never fills. Only a rows-materialized counter on IndexedDB sees that scan — SQLite
+    // does the walk inside the b-tree — so the contrast is asserted on the web engine.
     if (name === "IndexedDBArmadaDB") {
       expect(sideRead.work.rows).toBeGreaterThan(COMMUNITY_WINDOW * 1.5);
-      // The side floor scan, not the row window, is what dominates the read.
-      expect(sideRead.work.rows).toBeGreaterThan(rowRead.work.rows);
+      expect(whole.work.rows).toBeLessThan(sideRead.work.rows);
     }
   });
 
