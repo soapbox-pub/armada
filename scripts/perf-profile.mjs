@@ -150,7 +150,7 @@ const OUT = resolve(root, "perf-reports");
 /** Messages in the seeded community's #general. */
 const CONCORD_BIG = 3000;
 
-const LIVE = ["live-switch", "live-boot", "live-idle", "live-open-touch", "live-export", "account-hop", "account-storage"];
+const LIVE = ["live-switch", "live-boot", "live-idle", "live-open-touch", "live-export", "account-hop", "account-storage", "store-fill", "store-seed", "store-boot"];
 const wants = (name) => (ONLY.length === 0 && !LIVE.includes(name)) || ONLY.includes(name);
 
 // ─── Build + serve ──────────────────────────────────────────────────────────
@@ -200,8 +200,7 @@ async function waitForServer() {
 
 const nowSec = Math.floor(Date.now() / 1000);
 
-function person(name) {
-  const sk = generateSecretKey();
+function person(name, sk = generateSecretKey()) {
   const pubkey = getPublicKey(sk);
   return { sk, pubkey, npub: nip19.npubEncode(pubkey), name };
 }
@@ -226,8 +225,8 @@ const LINES = [
  * ~90 days), the rest a handful each. Every conversation has a message from me
  * so it lands in the inbox, not the request tier.
  */
-function buildWorld({ peers: peerCount = 40, bigThread = 3000, small = 12 } = {}) {
-  const me = person("perf-me");
+function buildWorld({ peers: peerCount = 40, bigThread = 3000, small = 12, meSk } = {}) {
+  const me = person("perf-me", meSk);
   const peers = Array.from({ length: peerCount }, (_, i) => person(`peer${i}`));
   const profiles = [me, ...peers].map((p) => {
     const content = JSON.stringify({ name: p.name, about: `about ${p.name}` });
@@ -270,13 +269,39 @@ function buildWorld({ peers: peerCount = 40, bigThread = 3000, small = 12 } = {}
 // reloads instead, which is also what a cold start is.
 // `--enable-precise-memory-info`: without it `performance.memory` is bucketed
 // and cached, and the in-app heap samples read as a flat line.
-const browser = await chromium.launch({
-  args: [...(process.env.ARMADA_E2E_SINGLE_PROCESS ? ["--single-process"] : []), "--enable-precise-memory-info"],
-});
+const browserArgs = [...(process.env.ARMADA_E2E_SINGLE_PROCESS ? ["--single-process"] : []), "--enable-precise-memory-info"];
 // No service worker: chrome-headless-shell has no BadgeService binder, and the
 // worker's `clearAppBadge()` gets the renderer killed for a bad IPC message.
-const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, baseURL: ORIGIN, serviceWorkers: "block" });
-const page = await context.newPage();
+const contextOpts = { viewport: { width: 1280, height: 800 }, baseURL: ORIGIN, serviceWorkers: "block" };
+/**
+ * `--user-data <dir>`: a persistent profile, so IndexedDB and localStorage outlive
+ * the run (`store-fill` fills it, `store-boot` measures a copy of it).
+ */
+const USER_DATA = opt("user-data", "");
+const persistent = USER_DATA ? await chromium.launchPersistentContext(resolve(USER_DATA), { ...contextOpts, args: browserArgs }) : undefined;
+const browser = persistent ? { close: () => persistent.close() } : await chromium.launch({ args: browserArgs });
+const context = persistent ?? (await browser.newContext(contextOpts));
+const page = persistent?.pages()[0] ?? (await context.newPage());
+/** `--console-log <regex>`: console lines matching it (workers' included), timestamped, into `console.log`. */
+const consoleRe = opt("console-log", "") ? new RegExp(opt("console-log", "")) : undefined;
+const consoleLines = [];
+if (consoleRe) {
+  const t0 = Date.now();
+  page.on("console", (m) => {
+    const text = m.text();
+    if (consoleRe.test(text)) consoleLines.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${text}`);
+  });
+  process.on("exit", () => writeFileSync(resolve(OUT, "console.log"), consoleLines.join("\n") + "\n"));
+}
+// Every long task since the document started, for boots measured from navigation.
+await page.addInitScript(() => {
+  window.__perfLongTasks = [];
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) window.__perfLongTasks.push(Math.round(e.duration));
+    }).observe({ type: "longtask", buffered: true });
+  } catch { /* unsupported */ }
+});
 
 /**
  * `--req-log`: every REQ off the page's sockets with what it brought back, and
@@ -1260,7 +1285,27 @@ function storageByPrefix() {
 
 
 await waitForServer();
-const world = buildWorld();
+/**
+ * `--account <file>`: the throwaway account's secret key (hex), made on first use, so
+ * a persistent profile is opened as the account that filled it. Never a real key.
+ */
+const ACCOUNT_FILE = opt("account", "");
+let accountSk;
+if (ACCOUNT_FILE) {
+  let skHex;
+  try { skHex = readFileSync(ACCOUNT_FILE, "utf8").trim(); } catch { /* made below */ }
+  if (!skHex) {
+    skHex = Buffer.from(generateSecretKey()).toString("hex");
+    writeFileSync(ACCOUNT_FILE, skHex + "\n", { mode: 0o600 });
+  }
+  accountSk = Uint8Array.from(Buffer.from(skHex, "hex"));
+}
+const world = buildWorld({ meSk: accountSk });
+/** A persistent profile seeds its DMs once; later runs open what is there. */
+const STORE_MARK = USER_DATA ? resolve(USER_DATA, "armada-perf-store.json") : "";
+const storeMark = () => {
+  try { return JSON.parse(readFileSync(STORE_MARK, "utf8")); } catch { return undefined; }
+};
 const big = world.peers[0];
 
 const lastBig = `${LINES[(3000 - 1) % LINES.length]} (#2999)`;
@@ -1406,10 +1451,15 @@ try {
   // Seed through the production writers, on the app's own origin.
   await page.goto("/e2e/screenshotSeed.html");
   await login(world.me);
-  await page.waitForFunction(() => Boolean(window.__armadaSeed), null, { timeout: 60_000 });
-  const seedStart = Date.now();
-  await page.evaluate((p) => window.__armadaSeed(p), world.payload);
-  console.log(`\nseeded ${world.payload.messages.length} DMs across ${world.peers.length} conversations in ${Date.now() - seedStart}ms`);
+  if (USER_DATA && storeMark()) {
+    console.log(`\nopening the stored profile ${USER_DATA} (seeded ${storeMark().seededAt})`);
+  } else {
+    await page.waitForFunction(() => Boolean(window.__armadaSeed), null, { timeout: 60_000 });
+    const seedStart = Date.now();
+    await page.evaluate((p) => window.__armadaSeed(p), world.payload);
+    console.log(`\nseeded ${world.payload.messages.length} DMs across ${world.peers.length} conversations in ${Date.now() - seedStart}ms`);
+    if (USER_DATA) writeFileSync(STORE_MARK, JSON.stringify({ seededAt: new Date().toISOString(), communities: [] }));
+  }
 
   if (wants("boot") || wants("idle-thread") || wants("scroll")) {
     console.log("\n▶ boot (cold load into the big thread)");
@@ -2499,7 +2549,7 @@ try {
     await login(world.me);
   }
 
-  if (LIVE.some(wants)) {
+  if (LIVE.filter((n) => !n.startsWith("store-")).some(wants)) {
     if (!INVITE) {
       console.log("\n▶ live-switch skipped: pass --invite <url>");
     } else {
@@ -2813,6 +2863,173 @@ try {
         });
       }
     }
+  }
+
+  /** IndexedDB/Cache usage and the size of localStorage, for a populated profile. */
+  const storageSize = () =>
+    page.evaluate(async () => {
+      const est = await navigator.storage.estimate().catch(() => ({}));
+      let lsChars = 0;
+      const lsTop = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        const n = k.length + (localStorage.getItem(k) ?? "").length;
+        lsChars += n;
+        lsTop.push([k.replace(/[0-9a-f]{16,}/g, "…"), n]);
+      }
+      lsTop.sort((a, b) => b[1] - a[1]);
+      return {
+        usageMB: Math.round(((est.usage ?? 0) / 1048576) * 10) / 10,
+        byType: Object.fromEntries(Object.entries(est.usageDetails ?? {}).map(([k, v]) => [k, Math.round((v / 1048576) * 10) / 10])),
+        localStorageKB: Math.round(lsChars * 2 / 1024),
+        localStorageKeys: localStorage.length,
+        localStorageTop: lsTop.slice(0, 8),
+      };
+    });
+
+  if (wants("store-fill")) {
+    // A profile that has lived a while: joins the invites, opens each community, then
+    // stays while the background history walks fill the store (--fill-min, 20).
+    if (!USER_DATA) throw new Error("store-fill needs --user-data <dir>");
+    const mark = storeMark() ?? { communities: [] };
+    const invites = [INVITE, ...(opt("more-invites", "") ? readFileSync(opt("more-invites", ""), "utf8").split("\n") : [])]
+      .map((l) => l.trim())
+      .filter(Boolean);
+    console.log(`\n▶ store-fill (${invites.length} invites, ${opt("fill-min", "20")} min)`);
+    for (const url of invites) {
+      const invite = new URL(url);
+      if (mark.communities.some((c) => c.invitePath === invite.pathname)) continue;
+      try {
+        await page.goto(invite.pathname + invite.hash);
+        const accept = page.getByRole("button", { name: /accept invite/i });
+        if (!(await until(page, () => accept.isVisible(), 90_000))) throw new Error("no Accept");
+        await accept.click();
+        if (!(await until(page, async () => /^\/c\/[^/]+/.test(new URL(page.url()).pathname), 90_000))) throw new Error("join never landed");
+        mark.communities.push({ invitePath: invite.pathname, path: new URL(page.url()).pathname.match(/^\/c\/[^/]+/)[0] });
+        writeFileSync(STORE_MARK, JSON.stringify(mark));
+        console.log(`  joined ${mark.communities.at(-1).path.slice(0, 14)}…`);
+      } catch (e) {
+        console.log(`  skipped an invite: ${e.message}`);
+      }
+    }
+    // Joined by an earlier run: the communities this profile holds, by their stored icons.
+    if (mark.communities.length === 0) {
+      const ids = await page.evaluate(() => [...new Set(Object.keys(localStorage).map((k) => k.match(/^armada:c2icon:v2:([0-9a-f]{64})/)?.[1]).filter(Boolean))]);
+      mark.communities = ids.map((id) => ({ invitePath: "", path: `/c/${id}` }));
+      writeFileSync(STORE_MARK, JSON.stringify(mark));
+      console.log(`  recovered ${ids.length} joined communities from the profile`);
+    }
+    for (const c of mark.communities) {
+      await softNavigate(page, c.path);
+      await page.waitForTimeout(20_000);
+    }
+    if (mark.communities[0]) await softNavigate(page, mark.communities[0].path);
+    const fillMin = Number(opt("fill-min", "20"));
+    for (let m = 0; m < fillMin; m += 5) {
+      await page.waitForTimeout(Math.min(5, fillMin - m) * 60_000);
+      console.log(`  ${Math.min(m + 5, fillMin)} min: ${JSON.stringify(await storageSize())}`);
+    }
+    mark.filledAt = new Date().toISOString();
+    writeFileSync(STORE_MARK, JSON.stringify(mark));
+    save("store-fill", { communities: mark.communities.length, storage: await storageSize(), errors: errors.slice(-20) });
+  }
+
+  if (wants("store-seed")) {
+    // A large store without the network: --seed-communities seeded communities of
+    // --seed-messages in #general and a quarter of that in each of seven more channels.
+    if (!USER_DATA) throw new Error("store-seed needs --user-data <dir>");
+    const mark = storeMark() ?? { communities: [] };
+    const k = Number(opt("seed-communities", "10"));
+    const n = Number(opt("seed-messages", "20000"));
+    console.log(`\n▶ store-seed (${k} communities × ${n} + 7×${Math.round(n / 4)} messages)`);
+    await page.goto("/e2e/concordSeed.html");
+    await page.waitForFunction(() => Boolean(window.__armadaSeedConcord), null, { timeout: 60_000 });
+    for (let i = 0; i < k; i++) {
+      const at = Date.now();
+      const seeded = await page.evaluate((p) => window.__armadaSeedConcord(p), {
+        sk: Buffer.from(world.me.sk).toString("hex"),
+        others: world.peers.slice(0, 30).map((p) => p.pubkey),
+        channelSizes: [n, ...Array(7).fill(Math.round(n / 4))],
+        lines: LINES,
+        appendMembership: true,
+      });
+      mark.communities.push({ invitePath: "", path: `/c/${seeded.communityId}`, seeded: n });
+      writeFileSync(STORE_MARK, JSON.stringify(mark));
+      console.log(`  community ${i + 1}/${k} in ${Math.round((Date.now() - at) / 1000)} s`);
+    }
+    save("store-seed", { communities: mark.communities.length, storage: await storageSize() });
+  }
+
+  if (wants("store-boot")) {
+    // A populated profile reopened: reload into its first community, then hop the rail.
+    // `--offline` answers every REQ as an empty relay, so only the local store is measured.
+    const mark = storeMark();
+    if (!mark?.communities?.length) throw new Error("store-boot needs a profile store-fill made (--user-data)");
+    console.log(`\n▶ store-boot (${mark.communities.length} communities${flag("offline") ? ", offline" : ""})`);
+    const bootMark = errors.length;
+    if (flag("offline")) answerLocally = true;
+    const storage = await storageSize();
+    console.log(`  storage: ${JSON.stringify(storage)}`);
+    const paths = mark.communities.map((c) => c.path);
+    const firstRowMs = async () =>
+      page.evaluate(() => new Promise((done) => {
+        const check = () => {
+          if (document.querySelector("main [data-scroll-anchor]")) done(Math.round(performance.now()));
+          else if (performance.now() > 60_000) done(-1);
+          else requestAnimationFrame(check);
+        };
+        check();
+      }));
+    const boots = [];
+    const { hot: bootHot } = await cpuProfile("store-boot", async () => {
+    for (let i = 0; i < Number(opt("boots", "3")); i++) {
+      consoleLines.push(`== boot ${i}`);
+      await page.goto(paths[0]);
+      const rowAt = await firstRowMs();
+      if (i === 0) await page.screenshot({ path: resolve(OUT, "store-boot.png") }).catch(() => undefined);
+      await page.waitForTimeout(60_000 - Math.max(0, rowAt));
+      const m = await metrics(cdp);
+      const zero = Object.fromEntries(Object.keys(m).map((k) => [k, 0]));
+      const lt = await page.evaluate(() => window.__perfLongTasks ?? []);
+      const boot = {
+        firstRowMs: rowAt,
+        cost60s: cost(zero, m, 60),
+        longTasks: lt.length,
+        longTaskMs: lt.reduce((a, b) => a + b, 0),
+        longestMs: Math.max(0, ...lt),
+        topStorage: (await report(page)).runtime?.topStorage ?? (await report(page)).boot?.aggregates?.slice(0, 8),
+      };
+      boots.push(boot);
+      console.log(`  boot ${i}: first row ${rowAt} ms, cpu ${boot.cost60s.cpuPct}% of 60 s, ${boot.longTasks} long tasks (${boot.longTaskMs} ms, longest ${boot.longestMs})`);
+    }
+    });
+    const switchInMs = [];
+    for (let round = 0; round < 2; round++) {
+      for (const p of paths.slice(1, 7).concat(paths[0])) {
+        consoleLines.push(`== switch to ${p.slice(3, 11)}`);
+        switchInMs.push(await page.evaluate((path) => new Promise((done) => {
+          const start = performance.now();
+          const before = document.querySelector("main [data-scroll-anchor]");
+          history.pushState({}, "", path);
+          dispatchEvent(new PopStateEvent("popstate"));
+          const check = () => {
+            const row = document.querySelector("main [data-scroll-anchor]");
+            if (row && row !== before) done(Math.round(performance.now() - start));
+            else if (performance.now() - start > 15_000) done(-1);
+            else requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        }), p));
+        await page.waitForTimeout(2000);
+      }
+    }
+    const sorted = [...switchInMs].filter((x) => x >= 0).sort((a, b) => a - b);
+    console.log(`  switch-in median ${sorted[Math.floor(sorted.length / 2)]} ms, max ${sorted.at(-1)} ms (${switchInMs.join("/")})`);
+    await softNavigate(page, paths[0]);
+    await page.waitForTimeout(5000);
+    const idle = await measureIdle(page, cdp, Number(opt("idle", "60")));
+    console.log(`  idle cpu ${idle.cpuPct}%, heap floor ${idle.heapFloorMB} MB, dom ${idle.domNodes}`);
+    save("store-boot", { storage, boots, hot: bootHot, switchInMs, idle, errors: errorsSince(bootMark), report: await report(page) });
   }
 
   if (wants("discover")) {

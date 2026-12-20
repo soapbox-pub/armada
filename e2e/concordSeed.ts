@@ -46,7 +46,7 @@ import { buildEditionRumor, parseEdition } from "@/concord/lib/edition";
 import { everyoneToJSON, VSK_RANKED_ROLE } from "@/concord/lib/roster";
 import { KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { queryChannelRumors, readStreamCursor } from "@/concord/lib/rumorStore";
-import { writeFolded } from "@/lib/foldedCache";
+import { readFolded, writeFolded } from "@/lib/foldedCache";
 import { appEventStore } from "@/lib/db/mainEventStore";
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { normalizeRelayUrl } from "@/lib/platform";
@@ -80,6 +80,8 @@ export interface ConcordSeedPayload {
   timeoutViewerSecs?: number;
   /** Add a voice Channel by this name after the chat ones. */
   voiceChannel?: string;
+  /** Add the community to the membership already seeded rather than replace it (a profile seeded in steps). */
+  appendMembership?: boolean;
 }
 
 export interface ConcordSeedResult {
@@ -247,7 +249,7 @@ async function seed(p: ConcordSeedPayload): Promise<ConcordSeedResult> {
     for (let i = 0; i < local.length; i += 500) await writeRumors(community.idHex, local.slice(i, i + 500));
   }
 
-  await writeMembership(community, sk, self);
+  await writeMembership(community, sk, self, p.appendMembership);
   return {
     communityId: community.idHex,
     channelIds: [...channelIds, ...(voiceId ? [voiceId] : [])].map(bytesToHex),
@@ -467,13 +469,18 @@ async function concordCoverage(communityId: string, channelIds: string[]) {
  * Membership: the folded cache the list boots from, and a real fragment.
  * `communities` in rail order.
  */
-async function writeMembership(community: Community | Community[], sk: Uint8Array, self: string): Promise<void> {
+async function writeMembership(community: Community | Community[], sk: Uint8Array, self: string, append = false): Promise<void> {
   const communities = Array.isArray(community) ? community : [community];
+  const held = append ? (await readFolded<{ list: CommunityList }>(communityListFoldKey(self)))?.list.entries ?? [] : [];
+  const ids = new Set(communities.map((c) => c.idHex));
   const list: CommunityList = {
-    entries: communities.map((c, i) => {
-      const jm = toJoinMaterial(c, { relays: c.relays });
-      return { community_id: c.idHex, seed: jm, current: jm, added_at: Date.now() - (communities.length - i) * 1000 };
-    }),
+    entries: [
+      ...held.filter((e) => !ids.has(e.community_id)),
+      ...communities.map((c, i) => {
+        const jm = toJoinMaterial(c, { relays: c.relays });
+        return { community_id: c.idHex, seed: jm, current: jm, added_at: Date.now() - (communities.length - i) * 1000 };
+      }),
+    ],
     tombstones: [],
   };
   await writeFolded(communityListFoldKey(self), { event: null, list });
