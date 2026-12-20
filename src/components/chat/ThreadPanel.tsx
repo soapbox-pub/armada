@@ -739,15 +739,27 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
     // A closed (sliding-out) panel must not consume the location's focus.
     enabled: open,
   });
+  /** The reader's own reply is on its way: follow it down wherever they were. */
+  const followOwnReplyRef = useRef(false);
   const sendReply = useStableCallback(async (text: string, tags: string[][]) => {
-    await transport.sendThreadReply?.(root, text, tags);
+    followOwnReplyRef.current = true;
+    try {
+      await transport.sendThreadReply?.(root, text, tags);
+    } finally {
+      followOwnReplyRef.current = false;
+    }
     // Replying drops any `/m/` focus, since the panel snaps to the new reply.
     clearReplyFocus();
   });
 
-  // Unlike the main timeline, always snap to a newly-arrived reply.
+  // A new reply follows a reader at the bottom (or their own send); one reading
+  // further up stays put and is offered the jump instead.
   useLayoutEffect(() => {
     if (isLoading) return;
+    if (distanceRef.current > AT_BOTTOM_PX && !followOwnReplyRef.current) {
+      setShowJumpToLatest(true);
+      return;
+    }
     scrollToBottom(distanceRef.current > AT_BOTTOM_PX ? "smooth" : "auto");
   }, [replies.length, isLoading, scrollToBottom]);
 
