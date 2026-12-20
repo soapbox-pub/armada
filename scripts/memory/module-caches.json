@@ -281,6 +281,7 @@
   "src/hooks/useOnboarding.ts#listeners": "unreviewed",
   "src/hooks/usePressDrag.ts#handScrolling": "unreviewed",
   "src/hooks/usePublishProfileTheme.ts#BOOKKEEPING_TAGS": "unreviewed",
+  "src/hooks/relayGroupsLive.ts#watches": "one entry per (relay, account) whose channel list is mounted; deleted when its last holder releases it",
   "src/hooks/useRelayInfo.ts#latencies": "unreviewed",
   "src/hooks/useRelayInfo.ts#maxLimits": "one entry per DM relay the inbox scan pages (a handful); a failed ask is removed",
   "src/hooks/useSettingsDoc.ts#decodedDocs": "unreviewed",

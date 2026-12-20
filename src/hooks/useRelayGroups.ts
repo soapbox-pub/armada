@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
+import { retainRelayGroupsWatch } from "@/hooks/relayGroupsLive";
+import { useResumeEpoch } from "@/hooks/useResumeEpoch";
 import { fetchRelayInfoDoc, useRelayInfo } from "@/hooks/useRelayInfo";
 import { useUserGroupList } from "@/hooks/useUserGroupList";
 import {
@@ -24,11 +26,14 @@ import type { NostrRumor } from "@/lib/nostrRumor";
  */
 const NIP11_RACE_MS = 2_000;
 
+/** Away this long, the live channel watch is rebuilt (see useResumeEpoch). */
+const RESUBSCRIBE_AFTER_AWAY_MS = 30_000;
+
 /**
  * All groups on a relay. Kind 39000 must be signed by the relay's own key (NIP-11 `self`/
  * `pubkey`), filtered via `authors` when known. Hidden groups are recovered by `d` from the kind
  * 10009 list and from the relay's kind-9000 roster events tagging the user (Flotilla joins never write
- * 10009). Deliberately quiet: no polling, long staleTime, IndexedDB seed, explicit invalidation. The
+ * 10009). No polling, long staleTime, IndexedDB seed; re-read on a live 39000/9000 (relayGroupsLive). The
  * key is only the relay URL, so NIP-11 or 10009 churn can't swap the entry.
  */
 export function useRelayGroups(relayUrl: string | undefined) {
@@ -150,6 +155,15 @@ export function useRelayGroups(relayUrl: string | undefined) {
     refetchOnMount: false,
     refetchOnReconnect: false,
   });
+
+  // Live: a channel created or edited, or this account added to one, re-reads the list.
+  const resumeEpoch = useResumeEpoch(RESUBSCRIBE_AFTER_AWAY_MS);
+  useEffect(() => {
+    if (!relayUrl) return;
+    return retainRelayGroupsWatch(nostr, relayUrl, relaySelf, selfPubkey, resumeEpoch, () => {
+      void queryClient.invalidateQueries({ queryKey: ["nip29", "groups", relayUrl, selfPubkey ?? null], exact: true });
+    });
+  }, [nostr, queryClient, relayUrl, relaySelf, selfPubkey, resumeEpoch]);
 
   // Remembered ids aren't in the key; refetch ONCE if one is missing from the result (e.g. a
   // newly-joined hidden channel).
