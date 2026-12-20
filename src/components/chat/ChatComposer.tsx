@@ -951,8 +951,8 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const richHandleRef = useRef<RichTextHandle | null>(null);
   // A voice recording or a bot command form unmounts the field; the mention bus
   // and the emoji picker still insert, at the draft's end as the field would.
-  const insertEmoji = useStableCallback((text: string) => {
-    if (richHandleRef.current) richHandleRef.current.insertAtSelection(text);
+  const insertEmoji = useStableCallback((text: string, opts?: { focus?: boolean }) => {
+    if (richHandleRef.current) richHandleRef.current.insertAtSelection(text, opts);
     else setContent((prev) => prev + text);
   });
   const insertAtCursor = useStableCallback(
@@ -2949,10 +2949,12 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                 onBrowsePacks={() => setPickerOpen(false)}
                 packsLinkInHost
                 onSelect={(selection) => {
+                  // On touch, focusing the field would raise the keyboard over the picker.
+                  const opts = { focus: !isTouch };
                   if (selection.type === "native") {
-                    insertEmoji(selection.emoji);
+                    insertEmoji(selection.emoji, opts);
                   } else {
-                    insertEmoji(`:${selection.shortcode}:`);
+                    insertEmoji(`:${selection.shortcode}:`, opts);
                   }
                 }}
               />

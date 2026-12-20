@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 
 import { useMentionLabels } from "@/hooks/useMentionLabels";
 import {
@@ -19,7 +19,8 @@ import { applyColor, selectionColor, type ColorChoice, type ColorEffect } from "
 export interface RichTextHandle {
   /** Replace `[start, end)` with canonical `text` (which may carry `nostr:` references). */
   replaceRange(start: number, end: number, text: string): void;
-  insertAtSelection(text: string): void;
+  /** `focus: false` leaves an unfocused field unfocused (on a phone, focusing raises the keyboard). */
+  insertAtSelection(text: string, opts?: { focus?: boolean }): void;
   format(kind: FormatKind): void;
   /** Formats already applied to the current selection. */
   selectionFormats(): Set<FormatKind>;
@@ -92,6 +93,18 @@ export function useRichText({ value, onValueChange, textareaRef, maxLength = Inf
   const modelRef = useRef(model);
   /** A CANONICAL selection to restore once React has written the new display value. */
   const pendingSel = useRef<{ start: number; end: number; focus: boolean } | null>(null);
+  /**
+   * A CANONICAL caret held for an unfocused field written without focus, which keeps no
+   * selection of its own; the field's selection wins again once it is focused.
+   */
+  const detachedCaret = useRef<number | null>(null);
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const drop = () => { detachedCaret.current = null; };
+    el.addEventListener("focus", drop);
+    return () => el.removeEventListener("focus", drop);
+  }, [textareaRef]);
   /** The value a native `insertText` is about to produce, and what it means. */
   const pendingHint = useRef<{ display: string; canonical: string } | null>(null);
 
@@ -126,10 +139,19 @@ export function useRichText({ value, onValueChange, textareaRef, maxLength = Inf
   }, [model, textareaRef, applySelection]);
 
   /** Make `canonical` the value, with a CANONICAL selection. */
-  const commit = useCallback((canonical: string, start: number, end: number) => {
+  const commit = useCallback((canonical: string, start: number, end: number, focus = true) => {
     const el = textareaRef.current;
     const sel = { start, end, focus: true };
     const current = () => build(canonical);
+    detachedCaret.current = null;
+
+    // Leave an unfocused field alone: a plain value update, the caret held here.
+    if (!focus && el && document.activeElement !== el) {
+      modelRef.current = current();
+      detachedCaret.current = end;
+      onValueChangeRef.current(canonical);
+      return;
+    }
 
     if (el && canonical === modelRef.current.canonical && el.value === modelRef.current.display) {
       applySelection(el, modelRef.current, sel);
@@ -170,6 +192,7 @@ export function useRichText({ value, onValueChange, textareaRef, maxLength = Inf
   const onChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const el = e.target;
     const typed = el.value;
+    detachedCaret.current = null;
     const hint = pendingHint.current;
     if (hint && typed === hint.display) {
       modelRef.current = build(hint.canonical);
@@ -204,6 +227,11 @@ export function useRichText({ value, onValueChange, textareaRef, maxLength = Inf
     const selection = (): [number, number] => {
       const el = textareaRef.current;
       const len = modelRef.current.display.length;
+      const held = detachedCaret.current;
+      if (held !== null && document.activeElement !== el) {
+        const at = toDisplay(modelRef.current, held);
+        return [at, at];
+      }
       return [el?.selectionStart ?? len, el?.selectionEnd ?? len];
     };
     return {
@@ -211,10 +239,10 @@ export function useRichText({ value, onValueChange, textareaRef, maxLength = Inf
         const edit = spliceDisplay(modelRef.current, start, end, text);
         commit(edit.canonical, edit.caret, edit.caret);
       },
-      insertAtSelection(text) {
+      insertAtSelection(text, opts) {
         const [start, end] = selection();
         const edit = spliceDisplay(modelRef.current, start, end, text);
-        commit(edit.canonical, edit.caret, edit.caret);
+        commit(edit.canonical, edit.caret, edit.caret, opts?.focus ?? true);
       },
       format(kind) {
         const m = modelRef.current;
