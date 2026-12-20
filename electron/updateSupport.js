@@ -1,5 +1,7 @@
 "use strict";
 
+const path = require("node:path");
+
 /**
  * Decide whether this package format has a safe, writable self-update path.
  * Keep this independent of Electron so every release format can be tested on
@@ -73,13 +75,18 @@ function configureAutoUpdater(autoUpdater) {
   autoUpdater.disableWebInstaller = true;
 }
 
+// Set on an AppImage this instance relaunches itself (appImageRelaunch), which
+// starts before this one has quit and so waits for its lock like an update.
+const RELAUNCH_ENV = "ARMADA_APPIMAGE_RELAUNCH";
+
 /**
  * Take the single-instance lock, waiting for it when this launch is the
- * updated AppImage electron-updater started. AppImageUpdater.doInstall spawns
- * the new file (with APPIMAGE_SILENT_INSTALL) before the old process has quit,
- * so the lock is still held and the update would otherwise exit as a second
- * instance. APPIMAGE_EXIT_AFTER_INSTALL marks the install-on-quit run, where
- * the old process waits on this one, so that one never waits.
+ * updated AppImage electron-updater started, or one an instance relaunched.
+ * AppImageUpdater.doInstall spawns the new file (with APPIMAGE_SILENT_INSTALL)
+ * before the old process has quit, so the lock is still held and the update
+ * would otherwise exit as a second instance. APPIMAGE_EXIT_AFTER_INSTALL marks
+ * the install-on-quit run, where the old process waits on this one, so that
+ * one never waits.
  */
 async function acquireSingleInstanceLock({
   requestLock,
@@ -89,7 +96,8 @@ async function acquireSingleInstanceLock({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   if (requestLock()) return true;
-  if (env.APPIMAGE_SILENT_INSTALL !== "true" || env.APPIMAGE_EXIT_AFTER_INSTALL) return false;
+  const updated = env.APPIMAGE_SILENT_INSTALL === "true" && !env.APPIMAGE_EXIT_AFTER_INSTALL;
+  if (!updated && env[RELAUNCH_ENV] !== "1") return false;
   for (let waited = 0; waited < timeoutMs; waited += intervalMs) {
     await sleep(intervalMs);
     if (requestLock()) return true;
@@ -97,18 +105,45 @@ async function acquireSingleInstanceLock({
   return false;
 }
 
+function isWithin(candidate, parent) {
+  const relative = path.relative(parent, candidate);
+  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
+}
+
 /**
- * Arguments for app.relaunch(). The AppImage runtime unmounts `execPath` once
- * this process exits, so it relaunches $APPIMAGE, the file itself.
+ * How to relaunch a Linux AppImage, or null to use app.relaunch(). Electron's
+ * relauncher is started through Chromium's LaunchProcess, which sets
+ * PR_SET_NO_NEW_PRIVS, and that is inherited by what it runs: the AppImage
+ * runtime's setuid fusermount then cannot mount ("Cannot mount AppImage,
+ * please check your FUSE setup."). So the file is spawned from Node instead,
+ * with this mount's PATH and LD_LIBRARY_PATH entries dropped, since AppRun
+ * prepends the new mount's own.
  */
-function relaunchOptions({ platform, env = {} }) {
-  return platform === "linux" && env.APPIMAGE ? { execPath: env.APPIMAGE } : undefined;
+function appImageRelaunch({ platform, env = {}, argv = [] }) {
+  const file = String(env.APPIMAGE || "");
+  if (platform !== "linux" || env.FLATPAK_ID || !path.isAbsolute(file) || file.includes("\0")) return null;
+  const childEnv = { ...env, [RELAUNCH_ENV]: "1" };
+  delete childEnv.APPIMAGE_SILENT_INSTALL;
+  delete childEnv.APPIMAGE_EXIT_AFTER_INSTALL;
+  const appDir = env.APPDIR;
+  if (appDir && path.isAbsolute(appDir)) {
+    for (const name of ["PATH", "LD_LIBRARY_PATH"]) {
+      if (typeof env[name] !== "string") continue;
+      const kept = env[name]
+        .split(path.delimiter)
+        .filter((entry) => entry && !(path.isAbsolute(entry) && isWithin(entry, appDir)));
+      if (kept.length > 0) childEnv[name] = kept.join(path.delimiter);
+      else delete childEnv[name];
+    }
+  }
+  return { file, args: argv.slice(1), env: childEnv };
 }
 
 module.exports = {
+  RELAUNCH_ENV,
   acquireSingleInstanceLock,
+  appImageRelaunch,
   configureAutoUpdater,
   hasDeveloperIdUpdateSignature,
-  relaunchOptions,
   supportsSelfUpdate,
 };
