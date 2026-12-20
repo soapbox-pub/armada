@@ -453,6 +453,30 @@ describe("chat plane (CORD-03)", () => {
     expect(folded2.reactions.get(msg.id)).toBeUndefined();
   });
 
+  it("ignores another member's delete of a reaction, in-batch and across folds", async () => {
+    const channel = makeChannel();
+    const alice = signer();
+    const bob = signer();
+    const mallory = signer();
+
+    const msg = chatRumor(alice, KIND_MESSAGE, "react to me", 1000);
+    const r1 = chatRumor(bob, KIND_REACTION, "🔥", 1100, [["e", msg.id]]);
+    const del = chatRumor(mallory, KIND_DELETE, "", 1200, [["e", r1.id], ["k", "7"]]);
+
+    const first = foldTimeline(await openChatBatch(await Promise.all([
+      wrapChat(msg, channel, alice),
+      wrapChat(r1, channel, bob),
+      wrapChat(del, channel, mallory),
+    ]), channel));
+    expect(byEmoji(first.reactions.get(msg.id)!).get("🔥")?.reactors.has(bob.pubkey)).toBe(true);
+
+    const second = foldTimeline(await openChatBatch(await Promise.all([
+      wrapChat(msg, channel, alice),
+      wrapChat(r1, channel, bob),
+    ]), channel));
+    expect(byEmoji(second.reactions.get(msg.id)!).get("🔥")?.reactors.has(bob.pubkey)).toBe(true);
+  });
+
   it("refuses a message sealed under a retired epoch but dated after its rotation", async () => {
     // The community rotated 0 → 1 at t=5s. Epoch 0's key still opens its
     // wraps (history), but an ejected keyholder can mint valid wraps under it

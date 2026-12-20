@@ -69,6 +69,8 @@ interface ConcordReactDeps {
   channelIdHex: string | null;
   targetById: ReadonlyMap<string, { pubkey: string; kind: number }>;
   canReact: boolean;
+  /** The reader's pubkey: only their own reaction can be marked deleted. */
+  self: string | undefined;
 }
 
 /**
@@ -91,10 +93,10 @@ export function concordEmojiReactionTags(input: ReactInput): string[][] {
  */
 function concordReactFn(deps: { readonly current: ConcordReactDeps }, id: string): (input: ReactInput) => void {
   return (input: ReactInput) => {
-    const { send, queryClient, channelIdHex, targetById, canReact } = deps.current;
+    const { send, queryClient, channelIdHex, targetById, canReact, self } = deps.current;
     if (input.mineEventId) {
       // Optimistic removal: mark deleted now and strip from the query cache.
-      markReactionDeleted(input.mineEventId);
+      if (self) markReactionDeleted(self, input.mineEventId);
       queryClient.setQueryData<OpenedChat[]>(channelKey(channelIdHex), (old = []) =>
         old.filter((m) => m.rumorId !== input.mineEventId),
       );
@@ -297,8 +299,9 @@ export function useTransport(
 
   // Both caches outlive a `talliesById` recompute (which rebuilds every array),
   // so memoized rows keep their `reactions` prop. The react fn reads through a ref.
-  const reactDeps = useRef({ send, queryClient, channelIdHex, targetById, canReact });
-  reactDeps.current = { send, queryClient, channelIdHex, targetById, canReact };
+  const self = user?.pubkey;
+  const reactDeps = useRef({ send, queryClient, channelIdHex, targetById, canReact, self });
+  reactDeps.current = { send, queryClient, channelIdHex, targetById, canReact, self };
   const reactCacheRef = useRef(new Map<string, (input: ReactInput) => void>());
   const reactionCacheRef = useRef(new Map<string, MessageReactions>());
   const reactionsFor = useMemo(() => {

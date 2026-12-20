@@ -603,19 +603,24 @@ const zapVerdicts = new Map<string, string | null>();
 const ZAP_VERDICT_CAP = 8192;
 
 /**
- * Reaction rumor ids deleted by a kind-5, session-scoped. The store's NIP-09 only
- * applies within one write batch, so a relay-echoed reaction can come back; this
- * keeps it removed. Capped.
+ * Reactions deleted by a kind-5, session-scoped, keyed `${deleter}:${rumorId}`. The
+ * store's NIP-09 only applies within one write batch, so a relay-echoed reaction can
+ * come back; this keeps it removed. Keyed by deleter so only the reactor's own
+ * delete counts (NIP-09), as in the in-batch pass. Capped.
  */
 const deletedReactionIds = new Set<string>();
 const DELETED_REACTION_CAP = 8192;
 
-/** Mark a reaction deleted NOW (optimistic), before the kind-5 is even sealed. */
-export function markReactionDeleted(rumorId: string): void {
+function rememberReactionDelete(deleter: string, rumorId: string): void {
   if (deletedReactionIds.size >= DELETED_REACTION_CAP) {
     deletedReactionIds.delete(deletedReactionIds.values().next().value as string);
   }
-  deletedReactionIds.add(rumorId);
+  deletedReactionIds.add(`${deleter}:${rumorId}`);
+}
+
+/** Mark the reader's own reaction deleted NOW (optimistic), before the kind-5 is even sealed. */
+export function markReactionDeleted(author: string, rumorId: string): void {
+  rememberReactionDelete(author, rumorId);
 }
 
 /**
@@ -719,12 +724,7 @@ export function foldTimeline(
         if (cite || !authors.has(ev.author)) authors.set(ev.author, { citation: cite, ms: ev.ms });
         // Remember deleted reaction ids across folds (see deletedReactionIds).
         const kTag = ev.tags.find(([n]) => n === "k")?.[1];
-        if (kTag === String(KIND_REACTION)) {
-          if (deletedReactionIds.size >= DELETED_REACTION_CAP) {
-            deletedReactionIds.delete(deletedReactionIds.values().next().value as string);
-          }
-          deletedReactionIds.add(target);
-        }
+        if (kTag === String(KIND_REACTION)) rememberReactionDelete(ev.author, target);
       }
       continue;
     }
@@ -741,7 +741,7 @@ export function foldTimeline(
     if (ev.kind === KIND_REACTION) {
       const target = eTargetOf(ev);
       if (!target || !ev.content || !isRenderableReaction(ev.content)) continue;
-      if (deletedReactionIds.has(ev.rumorId)) continue;
+      if (deletedReactionIds.has(`${ev.author}:${ev.rumorId}`)) continue;
       if (opts?.ignoreReaction?.(ev.author) || held(ev)) continue;
       const key = reactionContentKey(ev.content);
       // NIP-30: only the tag naming this reaction's own `:shortcode:` is its image (Vector `parse_chat_rumor`).
