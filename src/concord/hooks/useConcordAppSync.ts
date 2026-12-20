@@ -33,6 +33,7 @@ import {
   foldPeerSignals,
   frame,
   isTopicId,
+  parsePeerSignal,
   peerSignalContent,
   unframe,
 } from "@/lib/webxdcRealtime";
@@ -135,7 +136,9 @@ export function useConcordAppSync(
   });
 
   const stateUpdates = useMemo((): AppStateUpdate[] => {
-    return (opened ?? []).map((m) => {
+    // Vector sends realtime peer signals as kind 3310 too; they are never app state,
+    // whether or not they carry the session's `i` tag.
+    return (opened ?? []).filter((m) => !parsePeerSignal(m.content)).map((m) => {
       let payload: unknown;
       try {
         payload = JSON.parse(m.content);
