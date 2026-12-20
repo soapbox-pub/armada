@@ -53,6 +53,8 @@ export interface DmRelayListQuery {
   relays: string[];
   /** True only when every current self-state relay completed the wire read. */
   wireReady?: boolean;
+  /** Some relay answered (or a list is known): enough to configure push, not to prune. */
+  configReady?: boolean;
 }
 
 type DmRelayQueryClient = Parameters<typeof queryExplicitRelaysWithStatus>[0];
@@ -231,6 +233,7 @@ export function useDmRelayList() {
         // A missing relay may hold a newer event, so this snapshot can't authorize pruning.
         wireReady: selfRelays.length > 0
           && selfRelays.every((relay) => answered.has(relay)),
+        configReady: answered.size > 0 || event !== null,
       };
     },
     staleTime: 60_000,
@@ -297,6 +300,7 @@ export function useDmRelayList() {
             event,
             relays: urls,
             wireReady,
+            configReady: true,
           });
         },
       });
@@ -317,6 +321,8 @@ export function useDmRelayList() {
      * error, which must not become an authoritative empty set.
      */
     isReady: query.data?.wireReady === true,
+    /** Enough to configure push from: one silent relay must not hold it back (#20). */
+    configReady: query.data?.wireReady === true || query.data?.configReady === true,
     hasList: (query.data?.relays.length ?? 0) > 0,
     refetch: query.refetch,
     publish: publish.mutateAsync,

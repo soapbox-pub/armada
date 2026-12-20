@@ -166,7 +166,7 @@ export function usePushWatchSet(prefs: PushPrefs, onDevice: TimedMutesOnDevice):
   );
   const {
     relays: publishedDmRelays,
-    isReady: dmRelayListReady,
+    configReady: dmRelayListReady,
   } = useDmRelayList();
   const {
     subs: allConcordSubs,

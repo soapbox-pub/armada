@@ -240,7 +240,9 @@ export function useMutedPubkeysSource(): MutedPubkeysResult {
         return {
           pubkeys: [...new Set([...seed.pubkeys, ...livePubkeys])],
           wireReady: false,
-          configReady: seed.version !== undefined,
+          // Config (what notifications to suppress), not prune authority: one relay that
+          // never answers must not keep DM push off after a wipe (#20). Extra mutes only suppress.
+          configReady: seed.version !== undefined || (answered.size > 0 && !decoded.decryptFailed),
         };
       }
 
