@@ -27,8 +27,8 @@ describe('sanitizeRelayInfo', () => {
     }
   });
 
-  it('keeps only numbers in supported_nips', () => {
-    expect(sanitizeRelayInfo({ supported_nips: [1, '42', 50, null] }).supported_nips).toEqual([1, 50]);
+  it('keeps numbers and numeric strings in supported_nips', () => {
+    expect(sanitizeRelayInfo({ supported_nips: [1, '42', 50, null, 'x', '4.5', 2.5] }).supported_nips).toEqual([1, 42, 50]);
   });
 
   it('returns an empty doc for non-objects', () => {

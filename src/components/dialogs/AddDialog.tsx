@@ -25,6 +25,8 @@ import { useCommunityActions } from "@/concord/hooks/useCommunityActions";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { toast } from "@/hooks/useToast";
 import { useUpdateUserGroupList } from "@/hooks/useUserGroupList";
+import { fetchRelayInfoDoc } from "@/hooks/useRelayInfo";
+import { relayTakesJoinRequests, useJoinRelaySpace } from "@/hooks/useRelayMembership";
 import { readClipboardText } from "@/lib/clipboard";
 import { claimBuzzInvite, fetchBuzzJoinPolicy, parseBuzzInviteUrl, type BuzzInvite, type BuzzJoinPolicy } from "@/buzz/invite";
 import { parseInviteLink, type ParsedInviteLink } from "@/concord/lib/invite";
@@ -166,6 +168,7 @@ function EscapeHatch({ onDone }: { onDone: () => void }) {
   const navigate = useNavigate();
   const intl = useIntl();
   const { mutateAsync: updateList } = useUpdateUserGroupList();
+  const { mutateAsync: joinRelaySpace } = useJoinRelaySpace();
   const actions = useCommunityActions();
 
   const [open, setOpen] = useState(false);
@@ -355,6 +358,11 @@ function EscapeHatch({ onDone }: { onDone: () => void }) {
         );
       }
       await updateList({ type: "add-server", url: target.relay });
+      // A NIP-43 relay (zooid) shows its channels only to members: adding it is asking to join.
+      const info = await fetchRelayInfoDoc(target.relay).catch(() => undefined);
+      if (relayTakesJoinRequests(info)) {
+        await joinRelaySpace({ relayUrl: target.relay }).catch(() => undefined);
+      }
       toast({ title: t({ id: "addDialog.serverAdded", defaultMessage: "Server added" }), description: target.name || target.relay });
       onDone();
     } catch (e) {

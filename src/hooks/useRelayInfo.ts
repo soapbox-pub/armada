@@ -85,7 +85,10 @@ export function sanitizeRelayInfo(payload: unknown): RelayInfoDocument {
     if (typeof value === 'string') info[field] = value;
   }
   if (Array.isArray(payload.supported_nips)) {
-    info.supported_nips = payload.supported_nips.filter((n): n is number => typeof n === 'number');
+    // Some relays (zooid) list NIPs as numeric strings: "29", "43".
+    info.supported_nips = payload.supported_nips
+      .map((n) => (typeof n === 'string' && /^\d+$/.test(n) ? Number(n) : n))
+      .filter((n): n is number => typeof n === 'number' && Number.isInteger(n));
   }
   if (Array.isArray(payload.supported_extensions)) {
     info.supported_extensions = payload.supported_extensions.filter((e): e is string => typeof e === 'string');

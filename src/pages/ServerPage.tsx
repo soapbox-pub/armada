@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { FormattedMessage, common, useIntl } from "@/i18n";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
+import { relayTakesJoinRequests, useJoinRelaySpace } from "@/hooks/useRelayMembership";
 import { useServerActions } from "@/hooks/useServerActions";
 import { useIsBuzzRelay } from "@/buzz/detect";
 import { relayToRouteParam, routeParamToRelay } from "@/lib/platform";
@@ -49,6 +50,8 @@ export function ServerPage() {
   // Buzz: hide DM (hidden) groups and the "Invite-only" badge (Buzz marks every channel `closed`).
   const { isBuzz } = useIsBuzzRelay(relayUrl);
   const visibleGroups = isBuzz ? groups?.filter((g) => !g.isHidden) : groups;
+  const joinRelaySpace = useJoinRelaySpace();
+  const canJoinRelay = Boolean(user) && relayTakesJoinRequests(relayInfo);
 
   if (!relayUrl) {
     return <Navigate to="/" replace />;
@@ -207,6 +210,22 @@ export function ServerPage() {
                       defaultMessage="No channels on this server yet. Create one from the sidebar, or wait a moment for the relay to respond."
                     />
                   </p>
+                  {canJoinRelay && (
+                    <div className="mt-6 flex flex-col items-center gap-2">
+                      <p className="text-sm text-muted-foreground max-w-sm">
+                        <FormattedMessage
+                          id="serverPage.membersOnlyRelay"
+                          defaultMessage="This server shows its channels to members only."
+                        />
+                      </p>
+                      <Button onClick={() => joinRelaySpace.mutate({ relayUrl: relayUrl! })} disabled={joinRelaySpace.isPending}>
+                        <FormattedMessage id="serverPage.joinServer" defaultMessage="Join this server" />
+                      </Button>
+                      {joinRelaySpace.error && (
+                        <p className="text-sm text-destructive max-w-sm">{joinRelaySpace.error.message}</p>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             )}
