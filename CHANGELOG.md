@@ -4,6 +4,31 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.70.2] - 2026-12-20
+
+A security update for the Android and iPhone apps, so please update. Joining
+relay-based servers is smoother, with a Join button when a server's channel
+list is empty, and channel lists refresh on their own when you're added to a
+group. Threads keep your place when replies arrive, and picking an emoji on a
+phone no longer pops up the keyboard.
+
+### Added
+- A Join this server button on an empty channel list, for servers you have to join first
+
+### Changed
+- Channel lists refresh on their own when a server adds you to a group or changes one
+- Threads keep your place when a reply arrives while you're scrolled up, with a jump to the latest
+- Picking an emoji on a phone keeps the keyboard down
+- Tapping outside an open menu just closes it, without also tapping what's underneath
+
+### Fixed
+- Security: web pages and files shown inside the Android and iPhone apps can no longer reach the app itself or your camera and microphone
+- Messages sent while a channel's keys are changing go out under the new keys instead of the old ones
+- Deleted messages no longer show up in community search
+- Private channel member lists only show owners and admins who are actually in the channel
+- Joining a group right after signing in to its relay no longer fails
+- Notifications for code tickets go to the right repository
+
 ## [0.70.1] - 2026-12-19
 
 Coloured text and shared times arrive in communities and direct messages,
