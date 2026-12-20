@@ -240,6 +240,13 @@ export function GroupPage() {
     }
     return [...roles.entries()].map(([pubkey, set]) => ({ pubkey, roles: [...set] }));
   }, [details?.admins, relayMemberRoles]);
+  // The roster lists who can read the channel: in a private one, a community-wide
+  // owner/admin who isn't in it can't (Buzz grants no admin bypass), so isn't shown.
+  const rosterAdmins = useMemo<Nip29Admin[]>(() => {
+    if (!details?.group?.isPrivate) return mergedAdmins;
+    const inChannel = new Set([...(details.members ?? []), ...(details.admins ?? []).map((a) => a.pubkey)]);
+    return mergedAdmins.filter((a) => inChannel.has(a.pubkey));
+  }, [mergedAdmins, details?.group?.isPrivate, details?.members, details?.admins]);
 
   // NIP-29 staff actions for every person surface in this group (member list,
   // message menus, profile card); `useUserModeration` adds block and report.
@@ -708,7 +715,7 @@ export function GroupPage() {
               <div aria-hidden className="absolute inset-0 -z-10 bg-background sidebar:hidden" />
               {membersVisible && <PaneResizeHandle pane="member" />}
               <MemberList
-                admins={mergedAdmins}
+                admins={rosterAdmins}
                 members={details?.members ?? []}
                 memberRoles={details?.memberRoles}
                 presence={isBuzz ? buzzPresence : undefined}
