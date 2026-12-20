@@ -503,7 +503,7 @@ export interface ScriptedMessage {
   channel: number;
   /** Author pubkey, hex. */
   author: string;
-  /** 9 (message, the default), 7 (reaction) or 1111 (thread reply). */
+  /** 9 (message, the default), 7 (reaction), 5 (a deletion of `target`) or 1111 (thread reply). */
   kind?: number;
   content: string;
   /** Seconds before now. */
@@ -552,6 +552,8 @@ export interface ScriptedSeedResult {
     channelIds: string[];
     /** The details' head, for a stub that offers the owner a copy to sign (`ep` and content of the next). */
     metadataHead: { version: string; hash: string; content: string };
+    /** Rumor ids by message `key`. */
+    ids: Record<string, string>;
   }>;
 }
 
@@ -696,6 +698,7 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
       if (m.target && !target) throw new Error(`unknown target ${m.target}`);
       if (kind === KIND_COMMENT && target) tags.push(...buildConcordCommentTags(target));
       if (kind === KIND_REACTION && target) tags.push(["e", target.id], ["p", target.pubkey]);
+      if (kind === 5 && target) tags.push(["e", target.id], ["k", String(target.kind)]);
       if (m.quote) {
         const parent = byKey.get(m.quote);
         if (!parent) throw new Error(`unknown quote ${m.quote}`);
@@ -725,7 +728,12 @@ async function seedScripted(p: ScriptedSeedPayload): Promise<ScriptedSeedResult>
     await writeRumors(community.idHex, batch);
 
     minted.push(community);
-    results.push({ communityId: community.idHex, channelIds: channelIds.map(bytesToHex), metadataHead });
+    results.push({
+      communityId: community.idHex,
+      channelIds: channelIds.map(bytesToHex),
+      metadataHead,
+      ids: Object.fromEntries([...byKey].map(([k, r]) => [k, r.id])),
+    });
   }
 
   await writeMembership(minted, sk, self);

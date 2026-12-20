@@ -14,7 +14,8 @@ import {
   recallQuarantined,
   subscribeQuarantineMemory,
 } from "@/concord/lib/quarantineMemory";
-import { readStreamCursor, SEARCH_SCAN_LIMIT, searchRumors } from "@/concord/lib/rumorStore";
+import { queryDeletesFor, readStreamCursor, SEARCH_SCAN_LIMIT, searchRumors } from "@/concord/lib/rumorStore";
+import { citationFromTags } from "@/concord/lib/edition";
 import { useWireScopes } from "@/wire/useWireScopes";
 import { searchDateBounds, searchIsActive, searchText, type SearchFilters } from "@/concord/lib/search";
 import type { Channel, Community } from "@/concord/lib/types";
@@ -28,6 +29,8 @@ const SEARCH_PAGE = 100;
 
 interface SearchPage {
   rows: OpenedChat[];
+  /** Stored deletes aimed at `rows`, judged against the roster when the results render. */
+  deletes: OpenedChat[];
   hasMore: boolean;
 }
 
@@ -120,8 +123,11 @@ export function useConcordSearch(
         limit,
         signal,
       });
+      const rows = applyEpochCutoffs(rumors, channels);
       return {
-        rows: applyEpochCutoffs(rumors, channels),
+        rows,
+        // A moderator's delete leaves its target stored (NIP-09); the fold below judges it.
+        deletes: await queryDeletesFor(communityIdHex!, rows, { signal }),
         // Judged before the cutoffs and moderation drops: a full page means more may match.
         hasMore: rumors.length >= limit && limit < SEARCH_SCAN_LIMIT,
       };
@@ -168,8 +174,16 @@ export function useConcordSearch(
   const results = useMemo(() => {
     void memoryRev;
     if (!moderation.ready) return NO_RESULTS;
+    const deletedBy = new Map<string, OpenedChat[]>();
+    for (const d of search.data?.deletes ?? []) {
+      for (const [n, v] of d.tags) if (n === "e" && v) deletedBy.set(v, [...(deletedBy.get(v) ?? []), d]);
+    }
+    // As the timeline fold does: an own delete, or one by someone who may hide this author's posts.
+    const deleted = (r: OpenedChat) => (deletedBy.get(r.rumorId) ?? []).some((d) =>
+      d.author === r.author
+      || moderation.canDelete(d.author, r.author, { citation: citationFromTags(d.tags), ms: d.ms }, r.channelIdHex));
     const rows = (search.data?.rows ?? []).filter(
-      (r) => !mutedPubkeys.has(r.author) && !moderation.banned.has(r.author) && !ruledOut(rulesFor(r.channelIdHex), r, self),
+      (r) => !mutedPubkeys.has(r.author) && !moderation.banned.has(r.author) && !ruledOut(rulesFor(r.channelIdHex), r, self) && !deleted(r),
     );
     if (rows.length === 0) return NO_RESULTS;
     let list = rows.map(openedToChatMsg);

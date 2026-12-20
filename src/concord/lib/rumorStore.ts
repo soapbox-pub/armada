@@ -565,6 +565,32 @@ async function sideEventsOf(store: NRumorStore, rows: NostrRumor[], signal: Abor
 }
 
 /**
+ * Every stored delete aimed at `rows`, by any author, each kept only in its target's
+ * channel. The store keeps a moderator's delete without removing its target (NIP-09
+ * removes only the author's own), so a reader bypassing the timeline fold (search)
+ * judges these itself.
+ */
+export async function queryDeletesFor(
+  communityIdHex: string,
+  rows: Array<{ rumorId: string; channelIdHex: string }>,
+  opts?: { signal?: AbortSignal },
+): Promise<OpenedChat[]> {
+  if (rows.length === 0) return [];
+  const channelById = new Map(rows.map((r) => [r.rumorId, r.channelIdHex]));
+  const deletes = await rumorStore(communityIdHex).query(
+    [{ kinds: [KIND_DELETE], "#e": [...channelById.keys()], limit: rows.length * SIDE_EVENT_FACTOR }],
+    { signal: opts?.signal },
+  );
+  const out: OpenedChat[] = [];
+  for (const ev of notExpired(deletes)) {
+    const own = channelOf(ev);
+    if (own === undefined || !ev.tags.some(([n, v]) => n === "e" && channelById.get(v) === own)) continue;
+    out.push(storedToOpenedChat(ev, own));
+  }
+  return out;
+}
+
+/**
  * Read exact cached chat rows for a channel. The channel selector stays alongside
  * `ids` so a route-supplied id can't pull a row from another channel. Rows only.
  */
