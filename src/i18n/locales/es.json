@@ -5177,6 +5177,7 @@
   "useCallForegroundService.voiceCall": "Llamada de voz",
   "useChannel.cantSend": "No puedes enviar mensajes en este canal.",
   "useChannel.dissolved": "Esta comunidad se ha disuelto; no acepta mensajes nuevos.",
+  "useChannel.keysChanged": "Las claves de este canal cambiaron durante el envío. Inténtalo de nuevo.",
   "useChannel.noChannel": "Ningún canal seleccionado.",
   "useChannel.signInToSend": "Inicia sesión para enviar un mensaje.",
   "useChannel.timedOut": "Estás aislado temporalmente aquí hasta {until}.",

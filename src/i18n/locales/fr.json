@@ -5177,6 +5177,7 @@
   "useCallForegroundService.voiceCall": "Appel vocal",
   "useChannel.cantSend": "Vous ne pouvez pas envoyer de messages dans ce salon.",
   "useChannel.dissolved": "Cette communauté a été dissoute ; elle n’accepte plus de nouveaux messages.",
+  "useChannel.keysChanged": "Les clés de ce salon ont changé pendant l’envoi. Réessaie.",
   "useChannel.noChannel": "Aucun salon sélectionné.",
   "useChannel.signInToSend": "Connectez-vous pour envoyer un message.",
   "useChannel.timedOut": "Vous êtes exclu temporairement ici jusqu’à {until}.",

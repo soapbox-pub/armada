@@ -5177,6 +5177,7 @@
   "useCallForegroundService.voiceCall": "音声通話",
   "useChannel.cantSend": "このチャンネルではメッセージを送信できません。",
   "useChannel.dissolved": "このコミュニティは解散したため、新しいメッセージは受け付けません。",
+  "useChannel.keysChanged": "送信中にこのチャンネルの鍵が変わりました。もう一度お試しください。",
   "useChannel.noChannel": "チャンネルが選択されていません。",
   "useChannel.signInToSend": "メッセージを送信するにはログインしてください。",
   "useChannel.timedOut": "ここでは {until} までタイムアウト中です。",

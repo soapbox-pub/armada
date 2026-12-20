@@ -5,6 +5,8 @@ import { hashKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { citationFor, dissolvedAt, useControlFold, useDissolved } from "@/concord/hooks/useControlPlane";
+import { cachedCommunity } from "@/concord/hooks/useCommunityList";
+import { channelsView } from "@/concord/lib/community";
 import { useGuestbook } from "@/concord/hooks/useGuestbook";
 import { joinOwedOnPost, timeoutRunning, type GuestbookHistory } from "@/concord/lib/guestbook";
 import { attemptGuestbookJoin, getPendingGuestbookJoin, queueGuestbookJoin, type JoinPublisher } from "@/concord/lib/pendingGuestbookJoin";
@@ -1308,19 +1310,7 @@ export function useSendMessage(community: Community | undefined, channel: Channe
   // Timeouts bind under either roster; `history` matters only where a writer ledger exists.
   const { history, timeouts } = useGuestbook(community);
 
-  return useMutation({
-    mutationFn: async ({
-      content,
-      kind = KIND_MESSAGE,
-      replyTo,
-      target,
-      targetKind,
-      targetPubkey,
-      extraTags,
-      ms,
-      expiration,
-      bypassRateLimit,
-    }: {
+  type SendArgs = {
       content: string;
       /** 9 message (default), 7 reaction, 5 delete, 3302 edit, 1111 thread reply. */
       kind?: number;
@@ -1346,7 +1336,30 @@ export function useSendMessage(community: Community | undefined, channel: Channe
       expiration?: number | null;
       /** Skip the send budget (retries are recovery, not new content). */
       bypassRateLimit?: boolean;
-    }) => {
+  };
+
+  const hookCommunity = community;
+  const hookChannel = channel;
+  /** `over`: the community and channel as they stand after a rotation, for the one restart. */
+  const sendOnce = async (
+    args: SendArgs,
+    restarted: boolean,
+    over?: { community: Community; channel: Channel },
+  ): Promise<{ rumorId: string; wrap: NostrEvent | undefined }> => {
+      const community = over?.community ?? hookCommunity;
+      const channel = over?.channel ?? hookChannel;
+      const {
+        content,
+        kind = KIND_MESSAGE,
+        replyTo,
+        target,
+        targetKind,
+        targetPubkey,
+        extraTags,
+        ms,
+        expiration,
+        bypassRateLimit,
+      } = args;
       if (!user) throw new Error(t({ id: "useChannel.signInToSend", defaultMessage: "Sign in to send a message." }));
       if (!community || !channel) throw new Error(t({ id: "useChannel.noChannel", defaultMessage: "No channel selected." }));
       // CORD-02 §9: gated at publish because `canWrite` is undefined on first tick. Local and sticky.
@@ -1469,6 +1482,30 @@ export function useSendMessage(community: Community | undefined, channel: Channe
         }
         throw err; // reactions/edits/deletes: callers own the rollback
       }
+      // A rotation (or dissolution) may have landed while the seal was signed: the
+      // route was chosen before it, and a wrap at the old address reaches whoever the
+      // rotation cut. Recheck against the community as it stands now (#04).
+      const freshCommunity = cachedCommunity(queryClient, user.pubkey, community.idHex);
+      const freshChannel = freshCommunity && channelsView(freshCommunity, folded).find((c) => c.idHex === channel.idHex);
+      const stillAt = freshCommunity
+        ? freshChannel && sendTarget(freshChannel.current.group, effectiveKind, folded, freshCommunity.id, channel.idHex, user.pubkey, history)
+        : at;
+      const dissolvedNow = (await dissolvedAt(community.idHex)) !== undefined;
+      if (dissolvedNow || !stillAt || stillAt.group.pk !== sendGroup.pk) {
+        logSync("send", `${rumor.id.slice(0, 8)}: channel keys changed while sealing; ${!restarted && !dissolvedNow && stillAt ? "sending again" : "not sent"}`);
+        if (!restarted && !dissolvedNow && stillAt) {
+          if (record) {
+            discardOutgoing(rumor.id);
+            queryClient.setQueryData<OpenedChat[]>(channelKey(channelIdHex), (old) => old?.filter((r) => r.rumorId !== rumor.id));
+          }
+          return sendOnce({ ...args, bypassRateLimit: true }, true, { community: freshCommunity!, channel: freshChannel! });
+        }
+        if (record) {
+          failOutgoing(rumor.id);
+          return { rumorId: rumor.id, wrap: undefined };
+        }
+        throw new Error(t({ id: "useChannel.keysChanged", defaultMessage: "This channel's keys changed while sending. Try again." }));
+      }
       logSync("send", `sealed ${rumor.id.slice(0, 8)} in ${sinceMs(sealStarted)} — wrapping + broadcasting to ${community.relays.length} relay(s)`);
       const ephemeralSk = await sendWrapOwner(secret, sendGroup.pk, rumor.id);
       const wrap = await wrapSeal(seal, sendGroup, {
@@ -1493,8 +1530,9 @@ export function useSendMessage(community: Community | undefined, channel: Channe
       }
 
       return { rumorId: rumor.id, wrap: wrap as NostrEvent | undefined };
-    },
-  });
+  };
+
+  return useMutation({ mutationFn: (args: SendArgs) => sendOnce(args, false) });
 }
 
 export function useMessageActions(community: Community | undefined, channel: Channel | undefined) {

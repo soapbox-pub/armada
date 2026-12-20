@@ -5177,6 +5177,7 @@
   "useCallForegroundService.voiceCall": "Chiamata vocale",
   "useChannel.cantSend": "Non puoi inviare messaggi in questo canale.",
   "useChannel.dissolved": "Questa community è stata sciolta; non accetta nuovi messaggi.",
+  "useChannel.keysChanged": "Le chiavi di questo canale sono cambiate durante l’invio. Riprova.",
   "useChannel.noChannel": "Nessun canale selezionato.",
   "useChannel.signInToSend": "Accedi per inviare un messaggio.",
   "useChannel.timedOut": "Sei sospeso temporaneamente qui fino a {until}.",

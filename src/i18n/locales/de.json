@@ -5177,6 +5177,7 @@
   "useCallForegroundService.voiceCall": "Sprachanruf",
   "useChannel.cantSend": "Du kannst in diesem Kanal keine Nachrichten senden.",
   "useChannel.dissolved": "Diese Community wurde aufgelöst; sie nimmt keine neuen Nachrichten an.",
+  "useChannel.keysChanged": "Die Schlüssel dieses Kanals haben sich beim Senden geändert. Versuche es erneut.",
   "useChannel.noChannel": "Kein Kanal ausgewählt.",
   "useChannel.signInToSend": "Melde dich an, um eine Nachricht zu senden.",
   "useChannel.timedOut": "Du hast hier bis {until} ein Timeout.",

@@ -5177,6 +5177,7 @@
   "useCallForegroundService.voiceCall": "Spraakoproep",
   "useChannel.cantSend": "Je kunt in dit kanaal geen berichten sturen.",
   "useChannel.dissolved": "Deze community is opgeheven; er worden geen nieuwe berichten geaccepteerd.",
+  "useChannel.keysChanged": "De sleutels van dit kanaal zijn tijdens het verzenden gewijzigd. Probeer het opnieuw.",
   "useChannel.noChannel": "Geen kanaal geselecteerd.",
   "useChannel.signInToSend": "Log in om een bericht te sturen.",
   "useChannel.timedOut": "Je hebt hier een time-out tot {until}.",
