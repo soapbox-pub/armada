@@ -10,7 +10,7 @@
   </developer>
   <description>
     <p>
-      Armada is a standalone Nostr client for serverless, end-to-end encrypted
+      Armada is a standalone Nostr client for end-to-end encrypted
       Concord communities, direct messages, channels, and voice.
     </p>
   </description>

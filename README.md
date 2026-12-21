@@ -2,17 +2,16 @@
 
 > **Canonical repository:** [gitworkshop.dev/soapbox.pub/armada](https://gitworkshop.dev/soapbox.pub/armada) — the GitLab repository is a read-only mirror.
 
-Discord without the company. **No host required.** Your keys, your people.
+Discord without the company. Your keys, your people.
 
 Armada is an end-to-end encrypted community chat app built on
 [Nostr](https://github.com/nostr-protocol/nostr) — servers, channels, threads, voice, and moderation,
 everything you expect from a chat app. Nobody can read your messages, sell your
 data, or shut your community down.
 
-Communities are serverless by default, built on
-[**Concord**](https://github.com/concord-protocol/concord): a serverless,
-end-to-end encrypted community protocol. Spin up a community with nothing to set
-up — text channels, live voice rooms, and invites, all without running a server.
+Communities are built on
+[**Concord**](https://github.com/concord-protocol/concord), an end-to-end
+encrypted community protocol: text channels, live voice rooms, and invites.
 Communities ride as gift-wrapped Nostr events over ordinary relays; only members
 can read them.
 
@@ -33,7 +32,7 @@ file. [docs/trust.md](docs/trust.md) covers what that proves and what it doesn't
 
 ## Concepts
 
-- **Concord communities** — serverless, E2EE. All control/chat/invite/rekey
+- **Concord communities** — E2EE. All control/chat/invite/rekey
   traffic is gift-wrapped (NIP-59) over generic Nostr relays; voice uses a blind
   LiveKit token broker (CORD-07) that learns nothing about the community. The
   full protocol lives client-side under `src/concord/`. Armada's

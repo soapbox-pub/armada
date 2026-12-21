@@ -25,7 +25,7 @@ describe("EmbeddedEventCard for a NIP-34 repository", () => {
         event={announcement([
           ["d", "armada"],
           ["name", "Armada"],
-          ["description", "Serverless communities"],
+          ["description", "Encrypted communities"],
           ["relays", "wss://relay.ngit.dev"],
           ["t", "nostr"],
           ["t", "personal-fork"],
@@ -35,7 +35,7 @@ describe("EmbeddedEventCard for a NIP-34 repository", () => {
 
     expect(screen.getByText("Repository")).toBeInTheDocument();
     expect(screen.getByText("Armada")).toBeInTheDocument();
-    expect(screen.getByText("Serverless communities")).toBeInTheDocument();
+    expect(screen.getByText("Encrypted communities")).toBeInTheDocument();
     expect(screen.getByText("nostr")).toBeInTheDocument();
     expect(screen.queryByText("personal-fork")).toBeNull();
     expect(screen.getByText(`nostr://${NPUB}/relay.ngit.dev/armada`)).toBeInTheDocument();

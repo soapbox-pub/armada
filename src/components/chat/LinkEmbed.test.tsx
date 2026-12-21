@@ -450,11 +450,11 @@ describe("GitWorkshop links", () => {
       created_at: 1,
       kind: 30617,
       content: "",
-      tags: [["d", "armada"], ["name", "Armada"], ["description", "Serverless communities"]],
+      tags: [["d", "armada"], ["name", "Armada"], ["description", "Encrypted communities"]],
     };
     render(<LinkEmbed url={REPO_URL} />);
     expect(screen.getByText("Armada")).toBeInTheDocument();
-    expect(screen.getByText("Serverless communities")).toBeInTheDocument();
+    expect(screen.getByText("Encrypted communities")).toBeInTheDocument();
   });
 
   it("labels a repository's pull request list", () => {

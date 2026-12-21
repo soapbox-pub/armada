@@ -11,20 +11,20 @@ application: buzz.armada.app
 # first, so publishing fails before anything is uploaded under another one.
 pubkey: npub10qdp2fc9ta6vraczxrcs8prqnv69fru2k6s2dj48gqjcylulmtjsg9arpj
 name: Armada
-summary: Encrypted communities with text and voice. No host required. Your keys, your fleet.
+summary: Encrypted communities with text and voice. Your keys, your fleet.
 description: |
   Armada is a community chat app with servers, channels, and voice, where your
-  keys are your identity and no one has to run anything.
+  keys are your identity.
 
-  Spin up a Concord: a serverless, end-to-end encrypted community. Nothing to
-  set up, and only members can read it — not the relays that carry it. Text
-  channels, live voice rooms, and invites, all without a host.
+  Start a Concord: an end-to-end encrypted community. Only members can read
+  it, not the relays that carry it. Text channels, live voice rooms, and
+  invites.
 
   Prefer full control? Self-host an Armada server on your own infrastructure
   and own the whole stack: membership, moderation, and data.
 
   Features:
-  - End-to-end encrypted communities (Concord), no server to run
+  - End-to-end encrypted communities (Concord)
   - Voice rooms with encrypted group calls and DM calls
   - Discord-style servers and channels, self-hostable
   - Portable identity: sign in with your key on any device

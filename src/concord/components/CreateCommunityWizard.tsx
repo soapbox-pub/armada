@@ -203,7 +203,7 @@ export function CreateCommunityWizard({ onClose }: { onClose: () => void }) {
             title={intl.formatMessage({ id: "createCommunityWizard.name.title", defaultMessage: "name your community" })}
             description={intl.formatMessage({
               id: "createCommunityWizard.name.description",
-              defaultMessage: "Serverless and end-to-end-encrypted. No host can read it, and you become the owner.",
+              defaultMessage: "End-to-end encrypted. Only members can read it, and you become the owner.",
             })}
           />
 

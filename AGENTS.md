@@ -5,7 +5,12 @@ the Capacitor Android project (`android/`), the Capacitor iOS project (`ios/`),
 and the Electron desktop shell (`electron/`).
 
 Armada's focus is [Concord](https://github.com/concord-protocol/concord):
-serverless, end-to-end encrypted communities that need no host.
+end-to-end encrypted communities carried over Nostr relays.
+
+**Never call Armada or Concord "serverless", or say it needs "no host" or
+"no server".** Relays are servers. Say what it is (open source, end-to-end
+encrypted, on Nostr) and leave it there, in copy, docs, store listings and
+posts alike.
 
 **Concord is the default subject.** An unqualified request — "rooms",
 "channels", "invites", "the member list", "voice" — is about Concord. The

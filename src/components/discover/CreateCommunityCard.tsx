@@ -58,7 +58,7 @@ export function CreateCommunityCard({ className }: { className?: string }) {
           <FormattedMessage id="createCommunityCard.heading" defaultMessage="create your own" />
         </p>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          <FormattedMessage id="createCommunityCard.subtitle" defaultMessage="An encrypted community that runs without a server." />
+          <FormattedMessage id="createCommunityCard.subtitle" defaultMessage="An end-to-end encrypted community." />
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           <FormattedMessage id="createCommunityCard.body" defaultMessage="Yours in seconds. Invite people when you're ready." />

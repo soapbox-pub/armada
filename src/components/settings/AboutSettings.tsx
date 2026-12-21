@@ -46,7 +46,7 @@ export function AboutSettings() {
           </span>
           <div className="font-mono text-lg font-bold lowercase tracking-tight">armada</div>
           <div className="text-xs text-muted-foreground">
-            <FormattedMessage id="aboutSettings.tagline" defaultMessage="Private communities that need no host." />
+            <FormattedMessage id="aboutSettings.tagline" defaultMessage="Encrypted communities on Nostr." />
           </div>
         </div>
       )}

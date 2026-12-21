@@ -99,8 +99,8 @@ function buildWorld(): SeededWorld {
 
   // The open thread: a natural back-and-forth, newest last.
   dm(open, open, "yo did that invite link work for you?", ago(7200));
-  dm(me, open, "yeah im in. still weird that theres no server to join", ago(7080));
-  dm(open, open, "thats the point lol, its all keys and relays", ago(6990));
+  dm(me, open, "yeah im in. took like 5 seconds", ago(7080));
+  dm(open, open, "way easier than discord lol", ago(6990));
   dm(me, open, "hows voice hold up with a full squad?", ago(6800));
   dm(open, open, "ran 6 of us last night with screen share, no drops", ago(6700));
   dm(me, open, "ok lets move raid night in there 👍", ago(600));
