@@ -90,6 +90,24 @@ export function ChatSettings() {
             </Select>
           </SettingsRow>
         )}
+        <SettingsRow
+          label={
+            isTouch
+              ? intl.formatMessage({ id: "chatSettings.doubleTapToEdit", defaultMessage: "Double-tap to edit" })
+              : intl.formatMessage({ id: "chatSettings.doubleClickToEdit", defaultMessage: "Double-click to edit" })
+          }
+          description={
+            isTouch
+              ? intl.formatMessage({ id: "chatSettings.doubleTapToEditDescription", defaultMessage: "Double-tap one of your own messages to edit it. Other people's messages still reply on double-tap." })
+              : intl.formatMessage({ id: "chatSettings.doubleClickToEditDescription", defaultMessage: "Double-click one of your own messages to edit it." })
+          }
+        >
+          <Switch
+            checked={config.doubleTapToEdit}
+            onCheckedChange={(doubleTapToEdit) =>
+              updateConfig((current) => ({ ...current, doubleTapToEdit }))}
+          />
+        </SettingsRow>
         {isTouch && canVibrate() && (
           <SettingsRow
             label={intl.formatMessage({ id: "chatSettings.vibration", defaultMessage: "Vibration" })}

@@ -195,6 +195,7 @@ export const AppConfigSchema = z.object({
   sendOnEnter: SendOnEnterSchema.optional().catch(undefined),
   messageHoverActions: z.boolean().catch(defaultConfig.messageHoverActions),
   replyGestures: z.enum(REPLY_GESTURES).catch(defaultConfig.replyGestures),
+  doubleTapToEdit: z.boolean().catch(defaultConfig.doubleTapToEdit),
   foldSimilarMessages: z.boolean().catch(defaultConfig.foldSimilarMessages),
   spamSensitivity: z.enum(["relaxed", "standard", "strict"]).catch(defaultConfig.spamSensitivity),
   spamExemptBridged: z.boolean().catch(defaultConfig.spamExemptBridged),
@@ -267,6 +268,8 @@ export const MetadataDocSchema = z.looseObject({
   messageHoverActions: z.boolean().optional(),
   /** Touch reply gestures: off, swipe, double-tap or both. */
   replyGestures: z.enum(REPLY_GESTURES).optional(),
+  /** Double-tap or double-click your own message to edit it. */
+  doubleTapToEdit: z.boolean().optional(),
   /** Fold near-identical Concord bursts into "Similar messages". */
   foldSimilarMessages: z.boolean().optional(),
   /** How readily it folds: relaxed (content only), standard, strict. */

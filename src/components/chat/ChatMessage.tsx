@@ -49,6 +49,7 @@ import { useIsTouch } from "@/hooks/useIsMobile";
 import { useUserModeration } from "@/hooks/useUserModeration";
 import { useMediaWithFallback } from "@/hooks/useMediaWithFallback";
 import { useOpenProfile } from "@/hooks/useOpenProfile";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useToast } from "@/hooks/useToast";
 import { common, defineMessage, FormattedMessage, t, useIntl } from "@/i18n";
 import { isIosApp } from "@/lib/platform";
@@ -542,6 +543,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
   const sendOnEnter = sendsOnEnter(useAppConfigField("sendOnEnter"), isTouch);
   const hoverActions = useAppConfigField("messageHoverActions") ?? true;
   const replyGestures = useAppConfigField("replyGestures") ?? "swipe";
+  const doubleTapToEdit = useAppConfigField("doubleTapToEdit") ?? false;
   const composerBoundsRef = useComposerBoundsRef();
   // The author name is resolved by MessageRow, not here. A bot command reads as
   // an action line rather than raw arguments.
@@ -573,6 +575,10 @@ const ChatMessageInner = memo(function ChatMessageInner({
     // A roll's numbers are its point; editing them would only fake one.
     !diceRoll &&
     Boolean(onEdit);
+  const editOnDoubleTap = doubleTapToEdit && canEdit && !isEditing;
+  const replyOnDoubleTap = canWrite && Boolean(onReply) && !isEditing && (replyGestures === "doubleTap" || replyGestures === "both");
+  const editThis = useStableCallback(() => onEdit?.(event));
+  const replyToThis = useStableCallback(() => onReply?.(event));
   const canDelete = Boolean(onDelete) && ((isOwn && !isPending && !isFailed) || canModerate);
   // Who may pin is the caller's call (moderators in a channel, anyone in a DM): it passes `onTogglePin` or not.
   const canPin = Boolean(onTogglePin) && !isPending && !isFailed;
@@ -1045,7 +1051,9 @@ const ChatMessageInner = memo(function ChatMessageInner({
             "data-event-id": event.id,
           } as React.HTMLAttributes<HTMLDivElement>}
           onSwipeReply={isTouch && canWrite && onReply && (replyGestures === "swipe" || replyGestures === "both") ? () => onReply(event) : undefined}
-          onDoubleTapReply={isTouch && canWrite && onReply && !isEditing && (replyGestures === "doubleTap" || replyGestures === "both") ? () => onReply(event) : undefined}
+          // Your own message edits ahead of a double-tap reply; everyone else's still replies.
+          onDoubleTap={!isTouch ? undefined : editOnDoubleTap ? editThis : replyOnDoubleTap ? replyToThis : undefined}
+          onDoubleClick={!isTouch && editOnDoubleTap ? editThis : undefined}
           onLongPress={isTouch && !isEditing && menuActions.length > 0 ? openSheet : undefined}
         >
           {body}

@@ -13,6 +13,7 @@ export const ROW_CONFIG_KEYS = [
   "absoluteTimestamps",
   "androidBackLeavesApp",
   "blossomServerMetadata",
+  "doubleTapToEdit",
   "floatingDates",
   "foldSimilarMessages",
   "hideSilencedPosts",

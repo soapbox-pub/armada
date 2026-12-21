@@ -284,6 +284,11 @@ export interface AppConfig {
    */
   replyGestures: ReplyGestures;
   /**
+   * Double-tap (touch) or double-click (desktop) one of your own messages to
+   * edit it, ahead of a double-tap reply (default off). Synced.
+   */
+  doubleTapToEdit: boolean;
+  /**
    * Whether bursts of near-identical Concord messages fold into one expandable
    * "Similar messages" row (default on; `floodCluster.ts`). Off shows every
    * message; a community pause still collapses. Synced.
@@ -416,6 +421,7 @@ export const METADATA_CONFIG_KEYS = [
   "sendOnEnter",
   "messageHoverActions",
   "replyGestures",
+  "doubleTapToEdit",
   "foldSimilarMessages",
   "spamSensitivity",
   "spamExemptBridged",
@@ -533,6 +539,7 @@ export const defaultConfig: AppConfig = {
   trustedMediaHosts: [],
   messageHoverActions: true,
   replyGestures: "swipe",
+  doubleTapToEdit: false,
   foldSimilarMessages: true,
   spamSensitivity: "standard",
   spamExemptBridged: false,

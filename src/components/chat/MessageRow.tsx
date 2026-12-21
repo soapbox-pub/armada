@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { sentLabel } from "@/components/chat/sentLabel";
 import { UndividedRowsContext } from "@/components/chat/undividedRows";
 import { FormattedMessage, useIntl } from "@/i18n";
-import { useDoubleTap } from "@/hooks/useDoubleTap";
+import { OWN_TAPS, useDoubleTap } from "@/hooks/useDoubleTap";
 import { useLongPress } from "@/hooks/useLongPress";
 import { useSwipeToReply } from "@/hooks/useSwipeToReply";
 
@@ -123,8 +123,10 @@ interface MessageRowProps {
    * "leave room" gesture.
    */
   onSwipeReply?: () => void;
-  /** Touch double-tap to reply. */
-  onDoubleTapReply?: () => void;
+  /** Touch double-tap (reply, or edit an own message). */
+  onDoubleTap?: () => void;
+  /** Mouse double-click, outside links, buttons and media. */
+  onDoubleClick?: () => void;
   /**
    * Touch press-and-hold (action sheet). Ignored on interactive children;
    * cancelled by scroll or swipe.
@@ -152,11 +154,12 @@ export const MessageRow = memo(function MessageRow({
   className,
   containerProps,
   onSwipeReply,
-  onDoubleTapReply,
+  onDoubleTap,
+  onDoubleClick,
   onLongPress,
 }: MessageRowProps) {
   const longPress = useLongPress(onLongPress);
-  const doubleTap = useDoubleTap(onDoubleTapReply);
+  const doubleTap = useDoubleTap(onDoubleTap);
   const absoluteTime = useAppConfigField("absoluteTimestamps") ?? false;
   const undivided = useContext(UndividedRowsContext);
   const intl = useIntl();
@@ -203,6 +206,14 @@ export const MessageRow = memo(function MessageRow({
         longPress.onPointerUp(e);
         doubleTap.onPointerUp(e);
       }}
+      onDoubleClick={onDoubleClick ? (e) => {
+        // React bubbles events out of portals (a lightbox, a dialog) into the row.
+        if (!(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+        if (e.target instanceof Element && e.target.closest(OWN_TAPS)) return;
+        // The double-click's word selection would outlive the text it selected.
+        window.getSelection()?.removeAllRanges();
+        onDoubleClick();
+      } : undefined}
       onPointerEnter={(e) => {
         armActions?.();
         containerProps?.onPointerEnter?.(e);
