@@ -706,3 +706,28 @@ naming it: there is no category object to edit. They are independent entities
 with independent version chains, so a failure part-way through leaves a
 half-renamed category rather than a corrupt one, and renaming onto a name
 already in use merges the two. Only MANAGE_CHANNELS holders see any of it.
+
+---
+
+## System Message Channel
+
+Join lines ("Ana joined the community") are drawn from the Guestbook, never
+published, so every member must pick the same Channel for them from the
+Control fold alone. A Community MAY name it in its metadata:
+
+```jsonc
+{ "name": "Example", "relays": ["wss://…"],
+  "custom": { "armada.system_channel": { "channel": "<channel id hex>" } } }
+```
+
+`"channel": null` means none: no Channel shows join lines. One pointer on the
+Community, rather than a flag per Channel, keeps it to one destination by
+construction, and setting it is an ordinary metadata edition requiring
+MANAGE_METADATA. An absent or malformed member, or a pointer at a Channel
+that is deleted, private or not a chat Channel, reads as the automatic
+choice: the welcome Channel while approval to post is on, else a public chat
+Channel named "general", else the first public chat Channel in sidebar order.
+
+Implementation: `client/src/concord/lib/systemChannel.ts`,
+`announcementChannel` in `client/src/concord/lib/joinAnnouncements.ts`, and the
+"Send system messages to this channel" box in the Channel editor's General tab.

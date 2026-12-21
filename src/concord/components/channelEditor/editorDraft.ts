@@ -128,6 +128,8 @@ export interface EditorBase {
   /** The Category whose overwrites the Channel follows instead of its own. */
   syncedTo: string | undefined;
   isPrivate: boolean;
+  /** The Channel join lines go to (`announcementChannel`). */
+  systemMessages: boolean;
   rules: Readonly<Record<string, Rule>>;
 }
 
@@ -140,6 +142,7 @@ export interface EditorDraft {
   category?: string | null;
   synced?: boolean;
   isPrivate?: boolean;
+  systemMessages?: boolean;
   rules: Readonly<Record<string, Rule>>;
   /** Targets listed with no rule yet. */
   added: readonly string[];
@@ -154,7 +157,11 @@ export interface EditorValues {
   category: string | undefined;
   synced: boolean;
   isPrivate: boolean;
+  systemMessages: boolean;
 }
+
+/** Only a public chat Channel can take system messages; any other keeps them where they are. */
+export const takesSystemMessages = (values: Pick<EditorValues, "view" | "isPrivate">) => values.view === "chat" && !values.isPrivate;
 
 export function editorValues(base: EditorBase, draft: EditorDraft): EditorValues {
   const category = draft.category === undefined ? base.category : (draft.category ?? undefined);
@@ -166,6 +173,7 @@ export function editorValues(base: EditorBase, draft: EditorDraft): EditorValues
     // A Channel follows the Category it is filed under, so one outside any follows none.
     synced: category !== undefined && (draft.synced ?? base.syncedTo !== undefined),
     isPrivate: draft.isPrivate ?? base.isPrivate,
+    systemMessages: draft.systemMessages ?? base.systemMessages,
   };
 }
 
@@ -186,6 +194,7 @@ export type EditorStep =
   | { kind: "view"; view: ChannelView }
   | { kind: "category"; category: string | undefined }
   | { kind: "public" }
+  | { kind: "system"; on: boolean }
   | { kind: "rules"; sync?: { category: string | undefined }; overwrites: Array<{ target: OverwriteTarget; allow: bigint; deny: bigint }> }
   | { kind: "private" };
 
@@ -218,6 +227,10 @@ export function pendingSteps(base: EditorBase, draft: EditorDraft): EditorStep[]
         .filter((key) => !sameRule(draft.rules[key], base.rules[key]))
         .map((key) => ({ target: targetOf(key), ...draft.rules[key] }));
   if (sync || overwrites.length > 0) steps.push({ kind: "rules", ...(sync ? { sync } : {}), overwrites });
+  // Checking moves the Community's one pointer here; unchecking leaves it pointing nowhere.
+  if (base.kind === "channel" && takesSystemMessages(now) && now.systemMessages !== base.systemMessages) {
+    steps.push({ kind: "system", on: now.systemMessages });
+  }
   if (base.kind === "channel" && !base.isPrivate && now.isPrivate) steps.push({ kind: "private" });
   return steps;
 }

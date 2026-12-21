@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,8 @@ const env = vi.hoisted(() => ({
   privatiseChannel: vi.fn(async (_: unknown) => {}),
   publiciseChannel: vi.fn(async (_: unknown) => {}),
   deleteChannel: vi.fn(async (_: unknown) => {}),
+  updateMetadata: vi.fn(async (_: unknown) => {}),
+  systemChannel: undefined as string | null | undefined,
   toast: vi.fn(),
   rotate: vi.fn(async (_: string) => {}),
   overwrites: [] as unknown[],
@@ -73,6 +75,7 @@ vi.mock("@/concord/hooks/useCommunityActions", () => ({
     nameCategory: vi.fn(async () => {}),
   }),
 }));
+vi.mock("@/concord/hooks/useRoles", () => ({ useMetadataActions: () => ({ updateMetadata: env.updateMetadata }) }));
 vi.mock("@/concord/hooks/useRankedRoles", () => ({
   useRankedRoles: () => ({
     applyRules: env.applyRules,
@@ -93,7 +96,19 @@ vi.mock("@/concord/hooks/useRankedRoles", () => ({
         syncs: { ["1".repeat(64)]: "b".repeat(64) },
       },
       categories: new Map([["b".repeat(64), { idHex: "b".repeat(64), name: "Text", position: "a", deleted: false }]]),
-      channels: new Map(["1", "2", "c", "3"].map((c) => [c.repeat(64), { channelIdHex: c.repeat(64), isPrivate: env.privateIds.has(c.repeat(64)), deleted: false }])),
+      channels: new Map(
+        (["1", "2", "c", "3"] as const).map((c) => [
+          c.repeat(64),
+          {
+            channelIdHex: c.repeat(64),
+            name: { "1": "lounge", "2": "own", c: "general", "3": "staff" }[c],
+            metadata: {},
+            isPrivate: env.privateIds.has(c.repeat(64)),
+            deleted: false,
+          },
+        ]),
+      ),
+      metadata: env.systemChannel === undefined ? undefined : { name: "c", relays: [], custom: { "armada.system_channel": { channel: env.systemChannel } } },
       banned: new Set<string>(),
     },
   }),
@@ -128,6 +143,7 @@ beforeEach(() => {
   env.privateIds = new Set([STAFF]);
   env.me = OWNER;
   env.ranked = true;
+  env.systemChannel = undefined;
   vi.clearAllMocks();
 });
 
@@ -163,6 +179,39 @@ describe("a channel's fields", () => {
     await waitFor(() => expect(env.toast).toHaveBeenCalledWith({ title: "Changes saved" }));
     expect(env.renameChannel).toHaveBeenCalledTimes(1);
     expect(env.setChannelTopic).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves system messages to a channel when its box is checked", async () => {
+    pane(channel({ idHex: SYNCED, name: "lounge" }));
+    const box = screen.getByRole("checkbox", { name: /Send system messages to this channel/ });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    save();
+    await waitFor(() => expect(env.toast).toHaveBeenCalledWith({ title: "Changes saved" }));
+    expect(env.updateMetadata).toHaveBeenCalledWith({ systemChannel: SYNCED });
+  });
+
+  it("shows where system messages go, and unchecking that channel sends them nowhere", async () => {
+    env.systemChannel = SYNCED;
+    pane(channel());
+    expect(screen.getByRole("checkbox", { name: /Send system messages/ })).not.toBeChecked();
+    cleanup();
+    pane(channel({ idHex: SYNCED, name: "lounge" }));
+    const box = screen.getByRole("checkbox", { name: /Send system messages/ });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    save();
+    await waitFor(() => expect(env.updateMetadata).toHaveBeenCalledWith({ systemChannel: null }));
+  });
+
+  it("offers no system messages to a private channel, and only Manage community may move them", () => {
+    pane(channel({ idHex: STAFF, name: "staff" }));
+    expect(screen.queryByRole("checkbox", { name: /Send system messages/ })).not.toBeInTheDocument();
+    cleanup();
+    env.me = JOINED;
+    pane(channel());
+    expect(screen.getByRole("checkbox", { name: /Send system messages/ })).toBeDisabled();
+    expect(screen.getByText("Changing this needs the Manage community permission.")).toBeInTheDocument();
   });
 
   it("drops the draft on Cancel", () => {

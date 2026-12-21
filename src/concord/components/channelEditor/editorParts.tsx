@@ -9,7 +9,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ChannelTypeStrip } from "@/concord/components/ChannelTypeStrip";
-import { EVERYONE, memberFrom, RULE_GROUPS, ruleState, targetKey, type RuleState } from "@/concord/components/channelEditor/editorDraft";
+import { EVERYONE, memberFrom, RULE_GROUPS, ruleState, takesSystemMessages, targetKey, type RuleState } from "@/concord/components/channelEditor/editorDraft";
 import { GROUP_LABEL, SHEET_ROW, SHEET_TILE, well, type Surface } from "@/concord/components/channelEditor/editorStyles";
 import type { EditorModel, EditorTarget } from "@/concord/components/channelEditor/useChannelEditor";
 import type { EditorConfirm } from "@/concord/components/channelEditor/useEditorFlow";
@@ -300,6 +300,32 @@ export function GeneralFields({ model, surface }: { model: EditorModel; surface:
             </div>
             <ChannelTypeStrip value={model.values.view} onChange={model.setView} disabled={disabled} className={well(surface)} />
           </div>
+          {takesSystemMessages(model.values) && (
+            <label htmlFor={`${id}-system`} className={cn("flex cursor-pointer items-start gap-3 clip-corner-lg p-3", well(surface), !model.canManageMetadata && "cursor-default")}>
+              <Checkbox
+                id={`${id}-system`}
+                className="mt-0.5"
+                checked={model.values.systemMessages}
+                onCheckedChange={(on) => model.setSystemMessages(on === true)}
+                disabled={!model.canManageMetadata || model.busy}
+              />
+              <span className="min-w-0 space-y-0.5">
+                <span className="block text-sm font-medium">
+                  <FormattedMessage id="channelEditor.systemMessages" defaultMessage="Send system messages to this channel" />
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {model.canManageMetadata ? (
+                    <FormattedMessage
+                      id="channelEditor.systemMessagesHint"
+                      defaultMessage="Notices of new members joining appear here. Only one channel gets them, so checking this moves them from any other."
+                    />
+                  ) : (
+                    <FormattedMessage id="channelEditor.systemMessagesNeedsPermission" defaultMessage="Changing this needs the Manage community permission." />
+                  )}
+                </span>
+              </span>
+            </label>
+          )}
         </>
       )}
     </>
