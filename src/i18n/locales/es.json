@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "Mostrar {count, plural, one {# línea} other {las # líneas}}",
   "textAttachment.showLess": "Mostrar menos",
   "textAttachment.showPreview": "Mostrar vista previa",
+  "textareaResizeHandle.hint": "Arrastra para cambiar el tamaño · doble clic para restablecer",
+  "textareaResizeHandle.label": "Cambiar el tamaño del cuadro de texto",
   "themeBackgroundField.fill": "Rellenar",
   "themeBackgroundField.fit": "Ajuste del fondo",
   "themeBackgroundField.label": "Imagen de fondo",

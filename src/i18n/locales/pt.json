@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "Mostrar {count, plural, one {# linha} other {todas as # linhas}}",
   "textAttachment.showLess": "Mostrar menos",
   "textAttachment.showPreview": "Mostrar prévia",
+  "textareaResizeHandle.hint": "Arraste para redimensionar · clique duas vezes para redefinir",
+  "textareaResizeHandle.label": "Redimensionar a caixa de texto",
   "themeBackgroundField.fill": "Preencher",
   "themeBackgroundField.fit": "Ajuste do fundo",
   "themeBackgroundField.label": "Imagem de fundo",

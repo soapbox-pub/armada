@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "Afficher {count, plural, one {# ligne} other {les # lignes}}",
   "textAttachment.showLess": "Afficher moins",
   "textAttachment.showPreview": "Afficher l’aperçu",
+  "textareaResizeHandle.hint": "Faites glisser pour redimensionner · double-clic pour réinitialiser",
+  "textareaResizeHandle.label": "Redimensionner la zone de texte",
   "themeBackgroundField.fill": "Remplir",
   "themeBackgroundField.fit": "Ajustement de l’arrière-plan",
   "themeBackgroundField.label": "Image d’arrière-plan",

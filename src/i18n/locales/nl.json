@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "{count, plural, one {# regel} other {Alle # regels}} tonen",
   "textAttachment.showLess": "Minder tonen",
   "textAttachment.showPreview": "Voorbeeld tonen",
+  "textareaResizeHandle.hint": "Sleep om de grootte te wijzigen · dubbelklik om te herstellen",
+  "textareaResizeHandle.label": "Tekstvak van grootte veranderen",
   "themeBackgroundField.fill": "Vullen",
   "themeBackgroundField.fit": "Achtergrondpassing",
   "themeBackgroundField.label": "Achtergrondafbeelding",

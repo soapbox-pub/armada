@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "{count, plural, one {# Zeile} other {Alle # Zeilen}} anzeigen",
   "textAttachment.showLess": "Weniger anzeigen",
   "textAttachment.showPreview": "Vorschau anzeigen",
+  "textareaResizeHandle.hint": "Ziehen zum Anpassen · Doppelklick zum Zurücksetzen",
+  "textareaResizeHandle.label": "Textfeld anpassen",
   "themeBackgroundField.fill": "Füllen",
   "themeBackgroundField.fit": "Hintergrundanpassung",
   "themeBackgroundField.label": "Hintergrundbild",

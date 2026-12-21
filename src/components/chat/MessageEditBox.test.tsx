@@ -110,3 +110,31 @@ describe("MessageEditBox emoji", () => {
     expect(onSubmit).toHaveBeenCalledWith("hi :party:", []);
   });
 });
+
+describe("MessageEditBox resize", () => {
+  // jsdom has no PointerEvent; a MouseEvent carries the button and coordinates.
+  globalThis.PointerEvent ??= class extends MouseEvent {} as unknown as typeof PointerEvent;
+
+  it("takes the height its bottom edge is dragged to, past the automatic ceiling, and double-click resets it", () => {
+    const { field } = setup(undefined);
+    const handle = document.querySelector<HTMLElement>('[data-resize-handle="bottom"]')!;
+    handle.setPointerCapture = vi.fn();
+    handle.hasPointerCapture = () => true;
+    handle.releasePointerCapture = vi.fn();
+    expect(field.style.height).toBe("0px");
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientY: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 340 });
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 340 });
+    expect(field.style.height).toBe("240px");
+    expect(field.style.maxHeight).toBe("none");
+
+    // Moves after the drag ended change nothing.
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 500 });
+    expect(field.style.height).toBe("240px");
+
+    fireEvent.doubleClick(handle);
+    expect(field.style.height).toBe("0px");
+    expect(field.style.maxHeight).toBe("");
+  });
+});

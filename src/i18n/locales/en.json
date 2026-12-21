@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "Show all {count, plural, one {# line} other {# lines}}",
   "textAttachment.showLess": "Show less",
   "textAttachment.showPreview": "Show preview",
+  "textareaResizeHandle.hint": "Drag to resize · double-click to reset",
+  "textareaResizeHandle.label": "Resize text box",
   "themeBackgroundField.fill": "Fill",
   "themeBackgroundField.fit": "Background fit",
   "themeBackgroundField.label": "Background image",

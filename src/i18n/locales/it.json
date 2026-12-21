@@ -4923,6 +4923,8 @@
   "textAttachment.showAll": "Mostra {count, plural, one {# riga} other {tutte le # righe}}",
   "textAttachment.showLess": "Mostra meno",
   "textAttachment.showPreview": "Mostra anteprima",
+  "textareaResizeHandle.hint": "Trascina per ridimensionare · doppio clic per ripristinare",
+  "textareaResizeHandle.label": "Ridimensiona la casella di testo",
   "themeBackgroundField.fill": "Riempi",
   "themeBackgroundField.fit": "Adattamento sfondo",
   "themeBackgroundField.label": "Immagine di sfondo",
