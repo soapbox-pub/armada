@@ -1,7 +1,8 @@
 import { ChevronLeft, MoreVertical, Search, Users, type LucideIcon } from "lucide-react";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ChromeDialogContent, Dialog } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FormattedMessage, useIntl } from "@/i18n";
@@ -108,7 +109,11 @@ export function ChatHeaderTitle({
         {!form && <span className="flex w-10 shrink-0 justify-center">{glyph("size-5 text-muted-foreground shrink-0")}</span>}
         <div className={cn("min-w-0", form && "pl-2")}>
           <h1 className="font-semibold truncate leading-tight">{title}</h1>
-          {topic && <p className="text-xs text-muted-foreground truncate">{topic}</p>}
+          {topic && (form ? (
+            <p className="text-xs text-muted-foreground truncate">{topic}</p>
+          ) : (
+            <ChatHeaderTopic title={title} topic={topic} />
+          ))}
         </div>
       </div>
       <div className={cn("relative flex sidebar:hidden items-center min-w-0", className)}>
@@ -127,6 +132,36 @@ export function ChatHeaderTitle({
           <div className="flex items-center gap-2.5 min-w-0">{mobile}</div>
         )}
       </div>
+    </>
+  );
+}
+
+/** The desktop topic line: truncated in the bar, opening the whole topic on click. */
+function ChatHeaderTopic({ title, topic }: { title: ReactNode; topic: string }) {
+  const intl = useIntl();
+  const [open, setOpen] = useState(false);
+  const label = intl.formatMessage({ id: "chatHeader.topicTitle", defaultMessage: "Channel topic" });
+  return (
+    <>
+      <button
+        type="button"
+        className="block max-w-full text-left text-xs text-muted-foreground truncate hover:text-foreground focus-visible:outline-none focus-visible:underline"
+        title={intl.formatMessage({ id: "chatHeader.showTopic", defaultMessage: "Show the full topic" })}
+        onClick={() => setOpen(true)}
+      >
+        {topic}
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <ChromeDialogContent title={label} contentClassName="flex flex-col gap-3 max-h-[min(36rem,80dvh)]">
+          <div className="pr-8 min-w-0">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <h2 className="font-semibold text-lg leading-tight break-words">{title}</h2>
+          </div>
+          <p className="min-h-0 overflow-y-auto overscroll-contain text-sm whitespace-pre-wrap break-words select-text">
+            {topic}
+          </p>
+        </ChromeDialogContent>
+      </Dialog>
     </>
   );
 }

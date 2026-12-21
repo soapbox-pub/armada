@@ -904,6 +904,8 @@
   "chatHeader.moreOptions": "Weitere Optionen",
   "chatHeader.searchMessages": "Nachrichten durchsuchen",
   "chatHeader.showMembers": "Mitglieder anzeigen",
+  "chatHeader.showTopic": "Ganzes Thema anzeigen",
+  "chatHeader.topicTitle": "Kanalthema",
   "chatImageMenuContext.copyEmail": "E-Mail-Adresse kopieren",
   "chatImageMenuContext.copySelection": "Auswahl kopieren",
   "chatMessage.copiedNpub": "npub kopiert",

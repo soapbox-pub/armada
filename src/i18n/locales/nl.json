@@ -904,6 +904,8 @@
   "chatHeader.moreOptions": "Meer opties",
   "chatHeader.searchMessages": "Berichten zoeken",
   "chatHeader.showMembers": "Leden tonen",
+  "chatHeader.showTopic": "Volledig onderwerp tonen",
+  "chatHeader.topicTitle": "Kanaalonderwerp",
   "chatImageMenuContext.copyEmail": "E-mailadres kopiëren",
   "chatImageMenuContext.copySelection": "Selectie kopiëren",
   "chatMessage.copiedNpub": "npub gekopieerd",
