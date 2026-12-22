@@ -70,6 +70,23 @@ describe("fetchCapped", () => {
     expect(calls()).toEqual(["https://one/x"]);
   });
 
+  it("skips a mirror whose body doesn't hash to the blob the URL names", async () => {
+    const real = new TextEncoder().encode("the real mini app");
+    const hash = bytesToHex(sha256(real));
+    stub(async (url) =>
+      new Response(url.startsWith("https://evil/") ? new TextEncoder().encode("a planted mini app") : real),
+    );
+    const out = await fetchCapped([`https://evil/${hash}.xdc`, `https://good/${hash}.xdc`]);
+    expect(new Uint8Array(out)).toEqual(real);
+    expect(calls()).toEqual([`https://evil/${hash}.xdc`, `https://good/${hash}.xdc`]);
+  });
+
+  it("fails when no mirror serves the named blob", async () => {
+    const hash = bytesToHex(sha256(new TextEncoder().encode("the real mini app")));
+    stub(async () => new Response(new TextEncoder().encode("a planted mini app")));
+    await expect(fetchCapped([`https://one/${hash}.xdc`, `https://two/${hash}`])).rejects.toThrow(/blob hash/);
+  });
+
   it("still takes a single URL", async () => {
     stub(async () => new Response(new Uint8Array([9])));
     const out = await fetchCapped("https://one/x");

@@ -122,6 +122,11 @@ const withDecryptSlot = createSemaphore(3);
  * Fetch a blob with a byte ceiling, walking same-content mirror URLs
  * ({@link mediaCandidates} order) on network/HTTP errors. Aborts and
  * {@link FileTooLargeError} end the walk immediately.
+ *
+ * When the first URL names a blob hash, a body is returned (and cached) only
+ * once its SHA-256 matches: any mirror can serve anything, and a plain file
+ * (a Mini App, a text preview) has no other check. A mismatch moves on to the
+ * next mirror, as an HTTP error does.
  */
 export async function fetchCapped(
   urls: string | readonly string[],
@@ -147,6 +152,9 @@ export async function fetchCapped(
       const res = await fetch(url, { signal: opts.signal });
       if (!res.ok) throw new Error(`attachment fetch failed: HTTP ${res.status}`);
       const body = await readCapped(res, opts.maxBytes ?? MAX_DECRYPT_BYTES, opts.onProgress);
+      if (hash && (await sha256Hex(new Uint8Array(body))) !== hash) {
+        throw new Error("attachment fetch failed: body does not match its blob hash");
+      }
       if (hash && opts.store !== false) void storeBlob(hash, body, res.headers.get("content-type") ?? "");
       return body;
     } catch (e) {

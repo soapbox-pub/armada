@@ -80,6 +80,20 @@ describe("storeBlob / cachedBlob", () => {
     expect(await cachedBlob(H)).toBeUndefined();
   });
 
+  it("caches only a mirror's body that hashes to its name, after skipping one that doesn't", async () => {
+    const bytes = new TextEncoder().encode("a real picture");
+    const hash = await hashOf(bytes);
+    vi.stubGlobal("fetch", async (input: string) =>
+      new Response(input.startsWith("https://evil.example/") ? new TextEncoder().encode("planted") : bytes),
+    );
+
+    const out = await fetchCapped([`https://evil.example/${hash}.jpg`, `https://blossom.example/${hash}.jpg`]);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(new Uint8Array(out)).toEqual(bytes);
+    expect(new Uint8Array(await (await cachedBlob(hash))!.arrayBuffer())).toEqual(bytes);
+  });
+
   it("doesn't keep the bytes of media forgotten while its download was in flight", async () => {
     const bytes = new TextEncoder().encode("a removed picture");
     const hash = await hashOf(bytes);

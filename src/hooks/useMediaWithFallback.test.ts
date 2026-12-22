@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, renderHook as renderHookBare } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -121,9 +123,10 @@ describe("useMediaWithFallback — encrypted (fetch-driven walk)", () => {
   });
 
   it("resolves from the first mirror that answers", async () => {
-    const url = freshUrl();
     const plaintext = new TextEncoder().encode("a real image");
     const ciphertext = await encryptBytes(plaintext, KEY, NONCE);
+    // Named by its hash, which every mirror's body is checked against.
+    const url = `https://origin.example/${bytesToHex(sha256(ciphertext))}`;
     fetchMock.mockImplementation(async (input) => {
       const u = String(input);
       if (u.startsWith("https://origin.example")) throw new Error("down");
