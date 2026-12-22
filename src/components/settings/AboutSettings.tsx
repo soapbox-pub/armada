@@ -1,4 +1,4 @@
-import { Download, FileText, LifeBuoy, Mail, ScrollText, Shield } from "lucide-react";
+import { BookOpen, Download, FileText, LifeBuoy, Mail, ScrollText, Shield } from "lucide-react";
 import { useContext } from "react";
 
 import { ArmadaMark } from "@/components/brand/ArmadaCrest";
@@ -6,7 +6,7 @@ import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSectio
 import { SettingsSearchingContext } from "@/components/settings/settingsNav";
 import { FormattedMessage, useIntl } from "@/i18n";
 import { appVersionLabel } from "@/lib/appVersion";
-import { SUPPORT_EMAIL } from "@/lib/platform";
+import { DOCS_URL, SUPPORT_EMAIL } from "@/lib/platform";
 
 /** Settings › Help & support. */
 export function SupportSettings() {
@@ -19,6 +19,14 @@ export function SupportSettings() {
         label={intl.formatMessage({ id: "aboutSettings.helpSafety", defaultMessage: "Help & safety" })}
         description={intl.formatMessage({ id: "aboutSettings.helpSafetyDescription", defaultMessage: "Blocking, hiding, muted words, reporting and getting help." })}
         to="/support"
+      />
+      <SettingsRow
+        icon={BookOpen}
+        tone="primary"
+        label={intl.formatMessage({ id: "aboutSettings.docs", defaultMessage: "Documentation" })}
+        description={intl.formatMessage({ id: "aboutSettings.docsDescription", defaultMessage: "How Armada works, and how to host it yourself." })}
+        href={DOCS_URL}
+        chevron
       />
       <SettingsRow
         icon={Mail}

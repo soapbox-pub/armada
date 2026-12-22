@@ -12,7 +12,7 @@ import { defineMessage, defineMessages, FormattedMessage, useIntl } from "@/i18n
 import { appVersionLabel } from "@/lib/appVersion";
 import { isDesktop } from "@/lib/desktop";
 import { ANDROID_STORES } from "@/lib/downloads";
-import { DEPLOYMENT_RELAYS, isNativeRuntime, relayToHttpUrl } from "@/lib/platform";
+import { DEPLOYMENT_RELAYS, DOCS_URL, isNativeRuntime, relayToHttpUrl } from "@/lib/platform";
 
 import { AsciiSea } from "./AsciiSea";
 import { EncryptionQuiz } from "./EncryptionQuiz";
@@ -248,7 +248,7 @@ export const LandingPage = memo(function LandingPage({
             </span>
           </p>
 
-          <div className="mt-6 flex items-center justify-center gap-6 font-mono text-xs tracking-wide text-muted-foreground/60">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 font-mono text-xs tracking-wide text-muted-foreground/60">
             <a
               href="https://soapbox.pub/armada"
               target="_blank"
@@ -256,6 +256,14 @@ export const LandingPage = memo(function LandingPage({
               className="transition-colors hover:text-foreground"
             >
               <FormattedMessage id="landingPage.moreAbout" defaultMessage="more about armada" />
+            </a>
+            <a
+              href={DOCS_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="transition-colors hover:text-foreground"
+            >
+              <FormattedMessage id="landingPage.docs" defaultMessage="docs" />
             </a>
             <a
               href="https://gitworkshop.dev/soapbox.pub/relay.ngit.dev/armada"

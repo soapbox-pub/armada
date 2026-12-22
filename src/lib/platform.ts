@@ -113,6 +113,9 @@ export const APP_NAME: string = config("APP_NAME") || "Armada";
 /** Where users reach the developers, including to report inappropriate activity (App Store 1.2). */
 export const SUPPORT_EMAIL = "support@soapbox.pub";
 
+/** The documentation site: how Armada works, and self-hosting it. */
+export const DOCS_URL = "https://docs.armada.buzz/";
+
 /**
  * Fork identifier namespacing the NIP-78 settings `d` tags (see
  * `lib/settingsDocs.ts`). Unlike cosmetic {@link APP_NAME}, changing it moves
