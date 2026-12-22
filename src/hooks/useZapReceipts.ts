@@ -3,9 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 
 import { stableZapsFor } from "@/components/chat/transport";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
-import { KIND_ONCHAIN_ZAP, KIND_ZAP_RECEIPT, tallyOnchainZaps, tallyZaps, type ZapTally } from "@/lib/zaps";
+import { useVerifiedZapTallies } from "@/hooks/useVerifiedZapTallies";
+import { KIND_ONCHAIN_ZAP, KIND_ZAP_RECEIPT, onchainZapCandidates, receiptZapCandidates, type ZapCandidate } from "@/lib/zaps";
 
 import type { MessageZaps } from "@/components/chat/transport";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -54,7 +54,6 @@ export function useZapReceipts(
   messageIds: string[],
 ): { zapsFor: (id: string) => MessageZaps | undefined } {
   const { nostr } = useNostr();
-  const { user } = useCurrentUser();
   const eventStore = useEventStore();
   const queryClient = useQueryClient();
   const queryKey = zapsKey(scope ?? "");
@@ -122,27 +121,18 @@ export function useZapReceipts(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nostr, scope, idsSig, queryClient]);
 
-  const talliesById = useMemo(() => {
-    const out = new Map<string, ZapTally>();
+  const candidates = useMemo(() => {
+    const out: ZapCandidate[] = [];
     const map = receiptsQuery.data;
     if (!map) return out;
     for (const [targetId, events] of map) {
-      const lightning = events.filter((e) => e.kind === KIND_ZAP_RECEIPT);
-      const onchain = events.filter((e) => e.kind === KIND_ONCHAIN_ZAP);
-      const lt = tallyZaps(lightning, targetId, user?.pubkey);
-      const ot = tallyOnchainZaps(onchain, targetId, user?.pubkey);
-      const all = [...lt.zaps, ...ot.zaps].sort((a, b) => b.sats - a.sats);
-      if (all.length > 0) {
-        out.set(targetId, {
-          totalSats: all.reduce((sum, z) => sum + z.sats, 0),
-          count: all.length,
-          mine: Boolean(user?.pubkey && all.some((z) => z.pubkey === user.pubkey)),
-          zaps: all,
-        });
-      }
+      out.push(...receiptZapCandidates(events.filter((e) => e.kind === KIND_ZAP_RECEIPT), targetId));
+      out.push(...onchainZapCandidates(events.filter((e) => e.kind === KIND_ONCHAIN_ZAP), targetId));
     }
     return out;
-  }, [receiptsQuery.data, user?.pubkey]);
+  }, [receiptsQuery.data]);
+  // Counted only once checked: a receipt against the recipient's wallet, an on-chain zap against its transaction.
+  const talliesById = useVerifiedZapTallies(candidates);
 
   // Stable per-id MessageZaps objects (preserves React.memo on rows).
   const zapsFor = useMemo(() => stableZapsFor((id) => talliesById.get(id)), [talliesById]);

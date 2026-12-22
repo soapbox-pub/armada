@@ -67,7 +67,8 @@ import { tryNaddrEncode, tryNeventEncode } from "@/lib/safeNip19";
 import { displayHost, externalUrl, sanitizeImageSrc } from "@/lib/sanitizeUrl";
 import { THEME_DEFINITION_KIND, parseDittoTheme } from "@/lib/themeEvent";
 import { cn } from "@/lib/utils";
-import { formatSats, receiptAmountSats, receiptZapRequest } from "@/lib/zaps";
+import { formatSats, onchainZapCandidates, receiptZapCandidates } from "@/lib/zaps";
+import { useVerifiedZapTallies } from "@/hooks/useVerifiedZapTallies";
 import { FormattedMessage, common, defineMessages, t, useIntl, type MessageDescriptor } from "@/i18n";
 
 import type { GitRepositoryAnnouncement } from "@/lib/gitActivity";
@@ -488,18 +489,20 @@ function EmbeddedCalendarCard({ event, meta }: { event: NostrRumor; meta: KindMe
 }
 
 /**
- * Zap receipt (9735) / on-chain zap (8333). Only a verified amount is shown;
+ * Zap receipt (9735) / on-chain zap (8333). Only a verified amount is shown (a
+ * receipt signed by the recipient's wallet, a transaction that paid them);
  * otherwise a bare "Zap".
  */
 function EmbeddedZapCard({ event }: { event: NostrRumor }) {
-  const { sats, comment } = useMemo(() => {
-    if (event.kind === 9735) {
-      const request = receiptZapRequest(event);
-      return { sats: request ? receiptAmountSats(event, request) : 0, comment: request?.content ?? "" };
-    }
-    const amt = Number(event.tags.find(([n]) => n === "amount")?.[1]);
-    return { sats: Number.isFinite(amt) && amt > 0 ? amt : 0, comment: event.content ?? "" };
+  const candidates = useMemo(() => {
+    const target = event.tags.find(([n]) => n === "e")?.[1];
+    if (!target) return [];
+    return event.kind === 9735 ? receiptZapCandidates([event], target) : onchainZapCandidates([event], target);
   }, [event]);
+  const tallies = useVerifiedZapTallies(candidates);
+  const verified = tallies.values().next().value?.zaps[0];
+  const sats = verified?.sats ?? 0;
+  const comment = candidates[0]?.entry.comment ?? (event.kind === 9735 ? "" : event.content ?? "");
 
   return (
     <div className="flex items-center gap-2.5 py-1 min-w-0">

@@ -5842,6 +5842,8 @@
   "zapDialogImpl.zapFailed": "Zap fehlgeschlagen",
   "zapDialogImpl.zapName": "{name} zappen",
   "zapPill.summary": "{sats} sats · {count, plural, one {# Zap} other {# Zaps}}",
+  "zapPill.unverified": "unbestätigt",
+  "zapPill.unverifiedNote": "Ließ sich nicht anhand der Wallet des Empfängers prüfen und zählt daher nicht:",
   "zapPill.zap": "Zap",
   "zapSuccessScreen.anonymous": "Anonym",
   "zapSuccessScreen.bitcoinSent": "Bitcoin gesendet",

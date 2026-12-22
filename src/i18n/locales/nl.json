@@ -5842,6 +5842,8 @@
   "zapDialogImpl.zapFailed": "Zap mislukt",
   "zapDialogImpl.zapName": "{name} zappen",
   "zapPill.summary": "{sats} sats · {count, plural, one {# zap} other {# zaps}}",
+  "zapPill.unverified": "niet geverifieerd",
+  "zapPill.unverifiedNote": "Kon niet worden gecontroleerd bij de wallet van de ontvanger, dus niet meegeteld:",
   "zapPill.zap": "Zap",
   "zapSuccessScreen.anonymous": "Anoniem",
   "zapSuccessScreen.bitcoinSent": "Bitcoin verzonden",

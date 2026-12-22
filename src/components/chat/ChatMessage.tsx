@@ -83,6 +83,7 @@ import type { ReactNode } from "react";
 
 import { KIND_CALENDAR_DATE, KIND_CALENDAR_TIME } from "@/lib/calendar";
 import { KIND_POLL } from "@/lib/polls";
+import { hasZaps } from "@/lib/zaps";
 import { MotionImg } from "@/components/ui/MotionImg";
 import { useAppConfigField } from "@/hooks/useAppConfigField";
 
@@ -966,7 +967,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
   );
 
   const zapPill =
-    !isEditing && !isIosApp() && zaps && zaps.tally.count > 0 ? (
+    !isEditing && !isIosApp() && zaps && hasZaps(zaps.tally) ? (
       <ZapPill tally={zaps.tally} canZap={canZap} onZap={() => setZapOpen(true)} />
     ) : null;
 

@@ -17,6 +17,10 @@ export interface LnurlPayParams {
   commentAllowed: number;
   /** Provider supports NIP-57 zap requests (public receipts). */
   allowsNostr: boolean;
+  /** The key the provider signs NIP-57 receipts with (lowercase hex), when it allows nostr. */
+  nostrPubkey?: string;
+  /** The LUD-06 `metadata` string; its sha256 is every invoice's description hash. */
+  metadata?: string;
 }
 
 /** https only (as LUD-06 requires), so profile fields can't probe intranet hosts over http. */
@@ -73,6 +77,11 @@ export async function resolveLnurlPay(
     maxSendable: typeof data.maxSendable === "number" ? data.maxSendable : Number.MAX_SAFE_INTEGER,
     commentAllowed: typeof data.commentAllowed === "number" ? data.commentAllowed : 0,
     allowsNostr: data.allowsNostr === true && typeof data.nostrPubkey === "string",
+    nostrPubkey:
+      data.allowsNostr === true && typeof data.nostrPubkey === "string" && /^[0-9a-fA-F]{64}$/.test(data.nostrPubkey)
+        ? data.nostrPubkey.toLowerCase()
+        : undefined,
+    metadata: typeof data.metadata === "string" ? data.metadata : undefined,
   };
 }
 

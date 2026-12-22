@@ -9,13 +9,15 @@ import {
   formatSats,
   receiptAmountSats,
   receiptZapRequest,
-  tallyOnchainZaps,
-  tallyZaps,
+  onchainZapCandidates,
+  receiptZapCandidates,
+  tallyVerifiedZaps,
   verifyZapRumor,
   zapRumorTags,
 } from "@/lib/zaps";
 
 import type { NostrEvent } from "@nostrify/nostrify";
+import type { ZapCandidate, ZapVerdict } from "@/lib/zaps";
 
 vi.mock("light-bolt11-decoder", async (importOriginal) => {
   const { mockBolt11Decoder } = await import("@/test/bolt11Mock");
@@ -63,6 +65,7 @@ function receipt(opts: {
     sig: "",
     tags: [
       ["e", opts.targetId ?? "target1"],
+      ["p", "bb".repeat(32)],
       ...(opts.bolt11 ? [["bolt11", opts.bolt11]] : []),
       ["description", opts.badDescription ? "{not json" : JSON.stringify(request)],
     ],
@@ -117,16 +120,29 @@ describe("receipt parsing", () => {
   });
 });
 
-describe("tallyZaps", () => {
+const VERIFIED: ZapVerdict = { verdict: "verified" };
+/** Tally one target's candidates as if every check passed (on-chain: paying `paid`). */
+function tallyAll(candidates: ZapCandidate[], user?: string, paid?: (c: ZapCandidate) => number) {
+  const tallies = tallyVerifiedZaps(
+    candidates,
+    (c) => (c.proof.type === "onchain" ? { verdict: "verified", sats: paid?.(c) ?? c.proof.claimedSats } : VERIFIED),
+    user,
+  );
+  return tallies.get("target1") ?? { count: 0, totalSats: 0, mine: false, zaps: [], unverified: [] };
+}
+
+describe("receiptZapCandidates", () => {
   it("sums, sorts desc, dedupes by id, and detects mine", () => {
     const dupe = receipt({ id: "r1", bolt11: "lnmock21000" });
-    const tally = tallyZaps(
-      [
-        dupe,
-        dupe, // dupe id
-        receipt({ id: "r2", bolt11: `lnmock100000:h${paymentHashOf("22".repeat(32))}`, comment: "gm" }),
-      ],
-      "target1",
+    const tally = tallyAll(
+      receiptZapCandidates(
+        [
+          dupe,
+          dupe, // dupe id
+          receipt({ id: "r2", bolt11: "lnmock100000:h" + paymentHashOf("22".repeat(32)), comment: "gm" }),
+        ],
+        "target1",
+      ),
       ZAPPER,
     );
     expect(tally.count).toBe(2);
@@ -137,21 +153,58 @@ describe("tallyZaps", () => {
   });
 
   it("counts one payment once: same invoice under a fresh receipt id is dropped", () => {
-    const tally = tallyZaps(
-      [receipt({ bolt11: "lnmock21000" }), receipt({ bolt11: "lnmock21000" })],
-      "target1",
-    );
+    const tally = tallyAll(receiptZapCandidates([receipt({ bolt11: "lnmock21000" }), receipt({ bolt11: "lnmock21000" })], "target1"));
     expect(tally.count).toBe(1);
     expect(tally.totalSats).toBe(21);
   });
 
   it("drops receipts whose embedded request names a different target", () => {
     const spoofed = receipt({ bolt11: "lnmock21000", targetId: "other" });
-    expect(tallyZaps([spoofed], "target1").count).toBe(0);
+    expect(receiptZapCandidates([spoofed], "target1")).toEqual([]);
   });
 
   it("drops receipts with no invoice to carry the amount", () => {
-    expect(tallyZaps([receipt({ requestAmountMsats: 21000 })], "target1").count).toBe(0);
+    expect(receiptZapCandidates([receipt({ requestAmountMsats: 21000 })], "target1")).toEqual([]);
+  });
+
+  it("drops a receipt whose recipient isn't the request's", () => {
+    const r = receipt({ bolt11: "lnmock21000" });
+    r.tags = r.tags.map((t) => (t[0] === "p" ? ["p", "ee".repeat(32)] : t));
+    expect(receiptZapCandidates([r], "target1")).toEqual([]);
+  });
+
+  it("asks for the receipt's signer to be checked against the recipient's wallet", () => {
+    const [c] = receiptZapCandidates([receipt({ bolt11: "lnmock21000" })], "target1");
+    expect(c.recipient).toBe("bb".repeat(32));
+    expect(c.proof).toEqual({ type: "receipt", signer: "cc".repeat(32) });
+  });
+});
+
+describe("tallyVerifiedZaps", () => {
+  const candidates = receiptZapCandidates(
+    [receipt({ id: "ok", bolt11: "lnmock21000" }), receipt({ id: "bad", bolt11: "lnmock5000:h" + paymentHashOf("33".repeat(32)) }), receipt({ id: "unk", bolt11: "lnmock7000:h" + paymentHashOf("44".repeat(32)) })],
+    "target1",
+  );
+  const verdicts: Record<string, ZapVerdict | undefined> = {
+    ok: { verdict: "verified" },
+    bad: { verdict: "forged" },
+    unk: { verdict: "unverified" },
+  };
+
+  it("counts only the verified, lists the unverified apart and drops the forged", () => {
+    const tally = tallyVerifiedZaps(candidates, (c) => verdicts[c.entry.id])!.get("target1")!;
+    expect(tally.zaps.map((z) => z.id)).toEqual(["ok"]);
+    expect(tally.totalSats).toBe(21);
+    expect(tally.unverified?.map((z) => [z.id, z.sats, z.unverified])).toEqual([["unk", 0, true]]);
+  });
+
+  it("leaves out a zap still being checked", () => {
+    expect(tallyVerifiedZaps(candidates, () => undefined).size).toBe(0);
+  });
+
+  it("drops a zap paying someone other than the message's author", () => {
+    const tallies = tallyVerifiedZaps(candidates, () => VERIFIED, undefined, () => "ff".repeat(32));
+    expect(tallies.size).toBe(0);
   });
 });
 
@@ -183,15 +236,40 @@ function onchainEvent(opts: {
   };
 }
 
-describe("tallyOnchainZaps", () => {
-  it("sums, sorts desc, dedupes by txid, and detects mine", () => {
-    const tally = tallyOnchainZaps(
-      [
-        onchainEvent({ id: "e1", txid: "11".repeat(32), amountSats: 500, pubkey: "ee".repeat(32) }),
-        onchainEvent({ id: "e2", txid: "11".repeat(32), amountSats: 500 }), // dupe txid
-        onchainEvent({ id: "e3", txid: "22".repeat(32), amountSats: 2000, comment: "nice", pubkey: "ff".repeat(32) }),
-      ],
-      "target1",
+describe("onchainZapCandidates", () => {
+  it("never takes the amount tag: sats come from the verified transaction", () => {
+    const [c] = onchainZapCandidates([onchainEvent({ amountSats: 100_000_000 })], "target1");
+    expect(c.entry.sats).toBe(0);
+    expect(c.proof).toMatchObject({ type: "onchain", claimedSats: 100_000_000 });
+    const tally = tallyVerifiedZaps([c], () => ({ verdict: "verified", sats: 1000 })).get("target1")!;
+    expect(tally.totalSats).toBe(1000);
+  });
+
+  it("drops a zap whose transaction doesn't verify", () => {
+    const candidates = onchainZapCandidates([onchainEvent({})], "target1");
+    expect(tallyVerifiedZaps(candidates, () => ({ verdict: "forged" })).size).toBe(0);
+  });
+
+  it("counts each transaction once, for the earliest event that verifies", () => {
+    const thief = { ...onchainEvent({ id: "thief", txid: "11".repeat(32), pubkey: "ee".repeat(32) }), created_at: 1 };
+    const real = { ...onchainEvent({ id: "real", txid: "11".repeat(32), pubkey: "ff".repeat(32) }), created_at: 2 };
+    const copy = { ...onchainEvent({ id: "copy", txid: "11".repeat(32), pubkey: "ff".repeat(32) }), created_at: 3 };
+    const candidates = onchainZapCandidates([thief, real, copy], "target1");
+    // The thief's event names a transaction they didn't fund, so it fails and can't displace the real one.
+    const tally = tallyVerifiedZaps(candidates, (c) => (c.entry.id === "thief" ? { verdict: "forged" } : { verdict: "verified", sats: 500 }), "ff".repeat(32)).get("target1")!;
+    expect(tally.zaps.map((z) => z.id)).toEqual(["real"]);
+    expect(tally.mine).toBe(true);
+  });
+
+  it("sums, sorts desc, and detects mine", () => {
+    const tally = tallyAll(
+      onchainZapCandidates(
+        [
+          onchainEvent({ id: "e1", txid: "11".repeat(32), amountSats: 500, pubkey: "ee".repeat(32) }),
+          onchainEvent({ id: "e3", txid: "22".repeat(32), amountSats: 2000, comment: "nice", pubkey: "ff".repeat(32) }),
+        ],
+        "target1",
+      ),
       "ff".repeat(32),
     );
     expect(tally.count).toBe(2);
@@ -201,12 +279,9 @@ describe("tallyOnchainZaps", () => {
     expect(tally.mine).toBe(true);
   });
 
-  it("drops events whose e tag names a different target", () => {
-    const tally = tallyOnchainZaps(
-      [onchainEvent({ targetId: "other", txid: "33".repeat(32) })],
-      "target1",
-    );
-    expect(tally.count).toBe(0);
+  it("drops events whose e tag names a different target, and self-zaps", () => {
+    expect(onchainZapCandidates([onchainEvent({ targetId: "other", txid: "33".repeat(32) })], "target1")).toEqual([]);
+    expect(onchainZapCandidates([onchainEvent({ pubkey: "bb".repeat(32) })], "target1")).toEqual([]);
   });
 
   it("drops malformed events (bad kind, missing i tag, bad amount)", () => {
@@ -216,9 +291,9 @@ describe("tallyOnchainZaps", () => {
     noI.tags = noI.tags.filter((t) => t[0] !== "i");
     const noAmount = onchainEvent({ txid: "77".repeat(32) });
     noAmount.tags = noAmount.tags.filter((t) => t[0] !== "amount");
-    const tally = tallyOnchainZaps([good, badKind, noI, noAmount], "target1");
-    expect(tally.count).toBe(1);
-    expect(tally.zaps[0].rail).toBe("onchain");
+    const candidates = onchainZapCandidates([good, badKind, noI, noAmount], "target1");
+    expect(candidates.length).toBe(1);
+    expect(candidates[0].entry.rail).toBe("onchain");
   });
 });
 

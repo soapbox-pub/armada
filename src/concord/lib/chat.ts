@@ -24,7 +24,7 @@ import { readRumorEmoji, withEditedEmoji, type SealedEmoji } from "@/concord/lib
 import { isTextSpanTag, withTextSpanTags } from "@/lib/textSpans/tags";
 import type { RsvpVote } from "@/lib/calendar";
 import type { PollVote } from "@/lib/polls";
-import { verifyOnchainZapRumor, verifyZapRumor, type ZapEntry } from "@/lib/zaps";
+import { verifyOnchainZapRumor, verifyZapRumor, type ZapCandidate, type ZapEntry } from "@/lib/zaps";
 import { citationFromTags, type AuthorityCitation } from "@/concord/lib/edition";
 import { floodVerdict } from "@/concord/lib/floodCluster";
 import type { FloodPolicy } from "@/concord/lib/floodPolicy";
@@ -579,8 +579,13 @@ export interface FoldedTimeline {
   ruled: Set<string>;
   /** target rumor id → chip (`reactionGroup`) → tally. */
   reactions: Map<string, Map<string, ReactionEntry>>;
-  /** target rumor id → VERIFIED zaps (CORD.md §4; unverified never enter). */
-  zaps: Map<string, ZapEntry[]>;
+  /**
+   * Zaps whose proof the rumor carries (CORD.md §4), one per payment hash, still
+   * to be checked against the recipient's wallet or the chain
+   * (`tallyVerifiedZaps`) before they count. On-chain ones aren't deduped by
+   * txid here: only one that verifies may claim its transaction.
+   */
+  zaps: ZapCandidate[];
   /** poll rumor id → its raw votes (tallied per poll by the transport). */
   pollVotes: Map<string, PollVote[]>;
   /** Surviving calendar events (kinds 31922/31923); NOT timeline messages. */
@@ -680,7 +685,7 @@ export function foldTimeline(
   const rsvps = new Map<string, RsvpVote[]>();
   // Deduped by payment hash / txid after the loop, since any member could replay a
   // visible proof (CORD.md §4).
-  const zapCandidates: Array<{ target: string; hash: string; ms: number; entry: ZapEntry }> = [];
+  const zapCandidates: Array<{ target: string; hash: string; ms: number; candidate: ZapCandidate }> = [];
   const timerNotices: OpenedChat[] = [];
   // One clock per fold: a rumor expiring mid-loop must not split the batch.
   const nowSecs = Math.floor(clockNowMs() / 1000);
@@ -775,38 +780,43 @@ export function foldTimeline(
         zapVerdicts.set(ev.rumorId, verdict);
       }
       if (!verdict) continue;
+      const recipient = ev.tags.find((t) => t[0] === "p")?.[1];
+      if (!recipient) continue;
       const msats = Number(ev.tags.find((t) => t[0] === "amount")?.[1]);
+      const entry: ZapEntry = {
+        id: ev.rumorId,
+        pubkey: ev.author,
+        sats: Math.floor(msats / 1000),
+        comment: ev.content,
+        rail: "lightning",
+      };
       zapCandidates.push({
         target,
         hash: verdict,
         ms: ev.ms,
-        entry: {
-          id: ev.rumorId,
-          pubkey: ev.author,
-          sats: Math.floor(msats / 1000),
-          comment: ev.content,
-          rail: "lightning",
-        },
+        // The preimage proves the sender paid this invoice, not that the recipient issued it.
+        candidate: { target, recipient, entry, proof: { type: "invoice", bolt11: ev.tags.find((t) => t[0] === "bolt11")![1] } },
       });
       continue;
     }
     if (ev.kind === KIND_ONCHAIN_ZAP) {
       const target = eTargetOf(ev);
       if (!target) continue;
-      // On-chain: the txid is the proof; dedup so one tx counts once.
+      // On-chain: the transaction is the proof, checked once fetched; its `amount` is only a claim.
       const txid = verifyOnchainZapRumor({ kind: ev.kind, tags: ev.tags });
       if (!txid) continue;
-      const sats = Number(ev.tags.find((t) => t[0] === "amount")?.[1]);
+      const recipient = ev.tags.find((t) => t[0] === "p")?.[1];
+      if (!recipient || recipient === ev.author) continue;
+      const claimedSats = Number(ev.tags.find((t) => t[0] === "amount")?.[1]);
       zapCandidates.push({
         target,
-        hash: txid,
+        hash: "onchain:" + ev.rumorId,
         ms: ev.ms,
-        entry: {
-          id: ev.rumorId,
-          pubkey: ev.author,
-          sats,
-          comment: ev.content,
-          rail: "onchain",
+        candidate: {
+          target,
+          recipient,
+          entry: { id: ev.rumorId, pubkey: ev.author, sats: 0, comment: ev.content, rail: "onchain" },
+          proof: { type: "onchain", txid, claimedSats, at: ev.ms },
         },
       });
       continue;
@@ -904,15 +914,14 @@ export function foldTimeline(
   }
 
   // One payment counts once; earliest (ms, then id) wins deterministically.
-  const zaps = new Map<string, ZapEntry[]>();
+  // (An on-chain candidate's key is its own: tallyVerifiedZaps dedupes the verified.)
+  const zaps: ZapCandidate[] = [];
   const claimedHashes = new Set<string>();
-  zapCandidates.sort((a, b) => (a.ms !== b.ms ? a.ms - b.ms : a.entry.id < b.entry.id ? -1 : 1));
-  for (const { target, hash, entry } of zapCandidates) {
+  zapCandidates.sort((a, b) => (a.ms !== b.ms ? a.ms - b.ms : a.candidate.entry.id < b.candidate.entry.id ? -1 : 1));
+  for (const { hash, candidate } of zapCandidates) {
     if (claimedHashes.has(hash)) continue;
     claimedHashes.add(hash);
-    let list = zaps.get(target);
-    if (!list) zaps.set(target, (list = []));
-    list.push(entry);
+    zaps.push(candidate);
   }
 
   // Hold future-dated messages (FUTURE_HOLD_MS) using the same clock as the expiry

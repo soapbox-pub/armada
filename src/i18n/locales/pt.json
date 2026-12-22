@@ -5842,6 +5842,8 @@
   "zapDialogImpl.zapFailed": "Falha no zap",
   "zapDialogImpl.zapName": "Dar zap em {name}",
   "zapPill.summary": "{sats} sats · {count, plural, one {# zap} other {# zaps}}",
+  "zapPill.unverified": "não verificado",
+  "zapPill.unverifiedNote": "Não foi possível verificar com a carteira do destinatário, por isso não conta:",
   "zapPill.zap": "Zap",
   "zapSuccessScreen.anonymous": "Anônimo",
   "zapSuccessScreen.bitcoinSent": "Bitcoin enviado",

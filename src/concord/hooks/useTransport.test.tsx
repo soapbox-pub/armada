@@ -32,7 +32,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
 const h = vi.hoisted(() => ({
-  folded: { messages: [] as unknown[], reactions: new Map(), zaps: new Map(), pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() },
+  folded: { messages: [] as unknown[], reactions: new Map(), zaps: [], pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() },
   send: vi.fn(async (_args: Record<string, unknown>) => ({})),
 }));
 
@@ -57,6 +57,10 @@ vi.mock("@/concord/hooks/useChannel", () => ({
 }));
 vi.mock("@/hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ user: undefined }),
+}));
+// Zap checks reach relays and wallets; these tests have none.
+vi.mock("@/hooks/useVerifiedZapTallies", () => ({
+  useVerifiedZapTallies: () => new Map(),
 }));
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -97,7 +101,7 @@ describe("useTransport — issue #19 (orphan replies are unreachable)", () => {
       KIND_COMMENT,
     );
     const normal = chat("33".repeat(32), "ordinary top-level message", 3_000_000);
-    h.folded = { messages: [reply, normal], reactions: new Map(), zaps: new Map(), pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() };
+    h.folded = { messages: [reply, normal], reactions: new Map(), zaps: [], pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() };
 
     const { result } = renderHook(() => useTransport(community, channel, true, false), {
       wrapper: ({ children }) => (
@@ -124,7 +128,7 @@ describe("useTransport — issue #19 (orphan replies are unreachable)", () => {
     const inline = chat("55".repeat(32), "inline reply", 2_000_000, [
       ["q", parent.rumorId, "", "b".repeat(64)],
     ]);
-    h.folded = { messages: [parent, inline], reactions: new Map(), zaps: new Map(), pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() };
+    h.folded = { messages: [parent, inline], reactions: new Map(), zaps: [], pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() };
 
     const { result } = renderHook(() => useTransport(community, channel, true, false), {
       wrapper: ({ children }) => (
@@ -143,7 +147,7 @@ describe("useTransport — hideSilencedPosts", () => {
   function shownWith(hideSilencedPosts: boolean) {
     const ok = chat("88".repeat(32), "fine", 1_000_000);
     const silenced = chat("99".repeat(32), "posted while timed out", 2_000_000);
-    h.folded = { messages: [ok, silenced], reactions: new Map(), zaps: new Map(), pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set([silenced.rumorId]), paused: new Set<string>(), ruled: new Set([silenced.rumorId]) };
+    h.folded = { messages: [ok, silenced], reactions: new Map(), zaps: [], pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set([silenced.rumorId]), paused: new Set<string>(), ruled: new Set([silenced.rumorId]) };
     const config = { ...defaultConfig, hideSilencedPosts };
     const { result } = renderHook(() => useTransport(community, channel, true, false), {
       wrapper: ({ children }) => (
@@ -169,7 +173,7 @@ describe("useTransport — hideSilencedPosts", () => {
 describe("useTransport — an edit preserves the original's NIP-40 expiration (CORD-08 §2)", () => {
   function editFirstMessage(original: OpenedChat, newBody: string) {
     h.send.mockClear();
-    h.folded = { messages: [original], reactions: new Map(), zaps: new Map(), pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() };
+    h.folded = { messages: [original], reactions: new Map(), zaps: [], pollVotes: new Map(), calendarEvents: [], rsvps: new Map(), timerNotices: [], bannedHidden: [], quarantined: new Set<string>(), paused: new Set<string>(), ruled: new Set<string>() };
     const { result } = renderHook(() => useTransport(community, channel, true, false), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>

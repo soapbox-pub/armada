@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
-import { formatSats } from "@/lib/zaps";
+import { formatSats, hasZaps } from "@/lib/zaps";
 import { cn } from "@/lib/utils";
 import { FormattedMessage } from "@/i18n";
 
@@ -40,9 +40,15 @@ function ZapperRow({ zap }: { zap: ZapEntry }) {
           <span className="text-xs truncate">
             <DisplayName pubkey={zap.pubkey} name={displayName} />
           </span>
-          <span className="text-xs font-semibold tabular-nums text-amber-500">
-            {formatSats(zap.sats)}
-          </span>
+          {zap.unverified ? (
+            <span className="text-2xs text-muted-foreground">
+              <FormattedMessage id="zapPill.unverified" defaultMessage="unverified" />
+            </span>
+          ) : (
+            <span className="text-xs font-semibold tabular-nums text-amber-500">
+              {formatSats(zap.sats)}
+            </span>
+          )}
           <RailIcon rail={zap.rail} />
         </div>
         {zap.comment && (
@@ -64,7 +70,8 @@ export function ZapPill({
   onZap: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  if (tally.count === 0) return null;
+  const unverified = tally.unverified ?? [];
+  if (!hasZaps(tally)) return null;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -82,7 +89,7 @@ export function ZapPill({
           <span className="inline-flex h-5 w-5 items-center justify-center">
             <Zap className="size-4 fill-current" />
           </span>
-          <span className="tabular-nums font-medium">{formatSats(tally.totalSats)}</span>
+          {tally.count > 0 && <span className="tabular-nums font-medium">{formatSats(tally.totalSats)}</span>}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -106,6 +113,19 @@ export function ZapPill({
             <ZapperRow key={zap.id} zap={zap} />
           ))}
         </div>
+        {unverified.length > 0 && (
+          <div className="border-t border-chrome py-0.5">
+            <p className="px-3 pt-1.5 text-2xs text-muted-foreground">
+              <FormattedMessage
+                id="zapPill.unverifiedNote"
+                defaultMessage="Couldn't be checked against the recipient's wallet, so not counted:"
+              />
+            </p>
+            {unverified.map((zap) => (
+              <ZapperRow key={zap.id} zap={zap} />
+            ))}
+          </div>
+        )}
         {canZap && (
           <div className="border-t border-chrome p-1.5">
             <Button

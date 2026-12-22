@@ -689,9 +689,12 @@ describe("chat plane (CORD-03)", () => {
     ]);
     const folded = foldTimeline(await openChatBatch(wraps, channel));
 
-    const zaps = folded.zaps.get(msg.id);
-    expect(zaps?.length).toBe(1);
-    expect(zaps?.[0]).toMatchObject({ pubkey: bob.pubkey, sats: 21, comment: "gm ⚡" });
+    const zaps = folded.zaps.filter((z) => z.target === msg.id);
+    expect(zaps.length).toBe(1);
+    expect(zaps[0].entry).toMatchObject({ pubkey: bob.pubkey, sats: 21, comment: "gm ⚡" });
+    // Still to be checked against alice's wallet before it counts.
+    expect(zaps[0].recipient).toBe(alice.pubkey);
+    expect(zaps[0].proof).toEqual({ type: "invoice", bolt11: "lnmock21000" });
     // The zap rumor is not a timeline message.
     expect(folded.messages.map((m) => m.content)).toEqual(["zap me"]);
   });
@@ -847,9 +850,10 @@ describe("chat plane (CORD-03)", () => {
     ]);
     const folded = foldTimeline(await openChatBatch(wraps, channel));
 
-    expect(folded.zaps.get(m1.id)?.length).toBe(1);
-    expect(folded.zaps.get(m1.id)?.[0].pubkey).toBe(bob.pubkey);
-    expect(folded.zaps.get(m2.id)).toBeUndefined();
+    const on = (id: string) => folded.zaps.filter((z) => z.target === id);
+    expect(on(m1.id).length).toBe(1);
+    expect(on(m1.id)[0].entry.pubkey).toBe(bob.pubkey);
+    expect(on(m2.id)).toEqual([]);
   });
 });
 

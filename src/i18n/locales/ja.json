@@ -5842,6 +5842,8 @@
   "zapDialogImpl.zapFailed": "zap に失敗しました",
   "zapDialogImpl.zapName": "{name} に zap",
   "zapPill.summary": "{sats} sats · {count, plural, other {# zap}}",
+  "zapPill.unverified": "未検証",
+  "zapPill.unverifiedNote": "受取人のウォレットで確認できなかったため、集計に含めていません:",
   "zapPill.zap": "Zap",
   "zapSuccessScreen.anonymous": "匿名",
   "zapSuccessScreen.bitcoinSent": "Bitcoin を送信しました",

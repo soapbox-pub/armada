@@ -57,6 +57,7 @@ import { ComposerBoundsProvider, getComposerCollisionPadding, useComposerBoundsR
 import { contextActionsAt, keepSelectionOnRightPress, withImageActions } from "@/contexts/ChatImageMenuContext";
 import { isIosApp } from "@/lib/platform";
 import { sendsOnEnter } from "@/lib/sendOnEnter";
+import { hasZaps } from "@/lib/zaps";
 import { fullDateTime, shortClockTime, shortTimeAgo } from "@/lib/formatTime";
 import { writeClipboardText } from "@/lib/clipboard";
 import { reportDestination, type ReportTarget } from "@/lib/report";
@@ -305,13 +306,13 @@ export function ThreadMessage({
   ) : (
     <ChatContent event={event} className={isPost ? "text-chat leading-relaxed" : "text-chat"} everyoneMention={everyoneMention} documentMarkdown={documentMarkdown} disableNoteEmbeds={documentMarkdown} />
   );
-  const reactionRow = ((zaps && zaps.tally.count > 0) || (reactions && reactions.tallies.length > 0)) ? (
+  const reactionRow = ((zaps && hasZaps(zaps.tally)) || (reactions && reactions.tallies.length > 0)) ? (
     <ReactionBar
       tallies={reactions?.tallies ?? []}
       canReact={canReact}
       onReact={reactions?.react ?? NOOP_REACT}
       leading={
-        zaps && zaps.tally.count > 0 ? (
+        zaps && hasZaps(zaps.tally) ? (
           <ZapPill
             tally={zaps.tally}
             canZap={canZap}

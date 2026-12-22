@@ -24,7 +24,8 @@ import { channelKey, type TimelineSpan } from "@/concord/hooks/useChannel";
 import { mergeIntoOrdered, type BannedHiddenTimelineEntry, type DmTimerTimelineEntry } from "@/components/chat/channelTimeline";
 import { buildCalendarTags, type CalendarEvent, type CalendarEventInput, type CalendarTransport, parseCalendarEvents, type RsvpStatus, type RsvpTally, tallyRsvps } from "@/lib/calendar";
 import { buildPollTags, parsePoll, tallyPollVotes, type PollTally, type PollVote } from "@/lib/polls";
-import { zapRumorTags, type ZapTally } from "@/lib/zaps";
+import { zapRumorTags } from "@/lib/zaps";
+import { useVerifiedZapTallies } from "@/hooks/useVerifiedZapTallies";
 import type { Channel, Community } from "@/concord/lib/types";
 
 import { sameReactionTallies, setCapped, stableZapsFor, toChatMsg } from "@/components/chat/transport";
@@ -325,21 +326,10 @@ export function useTransport(
     };
   }, [talliesById]);
 
-  // CORD.md zap tallies (only VERIFIED zaps reach the fold).
-  const zapTalliesById = useMemo(() => {
-    const out = new Map<string, ZapTally>();
-    for (const [targetId, entries] of folded.zaps) {
-      if (entries.length === 0) continue;
-      const zaps = [...entries].sort((a, b) => b.sats - a.sats);
-      out.set(targetId, {
-        totalSats: zaps.reduce((sum, z) => sum + z.sats, 0),
-        count: zaps.length,
-        mine: Boolean(user && zaps.some((z) => z.pubkey === user.pubkey)),
-        zaps,
-      });
-    }
-    return out;
-  }, [folded.zaps, user]);
+  // CORD.md zap tallies: the fold checks each rumor's proof, and a zap counts once
+  // its invoice is the recipient's wallet's (or its transaction pays them).
+  const zapAuthorOf = useCallback((id: string) => targetById.get(id)?.pubkey, [targetById]);
+  const zapTalliesById = useVerifiedZapTallies(folded.zaps, zapAuthorOf);
 
   const zapsFor = useMemo(() => stableZapsFor((id) => zapTalliesById.get(id)), [zapTalliesById]);
 
