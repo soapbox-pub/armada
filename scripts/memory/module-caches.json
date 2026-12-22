@@ -491,5 +491,8 @@
   "src/lib/hotAuthors.ts#idHolders": "one entry per by-id fetch under way for an open channel's sealed history, removed when it settles",
   "src/concord/hooks/useDecryptedImage.ts#NO_SRCS": "A shared empty map, never written.",
   "src/concord/lib/sealedEmoji.ts#listeners": "One per mounted CustomEmojiImg, removed on unmount.",
-  "src/components/chat/ChatContent.tsx#NO_SEALED_EMOJI": "A shared empty map, never written."
+  "src/components/chat/ChatContent.tsx#NO_SEALED_EMOJI": "A shared empty map, never written.",
+  "src/lib/walletStorage.ts#held": "one entry per account signed in on this device; cleared by logout's purge, and an account's on its removal",
+  "src/lib/walletStorage.ts#loading": "one read in flight per account at most; dropped as it lands",
+  "src/lib/walletStorage.ts#queues": "one write chain per account signed in on this device"
 }

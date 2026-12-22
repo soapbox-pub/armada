@@ -44,7 +44,7 @@ export async function finalLogout(pubkey: string | null, { extension = false } =
 
   // The broad purge below only runs on final logout, so clear this account's secrets explicitly.
   if (pubkey) {
-    clearWalletStorage(pubkey);
+    await clearWalletStorage(pubkey);
     clearEsploraStorage(pubkey);
   }
   clearRenderedPlaintext();

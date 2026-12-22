@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { WalletContext, type WalletContextType } from "@/contexts/WalletContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { t } from "@/i18n";
-import { readActive, readConnections, writeWalletStorage, type NWCConnection } from "@/lib/walletStorage";
+import { loadWalletStorage, peekWalletStorage, writeWalletStorage, type NWCConnection, type WalletState } from "@/lib/walletStorage";
 import { bolt11Info } from "@/lib/zaps";
 
 import type { LN } from "@getalby/sdk";
@@ -15,8 +15,9 @@ async function loadSdk(): Promise<typeof import("@getalby/sdk")> {
 }
 
 /**
- * Lightning wallet state. NWC URIs are spending SECRETS in per-account
- * localStorage (src/lib/walletStorage.ts), never synced or rendered. Ported
+ * Lightning wallet state. NWC URIs are spending SECRETS, per account, in the
+ * platform keystore on Capacitor and localStorage elsewhere
+ * (src/lib/walletStorage.ts), never synced or rendered. Ported
  * from Ditto's useNWC minus SDK-instance caching (a fresh `LN` per operation).
  */
 
@@ -95,20 +96,39 @@ const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
   const { user } = useCurrentUser();
   const pubkey = user?.pubkey;
 
-  const [connections, setConnections] = useState<NWCConnection[]>(() => readConnections(pubkey));
-  const [active, setActiveString] = useState<string | null>(() => readActive(pubkey));
-
+  // `undefined` until the account's connections are read (the keystore is asynchronous).
+  const [state, setState] = useState<{ pubkey: string | undefined; wallet: WalletState | undefined }>(() => ({
+    pubkey,
+    wallet: peekWalletStorage(pubkey),
+  }));
   // Account switch: swap wallet sets, never mixing.
+  const wallet = state.pubkey === pubkey ? state.wallet : peekWalletStorage(pubkey);
+  const connections = useMemo(() => wallet?.connections ?? [], [wallet]);
+  const active = wallet?.active ?? null;
+  const latest = useRef(wallet);
+  latest.current = wallet;
+
   useEffect(() => {
-    setConnections(readConnections(pubkey));
-    setActiveString(readActive(pubkey));
+    const known = peekWalletStorage(pubkey);
+    setState({ pubkey, wallet: known });
+    if (known || !pubkey) return;
+    let live = true;
+    void loadWalletStorage(pubkey).then((loaded) => {
+      if (live) setState((prev) => (prev.pubkey === pubkey && !prev.wallet ? { pubkey, wallet: loaded } : prev));
+    });
+    return () => {
+      live = false;
+    };
   }, [pubkey]);
 
   const persist = useCallback(
     (next: NWCConnection[], nextActive: string | null) => {
-      setConnections(next);
-      setActiveString(nextActive);
-      if (pubkey) writeWalletStorage(pubkey, next, nextActive);
+      // Before they are read, a write would replace connections not yet seen.
+      if (!pubkey || !latest.current) return;
+      const nextWallet = { connections: next, active: nextActive };
+      latest.current = nextWallet;
+      setState({ pubkey, wallet: nextWallet });
+      writeWalletStorage(pubkey, next, nextActive);
     },
     [pubkey],
   );
@@ -154,9 +174,14 @@ const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
         alias: alias?.trim() || "Lightning wallet",
         addedAt: Date.now(),
       };
-      persist([...connections, connection], active ?? trimmed);
+      // What is stored now, which a read still in flight may not have shown yet.
+      const current = latest.current ?? (pubkey ? await loadWalletStorage(pubkey) : undefined);
+      if (!current) return;
+      latest.current ??= current;
+      if (current.connections.some((c) => c.connectionString === trimmed)) return;
+      persist([...current.connections, connection], current.active ?? trimmed);
     },
-    [connections, active, persist],
+    [connections, pubkey, persist],
   );
 
   const removeConnection = useCallback(

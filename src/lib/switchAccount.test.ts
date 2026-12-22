@@ -41,7 +41,7 @@ import {
   signOutAccount,
   switchAccount,
 } from "./switchAccount";
-import { readActive, readConnections, writeWalletStorage } from "./walletStorage";
+import { peekWalletStorage, writeWalletStorage } from "./walletStorage";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -222,10 +222,10 @@ describe("signOutAccount", () => {
 
     await signOutAccount(LOGINS, "id-a");
 
-    expect(readConnections(A)).toEqual([]);
-    expect(readActive(A)).toBeNull();
+    expect(peekWalletStorage(A)?.connections).toEqual([]);
+    expect(peekWalletStorage(A)?.active).toBeNull();
     expect(localStorage.getItem(`armada:esplora-apis:${A}`)).toBeNull();
-    expect(readConnections(B)).toEqual(connection);
+    expect(peekWalletStorage(B)?.connections).toEqual(connection);
     expect(readEsploraApis(B)).toEqual(["https://esplora.example"]);
   });
 
@@ -235,7 +235,7 @@ describe("signOutAccount", () => {
 
     await signOutAccount([...LOGINS, login("id-a2", A)], "id-a");
 
-    expect(readConnections(A)).toEqual(connection);
+    expect(peekWalletStorage(A)?.connections).toEqual(connection);
   });
 
   it("keeps wallet secrets on a switch", async () => {
@@ -244,7 +244,7 @@ describe("signOutAccount", () => {
 
     await switchAccount(LOGINS, "id-b");
 
-    expect(readConnections(A)).toEqual(connection);
+    expect(peekWalletStorage(A)?.connections).toEqual(connection);
   });
 
   // The last logout is a different operation — a full `purgeClientStorage`

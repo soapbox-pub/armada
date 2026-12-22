@@ -58,6 +58,7 @@ import { clearMuteListMemos } from "@/hooks/useMuteList";
 import { resetSettingsKeysAnnouncements } from "@/hooks/useSettingsKeys";
 import { clearGroupListMemo } from "@/hooks/useUserGroupList";
 import { clearBoundedMaps } from "@/lib/boundedMap";
+import { clearWalletStorageMemory } from "@/lib/walletStorage";
 import { clearAttachmentCache } from "@/lib/encryptedMedia";
 import { clearDecryptedImages } from "@/concord/hooks/useDecryptedImage";
 import { clearMediaCacheMemory } from "@/lib/mediaCache";
@@ -241,6 +242,7 @@ export async function purgeClientStorage(): Promise<void> {
   clearTokenCache();
   clearRecentDecrypts();
   clearFoldedMemory();
+  clearWalletStorageMemory();
   clearRumorStoreMemory();
   clearGuestbookExtrasMemory();
   clearGuestbookParseMemory();
@@ -284,6 +286,7 @@ export async function purgeClientStorage(): Promise<void> {
   clearTokenCache();
   clearRecentDecrypts();
   clearFoldedMemory();
+  clearWalletStorageMemory();
   clearRumorStoreMemory();
   clearGuestbookExtrasMemory();
   clearGuestbookParseMemory();

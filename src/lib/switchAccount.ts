@@ -112,7 +112,8 @@ export async function signOutAccount(
   const leaving = logins.find((login) => login.id === id);
   const departing = leaving?.pubkey;
   if (departing && !remaining.some((login) => login.pubkey === departing)) {
-    clearWalletStorage(departing);
+    // Awaited: the page reloads next, and the keystore removal must land first.
+    await clearWalletStorage(departing);
     clearEsploraStorage(departing);
   }
   // An extension login's account goes back to the provider, unless another
