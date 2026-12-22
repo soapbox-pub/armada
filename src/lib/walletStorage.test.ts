@@ -10,7 +10,7 @@ import {
   type NWCConnection,
 } from "@/lib/walletStorage";
 
-const platform = vi.hoisted(() => ({ native: true }));
+const platform = vi.hoisted(() => ({ native: true, desktop: false, safeStorage: true, decrypts: true }));
 const keystore = vi.hoisted(() => ({ entries: new Map<string, string>(), failSet: false }));
 
 vi.mock("@capacitor/core", () => ({
@@ -36,6 +36,13 @@ vi.mock("capacitor-secure-storage-plugin", () => ({
   },
 }));
 
+// The shell's safeStorage, as a reversible stand-in: never the plaintext in localStorage.
+vi.mock("@/lib/desktop", () => ({
+  isDesktop: () => platform.desktop,
+  desktopEncryptSecret: async (plaintext: string) => (platform.safeStorage ? btoa(plaintext.split("").reverse().join("")) : null),
+  desktopDecryptSecret: async (data: string) => (platform.decrypts ? atob(data).split("").reverse().join("") : null),
+}));
+
 const A = "a".repeat(64);
 const URI = `nostr+walletconnect://${"b".repeat(64)}?relay=wss%3A%2F%2Frelay.example&secret=${"c".repeat(64)}`;
 const CONNECTION: NWCConnection[] = [{ connectionString: URI, alias: "Alby Hub", addedAt: 1 }];
@@ -50,6 +57,9 @@ function inLocalStorage(secret: string): boolean {
 
 beforeEach(() => {
   platform.native = true;
+  platform.desktop = false;
+  platform.safeStorage = true;
+  platform.decrypts = true;
   keystore.entries.clear();
   keystore.failSet = false;
   localStorage.clear();
@@ -119,5 +129,69 @@ describe("wallet connections on the web", () => {
 
     await clearWalletStorage(A);
     expect(peekWalletStorage(A)).toEqual({ connections: [], active: null });
+  });
+});
+
+describe("wallet connections on the desktop", () => {
+  beforeEach(() => {
+    platform.native = false;
+    platform.desktop = true;
+  });
+
+  it("moves an older build's plaintext copy into a safeStorage envelope", async () => {
+    localStorage.setItem(`armada:nwc-connections:${A}`, JSON.stringify(CONNECTION));
+    localStorage.setItem(`armada:nwc-active:${A}`, URI);
+
+    expect(await loadWalletStorage(A)).toEqual({ connections: CONNECTION, active: URI });
+    expect(localStorage.getItem(`armada:nwc-connections:${A}`)).toBeNull();
+    expect(localStorage.getItem(`armada:nwc-active:${A}`)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(`armada:nwc:${A}`)!)).toMatchObject({ v: 1, enc: "safeStorage" });
+    expect(inLocalStorage("c".repeat(64))).toBe(false);
+
+    clearWalletStorageMemory();
+    expect(peekWalletStorage(A)).toBeUndefined();
+    expect(await loadWalletStorage(A)).toEqual({ connections: CONNECTION, active: URI });
+  });
+
+  it("writes encrypted, never the URI in plaintext", async () => {
+    expect(await loadWalletStorage(A)).toEqual({ connections: [], active: null });
+    writeWalletStorage(A, CONNECTION, URI);
+    expect(peekWalletStorage(A)).toEqual({ connections: CONNECTION, active: URI });
+    await vi.waitFor(() => expect(localStorage.getItem(`armada:nwc:${A}`)).not.toBeNull());
+    expect(inLocalStorage("c".repeat(64))).toBe(false);
+
+    clearWalletStorageMemory();
+    expect(await loadWalletStorage(A)).toEqual({ connections: CONNECTION, active: URI });
+  });
+
+  it("keeps them in localStorage when the shell has no credential store", async () => {
+    platform.safeStorage = false;
+    writeWalletStorage(A, CONNECTION, URI);
+    await vi.waitFor(() => expect(localStorage.getItem(`armada:nwc-connections:${A}`)).not.toBeNull());
+    clearWalletStorageMemory();
+    expect(await loadWalletStorage(A)).toEqual({ connections: CONNECTION, active: URI });
+  });
+
+  it("parks an envelope it can't decrypt instead of overwriting it", async () => {
+    writeWalletStorage(A, CONNECTION, URI);
+    await vi.waitFor(() => expect(localStorage.getItem(`armada:nwc:${A}`)).not.toBeNull());
+    const envelope = localStorage.getItem(`armada:nwc:${A}`);
+    clearWalletStorageMemory();
+    platform.decrypts = false;
+
+    expect(await loadWalletStorage(A)).toEqual({ connections: [], active: null });
+    expect(localStorage.getItem(`armada:nwc:${A}-locked`)).toBe(envelope);
+    writeWalletStorage(A, [], null);
+    await vi.waitFor(() => expect(localStorage.getItem(`armada:nwc:${A}`)).not.toBeNull());
+    expect(localStorage.getItem(`armada:nwc:${A}-locked`)).toBe(envelope);
+  });
+
+  it("removes the envelope and any parked copy", async () => {
+    writeWalletStorage(A, CONNECTION, URI);
+    localStorage.setItem(`armada:nwc:${A}-locked`, "x");
+    await clearWalletStorage(A);
+    expect(localStorage.getItem(`armada:nwc:${A}`)).toBeNull();
+    expect(localStorage.getItem(`armada:nwc:${A}-locked`)).toBeNull();
+    expect(await loadWalletStorage(A)).toEqual({ connections: [], active: null });
   });
 });
