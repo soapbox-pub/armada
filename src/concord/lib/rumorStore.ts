@@ -537,10 +537,31 @@ async function withSideEvents(
 const channelOf = (ev: { tags: string[][] }) => ev.tags.find((t) => t[0] === TAG_CHANNEL)?.[1];
 
 /**
+ * Chat kinds that decorate a row and are read under the side-event budget.
+ * Deletes are not among them: see {@link deletesAimedAt}.
+ */
+const BUDGETED_SIDE_KINDS = CHAT_SIDE_KINDS.filter((k) => k !== KIND_DELETE);
+
+/**
+ * Every stored delete aimed at `ids`, with no budget. Any member may store a
+ * delete naming any row, so under a shared newest-first budget a flood of
+ * deletes (or reactions) nobody can authorize pushed out the one by the
+ * row's author or a moderator, and the row came back. Who may delete is
+ * judged by the fold, against authority at the delete's time, so the read
+ * can't narrow by author; the fold keeps one delete per author per target,
+ * so a flood costs reading it and nothing past that.
+ */
+function deletesAimedAt(store: NRumorStore, ids: string[], signal: AbortSignal | undefined): Promise<NostrRumor[]> {
+  if (ids.length === 0) return Promise.resolve([]);
+  return store.query([{ kinds: [KIND_DELETE], "#e": ids }], { signal });
+}
+
+/**
  * The side-events (reactions, edits, deletes, …) aimed at `rows`, and the deletes
  * retracting those, each kept only in its target's channel. Keyed by `#e` alone:
  * with `#channel` beside it the IndexedDB planner walks the one-value tag, i.e.
- * the channel's whole history, until the side budget fills.
+ * the channel's whole history, until the side budget fills. Deletes are read
+ * outside that budget ({@link deletesAimedAt}).
  */
 async function sideEventsOf(store: NRumorStore, rows: NostrRumor[], signal: AbortSignal | undefined): Promise<NostrRumor[]> {
   if (rows.length === 0) return [];
@@ -551,24 +572,21 @@ async function sideEventsOf(store: NRumorStore, rows: NostrRumor[], signal: Abor
   };
   const rowIds = [...channelById.keys()];
   const side = (await store.query(
-    [{ kinds: CHAT_SIDE_KINDS, "#e": rowIds, limit: rowIds.length * SIDE_EVENT_FACTOR }],
+    [{ kinds: BUDGETED_SIDE_KINDS, "#e": rowIds, limit: rowIds.length * SIDE_EVENT_FACTOR }],
     { signal },
   )).filter((ev) => sameChannel(ev, channelById));
-  const retractable = new Map(side.filter((ev) => ev.kind !== KIND_DELETE).map((ev) => [ev.id, channelOf(ev)]));
-  const retractions = retractable.size
-    ? (await store.query(
-        [{ kinds: [KIND_DELETE], "#e": [...retractable.keys()], limit: retractable.size }],
-        { signal },
-      )).filter((ev) => sameChannel(ev, retractable))
-    : [];
-  return [...side, ...retractions];
+  // The rows' deletes and those retracting their decorations, in one read.
+  const targets = new Map(channelById);
+  for (const ev of side) targets.set(ev.id, channelOf(ev));
+  const deletes = (await deletesAimedAt(store, [...targets.keys()], signal)).filter((ev) => sameChannel(ev, targets));
+  return [...side, ...deletes];
 }
 
 /**
  * Every stored delete aimed at `rows`, by any author, each kept only in its target's
  * channel. The store keeps a moderator's delete without removing its target (NIP-09
  * removes only the author's own), so a reader bypassing the timeline fold (search)
- * judges these itself.
+ * judges these itself. Unbudgeted, as {@link deletesAimedAt} says why.
  */
 export async function queryDeletesFor(
   communityIdHex: string,
@@ -577,10 +595,7 @@ export async function queryDeletesFor(
 ): Promise<OpenedChat[]> {
   if (rows.length === 0) return [];
   const channelById = new Map(rows.map((r) => [r.rumorId, r.channelIdHex]));
-  const deletes = await rumorStore(communityIdHex).query(
-    [{ kinds: [KIND_DELETE], "#e": [...channelById.keys()], limit: rows.length * SIDE_EVENT_FACTOR }],
-    { signal: opts?.signal },
-  );
+  const deletes = await deletesAimedAt(rumorStore(communityIdHex), [...channelById.keys()], opts?.signal);
   const out: OpenedChat[] = [];
   for (const ev of notExpired(deletes)) {
     const own = channelOf(ev);
@@ -629,11 +644,14 @@ export async function queryReplyParents(
   );
   const found = rows.map((ev) => ev.id);
   const amendments = found.length
-    ? await store.query(
-        // Newest-first under the side-event budget; a delete also removed its target at write time.
-        [{ kinds: [KIND_EDIT, KIND_DELETE], "#channel": [channelIdHex], "#e": found, limit: found.length * SIDE_EVENT_FACTOR }],
-        { signal: opts?.signal },
-      )
+    ? (await Promise.all([
+        // Edits newest-first under the side-event budget; deletes outside it (see deletesAimedAt).
+        store.query(
+          [{ kinds: [KIND_EDIT], "#channel": [channelIdHex], "#e": found, limit: found.length * SIDE_EVENT_FACTOR }],
+          { signal: opts?.signal },
+        ),
+        deletesAimedAt(store, found, opts?.signal).then((ds) => ds.filter((ev) => channelOf(ev) === channelIdHex)),
+      ])).flat()
     : [];
   return notExpired([...rows, ...amendments]).map((ev) => storedToOpenedChat(ev, channelIdHex));
 }

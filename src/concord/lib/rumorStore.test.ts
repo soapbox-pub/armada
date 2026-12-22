@@ -33,6 +33,7 @@ import {
   queryMentionRumors,
   queryPlane,
   countPlane,
+  queryDeletesFor,
   queryDissolvedGraves,
   queryReplyParents,
   clearRumorStoreMemory,
@@ -876,6 +877,56 @@ describe("concord rumor store", () => {
     // Same guarantee on the community-wide read the badges derive from.
     const grouped = await queryRumorsByChannel(CID, [idHex], { perChannel: 6 });
     expect((grouped.get(idHex) ?? []).filter((r) => r.kind === KIND_MESSAGE).length).toBe(5);
+  });
+
+  describe("a moderator's delete under a flood of side-events", () => {
+    /** Who may delete what: only `mod`, and each author their own. */
+    const modOnly = (mod: string) => ({ banned: new Set<string>(), canDelete: (deleter: string) => deleter === mod });
+
+    async function seed(rows: number, flood: number, floodKind: number) {
+      const { channel, idHex } = makeChannel();
+      const alice = signer();
+      const mod = signer();
+      const flooder = signer();
+      const msgs = Array.from({ length: rows }, (_, i) => chatRumor(idHex, alice, KIND_MESSAGE, `note ${i}`, 1000 + i * 1000));
+      // The moderator's delete is the oldest side-event; the flood is all newer.
+      const del = chatRumor(idHex, mod, KIND_DELETE, "", 1_000_000, [["e", msgs[0].id], ["k", "9"]]);
+      const fakes = Array.from({ length: flood }, (_, i) =>
+        chatRumor(idHex, flooder, floodKind, floodKind === KIND_REACTION ? "+" : "", 2_000_000 + i * 1000, [
+          ["e", msgs[i % rows].id],
+          ["k", "9"],
+        ]),
+      );
+      const wraps = [
+        ...(await Promise.all(msgs.map((r) => wrapChat(r, channel, alice)))),
+        await wrapChat(del, channel, mod),
+        ...(await Promise.all(fakes.map((r) => wrapChat(r, channel, flooder)))),
+      ];
+      writeRumors(CID, await openChatBatch(wraps, channel));
+      await eventually(() => queryChannelRumors(CID, idHex, { limit: rows }), (r) => r.length >= rows + 1 + flood, 10_000);
+      return { idHex, msgs, del, mod };
+    }
+
+    for (const [rows, flood, kind, name] of [
+      [1, 4, KIND_DELETE, "4 fake deletes vs 1 row"],
+      [100, 400, KIND_DELETE, "400 fake deletes vs 100 rows"],
+      [1, 4, KIND_REACTION, "4 reactions vs 1 row"],
+      [100, 400, KIND_REACTION, "400 reactions vs 100 rows"],
+    ] as const) {
+      it(`keeps it in every read of the row: ${name}`, async () => {
+        const { idHex, msgs, del, mod } = await seed(rows, flood, kind);
+        const has = (events: OpenedChat[]) => events.some((e) => e.rumorId === del.id);
+
+        const timeline = await queryChannelRumors(CID, idHex, { limit: rows });
+        expect(has(timeline)).toBe(true);
+        expect(foldTimeline(timeline, modOnly(mod.pubkey)).messages.some((m) => m.rumorId === msgs[0].id)).toBe(false);
+
+        expect(has((await queryRumorsByChannel(CID, [idHex], { perChannel: rows })).get(idHex) ?? [])).toBe(true);
+        expect(has(await queryReplyParents(CID, idHex, [msgs[0].id]))).toBe(true);
+        const searchDeletes = await queryDeletesFor(CID, msgs.map((m) => ({ rumorId: m.id, channelIdHex: idHex })));
+        expect(has(searchDeletes)).toBe(true);
+      }, 60_000);
+    }
   });
 
   it("dates an author's channel arrival by visible rows, never by reactions", async () => {
