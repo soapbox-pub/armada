@@ -87,6 +87,37 @@ async function detectLinuxTrayEnvironment({ env = process.env, execFileImpl = ex
   };
 }
 
+/**
+ * Whether this Electron draws its windows through Wayland rather than X11:
+ * an explicit --ozone-platform(-hint), else Electron's default `auto`, which
+ * picks Wayland in a Wayland session.
+ */
+function linuxWindowsUseWayland({ env = process.env, ozonePlatform = "", ozonePlatformHint = "" } = {}) {
+  for (const choice of [ozonePlatform, ozonePlatformHint]) {
+    const value = String(choice || "").toLowerCase();
+    if (value === "wayland") return true;
+    if (value === "x11") return false;
+  }
+  return String(env.XDG_SESSION_TYPE || "").toLowerCase() === "wayland" || Boolean(env.WAYLAND_DISPLAY);
+}
+
+/**
+ * Restore, show and focus a window, as a tray click asks.
+ *
+ * Under Wayland, Chromium's restore() cannot unminimize (xdg-shell has no
+ * request for it), and the activation focus() asks for carries no input
+ * serial of ours after a tray click, so the compositor only marks the window
+ * as demanding attention. Mapping a fresh toplevel (hide, then show) brings it
+ * back, whether the minimize was ours or the compositor's, which Chromium
+ * never learns of.
+ */
+function raiseWindow(win, { wayland = false } = {}) {
+  if (win.isMinimized()) win.restore();
+  if (wayland && win.isVisible() && !win.isFocused()) win.hide();
+  win.show();
+  win.focus();
+}
+
 async function detectLinuxTraySupport(options) {
   return (await detectLinuxTrayEnvironment(options)).supported;
 }
@@ -97,9 +128,11 @@ module.exports = {
   detectLinuxTrayEnvironment,
   detectLinuxTraySupport,
   legacyX11TrayLikelyAvailable,
+  linuxWindowsUseWayland,
   parseStatusNotifierItems,
   queryDbusNameOwned,
   queryStatusNotifierItems,
   queryStatusNotifierWatcher,
+  raiseWindow,
   statusNotifierWatcherOwned,
 };

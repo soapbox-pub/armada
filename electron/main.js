@@ -86,7 +86,9 @@ const { integrateAppImage } = require("./desktopIntegration");
 const { listLinuxAudioApplications } = require("./linuxAudioSources");
 const {
   detectLinuxTrayEnvironment,
+  linuxWindowsUseWayland,
   queryStatusNotifierItems,
+  raiseWindow,
 } = require("./traySupport");
 const { PushToTalkController } = require("./pushToTalk");
 const { configureCallScheduling, createCallActivity } = require("./callActivity");
@@ -768,15 +770,20 @@ function createWindow({ show = !startHidden || !closeToTraySupported } = {}) {
   mainWindow.loadURL(START_URL);
 }
 
+const waylandWindows =
+  process.platform === "linux" &&
+  linuxWindowsUseWayland({
+    ozonePlatform: app.commandLine.getSwitchValue("ozone-platform"),
+    ozonePlatformHint: app.commandLine.getSwitchValue("ozone-platform-hint"),
+  });
+
 function showWindow() {
   stopHiddenTrayMonitor();
   if (!mainWindow) {
     createWindow({ show: true });
     return;
   }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  raiseWindow(mainWindow, { wayland: waylandWindows });
 }
 
 // ── System tray ──────────────────────────────────────────────────────────────
