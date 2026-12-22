@@ -162,6 +162,7 @@ import type { DmConversationLatest } from "@/lib/dmConversationIndex";
 import { parseProfileImeta, type ProfileImeta } from "@/lib/profileImeta";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useScrollFade } from "@/hooks/useScrollFade";
+import { useVerifiedNip05 } from "@/hooks/useNip05Resolve";
 import { compactPreview } from "@/lib/compactPreview";
 
 /** A DM composer reads no timeline: one array, so its memo holds. */
@@ -1743,7 +1744,8 @@ function RecipientSuggestion({
   const noteToSelf = pubkey === user?.pubkey;
   const name = noteToSelf ? intl.formatMessage(NOTE_TO_SELF_NAME) : getDisplayName(metadata, pubkey);
   const npub = nip19.npubEncode(pubkey);
-  const handle = metadata?.nip05 ?? `${npub.slice(0, 12)}…${npub.slice(-6)}`;
+  const verifiedNip05 = useVerifiedNip05(pubkey, metadata?.nip05);
+  const handle = verifiedNip05 ?? `${npub.slice(0, 12)}…${npub.slice(-6)}`;
 
   return (
     <button

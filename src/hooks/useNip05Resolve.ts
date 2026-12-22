@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 
+import { parseNip05Address } from "@/lib/nip05Address";
 import { lookupNip05, type Nip05Lookup } from "@/lib/nip05Lookup";
 
 import type { Nip05Address } from "@/lib/nip05Address";
@@ -14,4 +16,16 @@ export function useNip05Resolve(address: Nip05Address | undefined) {
     gcTime: 2 * 60 * 60 * 1000,
     retry: 1,
   });
+}
+
+/**
+ * A profile's NIP-05 identifier as shown, only once its domain confirms it for
+ * this pubkey; undefined while checking, when it doesn't, or when it couldn't
+ * be reached. Anyone can put any `nip05` in their profile.
+ */
+export function useVerifiedNip05(pubkey: string, nip05: string | undefined): string | undefined {
+  const address = useMemo(() => (nip05 ? parseNip05Address(nip05) : undefined), [nip05]);
+  const resolve = useNip05Resolve(address);
+  const data = resolve.data;
+  return address && data?.status === "found" && data.pubkey === pubkey.toLowerCase() ? address.display : undefined;
 }

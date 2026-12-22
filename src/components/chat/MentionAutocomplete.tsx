@@ -7,6 +7,7 @@ import { BotPill } from "@/components/BotPill";
 import { DisplayName } from "@/components/DisplayName";
 import { usePortalDropdown } from "@/hooks/usePortalDropdown";
 import { useSearchProfiles, useMemberProfiles, type SearchProfile } from "@/hooks/useSearchProfiles";
+import { useVerifiedNip05 } from "@/hooks/useNip05Resolve";
 import { getCaretCoordinates } from "@/lib/caretCoordinates";
 import { menuPickHandlers } from "@/lib/menuPick";
 import { cn } from "@/lib/utils";
@@ -402,7 +403,7 @@ function MentionItem({
   const { metadata, pubkey } = profile;
   const displayName = metadata.name || metadata.display_name
     || intl.formatMessage({ id: "mentionAutocomplete.anonymous", defaultMessage: "Anonymous" });
-  const identifier = metadata.nip05 || nip19.npubEncode(pubkey);
+  const identifier = useVerifiedNip05(pubkey, metadata.nip05) || nip19.npubEncode(pubkey);
 
   return (
     <button

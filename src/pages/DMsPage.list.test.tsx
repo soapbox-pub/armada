@@ -71,6 +71,7 @@ vi.mock("@/hooks/useSearchProfiles", () => ({
       : [],
 }));
 vi.mock("@/hooks/useDmMessageSearch", () => ({ useDmMessageSearch: () => new Map() }));
+vi.mock("@/hooks/useNip05Resolve", () => ({ useVerifiedNip05: () => undefined }));
 // Composes the row's title from every participant's profile, which means a
 // query client and the profile sync topic. The names are not what this file
 // asserts on, so it takes the same stub treatment as the rest of the stack.

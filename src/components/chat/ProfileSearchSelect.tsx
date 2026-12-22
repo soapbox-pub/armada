@@ -8,6 +8,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useSearchProfiles, type SearchProfile } from "@/hooks/useSearchProfiles";
+import { useVerifiedNip05 } from "@/hooks/useNip05Resolve";
 import { resolvePastedPubkey } from "@/lib/selfLink";
 import { cn } from "@/lib/utils";
 import { parseProfileImeta } from "@/lib/profileImeta";
@@ -143,7 +144,7 @@ function ProfileRow({
   const { metadata, pubkey } = profile;
   const displayName = metadata.name || metadata.display_name
     || intl.formatMessage({ id: "profileSearchSelect.anonymous", defaultMessage: "Anonymous" });
-  const identifier = metadata.nip05 || nip19.npubEncode(pubkey);
+  const identifier = useVerifiedNip05(pubkey, metadata.nip05) || nip19.npubEncode(pubkey);
 
   return (
     <button
