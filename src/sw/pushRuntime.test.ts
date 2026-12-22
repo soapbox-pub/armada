@@ -1245,6 +1245,25 @@ describe("preparePush — showing nothing on purpose", () => {
     expect(await ring({ sendDenied: [pk] })).toBe(true);
   });
 
+  it("drops a Concord reaction to the viewer's message when reaction notifications are off", async () => {
+    const CHANNEL = "5d".repeat(32);
+    const streamSk = generateSecretKey();
+    const streamPk = getPublicKey(streamSk);
+    const convKey = getConversationKey(streamSk, streamPk);
+    const self = getPublicKey(generateSecretKey());
+    const reactor = generateSecretKey();
+    const rumor = { pubkey: getPublicKey(reactor), kind: 7, content: "🔥", tags: [["channel", CHANNEL], ["epoch", "1"], ["e", "ab".repeat(32)], ["p", self]], created_at: now() };
+    const withId = { ...rumor, id: getEventHash(rumor as Parameters<typeof getEventHash>[0]) };
+    const sealed = finalizeEvent({ kind: 20013, content: nip44Encrypt(JSON.stringify(withId), convKey), tags: [], created_at: rumor.created_at }, reactor);
+    const wrap = finalizeEvent({ kind: 1059, content: nip44Encrypt(JSON.stringify(sealed), convKey), tags: [["p", getPublicKey(generateSecretKey())]], created_at: now() }, streamSk);
+    const stream = { pk: streamPk, convKey: bytesToHex(convKey), epoch: "1", communityId: "7d".repeat(32), channelId: CHANNEL };
+    const ring = async (reactions?: boolean) =>
+      (await preparePush({ scope: "c2", event: wrap as never }, { policy: "generic" as const, self, knownPeers: [], concord: [stream], ...(reactions === undefined ? {} : { reactions }) }))?.drop !== true;
+    expect(await ring()).toBe(true);
+    expect(await ring(true)).toBe(true);
+    expect(await ring(false)).toBe(false);
+  });
+
   it("opens a restricted Channel's writer address and rings only its writers (CORD-03 §1)", async () => {
     const CHANNEL = "5b".repeat(32);
     const COMMUNITY = "7b".repeat(32);

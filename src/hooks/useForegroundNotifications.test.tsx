@@ -16,12 +16,13 @@ import { useForegroundNotifications } from "./useForegroundNotifications";
 const h = vi.hoisted(() => ({
   sink: undefined as ((c: NotifyCandidate[]) => void) | undefined,
   sounds: 0,
+  pushPrefs: { dmRequests: "full" } as Record<string, unknown>,
 }));
 
 vi.mock("@nostrify/react", () => ({ useNostr: () => ({ nostr: {} }) }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubkey: "a".repeat(64) } }) }));
 vi.mock("@/hooks/useAppContext", () => ({
-  useAppContext: () => ({ config: { automaticSettingsSync: false, pushPrefs: { dmRequests: "full" } } }),
+  useAppContext: () => ({ config: { automaticSettingsSync: false, pushPrefs: h.pushPrefs } }),
 }));
 vi.mock("@/lib/notificationSettingsAuthority", () => ({
   useNotificationSettingsReady: () => true,
@@ -120,5 +121,51 @@ describe("useForegroundNotifications: a candidate dated ahead (CORD-03 §3)", ()
       await vi.advanceTimersByTimeAsync(3_700_000);
     });
     expect(h.sounds).toBe(0);
+  });
+});
+
+describe("useForegroundNotifications: the Reactions switch", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(NOW);
+    h.sounds = 0;
+  });
+  afterEach(() => {
+    h.pushPrefs = { dmRequests: "full" };
+    vi.useRealTimers();
+  });
+
+  const reaction = (eventId: string): NotifyCandidate => ({
+    ...candidate(NOW / 1000 + 1, eventId),
+    kind: 7,
+    content: "🔥",
+    mention: true,
+    reaction: true,
+    reactionEmoji: "🔥",
+  });
+
+  it("notifies a reaction to the viewer's message while it is on", async () => {
+    h.pushPrefs = { dmRequests: "full", reactions: true };
+    renderHook(() => useForegroundNotifications(), { wrapper });
+    act(() => h.sink!([reaction("1".repeat(64))]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(h.sounds).toBe(1);
+  });
+
+  it("raises nothing for a reaction while it is off, and still notifies messages", async () => {
+    h.pushPrefs = { dmRequests: "full", reactions: false };
+    renderHook(() => useForegroundNotifications(), { wrapper });
+    act(() => h.sink!([reaction("2".repeat(64))]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(h.sounds).toBe(0);
+    act(() => h.sink!([candidate(NOW / 1000 + 1, "3".repeat(64))]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(h.sounds).toBe(1);
   });
 });

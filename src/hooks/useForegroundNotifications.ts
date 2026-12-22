@@ -419,6 +419,7 @@ export function useForegroundNotifications(): void {
     nostr,
     dmRequestPolicy: config.pushPrefs.dmRequests,
     dmPreviews: config.pushPrefs.dmPreviews === true,
+    reactions: config.pushPrefs.reactions !== false,
     strangerFilter,
     mediaPolicy,
     blossomServers,
@@ -438,6 +439,7 @@ export function useForegroundNotifications(): void {
     nostr,
     dmRequestPolicy: config.pushPrefs.dmRequests,
     dmPreviews: config.pushPrefs.dmPreviews === true,
+    reactions: config.pushPrefs.reactions !== false,
     strangerFilter,
     mediaPolicy,
     blossomServers,
@@ -863,6 +865,12 @@ export function useForegroundNotifications(): void {
         }
         // A muted person must not raise any cue.
         if (cand.author && mutedRef.current.has(cand.author)) {
+          suppress(initialRoomKey);
+          continue;
+        }
+
+        // The account-wide Reactions switch, as the push runtimes apply it.
+        if (cand.reaction && !c.reactions) {
           suppress(initialRoomKey);
           continue;
         }
