@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "Vermelding bijwerken",
   "shareToDiscoverDialog.willBeListed": "wordt openbaar vermeld in Ontdekken",
   "shareToDiscoverDialog.working": "Bezig…",
+  "signedEvent.differentAccount": "De ondertekenaar gaf een ander account terug",
+  "signedEvent.invalid": "De ondertekenaar gaf een gebeurtenis terug die niet te verifiëren is",
   "signer.cryptoTimedOut": "Je signer-extensie heeft niet geantwoord.",
   "signerToastContent.waiting": "Wachten op signer…",
   "signerWithNudge.approve.appSettings": "App-instellingen goedkeuren",

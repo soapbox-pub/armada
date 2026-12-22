@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "Eintrag aktualisieren",
   "shareToDiscoverDialog.willBeListed": "wird öffentlich in Entdecken gelistet",
   "shareToDiscoverDialog.working": "Wird bearbeitet…",
+  "signedEvent.differentAccount": "Der Signer hat ein anderes Konto zurückgegeben",
+  "signedEvent.invalid": "Der Signer hat ein Ereignis zurückgegeben, das sich nicht prüfen lässt",
   "signer.cryptoTimedOut": "Deine Signer-Erweiterung hat nicht geantwortet.",
   "signerToastContent.waiting": "Warte auf Signer…",
   "signerWithNudge.approve.appSettings": "App-Einstellungen bestätigen",

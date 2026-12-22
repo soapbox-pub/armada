@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { isPlausiblyLive, liveSignalSince } from "@/lib/liveSignal";
+import { signAs } from "@/lib/signedEvent";
 
 /**
  * Edit via kind-40003 (content = FULL replacement, `e`-tagged at the original).
@@ -145,7 +146,7 @@ export function useBuzzTyping(
     lastSent.current = now;
     void (async () => {
       try {
-        const event = await user.signer.signEvent({
+        const event = await signAs(user.signer, user.pubkey, {
           kind: KIND_TYPING_INDICATOR,
           content: "",
           tags: [["h", channelId]],

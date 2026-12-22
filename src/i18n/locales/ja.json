@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "掲載情報を更新",
   "shareToDiscoverDialog.willBeListed": "ディスカバーに公開掲載されます",
   "shareToDiscoverDialog.working": "処理中…",
+  "signedEvent.differentAccount": "署名者が別のアカウントを返しました",
+  "signedEvent.invalid": "署名者が検証できないイベントを返しました",
   "signer.cryptoTimedOut": "署名拡張機能から応答がありませんでした。",
   "signerToastContent.waiting": "署名アプリを待っています…",
   "signerWithNudge.approve.appSettings": "アプリ設定を承認",

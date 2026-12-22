@@ -45,6 +45,7 @@ import { mergePrivatePackTags } from "@/lib/emojiPackEvent";
 import { sanitizeUrl } from "@/lib/sanitizeUrl";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { signAs } from "@/lib/signedEvent";
 
 const STEPS = ["connect", "server", "review", "import", "done"] as const;
 type Step = 0 | 1 | 2 | 3 | 4;
@@ -214,7 +215,7 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
         setSigningStep(
           t({ id: "discordImportWizard.signing", defaultMessage: "Signing as owner ({index} of {total})…" }, { index: i + 1, total: toSign.length }),
         );
-        signed.push(await user.signer.signEvent(toSign[i]));
+        signed.push(await signAs(user.signer, user.pubkey, toSign[i]));
       }
 
       setSigningStep("");

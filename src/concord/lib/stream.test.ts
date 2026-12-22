@@ -1,4 +1,4 @@
-import { decrypt as nip44Decrypt } from "nostr-tools/nip44";
+import { decrypt as nip44Decrypt, encrypt as nip44Encrypt } from "nostr-tools/nip44";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import type { EventTemplate } from "nostr-tools/pure";
 import { describe, expect, it } from "vitest";
@@ -113,7 +113,12 @@ describe("stream envelope (CORD-01)", () => {
     const stream = channelGroupKey(secret, channelId, 0);
     // Mallory (a keyholder) seals a rumor claiming Alice authored it.
     const forged = buildRumor({ kind: KIND_MESSAGE, content: "im alice", tags: [], pubkey: alice.pubkey, ms: Date.now() });
-    const seal = await sealRumor(forged, KIND_SEAL_ENCRYPTED, stream, mallory);
+    // Our own sealRumor refuses to make it, so Mallory's client builds it by hand.
+    await expect(sealRumor(forged, KIND_SEAL_ENCRYPTED, stream, mallory)).rejects.toThrow(/different account/);
+    const seal = finalizeEvent(
+      { kind: KIND_SEAL_ENCRYPTED, content: nip44Encrypt(JSON.stringify(forged), stream.convKey), tags: [], created_at: forged.created_at },
+      mallory.sk,
+    );
     const wrap = await wrapSeal(seal, stream);
     expect(() => openWrap(wrap, stream)).toThrow(/does not match the seal/);
   });

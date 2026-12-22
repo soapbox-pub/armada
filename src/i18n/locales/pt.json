@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "Atualizar anúncio",
   "shareToDiscoverDialog.willBeListed": "será anunciada publicamente no Descobrir",
   "shareToDiscoverDialog.working": "Processando…",
+  "signedEvent.differentAccount": "O assinador retornou outra conta",
+  "signedEvent.invalid": "O assinador retornou um evento que não pode ser verificado",
   "signer.cryptoTimedOut": "Sua extensão de assinatura não respondeu.",
   "signerToastContent.waiting": "Aguardando o assinador…",
   "signerWithNudge.approve.appSettings": "Aprovar configurações do app",

@@ -7,6 +7,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { KIND_RELAY_INVITE, KIND_RELAY_JOIN } from "@/lib/nip29";
 import { relayAuthHandshake, settledOrAborted } from "@/lib/relayAuthSettled";
 import { nowSecs } from "@/lib/relayClock";
+import { signAs } from "@/lib/signedEvent";
 
 /** NIP-01 refusal prefix; some relays prefix it (`ERROR: auth-required:`). */
 const AUTH_REQUIRED = /(^|\s)auth-required:/i;
@@ -78,7 +79,7 @@ export function useJoinRelay() {
       if (claim) tags.push(["claim", claim]);
 
       try {
-        const event = await user.signer.signEvent({
+        const event = await signAs(user.signer, user.pubkey, {
           kind: KIND_RELAY_JOIN,
           content: "",
           tags,
@@ -111,7 +112,7 @@ export function useJoinRelaySpace() {
   return useMutation({
     mutationFn: async ({ relayUrl, claim }: { relayUrl: string; claim?: string }) => {
       if (!user) throw new Error("Not logged in");
-      const event = await user.signer.signEvent({
+      const event = await signAs(user.signer, user.pubkey, {
         kind: KIND_RELAY_JOIN,
         content: "",
         tags: claim ? [["claim", claim]] : [],

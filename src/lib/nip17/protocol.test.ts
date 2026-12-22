@@ -123,7 +123,12 @@ describe("NIP-17 seal + wrap round trip", () => {
       tags: dmChatTags([recipientPk]),
       pubkey: impostorPk, // claims someone else
     });
-    const seal = await sealDmRumor(rumor, recipientPk, rawSigner(senderSk)); // sealed by sender
+    // Our own sealDmRumor refuses to make it, so the sender's client builds it by hand.
+    await expect(sealDmRumor(rumor, recipientPk, rawSigner(senderSk))).rejects.toThrow(/different account/);
+    const seal = finalizeEvent(
+      { kind: 13, content: nip44Encrypt(JSON.stringify(rumor), getConversationKey(senderSk, recipientPk)), tags: [], created_at: rumor.created_at },
+      senderSk,
+    );
     const wrap = await wrapDmSeal(seal, recipientPk);
     expect(await openDmWrap(wrap, rawSigner(recipientSk), recipientPk)).toBeUndefined();
   });

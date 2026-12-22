@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "Update listing",
   "shareToDiscoverDialog.willBeListed": "will be listed publicly on Discover",
   "shareToDiscoverDialog.working": "Working…",
+  "signedEvent.differentAccount": "The signer returned a different account",
+  "signedEvent.invalid": "The signer returned an event that doesn't verify",
   "signer.cryptoTimedOut": "Your signer extension didn't answer.",
   "signerToastContent.waiting": "Waiting for signer…",
   "signerWithNudge.approve.appSettings": "Approve app settings",

@@ -33,6 +33,7 @@ import { idIsHash, verifyEventOnce } from "@/lib/verifyCache";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { nowSecs } from "@/lib/relayClock";
 import { BoundedMap } from "@/lib/boundedMap";
+import { assertSignedBy } from "@/lib/signedEvent";
 
 export class StreamError extends Error {
   constructor(
@@ -121,12 +122,12 @@ export async function sealRumor(
   const rumorJson = JSON.stringify(rumor);
   const content =
     sealKind === KIND_SEAL_ENCRYPTED ? encryptChecked(stream.convKey, rumorJson) : rumorJson;
-  return signer.signEvent({
+  return assertSignedBy(await signer.signEvent({
     kind: sealKind,
     content,
     tags: [],
     created_at: rumor.created_at,
-  });
+  }), rumor.pubkey, sealKind);
 }
 
 /**

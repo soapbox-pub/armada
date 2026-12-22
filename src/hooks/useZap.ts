@@ -11,6 +11,7 @@ import { bolt11Info } from "@/lib/zaps";
 import type { ChatMsg, ZapPayment } from "@/components/chat/transport";
 import type { NostrMetadata } from "@nostrify/nostrify";
 import { nowSecs } from "@/lib/relayClock";
+import { signAs } from "@/lib/signedEvent";
 
 export type ZapStatus = "idle" | "resolving" | "paying" | "manual" | "success";
 
@@ -94,7 +95,7 @@ export function useZap(opts: {
           if (!params.allowsNostr) {
             throw new Error(t({ id: "useZap.noZapSupport", defaultMessage: "Recipient's wallet service doesn't support zaps." }));
           }
-          const signed = await user.signer.signEvent({
+          const signed = await signAs(user.signer, user.pubkey, {
             kind: 9734,
             content: trimmedComment,
             created_at: nowSecs(),

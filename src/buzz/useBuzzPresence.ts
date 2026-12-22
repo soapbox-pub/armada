@@ -6,6 +6,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 import type { NostrEvent } from "@nostrify/nostrify";
 import { nowSecs } from "@/lib/relayClock";
+import { signAs } from "@/lib/signedEvent";
 
 /** A presence heartbeat is live for this long (relay TTL is 90s). */
 const PRESENCE_WINDOW_MS = 90_000;
@@ -83,7 +84,7 @@ export function useBuzzPresence(relayUrl: string | undefined): Record<string, Bu
     const beat = async () => {
       if (cancelled || document.visibilityState !== "visible") return;
       try {
-        const event = await user.signer.signEvent({
+        const event = await signAs(user.signer, user.pubkey, {
           kind: KIND_PRESENCE,
           content: "online",
           tags: [["status", "online"]],

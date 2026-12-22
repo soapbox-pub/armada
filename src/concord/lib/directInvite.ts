@@ -25,6 +25,7 @@ import { t } from "@/i18n/intl";
 import { finalizePowEvent } from "@/lib/pow";
 import { nowSecs } from "@/lib/relayClock";
 import { verifyEventOnce } from "@/lib/verifyCache";
+import { assertSignedBy } from "@/lib/signedEvent";
 
 /** The standard NIP-59 seal kind (classic giftwrap — not a CORD-01 seal). */
 export const KIND_NIP59_SEAL = 13;
@@ -80,12 +81,12 @@ export async function sealDirectInvite(
   if (!signer.nip44) throw new Error(
       t({ id: "concordDirectInvite.noNip44", defaultMessage: "This signer can't send direct invites (NIP-44 unsupported)." }),
     );
-  return signer.signEvent({
+  return assertSignedBy(await signer.signEvent({
     kind: KIND_NIP59_SEAL,
     content: await signer.nip44.encrypt(recipientPubkey, JSON.stringify(rumor)),
     tags: [],
     created_at: tweakedPast(),
-  });
+  }), rumor.pubkey, KIND_NIP59_SEAL);
 }
 
 /**

@@ -63,6 +63,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 import type { NUser } from "@nostrify/react/login";
 import { t } from "@/i18n";
 import { nowSecs } from "@/lib/relayClock";
+import { signAs } from "@/lib/signedEvent";
 
 /**
  * The creator's Invite List (kind 13303, CORD-05 §4): private bookkeeping for
@@ -269,7 +270,7 @@ export function useInviteList() {
                 user!.pubkey,
                 JSON.stringify(pruneExpiredInvites(merged, nowSecs())),
               );
-              const event = await user!.signer.signEvent({
+              const event = await signAs(user!.signer, user!.pubkey, {
                 kind: KIND_INVITE_LIST,
                 content,
                 tags: [],
@@ -381,7 +382,7 @@ export async function updateInviteList(
     (persisted?.newestCreatedAt ?? 0) + 1,
   );
   const content = await user.signer.nip44.encrypt(user.pubkey, JSON.stringify(next));
-  const event = await user.signer.signEvent({
+  const event = await signAs(user.signer, user.pubkey, {
     kind: KIND_INVITE_LIST,
     content,
     tags: [],

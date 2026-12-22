@@ -32,6 +32,7 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { shareById } from "@/lib/shareRows";
 import { nowSecs } from "@/lib/relayClock";
 import { dmAt } from "@/lib/nip17/protocol";
+import { signAs } from "@/lib/signedEvent";
 
 /** NIP-04 encrypted direct message kind. */
 export const KIND_DM = 4;
@@ -1172,7 +1173,7 @@ export function useDirectMessages(peer: string | undefined) {
 
       try {
         const content = await signer.nip04!.encrypt(peer, trimmed);
-        const event = await signer.signEvent({
+        const event = await signAs(signer, user.pubkey, {
           kind: KIND_DM,
           content,
           tags: [["p", peer]],
@@ -1211,7 +1212,7 @@ export function useDirectMessages(peer: string | undefined) {
       void (async () => {
         try {
           const content = await signer.nip04!.encrypt(peer, failed.content);
-          const event = await signer.signEvent({
+          const event = await signAs(signer, user.pubkey, {
             kind: KIND_DM,
             content,
             tags: [["p", peer]],

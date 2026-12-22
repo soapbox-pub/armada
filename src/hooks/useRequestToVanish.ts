@@ -6,6 +6,7 @@ import { useCurrentUser } from "./useCurrentUser";
 import { useNip29Servers } from "./useNip29Servers";
 import { t } from "@/i18n";
 import { nowSecs } from "@/lib/relayClock";
+import { signAs } from "@/lib/signedEvent";
 
 /**
  * Publish a NIP-62 Request to Vanish (kind 62): targeted (`relay` tags) or global (ALL_RELAYS).
@@ -25,7 +26,7 @@ export function useRequestToVanish() {
 
       const tags: string[][] = relayUrls.map((url) => ["relay", url]);
 
-      const event = await user.signer.signEvent({
+      const event = await signAs(user.signer, user.pubkey, {
         kind: 62,
         content,
         tags,

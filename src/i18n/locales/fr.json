@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "Mettre à jour la fiche",
   "shareToDiscoverDialog.willBeListed": "sera référencée publiquement dans Découvrir",
   "shareToDiscoverDialog.working": "Traitement…",
+  "signedEvent.differentAccount": "Le signataire a renvoyé un autre compte",
+  "signedEvent.invalid": "Le signataire a renvoyé un événement qui ne se vérifie pas",
   "signer.cryptoTimedOut": "Votre extension de signature n’a pas répondu.",
   "signerToastContent.waiting": "En attente du signataire…",
   "signerWithNudge.approve.appSettings": "Approuver les paramètres de l’app",

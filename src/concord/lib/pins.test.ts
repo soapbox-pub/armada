@@ -6,6 +6,7 @@
  * the entry and the channel id.
  */
 
+import { encrypt as nip44Encrypt } from "nostr-tools/nip44";
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey } from "nostr-tools/pure";
 import type { EventTemplate, NostrEvent } from "nostr-tools/pure";
 import { describe, expect, it } from "vitest";
@@ -122,7 +123,12 @@ describe("the proof bundle", () => {
       tags: [["channel", bytesToHex(CHANNEL_A)]],
       pubkey: alice.pubkey,
     });
-    const seal = await sealRumor(forged, KIND_SEAL_ENCRYPTED, chanA, mallory);
+    // Our own sealRumor refuses to make it, so Mallory's client builds it by hand.
+    await expect(sealRumor(forged, KIND_SEAL_ENCRYPTED, chanA, mallory)).rejects.toThrow(/different account/);
+    const seal = finalizeEvent(
+      { kind: KIND_SEAL_ENCRYPTED, content: nip44Encrypt(JSON.stringify(forged), chanA.convKey), tags: [], created_at: forged.created_at },
+      mallory.sk,
+    );
     const keys = discloseKeysFor(seal.content, chanA.convKey)!;
     const handBuilt = overWire({ seal, keys: encodeMessageKeys(keys) });
     expect(verifyPinEntry(handBuilt, bytesToHex(CHANNEL_A)), "author equality is the only guard here").toBeUndefined();

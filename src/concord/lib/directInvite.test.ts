@@ -119,7 +119,12 @@ describe("direct invites (CORD-05 §6)", () => {
 
     // The rumor claims someone else sent it; the seal is signed by the inviter.
     const rumor = buildDirectInviteRumor(makeBundle(), impostorPk);
-    const seal = await sealDirectInvite(rumor, recipientPk, rawSigner(inviterSk));
+    // Our own sealDirectInvite refuses to make it, so the inviter's client builds it by hand.
+    await expect(sealDirectInvite(rumor, recipientPk, rawSigner(inviterSk))).rejects.toThrow(/different account/);
+    const seal = finalizeEvent(
+      { kind: 13, content: nip44Encrypt(JSON.stringify(rumor), getConversationKey(inviterSk, recipientPk)), tags: [], created_at: rumor.created_at },
+      inviterSk,
+    );
     const wrap = await wrapDirectInvite(seal, recipientPk);
     expect(await unwrapDirectInvite(wrap, rawSigner(recipientSk))).toBeUndefined();
   });

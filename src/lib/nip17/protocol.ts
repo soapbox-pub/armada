@@ -28,6 +28,7 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { dmPeersOf } from "./conversation";
 import { nowSecs } from "@/lib/relayClock";
 import { withTextSpanTags } from "@/lib/textSpans/tags";
+import { assertSignedBy } from "@/lib/signedEvent";
 
 /** NIP-17 chat message rumor. */
 export const KIND_DM_CHAT = 14;
@@ -352,12 +353,12 @@ export async function sealDmRumor(
   if (new TextEncoder().encode(json).length > NIP44_MAX_PLAINTEXT) {
     throw new Error("Message is too large to encrypt.");
   }
-  return signer.signEvent({
+  return assertSignedBy(await signer.signEvent({
     kind: KIND_DM_SEAL,
     content: await signer.nip44.encrypt(recipientPk, json),
     tags: withExpiration([], expirationOf(rumor.tags)),
     created_at: tweakedPast(),
-  });
+  }), rumor.pubkey, KIND_DM_SEAL);
 }
 
 /** Wrap a seal with a single-use key; opens with standard `nip44.decrypt(wrap.pubkey, content)`. */

@@ -4698,6 +4698,8 @@
   "shareToDiscoverDialog.update": "Aggiorna scheda",
   "shareToDiscoverDialog.willBeListed": "sarà elencata pubblicamente in Esplora",
   "shareToDiscoverDialog.working": "Elaborazione…",
+  "signedEvent.differentAccount": "Il firmatario ha restituito un altro account",
+  "signedEvent.invalid": "Il firmatario ha restituito un evento che non si può verificare",
   "signer.cryptoTimedOut": "La tua estensione di firma non ha risposto.",
   "signerToastContent.waiting": "In attesa del firmatario…",
   "signerWithNudge.approve.appSettings": "Approva impostazioni dell’app",
