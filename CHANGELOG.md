@@ -4,6 +4,27 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.70.3] - 2026-12-22
+
+A security update, so please update. Zap totals now count only zaps that
+check out: Armada asks the recipient's Lightning server (or looks up the
+on-chain transaction) to confirm each one, so readers contact recipients'
+Lightning servers. Wallet connections are kept in your device's secure
+storage, and files and images are checked against their address before
+they're shown.
+
+### Changed
+- Zap totals count only verified zaps. To verify one, Armada contacts the recipient's Lightning server, so that server can see you're looking. Zaps in communities paid from custodial wallets that run several nodes may show as unverified
+- Wallet connections are stored in the phone's keystore on Android and iPhone and encrypted on the desktop, and the app's data is left out of Android backups
+- Names like name@example.com show in the message, profile and mention pickers only once their domain confirms them
+- The channel header's close button moved into its ⋮ menu
+
+### Fixed
+- Security: a file or image whose contents don't match its address is no longer shown or cached
+- Security: saving a web page, SVG, script or XML file someone sent you on Android or iPhone saves it as text
+- Security: a flood of fake deletes or reactions can no longer hide a moderator's deletions in communities
+- Security: a Request to Vanish or other signed action only goes out once it's confirmed to be signed by your account
+
 ## [0.70.2] - 2026-12-20
 
 A security update for the Android and iPhone apps, so please update. Joining
