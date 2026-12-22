@@ -48,6 +48,16 @@ describe("downloadFile on Android", () => {
     expect(savedDescription(location)).toBe("You'll find it in Download/Armada.");
   });
 
+  it("saves a sender-named page or SVG as a plain text download", async () => {
+    await downloadBinaryFile("invoice.html", PNG, "text/html");
+    expect(saves[0]).toMatchObject({ filename: "invoice.html.txt", mime: undefined });
+
+    respond(new TextEncoder().encode("<svg onload=alert(1)>"));
+    const result = await downloadUrl("blob:x", { nameHint: "https://h.example/x", name: "logo.svg", mime: "image/svg+xml" });
+    expect(saves[1]).toMatchObject({ filename: "logo.svg.txt", mime: undefined });
+    expect(result).toEqual({ status: "downloaded", location: "Download/Armada" });
+  });
+
   it("describes a web download without a location", () => {
     expect(savedDescription(undefined)).toBe("Check your downloads folder.");
   });

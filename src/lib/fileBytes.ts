@@ -80,6 +80,22 @@ export function safeFilename(name: string | undefined): string {
   return cleaned || "download";
 }
 
+/** Extensions a viewer opens as a document that can run script, or as markup that can. */
+const ACTIVE_CONTENT_EXT = /\.(?:html?|xht(?:ml)?|shtml|mht(?:ml)?|svgz?|[cm]?js|xml|xslt?)$/i;
+
+/**
+ * {@link safeFilename} for a file saved where other apps, or the app's own
+ * WebView, may open it: a name ending in an active-content extension (`.html`,
+ * `.svg`, `.js`, `.xml`, …) gets `.txt` appended, so it opens as text rather
+ * than as a page. The name is the sender's choice, and a page saved to shared
+ * storage or the app's files is one file route away from running as the app.
+ */
+export function inertFilename(name: string | undefined): { name: string; renamed: boolean } {
+  // Trailing dots and spaces are dropped first: `page.html.` is still a page to some viewers.
+  const base = safeFilename(name).replace(/[.\s]+$/, "") || "download";
+  return ACTIVE_CONTENT_EXT.test(base) ? { name: `${base}.txt`, renamed: true } : { name: base, renamed: false };
+}
+
 /**
  * Filename from a URL's last path segment (plus MIME-derived extension if
  * missing). Goes through {@link safeFilename} because percent-decoding can

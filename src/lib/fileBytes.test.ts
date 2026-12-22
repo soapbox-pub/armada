@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filenameFromUrl, mediaFilename, safeFilename, sniffImageMime } from "./fileBytes";
+import { filenameFromUrl, inertFilename, mediaFilename, safeFilename, sniffImageMime } from "./fileBytes";
 
 /** Build a header followed by filler, the way a real file starts. */
 const head = (...bytes: number[]) => new Uint8Array([...bytes, ...new Array(16).fill(0)]);
@@ -120,6 +120,27 @@ describe("mediaFilename", () => {
   it("falls back to the URL's name without one", () => {
     expect(mediaFilename(url, "video/mp4")).toBe(filenameFromUrl(url, "video/mp4"));
     expect(mediaFilename(url, "video/mp4", "")).toBe(filenameFromUrl(url, "video/mp4"));
+  });
+});
+
+describe("inertFilename", () => {
+  it("saves a page, an image that runs script, a script or markup as text", () => {
+    for (const name of ["page.html", "page.HTM", "a.xhtml", "a.xht", "a.shtml", "a.mhtml", "logo.svg", "logo.svgz", "app.js", "app.mjs", "app.cjs", "feed.xml", "t.xsl", "t.xslt"]) {
+      expect(inertFilename(name)).toEqual({ name: name + ".txt", renamed: true });
+    }
+  });
+
+  it("sees through trailing dots and spaces, and still strips paths", () => {
+    expect(inertFilename("page.html.").name).toBe("page.html.txt");
+    expect(inertFilename("page.html . ").name).toBe("page.html.txt");
+    expect(inertFilename("../../x.svg").name).toBe("_.._x.svg.txt");
+  });
+
+  it("leaves every other name as safeFilename makes it", () => {
+    for (const name of ["photo.png", "clip.mp4", "notes.txt", "page.html.txt", "archive.xdc", "readme", "html", "data.json"]) {
+      expect(inertFilename(name)).toEqual({ name: safeFilename(name), renamed: false });
+    }
+    expect(inertFilename(undefined).name).toBe("download");
   });
 });
 

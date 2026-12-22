@@ -7,7 +7,7 @@ import { Capacitor } from "@capacitor/core";
 import { Share } from "@capacitor/share";
 
 import { writeFileChunked } from "@/lib/chunkedWrite";
-import { mediaFilename, safeFilename, sniffImageMime } from "@/lib/fileBytes";
+import { inertFilename, mediaFilename, sniffImageMime } from "@/lib/fileBytes";
 
 const native = Capacitor.isNativePlatform();
 
@@ -93,9 +93,10 @@ export async function shareFile(
     let uri: string;
     try {
       const { Directory } = await import("@capacitor/filesystem");
-      // Cache dir: transient copy. safeFilename again at the write because the
-      // plugin doesn't contain paths, and the cache's siblings are the databases.
-      uri = await writeFileChunked(safeFilename(filename), bytes, Directory.Cache);
+      // Cache dir: transient copy. Sanitized again at the write because the
+      // plugin doesn't contain paths, and the cache's siblings are the databases;
+      // a page or script goes as text (inertFilename), being in the app's files.
+      uri = await writeFileChunked(inertFilename(filename).name, bytes, Directory.Cache);
     } catch {
       return false;
     }

@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 
 import { t } from "@/i18n";
 import { writeFileChunked } from "@/lib/chunkedWrite";
-import { mediaFilename, safeFilename, sniffImageMime } from "@/lib/fileBytes";
+import { inertFilename, mediaFilename, sniffImageMime } from "@/lib/fileBytes";
 import { hasMediaGallery, saveToDevice } from "@/lib/mediaGallery";
 import { openUrl } from "@/lib/share";
 
@@ -14,7 +14,9 @@ import { openUrl } from "@/lib/share";
  *
  * Omit `mime` to force a plain download. `filename` is sanitized here because
  * neither native path contains paths (`..` resolves). Sanitized, not rejected:
- * {@link downloadUrl} answers a throw by opening the URL.
+ * {@link downloadUrl} answers a throw by opening the URL. On native a name with
+ * an active-content extension is saved as text ({@link inertFilename}), as a
+ * plain download whatever `mime` says.
  */
 export async function downloadBinaryFile(
   filename: string,
@@ -22,11 +24,13 @@ export async function downloadBinaryFile(
   mime?: string,
 ): Promise<string | undefined> {
   if (hasMediaGallery()) {
-    return saveToDevice(safeFilename(filename), bytes, mime);
+    const { name, renamed } = inertFilename(filename);
+    // Renamed, it is text: never filed as the image (an SVG) it claimed to be.
+    return saveToDevice(name, bytes, renamed ? undefined : mime);
   }
   if (Capacitor.isNativePlatform()) {
     const { Directory } = await import("@capacitor/filesystem");
-    await writeFileChunked(safeFilename(filename), bytes, Directory.Documents);
+    await writeFileChunked(inertFilename(filename).name, bytes, Directory.Documents);
     return t({ id: "downloadFile.iosLocation", defaultMessage: "the Armada folder in Files" });
   }
   const blob = new Blob([bytes as BlobPart], { type: "application/octet-stream" });
