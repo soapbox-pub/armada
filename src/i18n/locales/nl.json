@@ -1301,7 +1301,7 @@
   "concordPage.excluded.leave": "Verlaten",
   "concordPage.excluded.title": "Je hebt geen toegang meer tot deze community.",
   "concordPage.header.closeChannel": "Kanaal sluiten",
-  "concordPage.header.closeChannelTooltip": "Kanaal sluiten (Esc)",
+  "concordPage.header.closeChannelKey": "Esc",
   "concordPage.header.events": "Evenementen",
   "concordPage.header.hideEvents": "Evenementen verbergen",
   "concordPage.header.hidePins": "Vastgezette berichten verbergen",

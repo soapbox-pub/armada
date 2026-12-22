@@ -136,6 +136,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPortal,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -4041,17 +4042,17 @@ function ConcordCommunityPage() {
                       </DropdownMenuSub>
                     )
                   )}
+                  {autoSelectChannel && view === "channel" && channel && (
+                    <DropdownMenuItem className="hidden sidebar:flex" onClick={closeChannel}>
+                      <X className="size-4" />
+                      <FormattedMessage id="concordPage.header.closeChannel" defaultMessage="Close channel" />
+                      <DropdownMenuShortcut>
+                        <FormattedMessage id="concordPage.header.closeChannelKey" defaultMessage="Esc" />
+                      </DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
-              {autoSelectChannel && view === "channel" && channel && (
-                <ChatHeaderAction
-                  icon={X}
-                  label={intl.formatMessage({ id: "concordPage.header.closeChannel", defaultMessage: "Close channel" })}
-                  tooltip={intl.formatMessage({ id: "concordPage.header.closeChannelTooltip", defaultMessage: "Close channel (Esc)" })}
-                  className="hidden sidebar:inline-flex"
-                  onClick={closeChannel}
-                />
-              )}
             </ChatHeaderActions>
 
             {view === "channel" && channel && (

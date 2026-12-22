@@ -1301,7 +1301,7 @@
   "concordPage.excluded.leave": "Quitter",
   "concordPage.excluded.title": "Vous n’avez plus accès à cette communauté.",
   "concordPage.header.closeChannel": "Fermer le salon",
-  "concordPage.header.closeChannelTooltip": "Fermer le salon (Échap)",
+  "concordPage.header.closeChannelKey": "Échap",
   "concordPage.header.events": "Événements",
   "concordPage.header.hideEvents": "Masquer les événements",
   "concordPage.header.hidePins": "Masquer les messages épinglés",

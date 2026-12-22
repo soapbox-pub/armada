@@ -80,9 +80,11 @@ test("Esc closes the channel, and the community reopens with none open", async (
   await expect(page.getByText("hello from general")).toBeVisible();
 });
 
-test("the header's close button closes the channel", async ({ page }) => {
+test("the header menu closes the channel", async ({ page }) => {
   test.setTimeout(120_000);
   await boot(page);
-  await page.getByRole("button", { name: "Close channel" }).click();
+  await expect(page.getByRole("button", { name: "Close channel" })).toHaveCount(0);
+  await page.locator("header").getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Close channel" }).click();
   await expect(closedPane(page)).toBeVisible();
 });

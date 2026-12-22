@@ -1301,7 +1301,7 @@
   "concordPage.excluded.leave": "退出",
   "concordPage.excluded.title": "このコミュニティへのアクセス権がなくなりました。",
   "concordPage.header.closeChannel": "チャンネルを閉じる",
-  "concordPage.header.closeChannelTooltip": "チャンネルを閉じる (Esc)",
+  "concordPage.header.closeChannelKey": "Esc",
   "concordPage.header.events": "イベント",
   "concordPage.header.hideEvents": "イベントを非表示",
   "concordPage.header.hidePins": "ピン留めメッセージを非表示",

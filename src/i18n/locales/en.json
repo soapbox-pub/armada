@@ -1301,7 +1301,7 @@
   "concordPage.excluded.leave": "Leave",
   "concordPage.excluded.title": "You no longer have access to this community.",
   "concordPage.header.closeChannel": "Close channel",
-  "concordPage.header.closeChannelTooltip": "Close channel (Esc)",
+  "concordPage.header.closeChannelKey": "Esc",
   "concordPage.header.events": "Events",
   "concordPage.header.hideEvents": "Hide events",
   "concordPage.header.hidePins": "Hide pinned messages",
