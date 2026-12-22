@@ -18,7 +18,7 @@ function readDismissed(pubkey: string | undefined): boolean {
   }
 }
 
-/** The first relays this client already receives DMs on, and the AUTH-gated inbox a new account lists. */
+/** The first relays this client already receives DMs on, and the inbox relays a new account lists. */
 export function recommendedDmInbox(config: AppConfig): string[] {
   return defaultDmInbox(uniqueRelayUrls(effectiveDmRelays(config)));
 }

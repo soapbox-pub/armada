@@ -116,7 +116,7 @@ describe("buildSignupLists", () => {
     expect(withoutNonce(byKind(lists, 10002).event.tags)).toEqual(APP_RELAYS.map((url) => ["r", url]));
   });
 
-  it("starts a kind 10050 small, with the AUTH-gated inbox and the first home relays (NIP-17: 1-3)", () => {
+  it("starts a kind 10050 small, with the first home relays and the inbox relays (NIP-17: 1-3)", () => {
     expect(defaultDmInbox(APP_RELAYS)).toEqual([...APP_RELAYS.slice(0, 2), ...DM_INBOX_RELAYS]);
     expect(defaultDmInbox([])).toEqual(DM_INBOX_RELAYS);
   });

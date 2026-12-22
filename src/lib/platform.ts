@@ -189,21 +189,21 @@ export const SEARCH_RELAYS: string[] = OWN_RELAYS ? DEPLOYMENT_RELAYS : PUBLIC_R
 export const BROADCAST_RELAYS: string[] = OWN_RELAYS ? [] : relayList("wss://relay.primal.net");
 
 /**
- * AUTH-gated NIP-17 inbox relays a new account's kind 10050 lists beside its first
- * home relays ({@link defaultDmInbox}). None when the deployment names its own relays.
+ * NIP-17 inbox relays a new account's kind 10050 lists beside its first home relays
+ * ({@link defaultDmInbox}). None when the deployment names its own relays.
  */
 export const DM_INBOX_RELAYS: string[] = OWN_RELAYS
   ? []
-  : relayList("wss://auth.nostr1.com");
+  : relayList("wss://jskitty.com/nostr");
 
 /** NIP-17: keep a kind 10050 small, since every sender writes every message to all of it. */
 const MAX_DM_INBOX_RELAYS = 3;
 
-/** A kind 10050 to start from: the first of `home` (where the push gateways listen), then the AUTH-gated ones. */
+/** A kind 10050 to start from: the first of `home` (where the push gateways listen), then the inbox relays. */
 export function defaultDmInbox(home: readonly string[]): string[] {
-  const gated = DM_INBOX_RELAYS.slice(0, MAX_DM_INBOX_RELAYS - 1);
-  const open = home.filter((url) => !gated.includes(url)).slice(0, MAX_DM_INBOX_RELAYS - gated.length);
-  return [...new Set([...open, ...gated])];
+  const inbox = DM_INBOX_RELAYS.slice(0, MAX_DM_INBOX_RELAYS - 1);
+  const first = home.filter((url) => !inbox.includes(url)).slice(0, MAX_DM_INBOX_RELAYS - inbox.length);
+  return [...new Set([...first, ...inbox])];
 }
 
 /**
