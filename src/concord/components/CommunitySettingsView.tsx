@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Check,
+  Copy,
   Folder,
   FolderPlus,
   GitBranch,
@@ -9,6 +10,7 @@ import {
   GripVertical,
   History,
   ImagePlus,
+  KeyRound,
   Loader2,
   Lock,
   Megaphone,
@@ -21,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { nip19 } from "nostr-tools";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
@@ -96,6 +99,8 @@ import {
   type Community,
   type ImagePointer,
 } from "@/concord/lib/types";
+import { currentControlGroup } from "@/concord/lib/control";
+import { writeClipboardText } from "@/lib/clipboard";
 import { scrollParentOf } from "@/lib/scrollParent";
 import { cn } from "@/lib/utils";
 import { common, defineMessages, FormattedMessage, t, useIntl, type MessageDescriptor } from "@/i18n";
@@ -495,11 +500,59 @@ export function CommunitySettingsView({
             canManage={canManageMetadata}
           />
 
+          <StreamKeySection community={community} />
+
           <HistorySection community={community} />
         </div>
       )}
     </div>
     </div>
+  );
+}
+
+/** The current epoch's Control Plane address (CORD-02 §5) as an npub; public half only. */
+function StreamKeySection({ community }: { community: Community }) {
+  const intl = useIntl();
+  const [copied, setCopied] = useState<string | null>(null);
+  const npub = nip19.npubEncode(currentControlGroup(community).pk);
+
+  const copy = async () => {
+    try {
+      await writeClipboardText(npub);
+      setCopied(npub);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      toast({
+        title: t({ id: "communitySettingsView.streamKey.copyFailed", defaultMessage: "Couldn't copy the stream key" }),
+        variant: "destructive",
+      });
+    }
+  };
+
+  return (
+    <SettingsGroup
+      title={intl.formatMessage({ id: "communitySettingsView.streamKey.title", defaultMessage: "Stream key" })}
+      footer={<FormattedMessage id="communitySettingsView.streamKey.about" defaultMessage="The public key this community's settings, roles and channel list are published under on its relays. It can't decrypt anything, but anyone who has it can see when those change. It's replaced when the community's keys are rotated." />}
+    >
+      <SettingsRow
+        icon={KeyRound}
+        label={intl.formatMessage({ id: "communitySettingsView.streamKey.label", defaultMessage: "Current public key" })}
+        description={<span className="select-text break-all font-mono">{npub}</span>}
+      >
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-8 touch:size-11 text-muted-foreground"
+          aria-label={copied === npub
+            ? intl.formatMessage(common.copied)
+            : intl.formatMessage({ id: "communitySettingsView.streamKey.copy", defaultMessage: "Copy stream public key" })}
+          onClick={() => void copy()}
+        >
+          {copied === npub ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+        </Button>
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 
