@@ -352,11 +352,21 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     return [...new Set([...visibleIds, ...replyIds])];
   }, [visibleIds, threadRoot, threadRepliesFor]);
 
+  // The author of every tallied id: a zap must pay the message's author to count.
+  const zapAuthorOf = useMemo(() => {
+    const authors = new Map<string, string>();
+    for (const m of messages) authors.set(m.id, m.pubkey);
+    for (const m of searchResults) authors.set(m.id, m.pubkey);
+    if (threadRoot) for (const r of threadRepliesFor?.(threadRoot.id) ?? []) authors.set(r.id, r.pubkey);
+    return (id: string) => authors.get(id);
+  }, [messages, searchResults, threadRoot, threadRepliesFor]);
+
   const { reactionsFor } = useGroupReactions(relayUrl, groupId, tallyIds);
   // NIP-57 receipts are published to the app relays the 9734 lists.
   const { zapsFor } = useZapReceipts(
     relayUrl && groupId ? `nip29:${relayUrl}:${groupId}` : undefined,
     tallyIds,
+    zapAuthorOf,
   );
   const [replyTo, setReplyTo] = useState<ChatMsg | undefined>(undefined);
   const [joinDialogOpen, setJoinDialogOpen] = useState(false);

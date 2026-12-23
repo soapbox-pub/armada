@@ -48,10 +48,14 @@ function mergeReceipts(
  * timeline in one batched `#e` query, structured like {@link useGroupReactions}.
  * Queried from the app-relay pool (not the group relay): that's where the 9734
  * request tells providers to publish, and where on-chain zaps are published.
+ * `authorOf` names each message's author: a zap paying anyone else, or on a
+ * message whose author isn't known, isn't counted, since all that vouches for a
+ * receipt is the wallet of the recipient it names.
  */
 export function useZapReceipts(
   scope: string | undefined,
   messageIds: string[],
+  authorOf: (messageId: string) => string | undefined,
 ): { zapsFor: (id: string) => MessageZaps | undefined } {
   const { nostr } = useNostr();
   const eventStore = useEventStore();
@@ -126,11 +130,17 @@ export function useZapReceipts(
     const map = receiptsQuery.data;
     if (!map) return out;
     for (const [targetId, events] of map) {
-      out.push(...receiptZapCandidates(events.filter((e) => e.kind === KIND_ZAP_RECEIPT), targetId));
-      out.push(...onchainZapCandidates(events.filter((e) => e.kind === KIND_ONCHAIN_ZAP), targetId));
+      const author = authorOf(targetId);
+      if (!author) continue;
+      for (const c of [
+        ...receiptZapCandidates(events.filter((e) => e.kind === KIND_ZAP_RECEIPT), targetId),
+        ...onchainZapCandidates(events.filter((e) => e.kind === KIND_ONCHAIN_ZAP), targetId),
+      ]) {
+        if (c.recipient === author) out.push(c);
+      }
     }
     return out;
-  }, [receiptsQuery.data]);
+  }, [receiptsQuery.data, authorOf]);
   // Counted only once checked: a receipt against the recipient's wallet, an on-chain zap against its transaction.
   const talliesById = useVerifiedZapTallies(candidates);
 

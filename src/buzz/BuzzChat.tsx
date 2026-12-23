@@ -518,9 +518,18 @@ export function BuzzChat({
   const { reactionsFor } = useGroupReactions(relayUrl, channelId, tallyIds, {
     messagesKey: buzzMessagesKey(relayUrl, channelId),
   });
+  // The author of every tallied id: a zap must pay the message's author to count.
+  const zapAuthorOf = useMemo(() => {
+    const authors = new Map<string, string>();
+    for (const m of timeline) authors.set(m.id, m.pubkey);
+    for (const m of searchResults) authors.set(m.id, m.pubkey);
+    if (threadRoot) for (const r of threadRepliesForRaw(threadRoot.id)) authors.set(r.id, r.pubkey);
+    return (id: string) => authors.get(id);
+  }, [timeline, searchResults, threadRoot, threadRepliesForRaw]);
   const { zapsFor } = useZapReceipts(
     relayUrl && channelId ? `buzz:${relayUrl}:${channelId}` : undefined,
     tallyIds,
+    zapAuthorOf,
   );
 
   // Forum votes (45002).
