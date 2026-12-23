@@ -52,10 +52,12 @@ import {
 } from "@/components/chat/CallControls";
 import { ScreenShareDiagnosticsDialog } from "@/components/chat/ScreenShareDiagnosticsDialog";
 import { DeviceMenu } from "@/components/chat/VoiceBar";
+import { StreamPopoutButton } from "@/components/chat/StreamPopout";
 import { ParticipantRecordingFlags, RecordingIndicator } from "@/components/chat/CallRecordingIndicators";
 import { RecordingFlagIcons } from "@/components/RecordingFlagIcons";
 import { VoiceRejoiningContext } from "@/contexts/VoiceRejoiningContext";
 import { streamOwnerKey, useScreenShareWatch } from "@/contexts/ScreenShareWatchContext";
+import { p2pStreamKey } from "@/contexts/StreamPopoutContext";
 import { ConnectionIcon, LiveBadge } from "@/components/VoicePresence";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
 import { useIsDesktop } from "@/hooks/useIsDesktop";
@@ -708,10 +710,12 @@ function VideoTile({
             if (document.fullscreenElement === tileRef.current) void document.exitFullscreen().catch(() => {});
             stopWatching(streamOwnerKey(participant.identity, resolveIdentity));
           }}
-          className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-1 text-xs text-white/90 opacity-0 transition-opacity hover:bg-black/80 hover:text-white group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute top-1.5 left-1.5 z-10 inline-flex max-w-[calc(100%-9.25rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-1 text-xs text-white/90 opacity-0 transition-opacity hover:bg-black/80 hover:text-white group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         >
-          <EyeOff className="size-3.5" />
-          <FormattedMessage id="callStage.stopWatching" defaultMessage="Stop watching" />
+          <EyeOff className="size-3.5 shrink-0" />
+          <span className="truncate">
+            <FormattedMessage id="callStage.stopWatching" defaultMessage="Stop watching" />
+          </span>
         </button>
       )}
       {isScreenShare && (
@@ -737,6 +741,9 @@ function VideoTile({
             </button>
           )}
         </>
+      )}
+      {isScreenShare && !isLocal && !fullscreen && (
+        <StreamPopoutButton streamKey={trackTileKey(trackRef)} className="right-[6.75rem]" />
       )}
       <FocusButton focused={focused} onClick={onToggleFocus} />
       {!isScreenShare && <RaisedHandBadge pubkey={pubkey} />}
@@ -1168,6 +1175,7 @@ export function P2pTile({
           </div>
         </>
       )}
+      {isScreen && track && !self && <StreamPopoutButton streamKey={p2pStreamKey(pubkey)} className="right-10" />}
       <FocusButton focused={focused} onClick={onToggleFocus} />
       <RaisedHandBadge pubkey={pubkey} />
       {self ? (

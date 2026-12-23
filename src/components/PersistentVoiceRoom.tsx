@@ -33,6 +33,7 @@ import "@livekit/components-styles";
 import { InCallView } from "@/components/chat/VoiceBar";
 import { CallStage } from "@/components/chat/CallStage";
 import { CallAudioRenderer, ScreenShareWatchProvider } from "@/components/chat/ScreenShareWatch";
+import { CallStreamPopouts, P2pStreamPopouts, StreamPopoutProvider } from "@/components/chat/StreamPopout";
 import { DisplayName } from "@/components/DisplayName";
 import { DesktopPushToTalk } from "@/components/DesktopPushToTalk";
 import { Button } from "@/components/ui/button";
@@ -891,6 +892,9 @@ function VoiceRoomShell({
             <CallStage callLabel={label} open={stageOpen} />
           </ServerScopeProvider>,
         )}
+        <ServerScopeProvider relayUrl={scopeRelayUrl}>
+          <CallStreamPopouts />
+        </ServerScopeProvider>
         {placeBar(mobileBar, desktopBar, true)}
       </VoiceRejoiningContext.Provider>
       </CallRecorderProvider>
@@ -2087,6 +2091,7 @@ function ConcordVoiceRoom({
         <IrohPeersContext.Provider value={p2pView}>
           <IrohCallReporter view={p2pView} />
           {placeStage(<IrohCallStage view={p2pView} open={stageOpen} callLabel={callLabel} controls={controls} />)}
+          <P2pStreamPopouts />
           {placeBar(p2pBar(false), p2pBar(true))}
         </IrohPeersContext.Provider>
       </VoiceModerationContext.Provider>
@@ -2379,8 +2384,9 @@ export default function PersistentVoiceRoom({
   );
   const placeStage = useMemo(() => makePlaceStage(stageHost), [stageHost]);
 
+  let voiceRoom: React.ReactNode;
   if (call.concord) {
-    return (
+    voiceRoom = (
       <ConcordVoiceRoom
         ctx={call.concord}
         onLeave={onLeave}
@@ -2389,9 +2395,8 @@ export default function PersistentVoiceRoom({
         stageOpen={stageOpen}
       />
     );
-  }
-  if (call.dm) {
-    return (
+  } else if (call.dm) {
+    voiceRoom = (
       <DmVoiceRoom
         ctx={call.dm}
         onLeave={onLeave}
@@ -2401,14 +2406,16 @@ export default function PersistentVoiceRoom({
         exiting={exiting}
       />
     );
+  } else {
+    voiceRoom = (
+      <Nip29VoiceRoom
+        call={call}
+        onLeave={onLeave}
+        placeBar={placeBar}
+        placeStage={placeStage}
+        stageOpen={stageOpen}
+      />
+    );
   }
-  return (
-    <Nip29VoiceRoom
-      call={call}
-      onLeave={onLeave}
-      placeBar={placeBar}
-      placeStage={placeStage}
-      stageOpen={stageOpen}
-    />
-  );
+  return <StreamPopoutProvider>{voiceRoom}</StreamPopoutProvider>;
 }
