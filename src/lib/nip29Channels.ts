@@ -5,6 +5,7 @@
  */
 
 import {
+  KIND_GROUP_METADATA,
   KIND_JOIN_REQUEST,
   KIND_LEAVE_REQUEST,
   KIND_PUT_USER,
@@ -128,8 +129,10 @@ export function pendingJoinRequests(
  */
 export function membershipEntries(events: readonly NostrRumor[]): MembershipTimelineEntry[] {
   const out: MembershipTimelineEntry[] = [];
-  const members = new Set<string>();
-  const leaving = new Set<string>();
+  /** Members so far, by the role last given them. */
+  const members = new Map<string, string>();
+  /** Who asked to leave, and whether that has its line yet. */
+  const leaving = new Map<string, boolean>();
   const ordered = [...events].sort((a, b) => a.created_at - b.created_at
     // A relay answers a 9022 in the same second.
     || Number(b.kind === KIND_LEAVE_REQUEST) - Number(a.kind === KIND_LEAVE_REQUEST)
@@ -144,19 +147,24 @@ export function membershipEntries(events: readonly NostrRumor[]): MembershipTime
       ...(role ? { role } : {}),
     });
     if (event.kind === KIND_LEAVE_REQUEST) {
-      leaving.add(event.pubkey);
+      // groups_relay publishes no 9001 for it, so a known member's request is the line.
+      const known = members.delete(event.pubkey);
+      if (known) add("left", event.pubkey);
+      leaving.set(event.pubkey, known);
     } else if (event.kind === KIND_PUT_USER) {
       for (const [name, pubkey, ...roles] of event.tags) {
         if (name !== "p" || !pubkey) continue;
-        const role = roles.filter(Boolean).join(", ");
-        if (role) add("role", pubkey, role);
+        // groups_relay names plain membership as a role, and repeats every admin's on each join.
+        const role = roles.filter((r) => r && r !== "member").join(", ");
+        if (role && role !== members.get(pubkey)) add("role", pubkey, role);
         else if (!members.has(pubkey)) add("joined", pubkey);
-        members.add(pubkey);
+        members.set(pubkey, role);
         leaving.delete(pubkey);
       }
     } else if (event.kind === KIND_REMOVE_USER) {
+      const selfRemoval = event.tags.some(([n]) => n === "self-removal"); // pyramid's mark
       for (const pubkey of taggedPubkeys(event)) {
-        add(leaving.has(pubkey) || event.pubkey === pubkey ? "left" : "removed", pubkey);
+        if (!leaving.get(pubkey)) add(selfRemoval || leaving.has(pubkey) || event.pubkey === pubkey ? "left" : "removed", pubkey);
         members.delete(pubkey);
         leaving.delete(pubkey);
       }
@@ -181,4 +189,51 @@ export function foldMembership(entries: readonly ChannelTimelineEntry[]): Channe
     }
   }
   return out;
+}
+
+/** Where an account stands in a group, as far as its relay has said. */
+export type MembershipStatus =
+  | "member"
+  /** The last word on them is a 9001: they left, or were removed. */
+  | "removed"
+  /** Asked to join, unanswered. */
+  | "pending"
+  /** The relay serves the group and names them nowhere. */
+  | "none"
+  /** Nothing to go by: a cold or AUTH-gated read looks like this too. */
+  | "unknown";
+
+/**
+ * NIP-29 membership: the latest of 9000 (put-user) and 9001 (remove-user) decides, then
+ * their own 9021. Their own 9022 counts as a removal: groups_relay publishes no 9001 for it.
+ */
+export function membershipStatus(events: NostrRumor[], pubkey: string): MembershipStatus {
+  let word: NostrRumor | undefined;
+  let request: NostrRumor | undefined;
+  let served = false;
+  for (const event of events) {
+    if (event.kind === KIND_GROUP_METADATA) served = true;
+    else if (event.kind === KIND_JOIN_REQUEST && event.pubkey === pubkey) {
+      if (!request || event.created_at > request.created_at) request = event;
+    } else if (
+      event.kind === KIND_LEAVE_REQUEST
+        ? event.pubkey === pubkey
+        : (event.kind === KIND_PUT_USER || event.kind === KIND_REMOVE_USER) && taggedPubkeys(event).includes(pubkey)
+    ) {
+      if (!word || event.created_at > word.created_at) word = event;
+    }
+  }
+  if (word?.kind === KIND_PUT_USER) return "member";
+  if (request && (!word || request.created_at > word.created_at)) return "pending";
+  if (word) return "removed";
+  return served ? "none" : "unknown";
+}
+
+/**
+ * Whether a channel in the account's own list counts as joined. Asking to join puts it
+ * there, so in a closed channel the list proves nothing once the relay has answered.
+ */
+export function listedAsMember(status: MembershipStatus | undefined, isClosed: boolean): boolean {
+  if (status === "removed") return false;
+  return !(isClosed && (status === "pending" || status === "none"));
 }

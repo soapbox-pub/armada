@@ -112,10 +112,11 @@ describe("NIP-7D threads", () => {
     expect(nip29CommentParentOf(comment)).toBeUndefined();
   });
 
-  it("still names its thread in the compact form", () => {
-    const tags = buildNip29CommentTags(root, "g", RELAY, { compact: true });
-    expect(tags.map(([n]) => n)).toEqual(["h", "E", "K", "P"]);
+  it("drops authors to fit a tag cap, never the thread or the comment answered", () => {
+    const tags = buildNip29CommentTags(root, "g", RELAY, { drop: "Pp", parent: { id: PARENT, kind: 1111, pubkey: AUTHOR } });
+    expect(tags.map(([n]) => n)).toEqual(["h", "E", "K", "e", "k"]);
     expect(nip29ThreadRootOf({ kind: 1111, tags })).toBe(ROOT);
+    expect(nip29CommentParentOf({ kind: 1111, content: "", tags })).toBe(PARENT);
   });
 
   it("knows a nested comment's parent", () => {

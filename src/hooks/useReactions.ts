@@ -8,7 +8,11 @@ import { useEventStore } from "@/hooks/useEventStore";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { recordAskedIds, useRefetchOnNewIds } from "@/hooks/useRefetchOnNewIds";
-import { KIND_DELETE, KIND_REACTION } from "@/lib/nip29";
+import { toast } from "@/hooks/useToast";
+import { t } from "@/i18n";
+import { KIND_DELETE, KIND_REACTION, relayRejectionMessage } from "@/lib/nip29";
+import { isPublishQueuedError } from "@/lib/publishOutbox";
+import { isFinalRefusal } from "@/lib/relayRefusal";
 
 import { setCapped, type MessageReactions } from "@/components/chat/transport";
 import type { NostrFilter } from "@nostrify/nostrify";
@@ -284,11 +288,35 @@ export function useGroupReactions(
           ...(groupId ? [["h", groupId]] : []),
           ...customEmojiReactionTags(content, emojiUrl),
         ];
-        await createEvent({ kind: KIND_REACTION, content, tags, relay: relayUrl });
+        let sentId: string | undefined;
+        try {
+          await createEvent({
+            kind: KIND_REACTION,
+            content,
+            tags,
+            relay: relayUrl,
+            onSigned: (event) => { sentId = event.id; },
+          });
+        } catch (error) {
+          // Stored before it was sent: refused for good, it would show as a reaction nobody else has.
+          if (sentId && isFinalRefusal(error)) {
+            await (await eventStore).remove([{ ids: [sentId] }], { relay: relayUrl });
+          }
+          throw error;
+        }
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (error) => {
+      queryClient.invalidateQueries({ queryKey });
+      if (isPublishQueuedError(error)) return;
+      toast({
+        title: t({ id: "useReactions.failed", defaultMessage: "Couldn't react" }),
+        description: relayRejectionMessage(error),
+        variant: "destructive",
+      });
     },
   });
 

@@ -4,7 +4,7 @@ import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import { withClientTag } from "@/lib/clientTag";
 import { t } from "@/i18n";
 import { publishSignedEventToRelays, uniqueRelayUrls } from "@/lib/nip65";
-import { isFinalRefusal } from "@/lib/relayRefusal";
+import { isDuplicateRefusal, isFinalRefusal } from "@/lib/relayRefusal";
 import {
   PublishQueuedError,
   isPublishOutboxConflictError,
@@ -130,11 +130,14 @@ export function useNostrPublish(): UseMutationResult<NostrEvent, Error, EventTem
           try {
             await nostr.relay(relay).event(event, { signal: AbortSignal.timeout(timeout) });
           } catch (error) {
-            if (isFinalRefusal(error)) {
-              refusedForGood = true;
-              await removeQueuedPublish(event.id).catch(() => undefined);
+            // `duplicate:` says it is already so: held, joined or left. Queued, it would be resent forever.
+            if (!isDuplicateRefusal(error)) {
+              if (isFinalRefusal(error)) {
+                refusedForGood = true;
+                await removeQueuedPublish(event.id).catch(() => undefined);
+              }
+              throw error;
             }
-            throw error;
           }
         } else if (exactRelays) {
           const result = await publishSignedEventToRelays(nostr, event, exactRelays, timeout);

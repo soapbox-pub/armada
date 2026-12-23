@@ -43,9 +43,10 @@ export function retainRelayGroupsWatch(
       { kinds: [KIND_GROUP_METADATA], ...(relaySelf ? { authors: [relaySelf] } : {}), since },
       ...(selfPubkey ? [{ kinds: [KIND_PUT_USER], "#p": [selfPubkey], since }] : []),
     ];
-    void (async () => {
+    // One REQ each: relay29 refuses a REQ whole for one filter it won't serve (`#p` with no group).
+    for (const filter of filters) void (async () => {
       try {
-        for await (const msg of nostr.relay(relayUrl).req(filters, { signal: controller.signal })) {
+        for await (const msg of nostr.relay(relayUrl).req([filter], { signal: controller.signal })) {
           if (msg[0] !== "EVENT") continue;
           if (timer !== undefined) clearTimeout(timer);
           timer = setTimeout(() => {

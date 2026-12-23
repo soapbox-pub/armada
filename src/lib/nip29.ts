@@ -396,11 +396,14 @@ export function parseGroupMetadata(event: NostrRumor, relay: string): Nip29Group
   if (!id) return undefined;
 
   const supported = tag(event, "supported_kinds");
+  const name = tag(event, "name")?.[1];
+  // pyramid keeps a deleted group's 39000, emptied out under this name.
+  if (name === "[deleted]" && hasTag(event, "hidden") && hasTag(event, "closed")) return undefined;
 
   return {
     id,
     relay,
-    name: tag(event, "name")?.[1] || id,
+    name: name || id,
     picture: tag(event, "picture")?.[1],
     banner: tag(event, "banner")?.[1],
     about: tag(event, "about")?.[1],

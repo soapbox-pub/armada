@@ -38,6 +38,7 @@ import { useRepublish } from "@/hooks/useNostrPublish";
 import { useActiveRoom } from "@/hooks/useActiveRoom";
 import { useNewMessagesDivider } from "@/hooks/useNewMessagesDivider";
 import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { useRelayUnread } from "@/hooks/useRelayUnread";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { isReadingNow, onReadingResumed } from "@/lib/activeRooms";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
@@ -283,6 +284,8 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
   const { mutateAsync: editMessage } = useEditMessage(relayUrl, groupId);
   const { mutate: deleteOwnMessage } = useDeleteOwnMessage(relayUrl, groupId);
   const { markRead } = useReadStateActions();
+  const ownGroup = useMemo(() => [groupId], [groupId]);
+  const latestUnread = useRelayUnread(relayUrl, ownGroup).byGroup[groupId]?.latest ?? 0;
   const covered = usePageCovered();
   // Captured before markRead stamps the channel; frozen until the channel changes.
   const newDividerId = useNewMessagesDivider(
@@ -409,7 +412,8 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
 
   useEffect(() => {
     if (!user || messages.length === 0 || covered || threadsOpen) return;
-    const latest = messages[messages.length - 1]?.created_at ?? 0;
+    // Thread comments count as unread too, and are no row here: their thread's row shows them.
+    const latest = Math.max(messages[messages.length - 1]?.created_at ?? 0, latestUnread);
     if (latest <= 0) return;
 
     const stamp = () => {
@@ -417,7 +421,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     };
     stamp();
     return onReadingResumed(stamp);
-  }, [user, messages, relayUrl, groupId, markRead, covered, threadsOpen]);
+  }, [user, messages, latestUnread, relayUrl, groupId, markRead, covered, threadsOpen]);
 
   const handleSlashAction = useCallback(
     async (action: SlashAction) => {

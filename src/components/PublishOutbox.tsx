@@ -9,7 +9,7 @@ import {
   removeQueuedPublish,
 } from "@/lib/publishOutbox";
 import { publishSignedEventToRelays } from "@/lib/nip65";
-import { isFinalRefusal } from "@/lib/relayRefusal";
+import { isDuplicateRefusal, isFinalRefusal } from "@/lib/relayRefusal";
 import { publishTimeoutMs } from "@/lib/publishTimeout";
 
 function isOffline(): boolean {
@@ -39,7 +39,7 @@ export function PublishOutbox() {
               await nostr.relay(item.relay).event(item.event, { signal: AbortSignal.timeout(timeoutRef.current) });
             } catch (error) {
               // Refused for good: resending would only be refused again.
-              if (!isFinalRefusal(error)) throw error;
+              if (!isFinalRefusal(error) && !isDuplicateRefusal(error)) throw error;
             }
           } else if (item.relays?.length) {
             const result = await publishSignedEventToRelays(

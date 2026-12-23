@@ -77,17 +77,23 @@ import { useUpdateUserGroupList, useUserGroupList } from "@/hooks/useUserGroupLi
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
-import { routeParamToRelay } from "@/lib/platform";
+import { routeParamToRelay, relayToRouteParam } from "@/lib/platform";
 import { rememberLastChannel } from "@/lib/lastChannel";
 import { chatRoute } from "@/lib/routes";
 import { NIP29_REMOVE_CONFIRM, tierChangeConfirm, type TierChange } from "@/lib/memberTierConfirm";
 import { KIND_GROUP_CHAT, KIND_THREAD, relayRejectionMessage, type Nip29Admin } from "@/lib/nip29";
-import { channelTree, groupSupportsKind } from "@/lib/nip29Channels";
+import { channelTree, groupSupportsKind, listedAsMember } from "@/lib/nip29Channels";
 import { displayHost, sanitizeImageSrc } from "@/lib/sanitizeUrl";
 import { cn } from "@/lib/utils";
 import { activateScope, nip29Scope } from "@/wire/activation";
 
-function JoinBanner({ relayUrl, groupId, isClosed }: { relayUrl: string; groupId: string; isClosed: boolean }) {
+function JoinBanner({ relayUrl, groupId, isClosed, isPending }: {
+  relayUrl: string;
+  groupId: string;
+  isClosed: boolean;
+  /** Asked already, and nobody has answered. */
+  isPending: boolean;
+}) {
   const intl = useIntl();
   const join = useJoinGroup(relayUrl, groupId);
   const { mutateAsync: updateList } = useUpdateUserGroupList();
@@ -99,7 +105,7 @@ function JoinBanner({ relayUrl, groupId, isClosed }: { relayUrl: string; groupId
   // Invite links only pre-fill the code; joining waits for the click.
   const handleJoin = useCallback(async () => {
     try {
-      await join.mutateAsync({ code: code.trim() || undefined });
+      await join.mutateAsync({ code: code.trim() || undefined, claim: searchParams.get("claim") ?? undefined });
       // Joining is the explicit intent that puts the server in the 10009 list (the rail's source).
       updateList({ type: "add-group", ref: { id: groupId, relay: relayUrl } }).catch(() => undefined);
       toast({
@@ -116,13 +122,18 @@ function JoinBanner({ relayUrl, groupId, isClosed }: { relayUrl: string; groupId
         variant: "destructive",
       });
     }
-  }, [join, code, updateList, groupId, relayUrl]);
+  }, [join, code, searchParams, updateList, groupId, relayUrl]);
 
   return (
     <div className="flex flex-wrap items-center gap-2 mx-gutter mt-stack px-4 py-2.5 clip-corner-lg bg-chrome">
       <DoorOpen className="size-4 text-primary shrink-0" />
       <span className="text-sm flex-1 min-w-40">
-        {inviteCode ? (
+        {isPending ? (
+          <FormattedMessage
+            id="groupPage.join.pending"
+            defaultMessage="You asked to join. Someone who runs this channel has to let you in."
+          />
+        ) : inviteCode ? (
           <FormattedMessage
             id="groupPage.join.invited"
             defaultMessage="You've been invited to this channel on <b>{host}</b>."
@@ -145,7 +156,7 @@ function JoinBanner({ relayUrl, groupId, isClosed }: { relayUrl: string; groupId
           className="h-8 w-36 text-sm"
         />
       )}
-      <Button size="sm" className="h-8" onClick={handleJoin} disabled={join.isPending}>
+      <Button size="sm" className="h-8" onClick={handleJoin} disabled={join.isPending || (isPending && !code.trim())}>
         {join.isPending ? (
           <Loader2 className="size-3.5 animate-spin" />
         ) : (
@@ -382,10 +393,12 @@ export function GroupPage() {
   const joinedLocally = Boolean(
     userGroupList?.groups.some((g) => g.id === groupId && g.relay === relayUrl),
   );
+  // Buzz stamps `closed` on every channel, so there it says nothing.
+  const takesRequests = Boolean(details?.group?.isClosed) && !isBuzz;
   // Admins may appear only in 39001, so they count as members.
   const isMember =
     isAdmin ||
-    joinedLocally ||
+    (joinedLocally && listedAsMember(membership?.status, takesRequests)) ||
     Boolean(membership?.isMember) ||
     Boolean(user && details?.members.includes(user.pubkey));
   // NIP-29 relays generally accept writes only from members.
@@ -404,7 +417,10 @@ export function GroupPage() {
 
   const handleLeave = async () => {
     try {
-      await leave.mutateAsync({});
+      await leave.mutateAsync({}).catch((e: unknown) => {
+        // Only asked, never let in: there is nothing to leave but the list (relay29 refuses with "unknown member").
+        if (isMember) throw e;
+      });
       updateList({ type: "remove-group", ref: { id: groupId, relay: relayUrl } }).catch(() => undefined);
       toast({ title: t({ id: "groupPage.left", defaultMessage: "Left channel" }) });
     } catch (e) {
@@ -430,6 +446,7 @@ export function GroupPage() {
       await deleteGroup.mutateAsync({});
       updateList({ type: "remove-group", ref: { id: groupId, relay: relayUrl } }).catch(() => undefined);
       toast({ title: t({ id: "groupPage.deleted", defaultMessage: "Channel deleted" }) });
+      navigate(`/s/${relayToRouteParam(relayUrl)}`, { replace: true });
     } catch (e) {
       toast({
         title: t({ id: "groupPage.deleteFailed", defaultMessage: "Delete failed" }),
@@ -630,7 +647,7 @@ export function GroupPage() {
                     </DropdownMenuItem>
                   </>
                 )}
-                {user && isMember && (
+                {user && (isMember || joinedLocally) && (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
@@ -695,9 +712,8 @@ export function GroupPage() {
 
         <AppStageSlot scope={{ kind: "nip29", relayUrl, groupId }} />
 
-        {/* Buzz stamps `closed` on every channel, so the closed/invite-code affordance is NIP-29-only. */}
         {user && !isMember && !isLoading && (
-          <JoinBanner relayUrl={relayUrl} groupId={groupId} isClosed={Boolean(group?.isClosed) && !isBuzz} />
+          <JoinBanner relayUrl={relayUrl} groupId={groupId} isClosed={takesRequests} isPending={takesRequests && membership?.status === "pending"} />
         )}
 
         {isAdmin && <JoinRequestsBar key={groupId} relayUrl={relayUrl} groupId={groupId} requests={joinRequests} />}

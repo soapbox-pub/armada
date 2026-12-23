@@ -12,8 +12,9 @@ import {
   KIND_PUT_USER,
   KIND_REMOVE_USER,
 } from "@/lib/nip29";
+import { membershipStatus } from "@/lib/nip29Channels";
 
-/** NIP-29 membership: the latest of kind 9000 (put-user) vs 9001 (remove-user) decides. */
+/** How the relay answers for this account: see {@link membershipStatus}. */
 export function useGroupMembership(relayUrl: string | undefined, groupId: string | undefined) {
   const { nostr } = useNostr();
   const { user } = useCurrentUser();
@@ -21,25 +22,22 @@ export function useGroupMembership(relayUrl: string | undefined, groupId: string
   return useQuery({
     queryKey: ["nip29", "membership", relayUrl, groupId, user?.pubkey],
     queryFn: async ({ signal }) => {
+      const pubkey = user!.pubkey;
       const events = await nostr.relay(relayUrl!).query(
-        [{
-          kinds: [KIND_PUT_USER, KIND_REMOVE_USER],
-          "#h": [groupId!],
-          "#p": [user!.pubkey],
-          limit: 10,
-        }],
+        [
+          { kinds: [KIND_PUT_USER, KIND_REMOVE_USER], "#h": [groupId!], "#p": [pubkey], limit: 10 },
+          { kinds: [KIND_JOIN_REQUEST, KIND_LEAVE_REQUEST], "#h": [groupId!], authors: [pubkey], limit: 4 },
+          { kinds: [KIND_GROUP_METADATA], "#d": [groupId!], limit: 1 },
+        ],
         { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) },
       );
-
-      const latest = events.sort((a, b) => b.created_at - a.created_at)[0];
-      return {
-        isMember: latest?.kind === KIND_PUT_USER,
-        latestEvent: latest ?? null,
-      };
+      const status = membershipStatus(events, pubkey);
+      return { isMember: status === "member", status };
     },
     enabled: Boolean(relayUrl && groupId && user),
     staleTime: 15_000,
-    refetchInterval: 30_000,
+    // Someone waiting to be let in is watching for it.
+    refetchInterval: (query) => (query.state.data?.status === "pending" ? 5_000 : 30_000),
   });
 }
 
@@ -50,11 +48,17 @@ export function useJoinGroup(relayUrl: string, groupId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ code, reason }: { code?: string; reason?: string } = {}) => {
+    mutationFn: async ({ code, claim = code, reason }: {
+      /** Opens this group. */
+      code?: string;
+      /** Opens the relay, where that takes a code of its own. */
+      claim?: string;
+      reason?: string;
+    } = {}) => {
       // Some relays (zooid/Coracle) gate ALL writes on relay-level membership, so first try the
       // relay-join handshake (kind 28934 with the invite as `claim`). Best-effort and never throws; the
       // group join below is the source of truth.
-      await joinRelay({ relayUrl, claim: code });
+      await joinRelay({ relayUrl, claim });
 
       // The invite also rides as `code` for relays that scope invites per group.
       const tags: string[][] = [["h", groupId]];

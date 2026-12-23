@@ -147,13 +147,16 @@ export function useSendThreadReply(relayUrl: string, groupId: string) {
       if (!isComment) {
         await send(buildNip29ThreadReplyTags(root, groupId, relayUrl));
       } else {
-        try {
-          await send(buildNip29CommentTags(root, groupId, relayUrl, { parent }));
-        } catch (error) {
-          if (isPublishQueuedError(error)) throw error; // the outbox sends this one
-          // Some relays cap an event's indexable tags below what NIP-22 needs.
-          if (!/too many (indexable )?tags/i.test(relayErrorText(error))) throw error;
-          await send(buildNip29CommentTags(root, groupId, relayUrl, { compact: true }));
+        // Some relays cap an event's indexable tags below what NIP-22 needs (relay29: 6). The
+        // authors go first: each is also in its event tag, and the parent must not be lost.
+        for (const drop of ["", "P", "Pp"]) {
+          try {
+            await send(buildNip29CommentTags(root, groupId, relayUrl, { parent, drop }));
+            break;
+          } catch (error) {
+            if (isPublishQueuedError(error)) throw error; // the outbox sends this one
+            if (drop === "Pp" || !/too many (indexable )?tags/i.test(relayErrorText(error))) throw error;
+          }
         }
       }
       queryClient.invalidateQueries({ queryKey: ["nip29", "reply-counts", relayUrl, groupId] });

@@ -10,6 +10,7 @@ import { ServerRail } from "@/components/layout/ServerRail";
 import { SwipeReveal } from "@/components/layout/SwipeReveal";
 import { ServerScopeProvider } from "@/components/ServerScopeProvider";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ForumFeed } from "@/concord/components/ForumFeed";
 import { NewPostPane } from "@/concord/components/NewPostPane";
 import { type ForumPost, forumPosts, type ForumSort } from "@/concord/lib/forum";
@@ -19,8 +20,9 @@ import { useCreateNip29Thread } from "@/hooks/useNip29ForumThreads";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { serverThreadsKey, useServerThreads } from "@/hooks/useServerThreads";
 import { useUserGroupList } from "@/hooks/useUserGroupList";
-import { common, FormattedMessage, useIntl } from "@/i18n";
-import { groupRefsOn } from "@/lib/nip29";
+import { common, FormattedMessage, t, useIntl } from "@/i18n";
+import { groupRefsOn, KIND_THREAD, relayRejectionMessage } from "@/lib/nip29";
+import { channelTree, groupSupportsKind } from "@/lib/nip29Channels";
 import { nip29ThreadTitle } from "@/lib/nip29Threads";
 import { routeParamToRelay } from "@/lib/platform";
 import { chatRoute } from "@/lib/routes";
@@ -29,6 +31,8 @@ import { activateScope, nip29Scope } from "@/wire/activation";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
+/** The Select's value for no channel; Radix refuses an empty one, and no group id has a space. */
+const GENERAL = "no channel";
 const NEVER_NEW = () => false;
 const groupIdOf = (thread: NostrRumor) => thread.tags.find(([n, v]) => n === "h" && v)?.[1] ?? "";
 
@@ -77,12 +81,20 @@ export function ServerThreadsPage() {
   const groupIds = useMemo(() => (groups ?? []).map((g) => g.id), [groups]);
   const names = useMemo(() => new Map((groups ?? []).map((g) => [g.id, g.name])), [groups]);
   const { threads, repliesFor, isLoading, isError, refetch } = useServerThreads(relayUrl, groupIds);
-  const createThread = useCreateNip29Thread(relayUrl ?? "", "");
+  // Where a new thread goes; "" is General. Only channels this account can write in.
+  const [target, setTarget] = useState("");
+  const createThread = useCreateNip29Thread(relayUrl ?? "", target);
+  const { data: list } = useUserGroupList();
+  const targets = useMemo(() => {
+    const joined = new Set(groupRefsOn(list?.groups ?? [], relayUrl ?? "").map((ref) => ref.id));
+    return channelTree(groups ?? []).filter(({ group }) => joined.has(group.id) && groupSupportsKind(group, KIND_THREAD));
+  }, [groups, list, relayUrl]);
 
   useEffect(() => {
     if (relayUrl) activateScope(nip29Scope(relayUrl));
     setSelected(undefined);
     setWriting(false);
+    setTarget("");
   }, [relayUrl]);
 
   const posts = useMemo(
@@ -147,10 +159,33 @@ export function ServerThreadsPage() {
                   threads
                   className="flex-1 min-h-0"
                   channelName={general}
+                  destination={targets.length > 0 && (
+                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                      <label htmlFor="thread-channel" className="shrink-0">
+                        <FormattedMessage id="serverThreads.postIn" defaultMessage="New thread in" />
+                      </label>
+                      <Select value={target || GENERAL} onValueChange={(v) => setTarget(v === GENERAL ? "" : v)}>
+                        <SelectTrigger id="thread-channel" className="h-8 w-auto min-w-36 max-w-full touch:h-11"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={GENERAL}>{general}</SelectItem>
+                          {targets.map(({ group, depth }) => (
+                            <SelectItem key={group.id} value={group.id}>{"\u2003".repeat(depth)}#{group.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                   relayUrl={relayUrl}
-                  groupId=""
+                  groupId="" // the draft is keyed by it, and must survive picking another channel
                   onSubmit={async (title, content, tags) => {
-                    const event = await createThread(title, content, tags);
+                    const event = await createThread(title, content, tags).catch((e: unknown) => {
+                      // relay29 and its like hold nothing outside a channel.
+                      if (target || !/missing group|`h`/i.test(relayRejectionMessage(e))) throw e;
+                      throw new Error(t({
+                        id: "serverThreads.needsChannel",
+                        defaultMessage: "This server only takes threads inside a channel. Pick one above.",
+                      }));
+                    });
                     setWriting(false);
                     setSelected(event);
                     refresh();

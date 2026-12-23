@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { useCallback, useContext, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useRef, useState } from "react";
 
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { FormattedMessage, t, useIntl } from "@/i18n";
  */
 export function NewPostPane({
   channelName,
+  destination,
   groupId,
   threads = false,
   relayUrl = "dm",
@@ -30,6 +31,8 @@ export function NewPostPane({
   className,
 }: {
   channelName: string;
+  /** Stands in for the "New thread in #channel" line where the writer picks the channel. */
+  destination?: ReactNode;
   groupId: string;
   /** Word it as a thread, for a NIP-29 group: plaintext, so no text effects or sealed attachments. */
   threads?: boolean;
@@ -109,7 +112,7 @@ export function NewPostPane({
               : <FormattedMessage id="newPostPane.allPosts" defaultMessage="All posts" />}
           </Button>
 
-          <p className="mb-1 text-xs font-medium text-muted-foreground">
+          {destination || <p className="mb-1 text-xs font-medium text-muted-foreground">
             {threads ? (
               <FormattedMessage
                 id="newPostPane.threadHeading"
@@ -123,7 +126,7 @@ export function NewPostPane({
                 values={{ channel: channelName }}
               />
             )}
-          </p>
+          </p>}
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}

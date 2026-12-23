@@ -19,7 +19,7 @@ import { useRelayInfo } from "@/hooks/useRelayInfo";
 import { useUpdateUserGroupList } from "@/hooks/useUserGroupList";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
-import { relayDeniesNip29 } from "@/lib/nip29";
+import { relayDeniesNip29, relayRejectionMessage } from "@/lib/nip29";
 import { relayToRouteParam } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
@@ -92,8 +92,9 @@ export function CreateGroupDialog({ relayUrl, parent, open, onOpenChange }: Crea
         await createGroup({ groupId: effectiveId, extraTags });
       } else {
         // Stops here, before the 9002 and the list entry, if the relay never makes the group.
-        await createGroup({ groupId: effectiveId, verify: { relaySelf } });
+        const created = await createGroup({ groupId: effectiveId, verify: { relaySelf } });
         await editMetadata.mutateAsync({
+          after: created,
           patch: {
             name: name.trim(),
             about: about.trim() || undefined,
@@ -110,7 +111,7 @@ export function CreateGroupDialog({ relayUrl, parent, open, onOpenChange }: Crea
       onOpenChange(false);
       navigate(`/s/${relayToRouteParam(relayUrl)}/${encodeURIComponent(effectiveId)}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t({ id: "createGroupDialog.createFailed", defaultMessage: "Failed to create the channel." }));
+      setError(e instanceof Error ? relayRejectionMessage(e) : t({ id: "createGroupDialog.createFailed", defaultMessage: "Failed to create the channel." }));
     } finally {
       setPending(false);
     }
@@ -204,7 +205,11 @@ export function CreateGroupDialog({ relayUrl, parent, open, onOpenChange }: Crea
               title={intl.formatMessage({ id: "createGroupDialog.private", defaultMessage: "Private" })}
               description={intl.formatMessage({ id: "createGroupDialog.privateDescription", defaultMessage: "Only members can read messages." })}
               checked={isPrivate}
-              onCheckedChange={setIsPrivate}
+              onCheckedChange={(on) => {
+                setIsPrivate(on);
+                // Open, anyone could let themselves in to read it; pyramid refuses that combination.
+                if (on) setIsClosed(true);
+              }}
             />
             {isBuzz ? (
               <PrivacyToggle

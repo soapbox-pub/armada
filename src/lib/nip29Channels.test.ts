@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { mergeChannelTimeline } from "@/components/chat/channelTimeline";
 import { parseGroupMetadata } from "@/lib/nip29";
-import { channelTree, foldMembership, groupSupportsKind, membershipEntries, pendingJoinRequests, possibleParents } from "@/lib/nip29Channels";
+import { channelTree, foldMembership, groupSupportsKind, membershipEntries, pendingJoinRequests, possibleParents, listedAsMember, membershipStatus } from "@/lib/nip29Channels";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
@@ -86,4 +86,45 @@ describe("membership notices", () => {
     expect(folded([event(9, "x", 50, [h])])).toEqual(["chat", "abc"]);
     expect(folded([event(9, "x", 115, [h])])).toEqual(["ab", "chat", "c"]);
   });
+});
+
+describe("membershipStatus", () => {
+  const ME = "a".repeat(64);
+  const at = (kind: number, created_at: number, pubkey = "f".repeat(64)) =>
+    ({ id: `${kind}-${created_at}`, kind, created_at, pubkey, content: "", tags: [["h", "g"], ["p", ME]] });
+
+  it("takes the relay's latest word, and an unanswered request after it", () => {
+    expect(membershipStatus([at(9001, 1), at(9000, 2), at(9021, 1, ME)], ME)).toBe("member");
+    expect(membershipStatus([at(9000, 1), at(9001, 2)], ME)).toBe("removed");
+    expect(membershipStatus([at(9001, 2), at(9021, 3, ME)], ME)).toBe("pending");
+    expect(membershipStatus([at(9021, 3)], ME)).toBe("unknown");
+    expect(membershipStatus([at(9000, 1), at(9022, 2, ME)], ME)).toBe("removed");
+    expect(membershipStatus([at(39000, 1)], ME)).toBe("none");
+  });
+
+  it("trusts the account's own list until the relay says otherwise", () => {
+    expect(listedAsMember(undefined, true)).toBe(true);
+    expect(listedAsMember("unknown", true)).toBe(true);
+    expect(listedAsMember("pending", true)).toBe(false);
+    expect(listedAsMember("none", true)).toBe(false);
+    expect(listedAsMember("none", false)).toBe(true);
+    expect(listedAsMember("removed", false)).toBe(false);
+  });
+});
+
+it("reads groups_relay's log: roles repeated on every join, and no 9001 for a leave", () => {
+  const [ADA, BOB] = ["a".repeat(64), "b".repeat(64)];
+  const put = (created_at: number, pubkey: string, role: string) =>
+    ({ id: `${created_at}${pubkey}`, kind: 9000, created_at, pubkey: "f".repeat(64), content: "", tags: [["h", "g"], ["p", pubkey, role]] });
+  const entries = membershipEntries([
+    put(1, ADA, "admin"),
+    put(2, ADA, "admin"),
+    put(2, BOB, "member"),
+    { id: "bye", kind: 9022, created_at: 3, pubkey: BOB, content: "", tags: [["h", "g"]] },
+  ]);
+  expect(entries.map((e) => [e.action, e.members[0], e.role])).toEqual([
+    ["role", ADA, "admin"],
+    ["joined", BOB, undefined],
+    ["left", BOB, undefined],
+  ]);
 });

@@ -24,7 +24,7 @@ import { channelTree, possibleParents } from "@/lib/nip29Channels";
 import { cn } from "@/lib/utils";
 import { writeClipboardText } from "@/lib/clipboard";
 
-import type { Nip29Group } from "@/lib/nip29";
+import { type Nip29Group, relayRejectionMessage } from "@/lib/nip29";
 
 interface GroupSettingsDialogProps {
   relayUrl: string;
@@ -96,7 +96,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
     } catch (e) {
       toast({
         title: t({ id: "groupSettingsDialog.updateFailed", defaultMessage: "Update failed" }),
-        description: e instanceof Error ? e.message : t({ id: "groupSettingsDialog.editRejected", defaultMessage: "The relay rejected the edit." }),
+        description: e instanceof Error ? relayRejectionMessage(e) : t({ id: "groupSettingsDialog.editRejected", defaultMessage: "The relay rejected the edit." }),
         variant: "destructive",
       });
     }
@@ -110,7 +110,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
     } catch (e) {
       toast({
         title: t({ id: "groupSettingsDialog.inviteFailed", defaultMessage: "Invite failed" }),
-        description: e instanceof Error ? e.message : t({ id: "groupSettingsDialog.inviteRejected", defaultMessage: "The relay rejected the invite." }),
+        description: e instanceof Error ? relayRejectionMessage(e) : t({ id: "groupSettingsDialog.inviteRejected", defaultMessage: "The relay rejected the invite." }),
         variant: "destructive",
       });
     }
@@ -160,25 +160,28 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <FormattedMessage id="groupSettingsDialog.invites" defaultMessage="Invites" />
-            </Label>
-            {inviteCode ? (
-              <div className="flex gap-2">
-                <Input readOnly value={inviteCode} className="font-mono" />
-                <Button variant="secondary" size="icon" className="clip-corner-lg shrink-0" aria-label={intl.formatMessage({ id: "groupSettingsDialog.copyInviteCode", defaultMessage: "Copy invite code" })} onClick={copyInvite}>
-                  {copied ? <Check className="size-4 text-primary" /> : <Copy className="size-4" />}
+          {/* An open channel lets anyone in, so a code there would open nothing (pyramid refuses to mint one). */}
+          {group.isClosed && (
+            <div className="space-y-2">
+              <Label className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <FormattedMessage id="groupSettingsDialog.invites" defaultMessage="Invites" />
+              </Label>
+              {inviteCode ? (
+                <div className="flex gap-2">
+                  <Input readOnly value={inviteCode} className="font-mono" />
+                  <Button variant="secondary" size="icon" className="clip-corner-lg shrink-0" aria-label={intl.formatMessage({ id: "groupSettingsDialog.copyInviteCode", defaultMessage: "Copy invite code" })} onClick={copyInvite}>
+                    {copied ? <Check className="size-4 text-primary" /> : <Copy className="size-4" />}
+                  </Button>
+                </div>
+              ) : (
+                <Button className="w-full clip-corner-lg" onClick={handleInvite} disabled={createInvite.isPending}>
+                  {createInvite.isPending
+                    ? <><Loader2 className="size-4 mr-2 animate-spin" /> <FormattedMessage id="groupSettingsDialog.creating" defaultMessage="Creating…" /></>
+                    : <><TicketPlus className="size-4 mr-2" /> <FormattedMessage id="groupSettingsDialog.createInviteCode" defaultMessage="Create invite code" /></>}
                 </Button>
-              </div>
-            ) : (
-              <Button className="w-full clip-corner-lg" onClick={handleInvite} disabled={createInvite.isPending}>
-                {createInvite.isPending
-                  ? <><Loader2 className="size-4 mr-2 animate-spin" /> <FormattedMessage id="groupSettingsDialog.creating" defaultMessage="Creating…" /></>
-                  : <><TicketPlus className="size-4 mr-2" /> <FormattedMessage id="groupSettingsDialog.createInviteCode" defaultMessage="Create invite code" /></>}
-              </Button>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
             <CollapsibleTrigger asChild>
@@ -222,7 +225,11 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
                     title={intl.formatMessage({ id: "groupSettingsDialog.private", defaultMessage: "Private" })}
                     description={intl.formatMessage({ id: "groupSettingsDialog.privateDescription", defaultMessage: "Only members can read messages." })}
                     checked={isPrivate}
-                    onCheckedChange={setIsPrivate}
+                    onCheckedChange={(on) => {
+                      setIsPrivate(on);
+                      // Open, anyone could let themselves in to read it; pyramid refuses that combination.
+                      if (on) setIsClosed(true);
+                    }}
                   />
                   <PrivacyToggle
                     id="settings-closed"

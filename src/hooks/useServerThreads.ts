@@ -1,11 +1,12 @@
 import { useNostr } from "@nostrify/react";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { bucketReplies } from "@/hooks/useThread";
 import { toChatMsg } from "@/components/chat/transport";
 import { KIND_COMMENT, KIND_THREAD } from "@/lib/nip29";
 import { nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { nowSecs } from "@/lib/relayClock";
 
 import type { ChatMsg } from "@/components/chat/transport";
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
@@ -73,6 +74,31 @@ export function useServerThreads(relayUrl: string | undefined, groupIds: readonl
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === relayUrl ? prev : undefined),
     retry: 1,
   });
+  // Someone else's thread or comment re-reads the page, once per burst; the poll covers a dead socket.
+  const { refetch } = query;
+  useEffect(() => {
+    if (!relayUrl) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const base: NostrFilter = { kinds: [KIND_THREAD, KIND_COMMENT], since: nowSecs() };
+    for (const filter of idsKey ? [base, { ...base, "#h": idsKey.split(",") }] : [base]) void (async () => {
+      try {
+        for await (const msg of nostr.relay(relayUrl).req([filter], { signal: controller.signal })) {
+          if (msg[0] !== "EVENT") continue;
+          timer ??= setTimeout(() => {
+            timer = undefined;
+            void refetch();
+          }, 1_500);
+        }
+      } catch {
+        // Ended, aborted, or a shape this relay refuses.
+      }
+    })();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [nostr, relayUrl, idsKey, refetch]);
   const replies = query.data?.replies;
   const repliesFor = useCallback((id: string) => replies?.get(id) ?? NO_REPLIES, [replies]);
   return { threads: query.data?.threads ?? NO_THREADS, repliesFor, isLoading: query.isLoading, isError: query.isError, refetch: query.refetch };

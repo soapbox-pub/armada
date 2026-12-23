@@ -8,6 +8,7 @@ import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { channelReadKey, useReadState } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
 import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { useWireScopes } from "@/wire/useWireScopes";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -24,7 +25,7 @@ const SCAN_LIMIT = 200;
 
 export interface InboxItem {
   event: NostrRumor;
-  /** The group (`h` tag) the event belongs to. */
+  /** The group (`h` tag) the event belongs to; "" for a comment on a thread in none. */
   groupId: string;
   /** Not yet read past in its channel. */
   unread: boolean;
@@ -66,20 +67,18 @@ export function useRelayInbox(
       const ids = idsKey ? idsKey.split(",") : [];
       const cached = await store.query([
         { kinds: MENTION_KINDS, "#p": [user!.pubkey], "#h": ids, limit: SCAN_LIMIT },
-      ]);
+      ], { relay: relayUrl });
 
-      // Best-effort top-up for mentions older than the wire's live window.
-      try {
-        const fresh = await nostr.relay(relayUrl!).query(
-          [{ kinds: MENTION_KINDS, "#p": [user!.pubkey], limit: SCAN_LIMIT }],
-          { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) },
-        );
-        const byId = new Map<string, NostrRumor>();
-        for (const ev of [...cached, ...fresh]) byId.set(ev.id, ev);
-        return [...byId.values()];
-      } catch {
-        return cached;
+      // Best-effort top-up for mentions older than the wire's live window. Asked with and without
+      // the groups: relay29 answers no filter that names none, and a "General" comment is in none.
+      const byId = new Map(cached.map((ev) => [ev.id, ev]));
+      const mine = { kinds: MENTION_KINDS, "#p": [user!.pubkey], limit: SCAN_LIMIT };
+      const reads = [{ ...mine, "#h": ids }, mine].map((filter) =>
+        nostr.relay(relayUrl!).query([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }));
+      for (const read of await Promise.allSettled(reads)) {
+        if (read.status === "fulfilled") for (const ev of read.value) byId.set(ev.id, ev);
       }
+      return [...byId.values()];
     },
     enabled: Boolean(relayUrl && groupIds.length > 0 && user),
     staleTime: 10_000,
@@ -107,8 +106,8 @@ export function useRelayInbox(
       if (event.pubkey === user.pubkey) continue; // your own message isn't inbox
       // Filtered here so the unread badge agrees with the list.
       if (mutedPubkeys.has(event.pubkey)) continue;
-      const h = event.tags.find(([n]) => n === "h")?.[1];
-      if (!h || !groupSet.has(h)) continue;
+      const h = event.tags.find(([n]) => n === "h")?.[1] ?? "";
+      if (h ? !groupSet.has(h) : !nip29ThreadRootOf(event)) continue;
       if (!event.tags.some(([n, v]) => n === "p" && v === user.pubkey)) continue;
 
       const lastRead = readState[channelReadKey(relayUrl, h)] ?? 0;

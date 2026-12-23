@@ -68,26 +68,24 @@ export function buildNip29ThreadTags(title: string, groupId: string): string[][]
 
 /**
  * NIP-22 tags for a comment on a kind-11 thread, or on `parent`, a comment in it.
- * An empty `groupId` is a thread in no group. `compact` leaves the parent half out,
- * for a relay that refuses an event for its number of indexable tags.
+ * An empty `groupId` is a thread in no group. `drop` names tags to leave out, for a
+ * relay that refuses an event for its number of indexable tags.
  */
 export function buildNip29CommentTags(
   root: { id: string; kind: number; pubkey: string },
   groupId: string,
   relayUrl: string,
-  { compact = false, parent = root }: { compact?: boolean; parent?: { id: string; kind: number; pubkey: string } } = {},
+  { drop = "", parent = root }: { drop?: string; parent?: { id: string; kind: number; pubkey: string } } = {},
 ): string[][] {
-  const kind = String(root.kind);
-  const tags = [
-    ...(groupId ? [["h", groupId]] : []),
+  return [
+    ["h", groupId],
     ["E", root.id, relayUrl, root.pubkey],
-    ["K", kind],
+    ["K", String(root.kind)],
     ["P", root.pubkey],
-  ];
-  if (!compact) {
-    tags.push(["e", parent.id, relayUrl, parent.pubkey], ["k", String(parent.kind)], ["p", parent.pubkey]);
-  }
-  return tags;
+    ["e", parent.id, relayUrl, parent.pubkey],
+    ["k", String(parent.kind)],
+    ["p", parent.pubkey],
+  ].filter(([name, value]) => value && !drop.includes(name));
 }
 
 /** The comment a nested NIP-22 reply answers, when that isn't the thread itself. */

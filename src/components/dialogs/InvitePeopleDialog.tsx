@@ -17,6 +17,7 @@ import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { writeClipboardText } from "@/lib/clipboard";
 import { buildGroupNaddr, type Nip29Group } from "@/lib/nip29";
+import { isFinalRefusal } from "@/lib/relayRefusal";
 import { relayToHttpUrl, relayToRouteParam } from "@/lib/platform";
 import { canShare, share as nativeShare } from "@/lib/share";
 import { shareOrigin } from "@/lib/shareOrigin";
@@ -33,8 +34,12 @@ function randomInviteCode(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function buildInviteUrl(relayUrl: string, groupId: string, code: string): string {
-  const path = `/s/${relayToRouteParam(relayUrl)}/${encodeURIComponent(groupId)}?code=${encodeURIComponent(code)}`;
+/** `code` opens the channel; `claim` the relay, where that takes a code of its own. */
+function buildInviteUrl(relayUrl: string, groupId: string, code?: string, claim?: string): string {
+  const query = new URLSearchParams();
+  if (code) query.set("code", code);
+  if (claim && claim !== code) query.set("claim", claim);
+  const path = `/s/${relayToRouteParam(relayUrl)}/${encodeURIComponent(groupId)}${query.size ? `?${query}` : ""}`;
   return `${shareOrigin()}${path}`;
 }
 
@@ -47,7 +52,7 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
   const { isBuzz } = useIsBuzzRelay(relayUrl);
   const { data: relayInfo } = useRelayInfo(relayUrl);
   const [url, setUrl] = useState<string | null>(null);
-  /** Undefined on Buzz relays, which mint over HTTP. */
+  /** Null on Buzz relays, which mint over HTTP; empty where the channel needs none. */
   const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [naddrCopied, setNaddrCopied] = useState(false);
@@ -56,8 +61,8 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
   // Cross-client identifier: kind-39000 naddr + `?invite=<code>`. Needs the relay's NIP-11 `self` key.
   const relaySelf = relayInfo?.self || relayInfo?.pubkey;
   const naddr =
-    relaySelf && code
-      ? buildGroupNaddr({ relaySelf, groupId: group.id, relay: relayUrl, inviteCode: code })
+    relaySelf && code !== null
+      ? buildGroupNaddr({ relaySelf, groupId: group.id, relay: relayUrl, inviteCode: code || undefined })
       : undefined;
 
   const generate = useCallback(async () => {
@@ -78,20 +83,27 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
         setUrl(buildBuzzInviteUrl(shareOrigin(), relayUrl, res.code));
         return;
       }
-      // Relay-gated community relays (zooid/Coracle) need a relay-issued `claim`
-      // (kind 28935); otherwise fall back to a NIP-29 invite code (kind 9009).
-      const relayClaim = await fetchRelayClaim(relayUrl);
-      let inviteCode = relayClaim;
+      // A relay's own invite (kind 28935) lets someone onto the relay, not into a closed
+      // channel: that takes a NIP-29 code (kind 9009), and the link carries both.
+      const claim = await fetchRelayClaim(relayUrl);
+      let inviteCode = group.isClosed ? undefined : claim;
       if (!inviteCode) {
         inviteCode = randomInviteCode();
-        await createInvite.mutateAsync({ code: inviteCode });
+        try {
+          await createInvite.mutateAsync({ code: inviteCode });
+        } catch (e) {
+          // pyramid mints none for a channel anyone can join, and relay29 none at all: the plain
+          // link still lets people in, or ask to be.
+          if (!isFinalRefusal(e)) throw e;
+          inviteCode = "";
+        }
       }
       setCode(inviteCode);
-      setUrl(buildInviteUrl(relayUrl, group.id, inviteCode));
+      setUrl(buildInviteUrl(relayUrl, group.id, inviteCode, claim));
     } catch {
       setError(true);
     }
-  }, [createInvite, fetchRelayClaim, relayUrl, group.id, isBuzz, user]);
+  }, [createInvite, fetchRelayClaim, relayUrl, group.id, group.isClosed, isBuzz, user]);
 
   useEffect(() => {
     if (open) {
@@ -154,11 +166,19 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
             <FormattedMessage id="invitePeopleDialog.heading" defaultMessage="invite people" />
           </h2>
           <p className="text-sm text-muted-foreground">
-            <FormattedMessage
-              id="invitePeopleDialog.intro"
-              defaultMessage="Share this link and anyone who opens it joins <hl>#{name}</hl> instantly."
-              values={{ name: group.name, hl: (chunks) => <span className="text-foreground">{chunks}</span> }}
-            />
+            {code === "" && group.isClosed ? (
+              <FormattedMessage
+                id="invitePeopleDialog.introAsk"
+                defaultMessage="This server has no invite codes. Share this link and people can ask to join <hl>#{name}</hl>; you let them in."
+                values={{ name: group.name, hl: (chunks) => <span className="text-foreground">{chunks}</span> }}
+              />
+            ) : (
+              <FormattedMessage
+                id="invitePeopleDialog.intro"
+                defaultMessage="Share this link and anyone who opens it joins <hl>#{name}</hl> instantly."
+                values={{ name: group.name, hl: (chunks) => <span className="text-foreground">{chunks}</span> }}
+              />
+            )}
           </p>
         </div>
 
@@ -202,6 +222,15 @@ export function InvitePeopleDialog({ relayUrl, group, open, onOpenChange }: Invi
                   </Button>
                 )}
               </div>
+
+              {code && group.isClosed && (
+                <p className="text-center text-xs text-muted-foreground">
+                  <FormattedMessage
+                    id="invitePeopleDialog.onceOnly"
+                    defaultMessage="Some servers accept each link only once. If so, make a new one per person by reopening this."
+                  />
+                </p>
+              )}
 
               {/* Other Nostr clients pre-fill the invite code on the kind-9021 join. */}
               {naddr && (

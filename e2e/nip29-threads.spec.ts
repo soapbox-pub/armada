@@ -141,7 +141,7 @@ test("reads, answers and starts NIP-7D threads as Flotilla and Nostrord do", asy
 
   // A relay that caps indexable tags still gets one.
   capTags = true;
-  expect(names(await reply("or Paros"))).toBe("EKPh");
+  expect(names(await reply("or Paros"))).toBe("EKehk");
   capTags = false;
 
   // Starting one.

@@ -1308,6 +1308,23 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     requestAnimationFrame(() => textareaRef.current?.focus());
   });
 
+  /** Remembers what is written, to put back if it is refused and nothing was written since. */
+  const keepComposeState = useStableCallback((typedText: string) => {
+    const files = uploadedFileGroups;
+    const refs = [attachmentEncryption, attachmentMeta, attachmentSeq].map((ref) => {
+      const entries = [...ref.current] as [string, never][];
+      return () => entries.forEach(([url, value]) => ref.current.set(url, value));
+    });
+    const roles = [...pickedRoles.current];
+    return () => {
+      if (draftText.get()) return;
+      refs.forEach((restore) => restore());
+      roles.forEach((id) => pickedRoles.current.add(id));
+      setUploadedFileGroups((prev) => (prev.size > 0 ? prev : files));
+      setContent(typedText);
+    };
+  });
+
   const handleFileUpload = useStableCallback(async (source: File | DeferredFile, options: { spoiler?: boolean } = {}) => {
     const tooLarge = (description: string) =>
       toast({ title: t({ id: "chatComposer.fileTooLarge", defaultMessage: "File too large" }), description, variant: "destructive" });
@@ -1942,10 +1959,13 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     try {
       if (sendOverride) {
         // Fire-and-forget; the override serializes signing and reports delivery.
+        // A post has no row of its own to retry from, so refused, it goes back in the box.
+        const restore = layout === "document" ? keepComposeState(typedText) : undefined;
         resetComposeState();
         onSent?.();
         noteSent();
         void Promise.resolve(sendOverride(finalText, tags)).catch((err) => {
+          restore?.();
           // A signer failure BEFORE the optimistic insert leaves no timeline trace, so
           // surface it here.
           const signerDown =

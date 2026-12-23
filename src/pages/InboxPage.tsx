@@ -21,6 +21,7 @@ import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox, type InboxItem } from "@/hooks/useRelayInbox";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
+import { listedAsMember } from "@/lib/nip29Channels";
 import { nip29SearchText, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { routeParamToRelay } from "@/lib/platform";
 import { chatRoute } from "@/lib/routes";
@@ -120,7 +121,7 @@ function InboxThreadDetail({
       root={root}
       relayUrl={relayUrl}
       groupId={groupId}
-      canWrite={Boolean(user && membership?.isMember)}
+      canWrite={Boolean(user && (!groupId || listedAsMember(membership?.status, true)))}
       onClose={onClose}
     />
   );
@@ -222,7 +223,7 @@ export function InboxPage() {
                 <FormattedMessage id="inboxPage.title" defaultMessage="Inbox" />
               </h1>
             </div>
-            {selected && (
+            {selected?.groupId && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -284,7 +285,9 @@ export function InboxPage() {
                     <InboxRow
                       key={item.event.id}
                       item={item}
-                      channelName={nameById.get(item.groupId) ?? item.groupId}
+                      channelName={item.groupId
+                        ? nameById.get(item.groupId) ?? item.groupId
+                        : intl.formatMessage({ id: "serverThreads.general", defaultMessage: "General" })}
                       selected={item.event.id === selectedId}
                       onOpen={selectItem}
                     />

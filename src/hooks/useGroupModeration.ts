@@ -12,6 +12,7 @@ import {
   KIND_PUT_USER,
   KIND_REMOVE_USER,
 } from "@/lib/nip29";
+import { nowSecs } from "@/lib/relayClock";
 
 import type { NostrFilter, NRelay } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -53,7 +54,14 @@ export function metadataTags(patch: GroupMetadataPatch, current?: NostrRumor): s
     const field = FLAG_TAGS[name] ?? (name as keyof GroupMetadataPatch);
     return patch[field] !== undefined;
   };
-  const tags: string[][] = (current?.tags ?? []).filter(([name]) => name !== "d" && !patched(name));
+  // Relays copy a 9002's tags into the 39000, so an earlier edit's `client` and any repeats come back too.
+  const seen = new Set<string>();
+  const tags: string[][] = (current?.tags ?? []).filter((tag) => {
+    const key = JSON.stringify(tag);
+    if (tag[0] === "d" || tag[0] === "client" || patched(tag[0]) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 
   if (patch.name !== undefined) tags.push(["name", patch.name]);
   if (patch.about !== undefined) tags.push(["about", patch.about]);
@@ -125,10 +133,17 @@ export function useGroupModeration(relayUrl: string, groupId: string) {
   });
 
   const editMetadata = useMutation({
-    mutationFn: ({ patch, current }: { patch: GroupMetadataPatch; current?: NostrRumor }) =>
+    mutationFn: ({ patch, current, after = current }: {
+      patch: GroupMetadataPatch;
+      current?: NostrRumor;
+      /** What this edit follows. */
+      after?: Pick<NostrRumor, "created_at">;
+    }) =>
       publishEvent({
         kind: KIND_EDIT_METADATA,
         content: "",
+        // zooid dates the 39000 by this event: in the same second as the last one, the older could win.
+        created_at: Math.max(nowSecs(), (after?.created_at ?? 0) + 1),
         tags: [["h", groupId], ...metadataTags(patch, current)],
         relay: relayUrl,
       }),
@@ -151,7 +166,8 @@ export function useGroupModeration(relayUrl: string, groupId: string) {
       publishEvent({
         kind: KIND_CREATE_INVITE,
         content: "",
-        tags: [["h", groupId], ["code", code]],
+        // groups_relay spends a code on its first use unless it says this.
+        tags: [["h", groupId], ["code", code], ["reusable"]],
         relay: relayUrl,
       }),
   });

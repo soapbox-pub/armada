@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { KIND_DELETE } from "@/lib/nip29";
+import { isPublishQueuedError } from "@/lib/publishOutbox";
 
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -37,15 +38,15 @@ export function useEditMessage(relayUrl: string, groupId: string) {
       const tags = original.tags.filter(([name]) => name !== "edited");
       tags.push(["edited", String(nowSecs())]);
 
-      const edited = await publish({
-        kind: original.kind,
-        content: trimmed,
-        tags,
-        created_at: original.created_at,
-        relay: relayUrl,
-      });
-
-      return edited;
+      const republish = (created_at: number) =>
+        publish({ kind: original.kind, content: trimmed, tags, created_at, relay: relayUrl });
+      try {
+        return await republish(original.created_at);
+      } catch (error) {
+        if (isPublishQueuedError(error)) throw error; // the outbox sends this one
+        // The original is gone already: where a relay takes nothing backdated, a moved message beats a lost one.
+        return republish(nowSecs());
+      }
     },
   });
 }

@@ -6,16 +6,16 @@ import { useEventStore } from "@/hooks/useEventStore";
 import { useMutes } from "@/hooks/useMutes";
 import { channelReadKey, useReadState } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
-import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { useWireScopes } from "@/wire/useWireScopes";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
 /**
- * Human-visible activity kinds: the NIP-29 timeline's own, and Buzz "new content" (system/job events
+ * Human-visible activity kinds: the NIP-29 timeline's own, thread comments, and Buzz "new content" (system/job events
  * excluded as phantom unreads). Exported so the wire's unread-dot deferral counts the same kinds.
  */
-export const NIP29_ACTIVITY_KINDS = [...new Set([...NIP29_TIMELINE_KINDS, ...BUZZ_UNREAD_KINDS])];
+export const NIP29_ACTIVITY_KINDS = [...new Set([...NIP29_TIMELINE_KINDS, KIND_COMMENT, ...BUZZ_UNREAD_KINDS])];
 const ACTIVITY_KINDS = NIP29_ACTIVITY_KINDS;
 
 const SCAN_LIMIT = 300;
