@@ -480,7 +480,13 @@ export async function openDmWrap(
   wrap: NostrEvent,
   signer: Pick<Dm17Signer, "nip44">,
   self: string,
-  opts?: { wrapKind?: number; cache?: boolean; rejected?: (why: string) => void },
+  opts?: {
+    wrapKind?: number;
+    cache?: boolean;
+    rejected?: (why: string) => void;
+    /** The signer's decrypt of the wrap or seal threw: told what it threw. */
+    signerFailed?: (error: unknown) => void;
+  },
 ): Promise<OpenedDm | undefined> {
   // Why a wrap didn't open, for the sync trace.
   const no = (why: string): undefined => {
@@ -547,6 +553,7 @@ export async function openDmWrap(
   } catch (error) {
     // A parse error's message quotes the plaintext it stopped at, so only the layer is named.
     if (error instanceof SyntaxError) return no(`${step} not JSON`);
+    if (step !== "rumor") opts?.signerFailed?.(error);
     // The signer's own words (a timeout, a bunker's refusal), cut short.
     const why = error instanceof Error ? error.message : String(error);
     return no(`${step} failed: ${why.slice(0, 80)}`);

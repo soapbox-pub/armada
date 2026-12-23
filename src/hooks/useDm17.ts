@@ -29,6 +29,16 @@ import { normalizeRelayUrl } from "@/lib/platform";
 import { isRelayUnreachable } from "@/lib/relayHealth";
 import { nativeDmCoverage } from "@/lib/nativeNotifications";
 import { mayBulkDecrypt, signerNeedsApproval } from "@/lib/bulkDecryptGate";
+import {
+  clearStuckWrap,
+  isStuckWrap,
+  noteStuckWrap,
+  signerMayAnswerLater,
+  stuckWrapsFor,
+  stuckWrapsSig,
+  subscribeStuckWraps,
+  waitsOnSigner,
+} from "@/lib/nip17/stuckWraps";
 import { getDecryptConsent } from "@/lib/decryptConsent";
 import { isDmSynced, markDmSynced } from "@/lib/dmSynced";
 import { invalidateOnce } from "@/lib/invalidateOnce";
@@ -383,7 +393,7 @@ async function openAndStore(
     /** Once aborted nothing is written, and the call reports false. */
     signal?: AbortSignal;
     /** Receives how many wraps opened, peer signals and foreign kinds included, and why the rest didn't. */
-    stats?: { opened: number; rejected?: Map<string, number> };
+    stats?: { opened: number; rejected?: Map<string, number>; stuck?: Set<string> };
   },
 ): Promise<boolean> {
   const remember = opts?.remember ?? true;
@@ -410,6 +420,7 @@ async function openAndStore(
     ...(remember ? {} : { cache: false }),
     ...(tally ? { rejected: (why: string) => tally.set(why, (tally.get(why) ?? 0) + 1) } : {}),
   };
+  const stuckIds = new Set<string>();
 
   // Bounded waves: each wrap costs two synchronous NIP-44 opens, so one big batch blocks
   // the main thread; setTimeout(0) between waves yields.
@@ -417,7 +428,20 @@ async function openAndStore(
     await Promise.all(
       wraps.slice(i, i + DECRYPT_WAVE).map(async (wrap) => {
         const arrivedAt = takeLiveWrapArrival(wrap.id);
-        const unwrapped = await openDmWrap(wrap, ctx.signer as Dm17Signer, ctx.self, openOpts);
+        let signerAway = false;
+        const unwrapped = await openDmWrap(wrap, ctx.signer as Dm17Signer, ctx.self, {
+          ...openOpts,
+          signerFailed: (error) => {
+            signerAway = signerMayAnswerLater(ctx.method, error);
+          },
+        });
+        // Not seen: a signer that gave nothing back is asked again, not taken as an answer.
+        if (signerAway) {
+          stuckIds.add(wrap.id);
+          if (!opts?.signal?.aborted && !syncHalted()) noteStuckWrap(ctx.self, wrap);
+          return;
+        }
+        if (isStuckWrap(ctx.self, wrap.id)) clearStuckWrap(ctx.self, wrap.id);
         if (remember && !seen.has(wrap.id)) {
           seen.add(wrap.id);
           newlySeen.push(wrap.id);
@@ -439,6 +463,7 @@ async function openAndStore(
     if (opts?.signal?.aborted) return false;
   }
 
+  if (opts?.stats?.stuck) for (const id of stuckIds) opts.stats.stuck.add(id);
   // Logout's purge halts sync first: nothing decrypted may land after it.
   if (opts?.signal?.aborted || syncHalted()) return false;
   await writeDm17Rumors(ctx.self, opened);
@@ -487,7 +512,7 @@ async function runLiveDm17Pass(
   if (wraps.length === 0) return "empty";
   await loadSeenWraps(ctx.self);
   const seen = seenSetFor(ctx.self);
-  const fresh = wraps.filter((w) => !seen.has(w.id));
+  const fresh = wraps.filter((w) => !seen.has(w.id) && !waitsOnSigner(ctx.self, w.id));
   // Already decrypted elsewhere — handled, not "empty".
   if (fresh.length === 0) return "consumed";
   // On decline, re-buffer so the next interactive pass / poll retries.
@@ -497,6 +522,48 @@ async function runLiveDm17Pass(
   }
   // No cursor write: the live buffer carries no relay attribution.
   return "consumed";
+}
+
+const stuckRetries = new Map<string, Promise<number>>();
+
+/**
+ * Put the wraps the signer gave nothing back for to it again, now: a click, so it may
+ * prompt. Resolves to how many are still stuck.
+ */
+export function retryStuckDm17Wraps(ctx: SyncCtx): Promise<number> {
+  const running = stuckRetries.get(ctx.self);
+  if (running) return running;
+  const pass = (async () => {
+    const wraps = stuckWrapsFor(ctx.self);
+    if (wraps.length > 0 && ctx.signer.nip44) {
+      logSync("dm", `retrying ${wraps.length} wrap(s) the signer didn't open`);
+      await openAndStore(ctx, wraps, true);
+    }
+    return stuckWrapsFor(ctx.self).length;
+  })().finally(() => stuckRetries.delete(ctx.self));
+  stuckRetries.set(ctx.self, pass);
+  return pass;
+}
+
+/** How many DM wraps are waiting on the signer, and a retry that asks it again. */
+export function useStuckDm17Wraps(): { count: number; retrying: boolean; retry: () => Promise<number> } {
+  const ctx = useDm17SyncCtx();
+  useSyncExternalStore(subscribeStuckWraps, stuckWrapsSig);
+  const count = ctx ? stuckWrapsFor(ctx.self).length : 0;
+  const [retrying, setRetrying] = useState(false);
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+  const retry = useCallback(async () => {
+    const current = ctxRef.current;
+    if (!current) return 0;
+    setRetrying(true);
+    try {
+      return await retryStuckDm17Wraps(current);
+    } finally {
+      setRetrying(false);
+    }
+  }, []);
+  return { count, retrying, retry };
 }
 
 /** Top up the gift-wrap inbox. A consent decline leaves the cursor unadvanced. */
@@ -730,7 +797,7 @@ async function runInboxSync(
     const claimed = new Set<string>();
     const stores: Promise<boolean>[] = [];
     const storeNow = (events: NostrEvent[]) => {
-      const mine = events.filter((w) => !seen.has(w.id) && !claimed.has(w.id));
+      const mine = events.filter((w) => !seen.has(w.id) && !claimed.has(w.id) && !waitsOnSigner(ctx.self, w.id));
       for (const w of mine) claimed.add(w.id);
       if (mine.length === 0) return;
       const stored = openAndStore(ctx, mine, opts?.interactive ?? false);
@@ -967,7 +1034,7 @@ export async function pageOlderDmWraps(
   const seen = seenSetFor(ctx.self);
   await openAndStore(
     ctx,
-    wraps.filter((w) => !seen.has(w.id)),
+    wraps.filter((w) => !seen.has(w.id) && !waitsOnSigner(ctx.self, w.id)),
     interactive,
   );
   await updateDm17Cursor(ctx.self, { oldest });
@@ -1192,14 +1259,15 @@ export async function walkDm17History(
       }
       const next = Math.min(...page.map((wrap) => wrap.created_at)) - 1;
       const seen = seenSetFor(ctx.self);
-      const fresh = page.filter((wrap) => !seen.has(wrap.id) && !walkedWrapIds.has(wrap.id) && !claimed.has(wrap.id));
+      const fresh = page.filter((wrap) =>
+        !seen.has(wrap.id) && !walkedWrapIds.has(wrap.id) && !claimed.has(wrap.id) && !waitsOnSigner(ctx.self, wrap.id));
       for (const wrap of fresh) claimed.add(wrap.id);
       pagesRead++;
       wrapsRead += page.length;
       wrapsNew += fresh.length;
       // Kept out of the persisted memo, whose eviction would otherwise push out the
       // recent wraps the forward scans rely on it for.
-      const stats = { opened: 0, rejected: new Map<string, number>() };
+      const stats = { opened: 0, rejected: new Map<string, number>(), stuck: new Set<string>() };
       const turn = opening.then(() =>
         declined || signal.aborted ? false : openAndStore(ctx, fresh, false, { remember: false, signal, stats }));
       opening = turn.catch(() => undefined);
@@ -1209,7 +1277,7 @@ export async function walkDm17History(
       } finally {
         if (stored) {
           if (walkedWrapIds.size + fresh.length > WALKED_WRAP_CAP) walkedWrapIds.clear();
-          for (const wrap of fresh) walkedWrapIds.add(wrap.id);
+          for (const wrap of fresh) if (!stats.stuck.has(wrap.id)) walkedWrapIds.add(wrap.id);
         }
         for (const wrap of fresh) claimed.delete(wrap.id);
       }
