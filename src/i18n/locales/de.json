@@ -3019,6 +3019,7 @@
   "memberList.everyoneHeading": "Alle · {count}",
   "memberList.everyoneLabel": "Alle",
   "memberList.heading": "Mitglieder · {count}",
+  "memberList.invitePeople": "Leute einladen",
   "memberList.manage": "{name} verwalten",
   "memberList.mention": "Erwähnen",
   "memberList.message": "Nachricht",

@@ -32,7 +32,7 @@ vi.mock("@/components/ImportFromDiscord", () => ({ DiscordBridgeSection: () => <
 const community = { idHex: "community", name: "Test", relays: [] } as unknown as Community;
 const client = new QueryClient();
 
-function Page({ tabStrip }: { tabStrip: boolean }) {
+function Page({ tabStrip, onOpenMembers }: { tabStrip: boolean; onOpenMembers?: () => void }) {
   const [tab, setTab] = useState<CommunitySettingsTab>("overview");
   return (
     <QueryClientProvider client={client}>
@@ -46,6 +46,7 @@ function Page({ tabStrip }: { tabStrip: boolean }) {
         tab={tab}
         onTabChange={setTab}
         tabStrip={tabStrip}
+        onOpenMembers={onOpenMembers}
       />
     </QueryClientProvider>
   );
@@ -66,5 +67,18 @@ describe("CommunitySettingsView's tab strip", () => {
 
     rerender(<Page tabStrip />);
     expect(screen.getByRole("button", { name: "Integrations" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("CommunitySettingsView's member count", () => {
+  it("opens the member list when the page hands it a way to (phones), and is plain text otherwise", () => {
+    const onOpenMembers = vi.fn();
+    const { rerender } = render(<Page tabStrip onOpenMembers={onOpenMembers} />);
+    fireEvent.click(screen.getByRole("button", { name: /1 member/ }));
+    expect(onOpenMembers).toHaveBeenCalledTimes(1);
+
+    rerender(<Page tabStrip />);
+    expect(screen.queryByRole("button", { name: /1 member/ })).not.toBeInTheDocument();
+    expect(screen.getByText("1 member")).toBeInTheDocument();
   });
 });

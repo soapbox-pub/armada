@@ -2949,6 +2949,7 @@ function ConcordCommunityPage() {
   const handleUnbanMember = useCallback((pk: string) => memberOpsRef.current?.unban(pk), []);
   const openAddMembers = useCallback(() => setAddMembersOpen(true), []);
   const closeMembers = useCallback(() => setMembersOpen(false), [setMembersOpen]);
+  const openInvite = useCallback(() => setInviteOpen(true), []);
 
   // Moderate a person from wherever they were clicked, gated like the message menu.
   // Every chat row consumes this, so it depends only on identity-stable inputs (not
@@ -4166,6 +4167,7 @@ function ConcordCommunityPage() {
                               editorOps={editorOps}
                               onNewChannel={canManageChannels ? () => setCreatingChannel(true) : undefined}
                               onOpenInvites={() => selectPane("invites")}
+                              onOpenMembers={autoSelectChannel ? undefined : () => setMembersOpen(true)}
                               tab={settingsTab}
                               onTabChange={setSettingsTab}
                               // Desktop lists the sections in the sidebar (ModerationNav).
@@ -4635,6 +4637,7 @@ function ConcordCommunityPage() {
                   roleSections={panelSections}
                   awaiting={awaitingApprovalList}
                   onAddMembers={addableChannelRoles.length > 0 ? openAddMembers : undefined}
+                  onInvite={user && !dissolved ? openInvite : undefined}
                   onClose={closeMembers}
                   loading={rosterLoading}
                 />

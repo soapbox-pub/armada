@@ -424,6 +424,8 @@ interface MemberListProps {
   awaiting?: readonly string[];
   /** Concord: add-members for the active private channel; set only when the viewer may grant access. */
   onAddMembers?: () => void;
+  /** Concord, on phones only: desktop keeps inviting in the menus beside the always-shown list. */
+  onInvite?: () => void;
   className?: string;
   /**
    * The roster is still arriving: headings hold their counts (a partial count that
@@ -448,6 +450,7 @@ export const MemberList = memo(function MemberList({
   roleSections,
   awaiting = NO_AWAITING,
   onAddMembers,
+  onInvite,
   className,
   loading = false,
 }: MemberListProps) {
@@ -584,6 +587,18 @@ export const MemberList = memo(function MemberList({
           className="left-0 sidebar:left-0"
         />
       </div>
+      {onInvite && (
+        <button
+          type="button"
+          onClick={onInvite}
+          className="sidebar:hidden flex w-full shrink-0 items-center gap-2 px-2 py-1 touch:py-1.5 mb-1 clip-corner-lg text-left text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <UserPlus className="size-4" aria-hidden />
+          </span>
+          <FormattedMessage id="memberList.invitePeople" defaultMessage="Invite people" />
+        </button>
+      )}
       {onAddMembers && (
         <button
           type="button"
