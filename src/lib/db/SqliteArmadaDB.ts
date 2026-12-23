@@ -15,8 +15,8 @@
  * Semantics match the IndexedDB adapter: ephemeral kinds never stored;
  * replaceable/addressable supersede per (tenant, kind, pubkey, d), ties to the
  * smaller id; NIP-09 kind 5 applied on write against the requester's own rumors
- * in the tenant (request retained); writes across ALL tenants batch into one
- * transaction per microtask, resolving only after commit.
+ * in the tenant, never its kept kinds (request retained); writes across ALL
+ * tenants batch into one transaction per microtask, resolving only after commit.
  *
  * Divergences from `NSQLiteFTS`:
  *  - No deletion tombstone check on write (`NIndexedDB` has none; adapters must agree).
@@ -150,6 +150,7 @@ export class SqliteArmadaDB implements ArmadaDB {
   private readonly stores = new Map<string, SqliteRumorStore>();
   private readonly ords = new Map<string, number>();
   private readonly termPolicies = new Map<string, TermPolicy>();
+  private readonly keptKinds = new Map<string, ReadonlySet<number>>();
   private readonly backfills = new Map<string, Promise<void>>();
 
   private pending: PendingWrite[] = [];
@@ -181,6 +182,7 @@ export class SqliteArmadaDB implements ArmadaDB {
       this.stores.set(id, store);
     }
     if (opts.terms) this.installTerms(id, opts.terms, opts.termsGeneration ?? 0);
+    if (opts.keptKinds) this.keptKinds.set(id, opts.keptKinds);
     return store;
   }
 
@@ -460,7 +462,7 @@ export class SqliteArmadaDB implements ArmadaDB {
 
     // After the insert so a kind 5 alongside its targets still resolves.
     if (rumor.kind === 5) {
-      await this.applyDeletion(ord, rumor);
+      await this.applyDeletion(ord, rumor, this.keptKinds.get(tenant));
     }
   }
 
@@ -612,10 +614,11 @@ export class SqliteArmadaDB implements ArmadaDB {
   }
 
   /**
-   * NIP-09: delete a kind 5's targets in its tenant, only the author's own;
-   * `a` targets only at or before the request's `created_at`.
+   * NIP-09: delete a kind 5's targets in its tenant, only the author's own and
+   * none of the tenant's `kept` kinds; `a` targets only at or before the
+   * request's `created_at`.
    */
-  private async applyDeletion(ord: number, request: NostrRumor): Promise<void> {
+  private async applyDeletion(ord: number, request: NostrRumor, kept?: ReadonlySet<number>): Promise<void> {
     const targets = request.tags.filter(
       ([name, value]) => (name === "e" || name === "a") && !!value,
     );
@@ -631,14 +634,17 @@ export class SqliteArmadaDB implements ArmadaDB {
 
     for (const chunk of batch(eTags, MAX_PARAMS - 2)) {
       const rows = await this.all(
-        `SELECT seq FROM rumors WHERE tenant = ? AND ${memberOf("id", chunk)} AND pubkey = ?`,
+        `SELECT seq, kind FROM rumors WHERE tenant = ? AND ${memberOf("id", chunk)} AND pubkey = ?`,
         [ord, ...chunk, request.pubkey],
       );
-      for (const row of rows) seqs.add(Number(row.seq));
+      for (const row of rows) if (!kept?.has(Number(row.kind))) seqs.add(Number(row.seq));
     }
 
     // One stored version per coordinate: a primary-key lookup.
-    const owned = aTags.filter((coord) => coord.split(":")[1] === request.pubkey);
+    const owned = aTags.filter((coord) => {
+      const [kind, pubkey] = coord.split(":");
+      return pubkey === request.pubkey && !kept?.has(Number(kind));
+    });
 
     for (const chunk of batch(owned, MAX_PARAMS - 2)) {
       const rows = await this.all(

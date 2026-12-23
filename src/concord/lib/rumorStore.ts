@@ -25,6 +25,7 @@ import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
 import { prioritizeFold, readFoldedShared, writeFolded } from "@/lib/foldedCache";
 import {
+  COMMUNITY_TENANT_PREFIX,
   KIND_COMMENT,
   KIND_DELETE,
   KIND_EDIT,
@@ -41,6 +42,7 @@ import { resolveMs, type OpenedEvent, type OpenedWireEvent } from "@/concord/lib
 import { messageMatchesMedia, type SearchMedia } from "@/concord/lib/search";
 import { emitWireScopes } from "@/wire/bus";
 import { ARMADA_TENANTS, getArmadaDB } from "@/lib/db/armadaDB";
+import { tenantOptsFor } from "@/lib/db/termPolicies";
 import { isRemovedMessageId } from "@/lib/removedMessages";
 import { isUserBannedNow, tombstoned } from "@/lib/bannedUsers";
 import { literalSearch } from "@/lib/db/ParsedFilter";
@@ -58,10 +60,12 @@ const TAG_CHANNEL = "channel";
 
 /**
  * The opened-event store for one community. `defaultIndexTags` covers the
- * multi-letter `channel` plus single-letter tags.
+ * multi-letter `channel` plus single-letter tags; its planes' kinds are kept
+ * from a chat delete (`termPolicies.ts`).
  */
 function rumorStore(communityIdHex: string): NRumorStore {
-  return getArmadaDB().tenant(communityTenant(communityIdHex));
+  const id = communityTenant(communityIdHex);
+  return getArmadaDB().tenant(id, tenantOptsFor(id));
 }
 
 /**
@@ -132,7 +136,7 @@ export function clearRumorStoreMemory(): void {
 
 /** The ArmadaDB tenant id holding a community's opened events. */
 export function communityTenant(communityIdHex: string): string {
-  return `c2:${communityIdHex}`;
+  return `${COMMUNITY_TENANT_PREFIX}${communityIdHex}`;
 }
 
 // Control snapshot membership. Wraps aren't stored; the one envelope fact not in
@@ -1162,12 +1166,13 @@ function writeStored(
   holdSeals = true,
 ): Promise<boolean> {
   if (opened.length === 0 || !communityIdHex) return Promise.resolve(true);
-  // Chat leaves the plane memos standing, but a delete can reach any of its author's kinds (NIP-09).
+  // Chat leaves the plane memos standing, but a delete drops them too: a desktop
+  // shell older than this bundle hosts an engine whose kind 5 reaches the planes.
   const touches = plane !== undefined || opened.some((o) => o.kind === KIND_DELETE);
   const touched = plane !== undefined && !opened.some((o) => o.kind === KIND_DELETE) ? plane : undefined;
   if (touches) touchTenant(communityIdHex, touched);
   const db = getArmadaDB();
-  const s = db.tenant(communityTenant(communityIdHex));
+  const s = rumorStore(communityIdHex);
   const writes: Promise<unknown>[] = [];
   for (const o of opened) {
     writes.push(s.event(openedToStored(o)));

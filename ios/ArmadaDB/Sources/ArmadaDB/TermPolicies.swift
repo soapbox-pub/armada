@@ -16,7 +16,7 @@
 /// conversation while knowing nothing about terms, and a message that arrives
 /// while the app is dead is in the thread when the app opens.
 
-/// The derived-term policies, by tenant.
+/// The per-tenant policies: derived terms and the kinds a kind 5 never deletes.
 public enum TermPolicies {
 
     /// Which revision of the policies below the index is built by — the same
@@ -53,6 +53,26 @@ public enum TermPolicies {
             return Dm17Conversation.terms(of: rumor, tenantId: tenantId)
         }
         return []
+    }
+
+    /// The tenant id prefix of a Concord community; mirrors
+    /// `COMMUNITY_TENANT_PREFIX` in `src/concord/lib/kinds.ts`.
+    public static let communityTenantPrefix = "c2:"
+
+    /// Every kind of a community's non-chat planes: control (3308), guestbook
+    /// (3306/3309/3312/3314/3315) and rekey (3303). Mirrors `PLANE_KINDS` in
+    /// `src/concord/lib/kinds.ts`, and is what ArmadaNotify's chat ingress
+    /// refuses (`Concord.planeKinds`).
+    public static let communityPlaneKinds: Set<Int> = [3308, 3306, 3309, 3312, 3314, 3315, 3303]
+
+    /// The kinds a kind 5 never deletes in `tenantId` (`keptKindsFor` in the
+    /// TypeScript). A community's planes share its tenant, and kind 5 is a Chat
+    /// Plane kind (CORD-02 Appendix B): Control changes only by editions
+    /// (CORD-04 §1) and the Guestbook by its own rumors (CORD-02 §5). The
+    /// extension files every chat kind 5 it is pushed, so a delete spelled to
+    /// reach them would otherwise erase a moderator's own past actions.
+    public static func keptKinds(tenantId: String) -> Set<Int> {
+        tenantId.hasPrefix(communityTenantPrefix) ? communityPlaneKinds : []
     }
 }
 

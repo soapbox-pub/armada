@@ -46,8 +46,9 @@ import org.json.JSONObject
  *    a stale write is skipped. NIP-01 tie-break: on equal created_at the smaller
  *    id wins.
  *  - NIP-09 kind-5 deletion requests are applied on write (`e` by id, `a` by
- *    coordinate), only against the requester's own rumors in the same tenant;
- *    the request itself is retained.
+ *    coordinate), only against the requester's own rumors in the same tenant
+ *    and never its kept kinds ([TermPolicies.keptKinds]); the request itself
+ *    is retained.
  *  - A batch of rumors commits as ONE transaction, across all tenants.
  *
  * THREADING: every public method takes [lock] for its whole duration. The
@@ -97,6 +98,11 @@ class SqliteArmadaDb(
      * that differs makes the tenant's terms be dropped and derived again.
      */
     private val termsGeneration: Long = TermPolicies.GENERATION,
+    /**
+     * The kinds a kind 5 never deletes in a tenant — see [TermPolicies.keptKinds].
+     * Bound to the tenant for the same reason as [termsOf].
+     */
+    private val keptKindsOf: (String) -> Set<Int> = TermPolicies::keptKinds,
 ) : AutoCloseable {
 
     /** Memoised tenant ordinals — one lookup per tenant, not per token. */
@@ -350,7 +356,7 @@ class SqliteArmadaDb(
 
         // Applied after the insert so a kind 5 arriving alongside its targets in
         // one batch still resolves. The request itself is retained.
-        if (rumor.kind == 5) applyDeletion(ord, rumor)
+        if (rumor.kind == 5) applyDeletion(ord, rumor, keptKindsOf(tenant))
     }
 
     /**
@@ -663,11 +669,11 @@ class SqliteArmadaDb(
      * NIP-09: delete the rumors a kind 5 request targets, within its tenant.
      *
      * A request can only delete its author's own rumors, so every target is
-     * checked against the request's `pubkey`. `a` tags additionally only delete
-     * versions at or before the request's `created_at`, so a newer replacement
-     * survives.
+     * checked against the request's `pubkey`, and never one of the tenant's
+     * [kept] kinds. `a` tags additionally only delete versions at or before the
+     * request's `created_at`, so a newer replacement survives.
      */
-    private fun applyDeletion(ord: Int, request: Rumor) {
+    private fun applyDeletion(ord: Int, request: Rumor, kept: Set<Int>) {
         val seqs = LinkedHashSet<Long>()
 
         // A request can't delete itself, and a kind 5 occupies no coordinate, so
@@ -686,15 +692,19 @@ class SqliteArmadaDb(
 
         for (chunk in Sql.batch(eTags, MAX_PARAMS - 2)) {
             val rows = db.query(
-                "SELECT seq FROM rumors WHERE tenant = ? AND ${Sql.memberOf("id", chunk)} AND pubkey = ?",
+                "SELECT seq, kind FROM rumors WHERE tenant = ? AND ${Sql.memberOf("id", chunk)} AND pubkey = ?",
                 listOf(ord) + chunk + listOf(request.pubkey),
-            ) { it.long(0) }
-            seqs.addAll(rows)
+            ) { if (it.long(1).toInt() in kept) null else it.long(0) }
+            seqs.addAll(rows.filterNotNull())
         }
 
         // Only one version of a coordinate is ever stored, so an `a` tag
         // resolves to at most one rumor via a primary-key lookup.
-        val owned = aTags.filter { it.split(":").getOrNull(1) == request.pubkey }
+        val owned = aTags.filter {
+            val parts = it.split(":")
+            val kind = parts[0].toIntOrNull()
+            parts.getOrNull(1) == request.pubkey && (kind == null || kind !in kept)
+        }
 
         for (chunk in Sql.batch(owned, MAX_PARAMS - 2)) {
             val rows = db.query(

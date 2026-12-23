@@ -1,3 +1,4 @@
+import ArmadaDB
 import Foundation
 
 /// A fully-opened, verified Concord chat rumor.
@@ -55,7 +56,7 @@ enum Concord {
     /// kind-3308 rumor carrying a valid channel binding and have it served as a
     /// control edition — and nothing downstream would catch it, a stored rumor
     /// having no seal left whose form could be checked.
-    static let planeKinds: Set<Int> = [3308, 3306, 3309, 3312, 3314, 3315, 3303]
+    static let planeKinds: Set<Int> = TermPolicies.communityPlaneKinds
 
     /// KV prefix of the arrival facts, `c2at:<self>:<rumorId>` — the port of
     /// `CONCORD_ARRIVAL_PREFIX` (`src/concord/lib/concordArrivals.ts`). A chat message

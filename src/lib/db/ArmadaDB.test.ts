@@ -11,11 +11,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { IndexedDBArmadaDB } from "./IndexedDBArmadaDB";
 import { SqliteArmadaDB } from "./SqliteArmadaDB";
+import { tenantOptsFor } from "./termPolicies";
 import { createWorkerArmadaDB } from "./WorkerArmadaDB";
 
+import { COMMUNITY_TENANT_PREFIX, KIND_CONTROL, KIND_KICK } from "@/concord/lib/kinds";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { ArmadaSqlDriver, SqlRow, SqlValue } from "./driver";
-import type { ArmadaDB } from "./types";
+import type { ArmadaDB, NRumorStore } from "./types";
 
 /** The whole driver contract, over Node's built-in SQLite. */
 class NodeSqlDriver implements ArmadaSqlDriver {
@@ -54,9 +56,10 @@ interface Backend {
   name: string;
   create(): ArmadaDB & { close(): Promise<void> };
   /**
-   * Whether a test's own term policy reaches the engine. A transport carries no
-   * functions: its server looks policies up by tenant id (`termPolicies.ts`), as
-   * the native engines do, so the engine behind it runs these as its own backend.
+   * Whether a test's own tenant options (a term policy, kept kinds) reach the
+   * engine. A transport carries none: its server looks them up by tenant id
+   * (`termPolicies.ts`), as the native engines do, so the engine behind it runs
+   * these as its own backend.
    */
   customTerms?: false;
 }
@@ -760,6 +763,63 @@ describe.each(backends)("$name", ({ create, customTerms }) => {
       );
 
       expect(await store.query([{ kinds: [30078] }])).toEqual([]);
+    });
+
+    // A Community's planes share its tenant, and its kind 5s are its Chat's (`termPolicies.ts`).
+    const community = `${COMMUNITY_TENANT_PREFIX}${"ab".repeat(32)}`;
+    const ids = async (store: NRumorStore) => (await store.query([{}])).map((r) => r.id).sort();
+
+    it("leaves the kinds a tenant keeps and deletes the rest", async () => {
+      const store = db.tenant(community, tenantOptsFor(community));
+      await Promise.all([
+        store.event(rumor({ id: "edition", kind: KIND_CONTROL, pubkey: "alice", created_at: 100 })),
+        store.event(rumor({ id: "kick", kind: KIND_KICK, pubkey: "alice", created_at: 100 })),
+        store.event(rumor({ id: "message", kind: 9, pubkey: "alice", created_at: 100 })),
+      ]);
+      await store.event(
+        rumor({
+          id: "req",
+          kind: 5,
+          pubkey: "alice",
+          created_at: 200,
+          tags: [
+            ["e", "edition"],
+            ["e", "kick"],
+            ["e", "message"],
+          ],
+        }),
+      );
+
+      expect(await ids(store)).toEqual(["edition", "kick", "req"]);
+    });
+
+    it("keeps them from a kind 5 written in the same batch", async () => {
+      const store = db.tenant(community, tenantOptsFor(community));
+      await Promise.all([
+        store.event(rumor({ id: "edition", kind: KIND_CONTROL, pubkey: "alice", created_at: 100 })),
+        store.event(rumor({ id: "req", kind: 5, pubkey: "alice", created_at: 200, tags: [["e", "edition"]] })),
+      ]);
+
+      expect(await ids(store)).toEqual(["edition", "req"]);
+    });
+
+    it("keeps them through a handle opened before the tenant's options", async () => {
+      const early = db.tenant(community);
+      db.tenant(community, tenantOptsFor(community));
+      await early.event(rumor({ id: "edition", kind: KIND_CONTROL, pubkey: "alice", created_at: 100 }));
+      await early.event(rumor({ id: "req", kind: 5, pubkey: "alice", created_at: 200, tags: [["e", "edition"]] }));
+
+      expect(await ids(early)).toEqual(["edition", "req"]);
+    });
+
+    it.skipIf(customTerms === false)("keeps a kept kind's coordinate", async () => {
+      const store = db.tenant("t", { keptKinds: new Set([30078]) });
+      await store.event(rumor({ id: "a", kind: 30078, pubkey: "alice", created_at: 100, tags: [["d", "x"]] }));
+      await store.event(
+        rumor({ id: "req", kind: 5, pubkey: "alice", created_at: 200, tags: [["a", "30078:alice:x"]] }),
+      );
+
+      expect((await store.query([{ kinds: [30078] }])).map((r) => r.id)).toEqual(["a"]);
     });
   });
 

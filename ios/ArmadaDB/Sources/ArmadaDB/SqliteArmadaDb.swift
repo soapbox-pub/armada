@@ -42,8 +42,9 @@ import Foundation
 ///    coordinate; a stale write is skipped. NIP-01 tie-break: on equal
 ///    created_at the smaller id wins.
 ///  - NIP-09 kind-5 deletion requests are applied on write (`e` by id, `a` by
-///    coordinate), only against the requester's own rumors in the same tenant;
-///    the request itself is retained.
+///    coordinate), only against the requester's own rumors in the same tenant
+///    and never its kept kinds (`TermPolicies.keptKinds(tenantId:)`); the
+///    request itself is retained.
 ///  - A batch of rumors commits as ONE transaction, across all tenants.
 ///
 /// THREADING: every public method takes `lock` for its whole duration. The
@@ -89,6 +90,11 @@ public final class SqliteArmadaDb {
     /// that differs makes the tenant's terms be dropped and derived again.
     private let termsGeneration: Int64
 
+    /// The kinds a kind 5 never deletes in a tenant — see
+    /// `TermPolicies.keptKinds(tenantId:)`. Bound to the tenant for the same
+    /// reason as `termsOf`.
+    private let keptKindsOf: (String) -> Set<Int>
+
     /// Memoised tenant ordinals — one lookup per tenant, not per token.
     private var ords = [String: Int]()
 
@@ -103,13 +109,15 @@ public final class SqliteArmadaDb {
         migrate: Bool = true,
         indexTags: @escaping (Rumor) -> [[String?]] = defaultIndexTags,
         termsOf: @escaping (Rumor, String) -> [String] = TermPolicies.terms(of:tenantId:),
-        termsGeneration: Int64 = TermPolicies.generation
+        termsGeneration: Int64 = TermPolicies.generation,
+        keptKindsOf: @escaping (String) -> Set<Int> = TermPolicies.keptKinds(tenantId:)
     ) throws {
         self.db = db
         self.search = search
         self.indexTags = indexTags
         self.termsOf = termsOf
         self.termsGeneration = termsGeneration
+        self.keptKindsOf = keptKindsOf
         if migrate { try self.migrate() }
     }
 
@@ -405,7 +413,7 @@ public final class SqliteArmadaDb {
 
         // Applied after the insert so a kind 5 arriving alongside its targets in
         // one batch still resolves. The request itself is retained.
-        if rumor.kind == 5 { try applyDeletion(ord, rumor) }
+        if rumor.kind == 5 { try applyDeletion(ord, rumor, kept: keptKindsOf(tenant)) }
     }
 
     /// Write ONE rumor's row and index rows immediately, returning the rowid
@@ -723,10 +731,10 @@ public final class SqliteArmadaDb {
     /// NIP-09: delete the rumors a kind 5 request targets, within its tenant.
     ///
     /// A request can only delete its author's own rumors, so every target is
-    /// checked against the request's `pubkey`. `a` tags additionally only
-    /// delete versions at or before the request's `created_at`, so a newer
-    /// replacement survives.
-    private func applyDeletion(_ ord: Int, _ request: Rumor) throws {
+    /// checked against the request's `pubkey`, and never one of the tenant's
+    /// `kept` kinds. `a` tags additionally only delete versions at or before
+    /// the request's `created_at`, so a newer replacement survives.
+    private func applyDeletion(_ ord: Int, _ request: Rumor, kept: Set<Int>) throws {
         var seqs = [Int64]()
         var seen = Set<Int64>()
 
@@ -751,17 +759,19 @@ public final class SqliteArmadaDb {
 
         for chunk in Sql.batch(eTags, Self.maxParams - 2) {
             let rows = try db.query(
-                "SELECT seq FROM rumors WHERE tenant = ? AND \(Sql.memberOf("id", chunk.count)) AND pubkey = ?",
+                "SELECT seq, kind FROM rumors WHERE tenant = ? AND \(Sql.memberOf("id", chunk.count)) AND pubkey = ?",
                 [.int(Int64(ord))] + chunk.map { SqlValue.text($0) } + [.text(request.pubkey)]
-            ) { $0.int(0) }
-            collect(rows)
+            ) { row -> Int64? in kept.contains(Int(row.int(1))) ? nil : row.int(0) }
+            collect(rows.compactMap { $0 })
         }
 
         // Only one version of a coordinate is ever stored, so an `a` tag
         // resolves to at most one rumor via a primary-key lookup.
         let owned = aTags.filter { tag in
             let parts = tag.components(separatedBy: ":")
-            return parts.count >= 2 && parts[1] == request.pubkey
+            guard parts.count >= 2, parts[1] == request.pubkey else { return false }
+            guard let kind = Int(parts[0]) else { return true }
+            return !kept.contains(kind)
         }
 
         for chunk in Sql.batch(owned, Self.maxParams - 2) {

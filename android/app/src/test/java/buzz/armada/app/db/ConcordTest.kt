@@ -1,5 +1,6 @@
 package buzz.armada.app.db
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -148,6 +149,31 @@ class ConcordTest {
         // Dated after it arrived (a fast clock): never read, so never recorded.
         assertEquals(null, Concord.arrivalFact("me", rumor(kind = 9), channel, now - 180))
         assertFalse(Concord.arrivalCounts(3302, now, now + 180))
+    }
+
+    @Test
+    fun `a chat delete the service files leaves its author's rows on the other planes`() {
+        // A Control edition and a Kick by alice, filed by the WebView. A chat kind 5
+        // deletes chat; Control and the Guestbook change only by their own rumors
+        // (CORD-03 §2, CORD-04 §1).
+        val db = SqliteArmadaDb(BundledSqlDriver(":memory:"))
+        try {
+            val tenant = Concord.tenant(community)
+            val edition = Rumor.of("e".repeat(64), "alice", now - 60, 3308, emptyList(), "")!!
+            val kick = Rumor.of("f".repeat(64), "alice", now - 60, 3309, listOf(listOf("p", "b".repeat(64))), "")!!
+            db.event(tenant, edition)
+            db.event(tenant, kick)
+
+            // What `ServiceStore.storeConcordRumor` does with a delete the service hears.
+            val delete = Rumor.of("d".repeat(64), "alice", now, 5, listOf(listOf("e", edition.id), listOf("e", kick.id)), "")!!
+            assertTrue(Concord.storable(community, Concord.SEAL_ENCRYPTED, delete, now))
+            db.event(tenant, delete)
+
+            val ids = db.query(tenant, listOf(JSONObject())).map { it.id }.toSet()
+            assertEquals(setOf(edition.id, kick.id, delete.id), ids)
+        } finally {
+            db.close()
+        }
     }
 
     private fun rumor(

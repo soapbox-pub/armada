@@ -192,6 +192,27 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try rumors(tenant: NotifyStore.communityTenant(community)).count, 0)
     }
 
+    func testAChatDeleteLeavesItsAuthorsRowsOnTheOtherPlanes() throws {
+        // A Control edition and a Kick by `peer`, filed by the WebView. A chat kind 5
+        // deletes chat; Control and the Guestbook change only by their own rumors
+        // (CORD-03 §2, CORD-04 §1).
+        let tenant = NotifyStore.communityTenant(community)
+        let edition = String(repeating: "e", count: 64)
+        let kick = String(repeating: "f", count: 64)
+        let rows: [[String: Any]] = [
+            ["id": edition, "pubkey": peer, "created_at": now - 60, "kind": 3308, "tags": [[String]](), "content": ""],
+            ["id": kick, "pubkey": peer, "created_at": now - 60, "kind": 3309, "tags": [["p", self_]], "content": ""],
+        ]
+        try bridge.event(
+            tenant: tenant, rumors: String(decoding: try JSONSerialization.data(withJSONObject: rows), as: UTF8.self)
+        )
+
+        try store.writeConcord(chat(kind: 5, tags: [["e", edition], ["e", kick]]), communityId: community, now: now)
+
+        let ids = Set(try rumors(tenant: tenant).compactMap { $0["id"] as? String })
+        XCTAssertEqual(ids, [edition, kick, String(repeating: "2", count: 64)])
+    }
+
     // MARK: - Reads
 
     func testReadsADisplayNameFromTheLocalProfile() throws {

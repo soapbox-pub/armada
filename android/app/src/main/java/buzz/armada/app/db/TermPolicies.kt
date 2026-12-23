@@ -57,4 +57,17 @@ internal object TermPolicies {
         Dm17.tenantSelf(tenantId) != null -> Dm17.termsOf(rumor, tenantId)
         else -> emptyList()
     }
+
+    /**
+     * The kinds a kind 5 never deletes in [tenantId] (`keptKindsFor` in the
+     * TypeScript). A community's planes share its tenant, and kind 5 is a Chat
+     * Plane kind (CORD-02 Appendix B): Control changes only by editions
+     * (CORD-04 §1) and the Guestbook by its own rumors (CORD-02 §5). The service
+     * files every chat kind 5 it hears, so a delete spelled to reach them would
+     * otherwise erase a moderator's own past actions while the app is closed.
+     */
+    fun keptKinds(tenantId: String): Set<Int> = when {
+        tenantId.startsWith(ArmadaDb.COMMUNITY_TENANT_PREFIX) -> Concord.PLANE_KINDS
+        else -> emptySet()
+    }
 }

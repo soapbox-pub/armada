@@ -1,10 +1,12 @@
 /**
- * The ONLY table of {@link TermPolicy}s (engines never interpret tenant ids);
- * two spellings would silently file rows under terms nothing reads. Mirrored by
- * Electron main (`electronMain.ts`), Android `TermPolicies.kt` and iOS
- * `TermPolicies.swift`. Keep dependency-light: bundled into `electron/db.cjs`.
+ * The ONLY table of per-tenant policies: {@link TermPolicy}s and kept kinds
+ * (engines never interpret tenant ids); two spellings would silently file rows
+ * under terms nothing reads, or let a delete through. Mirrored by Electron main
+ * (`electronMain.ts`), Android `TermPolicies.kt` and iOS `TermPolicies.swift`.
+ * Keep dependency-light: bundled into `electron/db.cjs`.
  */
 
+import { COMMUNITY_TENANT_PREFIX, PLANE_KINDS } from "@/concord/lib/kinds";
 import { DM17_TENANT_PREFIX, dmTermPolicy } from "@/lib/nip17/conversation";
 
 import type { TenantOpts, TermPolicy } from "./types";
@@ -13,6 +15,13 @@ import type { TenantOpts, TermPolicy } from "./types";
 const POLICIES: ReadonlyArray<readonly [prefix: string, policy: TermPolicy]> = [
   // A NIP-17 conversation is a participant SET (see `nip17/conversation.ts`).
   [DM17_TENANT_PREFIX, dmTermPolicy],
+];
+
+/** Tenant id prefix → the kinds a kind 5 never deletes there. */
+const KEPT: ReadonlyArray<readonly [prefix: string, kinds: ReadonlySet<number>]> = [
+  // Kind 5 is a Chat Plane kind (CORD-02 Appendix B). Control changes only by
+  // editions (CORD-04 §1) and the Guestbook by its own rumors (CORD-02 §5).
+  [COMMUNITY_TENANT_PREFIX, PLANE_KINDS],
 ];
 
 /**
@@ -32,8 +41,17 @@ export function termPolicyFor(tenantId: string): TermPolicy | undefined {
   return POLICIES.find(([prefix]) => tenantId.startsWith(prefix))?.[1];
 }
 
-/** {@link termPolicyFor} as `tenant()` options, including the generation. */
+/** The kinds a kind 5 never deletes in `tenantId`, or `undefined` for none. */
+export function keptKindsFor(tenantId: string): ReadonlySet<number> | undefined {
+  return KEPT.find(([prefix]) => tenantId.startsWith(prefix))?.[1];
+}
+
+/** {@link termPolicyFor} and {@link keptKindsFor} as `tenant()` options. */
 export function tenantOptsFor(tenantId: string): TenantOpts {
   const terms = termPolicyFor(tenantId);
-  return terms ? { terms, termsGeneration: TERM_GENERATION } : {};
+  const keptKinds = keptKindsFor(tenantId);
+  return {
+    ...(terms ? { terms, termsGeneration: TERM_GENERATION } : {}),
+    ...(keptKinds ? { keptKinds } : {}),
+  };
 }

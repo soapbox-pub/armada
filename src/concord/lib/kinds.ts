@@ -162,3 +162,6 @@ export const PLANE_RULES: Record<Plane, { kinds: number[]; sealKind: number }> =
 export const PLANE_KINDS: ReadonlySet<number> = new Set(
   Object.values(PLANE_RULES).flatMap((rule) => rule.kinds),
 );
+
+/** A Community's ArmadaDB tenant id prefix (`communityTenant`): its Chat and every plane share it. */
+export const COMMUNITY_TENANT_PREFIX = "c2:";

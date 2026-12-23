@@ -91,8 +91,11 @@ object ArmadaDb {
             tenant.substring(TENANT_SERVICE_QUEUE_PREFIX.length)
         else null
 
+    /** Prefix of a Concord community's tenant; mirrors `COMMUNITY_TENANT_PREFIX` in `kinds.ts`. */
+    const val COMMUNITY_TENANT_PREFIX = "c2:"
+
     /** The opened-event store for one Concord community. */
-    fun communityTenant(communityIdHex: String): String = "c2:$communityIdHex"
+    fun communityTenant(communityIdHex: String): String = "$COMMUNITY_TENANT_PREFIX$communityIdHex"
 
     private const val FILE_NAME = "armada-db.sqlite"
 

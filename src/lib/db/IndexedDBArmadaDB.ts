@@ -10,6 +10,7 @@ import { openDB } from "idb";
 import { perfCount, perfKvWrite, perfMark, perfTime } from "@/lib/perf";
 
 import { installChunkedScans } from "./chunkedScans";
+import { keepKindsFromDeletion } from "./keptKinds";
 import { ParsedFilter } from "./ParsedFilter";
 import {
   defaultIndexTags,
@@ -281,6 +282,8 @@ class IndexedDBRumorStore implements NRumorStore {
    * policy declared after first acquisition governs later writes.
    */
   private terms?: TermPolicy;
+  /** The tenant's kept kinds, read by the NIP-09 pass at each write like {@link terms}. */
+  private keptKinds?: ReadonlySet<number>;
   /** The one-time pass over rows written before the policy was installed. */
   private backfill?: Promise<void>;
   /**
@@ -311,8 +314,14 @@ class IndexedDBRumorStore implements NRumorStore {
         return [...tags, ...policy(event, tenantId).map((term) => [TERM_TAG, term])];
       },
     });
+    keepKindsFromDeletion(this.store, () => this.keptKinds);
     this.label = label;
     this.indexTags = indexTags;
+  }
+
+  /** Bind the tenant's kept kinds (see {@link TenantOpts.keptKinds}). */
+  keepKinds(kinds: ReadonlySet<number>): void {
+    this.keptKinds = kinds;
   }
 
   /**
@@ -1150,6 +1159,7 @@ export class IndexedDBArmadaDB implements ArmadaDB {
         () => this.kv.setTermed(id, opts.termsGeneration ?? 0),
       );
     }
+    if (opts.keptKinds) store.keepKinds(opts.keptKinds);
     return store;
   }
 

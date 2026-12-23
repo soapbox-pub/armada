@@ -126,6 +126,12 @@ export interface TenantOpts {
    * rebuilds forever.
    */
   termsGeneration?: number;
+  /**
+   * Kinds a NIP-09 kind 5 never deletes in this tenant, because rumors of another
+   * kind change them (a Community's planes share one tenant). Bound to the tenant
+   * like {@link terms}, which is why the native engines read the same table.
+   */
+  keptKinds?: ReadonlySet<number>;
 }
 
 export interface ArmadaDB {

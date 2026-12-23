@@ -444,6 +444,62 @@ class ArmadaDbTest {
         assertTrue(db.query("t", filters("{}")).any { it.id == "victim" })
     }
 
+    // A community's planes share its tenant, and its kind 5s are its Chat's.
+    private val community = ArmadaDb.communityTenant("ab".repeat(32))
+
+    @Test
+    fun `a kind 5 leaves the kinds a tenant keeps and deletes the rest`() {
+        val db = open()
+        db.event(community, rumor(id = "edition", kind = 3308, pubkey = "alice", createdAt = 100))
+        db.event(community, rumor(id = "kick", kind = 3309, pubkey = "alice", createdAt = 100))
+        db.event(community, rumor(id = "message", kind = 9, pubkey = "alice", createdAt = 100))
+        db.event(
+            community,
+            rumor(
+                id = "req", kind = 5, pubkey = "alice", createdAt = 200,
+                tags = listOf(listOf("e", "edition"), listOf("e", "kick"), listOf("e", "message")),
+            ),
+        )
+
+        assertEquals(
+            listOf("edition", "kick", "req"),
+            db.query(community, filters("{}")).map { it.id }.sorted(),
+        )
+    }
+
+    @Test
+    fun `a kind 5 keeps them when written in the same batch`() {
+        val db = open()
+        db.write(
+            listOf(
+                SqliteArmadaDb.Write(community, rumor(id = "edition", kind = 3308, pubkey = "alice", createdAt = 100)),
+                SqliteArmadaDb.Write(
+                    community,
+                    rumor(
+                        id = "req", kind = 5, pubkey = "alice", createdAt = 200,
+                        tags = listOf(listOf("e", "edition")),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(listOf("edition", "req"), db.query(community, filters("{}")).map { it.id }.sorted())
+    }
+
+    @Test
+    fun `a kind 5 keeps a kept kind's coordinate`() {
+        val recording = RecordingDriver(BundledSqlDriver(":memory:"))
+        driver = recording
+        val db = SqliteArmadaDb(recording, keptKindsOf = { setOf(30000) }).also { store = it }
+        db.event("t", rumor(id = "a", kind = 30000, pubkey = "alice", createdAt = 100, tags = listOf(listOf("d", "x"))))
+        db.event(
+            "t",
+            rumor(id = "req", kind = 5, pubkey = "alice", createdAt = 200, tags = listOf(listOf("a", "30000:alice:x"))),
+        )
+
+        assertEquals(listOf("a"), db.query("t", filters("{\"kinds\":[30000]}")).map { it.id })
+    }
+
     // ── NIP-50 search ─────────────────────────────────────────────────────────
 
     // A chat kind, so these exercise the content index rather than the in-memory match.

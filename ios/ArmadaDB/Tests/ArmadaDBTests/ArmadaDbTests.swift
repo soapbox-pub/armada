@@ -567,6 +567,66 @@ final class ArmadaDbTests: XCTestCase {
         )
     }
 
+    /// A community's planes share its tenant, and its kind 5s are its Chat's.
+    private let community = TermPolicies.communityTenantPrefix + String(repeating: "ab", count: 32)
+
+    func testAKind5LeavesTheKindsATenantKeepsAndDeletesTheRest() throws {
+        let db = try open()
+        try db.event(tenant: community, rumor: try rumor(id: "edition", createdAt: 100, kind: 3308))
+        try db.event(tenant: community, rumor: try rumor(id: "kick", createdAt: 100, kind: 3309))
+        try db.event(tenant: community, rumor: try rumor(id: "message", createdAt: 100, kind: 9))
+        try db.event(
+            tenant: community,
+            rumor: try rumor(
+                id: "req", createdAt: 200, kind: 5,
+                tags: [["e", "edition"], ["e", "kick"], ["e", "message"]]
+            )
+        )
+
+        XCTAssertEqual(
+            try db.query(tenant: community, filters: filters("{}")).map { $0.id }.sorted(),
+            ["edition", "kick", "req"]
+        )
+    }
+
+    func testAKind5KeepsThemWhenWrittenInTheSameBatch() throws {
+        let db = try open()
+        try db.write([
+            SqliteArmadaDb.Write(
+                tenant: community, rumor: try rumor(id: "edition", createdAt: 100, kind: 3308)
+            ),
+            SqliteArmadaDb.Write(
+                tenant: community,
+                rumor: try rumor(id: "req", createdAt: 200, kind: 5, tags: [["e", "edition"]])
+            ),
+        ])
+
+        XCTAssertEqual(
+            try db.query(tenant: community, filters: filters("{}")).map { $0.id }.sorted(),
+            ["edition", "req"]
+        )
+    }
+
+    func testAKind5KeepsAKeptKindsCoordinate() throws {
+        let recording = RecordingDriver(try SqliteDriver(path: ":memory:"))
+        driver = recording
+        let db = try SqliteArmadaDb(db: recording, keptKindsOf: { _ in [30000] })
+        store = db
+        try db.event(
+            tenant: "t",
+            rumor: try rumor(id: "a", createdAt: 100, kind: 30000, tags: [["d", "x"]])
+        )
+        try db.event(
+            tenant: "t",
+            rumor: try rumor(id: "req", createdAt: 200, kind: 5, tags: [["a", "30000:alice:x"]])
+        )
+
+        XCTAssertEqual(
+            try db.query(tenant: "t", filters: filters(#"{"kinds":[30000]}"#)).map { $0.id },
+            ["a"]
+        )
+    }
+
     // MARK: - NIP-50 search
 
     /// A chat kind, so these exercise the content index rather than the
