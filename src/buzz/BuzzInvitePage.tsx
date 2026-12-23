@@ -60,6 +60,8 @@ export function BuzzInvitePage() {
     };
   }, [invite]);
 
+  // Run only from a click: the link is a URL any page can send someone to, and a
+  // claim signs as the user, joins the relay and publishes their server list.
   const claim = useMemo(
     () => async () => {
       if (!invite || !user || attempted.current) return;
@@ -98,11 +100,6 @@ export function BuzzInvitePage() {
     },
     [invite, user, policy, policyAccepted, ageConfirmed, previewName, updateList, navigate],
   );
-
-  // Auto-join only when there's no policy to accept.
-  useEffect(() => {
-    if (invite && user && policy === null && !attempted.current) void claim();
-  }, [invite, user, policy, claim]);
 
   return (
     <>
@@ -157,7 +154,12 @@ export function BuzzInvitePage() {
                 </p>
                 <JoinButton size="lg" className="h-12 w-full max-w-xs clip-corner-lg text-base font-medium" />
               </>
-            ) : policy === undefined || (policy === null && claiming) ? (
+            ) : policy === undefined ? (
+              <p className="flex items-center gap-2 text-muted-foreground">
+                <Loader2 className="size-5 animate-spin" />
+                <FormattedMessage {...common.loading} />
+              </p>
+            ) : policy === null && claiming ? (
               <>
                 <Loader2 className="size-6 animate-spin text-muted-foreground" />
                 <p className="text-muted-foreground">
@@ -240,16 +242,13 @@ export function BuzzInvitePage() {
                 </Button>
               </div>
             ) : (
-              <>
-                <Loader2 className="size-6 animate-spin text-muted-foreground" />
-                <p className="text-muted-foreground">
-                  <FormattedMessage
-                    id="buzzInvitePage.joining"
-                    defaultMessage="Joining {name}…"
-                    values={{ name: previewName || invite.host }}
-                  />
-                </p>
-              </>
+              <Button
+                size="lg"
+                onClick={() => void claim()}
+                className="h-12 w-full max-w-xs clip-corner-lg text-base font-medium"
+              >
+                <FormattedMessage id="buzzInvitePage.join" defaultMessage="Join" />
+              </Button>
             )}
           </>
         )}
