@@ -24,7 +24,8 @@ import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox, type InboxItem } from "@/hooks/useRelayInbox";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
-import { nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { KIND_THREAD } from "@/lib/nip29";
+import { nip29SearchText, nip29ThreadRootOf, nip29ThreadTitle } from "@/lib/nip29Threads";
 import { routeParamToRelay } from "@/lib/platform";
 import { chatRoute } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -81,7 +82,7 @@ function InboxRow({
             unread ? "text-foreground" : "text-muted-foreground",
           )}
         >
-          <ReplyPreview content={event.content} />
+          <ReplyPreview content={nip29SearchText(event)} />
         </p>
       </div>
       {unread && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label={intl.formatMessage({ id: "inboxPage.unread", defaultMessage: "Unread" })} />}
@@ -146,6 +147,8 @@ function InboxThreadDetail({
       {root ? (
         <ThreadPanel
           root={root}
+          rootTitle={nip29ThreadTitle(root)}
+          rootUneditable={root.kind === KIND_THREAD}
           transport={transport}
           relayUrl={relayUrl}
           groupId={groupId}

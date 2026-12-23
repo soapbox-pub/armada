@@ -1,6 +1,18 @@
+import { nip19 } from "nostr-tools";
 import { describe, expect, it } from "vitest";
 
-import { buildNip29ThreadReplyTags, isNip29ThreadOnly, nip29ThreadRootOf } from "@/lib/nip29Threads";
+import {
+  buildNip29CommentTags,
+  buildNip29ThreadReplyTags,
+  buildNip29ThreadTags,
+  isNip29ThreadOnly,
+  isThreadAnnouncement,
+  nip29CommentParentOf,
+  nip29NotificationText,
+  nip29SearchText,
+  nip29ThreadRootOf,
+  nip29ThreadTitle,
+} from "@/lib/nip29Threads";
 
 const ROOT = "a".repeat(64);
 const PARENT = "b".repeat(64);
@@ -58,5 +70,74 @@ describe("buildNip29ThreadReplyTags", () => {
     const tags = buildNip29ThreadReplyTags(root, "g", RELAY);
     expect(tags).toContainEqual(["e", ROOT, "", "root"]);
     expect(tags).toContainEqual(["e", PARENT, "", "reply"]);
+  });
+});
+
+describe("NIP-7D threads", () => {
+  const thread = (content: string, ...tags: string[][]) => ({ kind: 11, content, tags: [["h", "g"], ...tags] });
+
+  it("is a timeline row of its own", () => {
+    expect(isNip29ThreadOnly(thread("body", ["title", "Hi"]))).toBe(false);
+  });
+
+  it("reads the title, then Nostrord's older subject, then the first line", () => {
+    expect(nip29ThreadTitle(thread("body", ["subject", "S"], ["title", " A \n T "]))).toBe("A T");
+    expect(nip29ThreadTitle(thread("body", ["title", " "], ["subject", "S"]))).toBe("S");
+    expect(nip29ThreadTitle(thread("\nfirst line\nsecond"))).toBe("first line");
+    expect(nip29ThreadTitle(thread(""))).toBeUndefined();
+    expect(nip29ThreadTitle({ kind: 9, content: "x", tags: [["title", "no"]] })).toBeUndefined();
+  });
+
+  it("matches a search on the title without repeating an untitled thread's first line", () => {
+    expect(nip29SearchText(thread("body", ["title", "Hello"]))).toBe("Hello\nbody");
+    expect(nip29SearchText(thread("body"))).toBe("body");
+    expect(nip29NotificationText(thread("body", ["title", "Hello"]))).toBe("Hello");
+  });
+
+  it("creates one with the title NIP-7D names", () => {
+    expect(buildNip29ThreadTags("  My\n thread ", "g")).toEqual([["h", "g"], ["title", "My thread"]]);
+  });
+
+  const root = { id: ROOT, kind: 11, pubkey: AUTHOR };
+
+  it("answers with the NIP-22 comment Flotilla (#E) and Nostrord (#K) look for", () => {
+    const tags = buildNip29CommentTags(root, "g", RELAY);
+    expect(tags).toEqual([
+      ["h", "g"],
+      ["E", ROOT, RELAY, AUTHOR], ["K", "11"], ["P", AUTHOR],
+      ["e", ROOT, RELAY, AUTHOR], ["k", "11"], ["p", AUTHOR],
+    ]);
+    const comment = { kind: 1111, content: "", tags };
+    expect(nip29ThreadRootOf(comment)).toBe(ROOT);
+    expect(nip29CommentParentOf(comment)).toBeUndefined();
+  });
+
+  it("still names its thread in the compact form", () => {
+    const tags = buildNip29CommentTags(root, "g", RELAY, true);
+    expect(tags.map(([n]) => n)).toEqual(["h", "E", "K", "P"]);
+    expect(nip29ThreadRootOf({ kind: 1111, tags })).toBe(ROOT);
+  });
+
+  it("knows a nested comment's parent", () => {
+    expect(nip29CommentParentOf({ kind: 1111, content: "", tags: [["E", ROOT], ["K", "11"], ["e", PARENT], ["k", "1111"]] })).toBe(PARENT);
+  });
+});
+
+describe("isThreadAnnouncement", () => {
+  const threads = new Map([[ROOT, { pubkey: AUTHOR, created_at: 1000 }]]);
+  const nevent = `nostr:${nip19.neventEncode({ id: ROOT, author: AUTHOR, relays: [RELAY], kind: 11 })}`;
+  const msg = (over: object = {}) => ({ kind: 9, pubkey: AUTHOR, content: nevent, created_at: 1002, ...over });
+
+  it("is the pointer a thread's author posts beside it, bare or as Nostrord words it", () => {
+    expect(isThreadAnnouncement(msg(), threads)).toBe(true);
+    expect(isThreadAnnouncement(msg({ content: `Started a thread: My title\n${nevent}` }), threads)).toBe(true);
+    expect(isThreadAnnouncement(msg({ content: `Started a thread\n${nevent}` }), threads)).toBe(true);
+  });
+
+  it("is not a share with words, by someone else, later, or of a thread that isn't loaded", () => {
+    expect(isThreadAnnouncement(msg({ content: `look ${nevent}` }), threads)).toBe(false);
+    expect(isThreadAnnouncement(msg({ pubkey: PARENT }), threads)).toBe(false);
+    expect(isThreadAnnouncement(msg({ created_at: 9000 }), threads)).toBe(false);
+    expect(isThreadAnnouncement(msg(), new Map([[PARENT, { pubkey: AUTHOR, created_at: 1000 }]]))).toBe(false);
   });
 });

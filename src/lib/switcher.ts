@@ -11,7 +11,8 @@ import { replyTargetOf } from "@/concord/lib/chat";
 import { rehydrateCommunity, type CommunityListEntry } from "@/concord/lib/communityList";
 import { searchRumors } from "@/concord/lib/rumorStore";
 import { readControlFold } from "@/concord/lib/control";
-import { KIND_GROUP_CHAT } from "@/lib/nip29";
+import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29SearchText } from "@/lib/nip29Threads";
 import { dmRouteParam } from "@/lib/dmConversation";
 import { searchDm17Rumors } from "@/lib/nip17/dm17Store";
 import { dmConvKey, dmConvPeers } from "@/lib/nip17/conversation";
@@ -389,8 +390,6 @@ export function focusMessageRoute(route: string, messageId: string, threadRoot?:
   }
 }
 
-/** NIP-29 timeline kinds whose content is searchable (chat + NIP-88 polls). */
-const NIP29_MESSAGE_KINDS = [KIND_GROUP_CHAT, 1068];
 /** Newest-first store scan cap per NIP-29 search (content isn't indexed). */
 const NIP29_SCAN_LIMIT = 2000;
 /** Per-corpus match cap before the merged newest-first slice to `limit`. */
@@ -465,7 +464,7 @@ async function searchNip29Messages(
   const events = (
     await Promise.all(
       [...byRelay].map(([relay, ids]) =>
-        store.query([{ kinds: NIP29_MESSAGE_KINDS, "#h": ids, limit: NIP29_SCAN_LIMIT }], {
+        store.query([{ kinds: NIP29_TIMELINE_KINDS, "#h": ids, limit: NIP29_SCAN_LIMIT }], {
           signal,
           relay,
         }),
@@ -475,12 +474,13 @@ async function searchNip29Messages(
 
   const out: MessageEntry[] = [];
   for (const ev of events) {
-    if (!ev.content.toLowerCase().includes(needle)) continue;
+    const text = nip29SearchText(ev);
+    if (!text.toLowerCase().includes(needle)) continue;
     const ch = byId.get(ev.tags.find((t) => t[0] === "h")?.[1] ?? "");
     if (!ch) continue;
     out.push({
       key: `msg:${ev.id}`,
-      content: snippet(ev.content),
+      content: snippet(text),
       authorPubkey: ev.pubkey,
       source: `${ch.name} · ${ch.spaceName}`,
       route: focusMessageRoute(ch.route, ev.id),

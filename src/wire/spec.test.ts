@@ -44,8 +44,8 @@ describe("buildWireSpec", () => {
     expect(spec.subs).toHaveLength(2);
     const a = spec.subs.find((s) => s.relay.startsWith("wss://a.relay"));
     const b = spec.subs.find((s) => s.relay.startsWith("wss://b.relay"));
-    expect(a?.filters).toEqual([{ kinds: [9, 1068, 5], "#h": ["g1", "g2"] }]);
-    expect(b?.filters).toEqual([{ kinds: [9, 1068, 5], "#h": ["g3"] }]);
+    expect(a?.filters).toEqual([{ kinds: [9, 11, 1068, 1111, 5], "#h": ["g1", "g2"] }]);
+    expect(b?.filters).toEqual([{ kinds: [9, 11, 1068, 1111, 5], "#h": ["g3"] }]);
   });
 
   it("adds sent + friends-only received DM filters plus the NIP-17 gift-wrap inbox on the DM relays", () => {

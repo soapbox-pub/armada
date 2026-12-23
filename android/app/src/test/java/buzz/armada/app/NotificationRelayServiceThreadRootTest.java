@@ -44,4 +44,14 @@ public class NotificationRelayServiceThreadRootTest {
         assertNull(NotificationRelayService.markedThreadRoot(event(new String[] {"e", ROOT, "", "root"})));
         assertNull(NotificationRelayService.markedThreadRoot(event(new String[] {"q", ROOT, "", "pk"})));
     }
+
+    /** Mirrors `nip29ThreadTitle` in `src/lib/nip29Threads.ts`. */
+    @Test
+    public void aThreadIsNamedByItsTitleThenItsSubject() throws Exception {
+        assertEquals("A title", NotificationRelayService.threadTitle(event(
+                new String[] {"subject", "Old"}, new String[] {"title", " A \n title "})));
+        assertEquals("Old", NotificationRelayService.threadTitle(event(
+                new String[] {"title", ""}, new String[] {"subject", "Old"})));
+        assertNull(NotificationRelayService.threadTitle(event(new String[] {"h", "g"})));
+    }
 }

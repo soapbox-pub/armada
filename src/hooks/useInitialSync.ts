@@ -21,7 +21,7 @@ import { liveEntries } from "@/concord/lib/communityList";
 import { warmupCommunities } from "@/concord/lib/loginWarmup";
 import { activeScopeId } from "@/wire/activation";
 import {
-  KIND_GROUP_CHAT,
+  NIP29_TIMELINE_KINDS,
   KIND_USER_GROUPS,
   type GroupRef,
 } from "@/lib/nip29";
@@ -81,10 +81,6 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { defineMessages, t, type MessageDescriptor } from "@/i18n";
 import { nowSecs } from "@/lib/relayClock";
 
-/** NIP-88 poll kind — polls render inline in the group timeline. */
-const KIND_POLL = 1068;
-/** Mirrors useGroupMessages. */
-const TIMELINE_KINDS = [KIND_GROUP_CHAT, KIND_POLL];
 /** Mirrors useGroupMessages PAGE_SIZE. */
 const PAGE_SIZE = 50;
 /** Only messages in this window are synced at login; older history is reached by scrolling. */
@@ -683,7 +679,7 @@ export function useInitialSync(pubkey: string | undefined): SyncState {
             channels.map(async ({ id, relay }) => {
               try {
                 const events = await nostr.relay(relay).query(
-                  [{ kinds: TIMELINE_KINDS, "#h": [id], since, limit: PAGE_SIZE }],
+                  [{ kinds: NIP29_TIMELINE_KINDS, "#h": [id], since, limit: PAGE_SIZE }],
                   { signal: stepSignal() },
                 );
                 if (cancelled) return;

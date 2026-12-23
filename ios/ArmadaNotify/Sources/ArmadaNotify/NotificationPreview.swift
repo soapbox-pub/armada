@@ -281,6 +281,18 @@ enum NotificationPreview {
         return tags.contains { $0.count > 1 && $0[0] == "E" && !$0[1].isEmpty }
     }
 
+    /// A kind-11 thread's `title`, else its `subject` (`nip29ThreadTitle`).
+    static func threadTitle(kind: Int, tags: [[String]]) -> String? {
+        guard kind == 11 else { return nil }
+        for name in ["title", "subject"] {
+            for tag in tags where tag.count > 1 && tag[0] == name {
+                let value = tag[1].split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
     /// The thread a NIP-29 event replies into (`nip29ThreadRootOf`): a legacy
     /// kind-1111's `E`, else a kind 9's `root` marker, else its last `reply`.
     static func nip29ThreadRoot(kind: Int, tags: [[String]]) -> String? {

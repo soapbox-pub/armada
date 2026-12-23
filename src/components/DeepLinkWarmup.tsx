@@ -3,12 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { onColdLaunchResolved, peekColdLaunchDeepLink } from "@/lib/coldLaunchDeepLink";
+import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { routeParamToRelay } from "@/lib/platform";
 
 import type { NostrEvent } from "@nostrify/nostrify";
 
-/** Mirrors useGroupMessages. */
-const TIMELINE_KINDS = [9, 1068];
 /** Mirrors useGroupMessages' PAGE_SIZE. */
 const PAGE_SIZE = 30;
 
@@ -40,7 +39,7 @@ export function DeepLinkWarmup() {
       void (async () => {
         try {
           const events = await nostr.relay(relayUrl).query(
-            [{ kinds: TIMELINE_KINDS, "#h": [groupId], limit: PAGE_SIZE }],
+            [{ kinds: NIP29_TIMELINE_KINDS, "#h": [groupId], limit: PAGE_SIZE }],
             { signal: AbortSignal.timeout(8000) },
           );
           if (events.length === 0) return;

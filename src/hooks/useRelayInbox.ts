@@ -7,20 +7,17 @@ import { useEventStore } from "@/hooks/useEventStore";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { channelReadKey, useReadState } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
-import { KIND_COMMENT, KIND_GROUP_CHAT } from "@/lib/nip29";
+import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { useWireScopes } from "@/wire/useWireScopes";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
-/** NIP-88 poll kind — counts as inbox activity like chat does. */
-const KIND_POLL = 1068;
-
 /**
- * Kinds that can @-mention you in a group: NIP-29 chat, polls, NIP-22 comments, and the Buzz
+ * Kinds that can @-mention you in a group: NIP-29 chat, threads, polls, NIP-22 comments, and the Buzz
  * "new content" set.
  */
 const MENTION_KINDS = [
-  ...new Set([KIND_GROUP_CHAT, KIND_POLL, KIND_COMMENT, ...BUZZ_UNREAD_KINDS]),
+  ...new Set([...NIP29_TIMELINE_KINDS, KIND_COMMENT, ...BUZZ_UNREAD_KINDS]),
 ];
 
 const SCAN_LIMIT = 200;

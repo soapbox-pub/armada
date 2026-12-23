@@ -39,7 +39,7 @@ import { getDisplayName } from "@/lib/getDisplayName";
 import { mediaPolicyFromConfig, mediaSrc, type MediaPolicy } from "@/lib/mediaPolicy";
 import { queryDm17Screen, withArrival, writeDm17Rumors } from "@/lib/nip17/dm17Store";
 import { dmScreenOf, mergeDmScreens, strangerDmFiltered } from "@/lib/dmStrangerFilter";
-import { nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { nip29NotificationText, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { dmAt, KIND_DM_CHAT, KIND_DM_FILE, openDmWrap } from "@/lib/nip17/protocol";
 import { dmConvKey } from "@/lib/nip17/conversation";
 import {
@@ -405,7 +405,7 @@ async function present(
 }
 
 /** NIP-29 kinds the group subscriptions watch (`buildPushSubscriptions`). */
-const GROUP_KINDS = new Set([9, 1111, 7]);
+const GROUP_KINDS = new Set([9, 11, 1111, 7]);
 
 /**
  * Which plane an event belongs to, from the event alone.
@@ -724,7 +724,7 @@ async function prepareGroup(
     {
       plane: "nip29",
       kind: ev.kind,
-      content: ev.content,
+      content: nip29NotificationText(ev),
       mention,
       imetaMime: firstImetaMime(ev.tags),
       threadReply: isThreadReply(ev.kind, ev.tags),

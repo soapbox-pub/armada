@@ -1,4 +1,4 @@
-import { CalendarClock, Crown, DoorOpen, Headphones, IdCard, Loader2, LogOut, MessageSquareText, Phone, Pin, ScrollText, Search, Settings2, Shield, ShieldOff, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { CalendarClock, Crown, DoorOpen, Headphones, IdCard, Loader2, LogOut, MessageSquareText, MessagesSquare, Phone, Pin, ScrollText, Search, Settings2, Shield, ShieldOff, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -213,6 +213,7 @@ export function GroupPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [pinsOpen, setPinsOpen] = useState(false);
+  const [threadsOpen, setThreadsOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [createEventOpen, setCreateEventOpen] = useState(false);
   const [serverProfileOpen, setServerProfileOpen] = useState(false);
@@ -327,6 +328,7 @@ export function GroupPage() {
   useEffect(() => {
     if (pinsOpen && !hasPins) setPinsOpen(false);
   }, [pinsOpen, hasPins]);
+  const closeThreads = useCallback(() => setThreadsOpen(false), []);
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
     setSearchQuery("");
@@ -337,6 +339,7 @@ export function GroupPage() {
   // Close on group change so the new chat opens flush.
   useEffect(() => {
     setChannelsOpen(false);
+    setThreadsOpen(false);
   }, [groupId]);
   const [membersOpen, setMembersOpen] = useMobileMembersOverlay(
     `${relayUrl ?? ""}|${groupId ?? ""}`,
@@ -484,6 +487,17 @@ export function GroupPage() {
               className="hidden sidebar:inline-flex"
               onClick={() => setSearchOpen(true)}
             />
+            {!isBuzz && (
+              <ChatHeaderAction
+                icon={MessagesSquare}
+                label={threadsOpen
+                  ? intl.formatMessage({ id: "groupPage.hideThreads", defaultMessage: "Back to chat" })
+                  : intl.formatMessage({ id: "groupPage.showThreads", defaultMessage: "Show threads" })}
+                tooltip={intl.formatMessage({ id: "groupPage.threads", defaultMessage: "Threads" })}
+                pressed={threadsOpen}
+                onClick={() => setThreadsOpen((v) => !v)}
+              />
+            )}
             {isBuzz && (
               <ChatHeaderAction
                 icon={ScrollText}
@@ -694,6 +708,8 @@ export function GroupPage() {
               canModerate={isAdmin}
               calendar={calendar}
               searchQuery={searchOpen ? searchQuery : ""}
+              threadsOpen={threadsOpen}
+              onThreadsClose={closeThreads}
             />
           )}
           <div

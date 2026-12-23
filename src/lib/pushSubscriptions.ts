@@ -20,6 +20,7 @@ import type { NostrFilter } from "@nostrify/types";
 import type { ConcordSub } from "@/concord/lib/concordNotifications";
 
 const KIND_GROUP_MESSAGE = 9;
+const KIND_GROUP_THREAD = 11;
 const KIND_GROUP_REPLY = 1111;
 const KIND_REACTION = 7;
 const KIND_DM_NIP04 = 4;
@@ -98,7 +99,7 @@ export function buildPushSubscriptions(input: PushSubscriptionInput): PushSubscr
     nip29ByRelay.set(item.relay, bucket);
   }
 
-  // Replies/reactions have different kinds, so they can't overlap the kind-9 filters.
+  // Replies/reactions have different kinds, so they can't overlap the message filters.
   const directedKinds = [
     ...(prefs.replies ? [KIND_GROUP_REPLY] : []),
     ...(prefs.reactions ? [KIND_REACTION] : []),
@@ -119,7 +120,7 @@ export function buildPushSubscriptions(input: PushSubscriptionInput): PushSubscr
         id: logicalId("armada-groups"),
         replaces: replaces("armada-groups"),
         relays,
-        filter: { kinds: [KIND_GROUP_MESSAGE], "#h": allGroups },
+        filter: { kinds: [KIND_GROUP_MESSAGE, KIND_GROUP_THREAD], "#h": allGroups },
         notification: {
           title: "New message",
           body: "",
@@ -134,7 +135,7 @@ export function buildPushSubscriptions(input: PushSubscriptionInput): PushSubscr
         replaces: replaces("armada-groups-mention"),
         relays,
         filter: {
-          kinds: [KIND_GROUP_MESSAGE],
+          kinds: [KIND_GROUP_MESSAGE, KIND_GROUP_THREAD],
           "#h": mentionOnly,
           "#p": [pubkey],
         },

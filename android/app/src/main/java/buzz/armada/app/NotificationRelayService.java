@@ -102,7 +102,7 @@ import okhttp3.WebSocketListener;
  * polling.
  *
  * One WebSocket per relay is kept open with a live REQ:
- *   - {@code {kinds:[9], #h:[...ids-hosted-here], since}} group messages (a
+ *   - {@code {kinds:[9,11], #h:[...ids-hosted-here], since}} group messages (a
  *     NIP-29 group lives on one relay, so #h is scoped per relay)
  *   - {@code {kinds:[7,1111], #h:[...ids-hosted-here], #p:[userPubkey], since}} reactions/replies
  *   - {@code {kinds:[4], authors:[...follows], #p:[userPubkey], since}} DMs (friends only)
@@ -2937,9 +2937,9 @@ public class NotificationRelayService extends Service {
                     JSONArray h = new JSONArray();
                     for (String id : myGroups) h.put(id);
 
-                    // Group messages: kind 9 in the groups this relay hosts.
+                    // Group messages (kind 9) and NIP-7D threads (kind 11) in the groups this relay hosts.
                     JSONObject f = new JSONObject();
-                    f.put("kinds", new JSONArray().put(9));
+                    f.put("kinds", new JSONArray().put(9).put(11));
                     f.put("#h", h);
                     f.put("since", requestSince);
                     sendReq(webSocket, subGroups, f);
@@ -5589,7 +5589,7 @@ public class NotificationRelayService extends Service {
         // published self-copy) must not re-notify.
         boolean storedBefore = false;
         switch (kind) {
-            case 9: case 1068: case 7: case 1111: case 5: case 1059: case 4:
+            case 9: case 11: case 1068: case 7: case 1111: case 5: case 1059: case 4:
                 // The relay is passed through because it decides the tenant for
                 // NIP-29 kinds (see RelayScope) and which handoff queue carries
                 // the event, so the WebView's ingest can route it to the same
@@ -5890,11 +5890,13 @@ public class NotificationRelayService extends Service {
             String line;
             String url;
             switch (kind) {
-                case 9: {
+                case 9:
+                case 11: {
                     if (nip29ThreadRoot != null) {
                         line = NotificationContent.messageText(labels(), messagePreview(event), true);
                     } else {
-                        line = messagePreview(event);
+                        String title = kind == 11 ? threadTitle(event) : null;
+                        line = title != null ? truncate(cleanContent(title)) : messagePreview(event);
                         if (line.isEmpty()) line = str(R.string.notif_sent_message);
                         if (mention) line = str(R.string.notif_mentioned_you, line);
                     }
@@ -6261,8 +6263,9 @@ public class NotificationRelayService extends Service {
      */
     private boolean passesFilter(JSONObject event, int kind, String relayUrl) {
         switch (kind) {
-            case 9: {
-                // {kinds:[9], "#h":ids} — only the groups THIS relay hosts.
+            case 9:
+            case 11: {
+                // {kinds:[9,11], "#h":ids} — only the groups THIS relay hosts.
                 Set<String> gids = relayToGroupIds.get(relayUrl);
                 return gids != null && gids.contains(tagValue(event, "h"));
             }
@@ -6331,6 +6334,7 @@ public class NotificationRelayService extends Service {
         if (mentionOnly && !mentionsMe) return false;
         switch (kind) {
             case 9:
+            case 11:
                 return wantsResolvedGroupMessage(mentionOnly, mentionsMe);
             case 7:
                 return prefs.optBoolean("reactions", true);
@@ -8717,6 +8721,21 @@ public class NotificationRelayService extends Service {
             JSONArray tag = tags.optJSONArray(i);
             if (tag != null && name.equals(tag.optString(0)) && tag.length() > 1) {
                 return tag.optString(1);
+            }
+        }
+        return null;
+    }
+
+    /** A kind-11 thread's `title`, else its `subject`, or null (nip29ThreadTitle in nip29Threads.ts). */
+    static String threadTitle(JSONObject event) {
+        JSONArray tags = event.optJSONArray("tags");
+        if (tags == null) return null;
+        for (String name : new String[] {"title", "subject"}) {
+            for (int i = 0; i < tags.length(); i++) {
+                JSONArray tag = tags.optJSONArray(i);
+                if (tag == null || !name.equals(tag.optString(0))) continue;
+                String value = tag.optString(1).replaceAll("\\s+", " ").trim();
+                if (!value.isEmpty()) return value;
             }
         }
         return null;

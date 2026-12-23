@@ -10,10 +10,15 @@ import { SUBJECT_MAX_BYTES, subjectBytes } from "@/concord/lib/forum";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 
-/** Write a forum post (CORD-03 §3) in-pane: ONE kind-9 message with a `subject` tag. */
+/**
+ * Write a forum post in-pane: a Concord one (CORD-03 §3, a kind 9 with a `subject`),
+ * or with `threads` a NIP-29 group's NIP-7D thread. `onSubmit` builds the event.
+ */
 export function NewPostPane({
   channelName,
   groupId,
+  threads = false,
+  relayUrl = "dm",
   mentionPubkeys,
   canMentionEveryone,
   mentionRoles,
@@ -26,6 +31,10 @@ export function NewPostPane({
 }: {
   channelName: string;
   groupId: string;
+  /** Word it as a thread, for a NIP-29 group: plaintext, so no text effects or sealed attachments. */
+  threads?: boolean;
+  /** The group's host relay (NIP-29). */
+  relayUrl?: string;
   mentionPubkeys?: string[];
   canMentionEveryone?: boolean;
   mentionRoles?: readonly { id: string; name: string }[];
@@ -57,6 +66,7 @@ export function NewPostPane({
 
   // Block send on a missing title, or the feed would never list it.
   const gate = useCallback((): string | null => {
+    if (!title.trim() && threads) return t({ id: "newPostPane.threadTitleRequired", defaultMessage: "Give your thread a title first." });
     if (!title.trim()) return t({ id: "newPostPane.titleRequired", defaultMessage: "Give your post a title first." });
     if (over) {
       return t(
@@ -65,7 +75,7 @@ export function NewPostPane({
       );
     }
     return canSend?.() ?? null;
-  }, [title, over, canSend]);
+  }, [title, over, canSend, threads]);
 
   const submit = useCallback(
     async (content: string, tags: string[][]) => {
@@ -74,11 +84,13 @@ export function NewPostPane({
         // The handler's `subjectTags` is the single canonical fold/validate step.
         await onSubmit(title, content, tags);
       } catch (e) {
-        setError(e instanceof Error ? e.message : t({ id: "newPostPane.publishFailed", defaultMessage: "Couldn't publish the post." }));
+        setError(e instanceof Error ? e.message : threads
+          ? t({ id: "newPostPane.threadPublishFailed", defaultMessage: "Couldn't publish the thread." })
+          : t({ id: "newPostPane.publishFailed", defaultMessage: "Couldn't publish the post." }));
         throw e; // the composer keeps the draft
       }
     },
-    [title, onSubmit],
+    [title, onSubmit, threads],
   );
 
   return (
@@ -92,21 +104,33 @@ export function NewPostPane({
             onClick={onCancel}
           >
             <ArrowLeft className="size-4" />
-            <FormattedMessage id="newPostPane.allPosts" defaultMessage="All posts" />
+            {threads
+              ? <FormattedMessage id="newPostPane.allThreads" defaultMessage="All threads" />
+              : <FormattedMessage id="newPostPane.allPosts" defaultMessage="All posts" />}
           </Button>
 
           <p className="mb-1 text-xs font-medium text-muted-foreground">
-            <FormattedMessage
-              id="newPostPane.heading"
-              defaultMessage="New post in #{channel}"
-              values={{ channel: channelName }}
-            />
+            {threads ? (
+              <FormattedMessage
+                id="newPostPane.threadHeading"
+                defaultMessage="New thread in #{channel}"
+                values={{ channel: channelName }}
+              />
+            ) : (
+              <FormattedMessage
+                id="newPostPane.heading"
+                defaultMessage="New post in #{channel}"
+                values={{ channel: channelName }}
+              />
+            )}
           </p>
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder={intl.formatMessage({ id: "newPostPane.titlePlaceholder", defaultMessage: "Title" })}
-            aria-label={intl.formatMessage({ id: "newPostPane.titleLabel", defaultMessage: "Post title" })}
+            aria-label={threads
+                  ? intl.formatMessage({ id: "newPostPane.threadTitleLabel", defaultMessage: "Thread title" })
+                  : intl.formatMessage({ id: "newPostPane.titleLabel", defaultMessage: "Post title" })}
             aria-invalid={over || undefined}
             autoFocus
             className={cn(
@@ -129,8 +153,8 @@ export function NewPostPane({
           <div ref={bodyRef} className="mt-4">
             <ComposerBoundsProvider value={composerBoundsRef}>
               <ChatComposer
-                relayUrl="dm"
-                textEffects
+                relayUrl={relayUrl}
+                textEffects={!threads}
                 groupId={groupId}
                 messages={[]}
                 layout="document"
@@ -139,9 +163,11 @@ export function NewPostPane({
                 canMentionEveryone={canMentionEveryone}
                 mentionRoles={mentionRoles}
                 conversationRelays={conversationRelays}
-                placeholder={intl.formatMessage({ id: "newPostPane.bodyPlaceholder", defaultMessage: "Write your post" })}
+                placeholder={threads
+                  ? intl.formatMessage({ id: "newPostPane.threadBodyPlaceholder", defaultMessage: "Start the conversation" })
+                  : intl.formatMessage({ id: "newPostPane.bodyPlaceholder", defaultMessage: "Write your post" })}
                 draftScope={`post:${groupId}`}
-                encryptAttachments
+                encryptAttachments={!threads}
                 disappearingTimer={disappearingTimer}
                 pollsEnabled={false}
                 canSend={gate}

@@ -36,6 +36,13 @@ public class NotificationLevelTest {
                 9, /*mentionsMe=*/false, /*mentionOnly=*/false, DEFAULTS));
     }
 
+    @Test public void aNewThreadFollowsTheRoomsLevelLikeAMessage() {
+        assertFalse(NotificationRelayService.wantsNotification(
+                11, /*mentionsMe=*/false, /*mentionOnly=*/true, DEFAULTS));
+        assertTrue(NotificationRelayService.wantsNotification(
+                11, /*mentionsMe=*/false, /*mentionOnly=*/false, DEFAULTS));
+    }
+
     @Test public void mentionsOnlyStillLetsAMentionThrough() {
         assertTrue(NotificationRelayService.wantsNotification(
                 9, /*mentionsMe=*/true, /*mentionOnly=*/true, DEFAULTS));

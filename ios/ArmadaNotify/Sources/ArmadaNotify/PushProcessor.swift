@@ -188,7 +188,7 @@ struct PushProcessor {
         case dm, c2, group, groupMention
     }
 
-    private static let groupKinds: Set<Int> = [9, 1111, 7]
+    private static let groupKinds: Set<Int> = [9, 11, 1111, 7]
 
     static func scope(of event: NostrEvent, config: PushConfig) -> Scope? {
         let addressedToSelf = event.hasTag("p", value: config.selfPubkey)
@@ -599,7 +599,7 @@ struct PushProcessor {
         var message = NotificationPreview.Message(
             plane: .nip29,
             kind: event.kind,
-            content: event.content,
+            content: NotificationPreview.threadTitle(kind: event.kind, tags: event.tags) ?? event.content,
             authorName: profile?.name ?? strings.anonymous,
             roomTitle: only?.title,
             mention: mention,

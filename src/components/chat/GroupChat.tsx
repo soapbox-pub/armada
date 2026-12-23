@@ -1,11 +1,15 @@
-import { Hash, Loader2, Search } from "lucide-react";
+import { Hash, Loader2, MessagesSquare, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 
+import { ForumFeed } from "@/concord/components/ForumFeed";
+import { NewPostPane } from "@/concord/components/NewPostPane";
+import { forumPosts, type ForumPost, type ForumSort } from "@/concord/lib/forum";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatMessage, ReplyContextLine, ReplyPreview, ReplyThumbnail } from "@/components/chat/ChatMessage";
 import { useMediaHeld, useMessageRevealed } from "@/components/chat/mediaHold";
 import { firstImageRef, getReplyToId } from "@/components/chat/messageHelpers";
+import { flashRow } from "@/components/chat/rowFlash";
 import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentionRoster";
 import { MessageTimeline } from "@/components/chat/MessageTimeline";
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
@@ -21,6 +25,7 @@ import { useIsTouch } from "@/hooks/useIsMobile";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEvent } from "@/hooks/useEvent";
 import { useGroup } from "@/hooks/useGroup";
+import { useCreateNip29Thread, useNip29ForumThreads } from "@/hooks/useNip29ForumThreads";
 import { useGroupMessages } from "@/hooks/useGroupMessages";
 import { useGroupModeration } from "@/hooks/useGroupModeration";
 import { useGroupSearch } from "@/hooks/useGroupSearch";
@@ -40,7 +45,8 @@ import { useTimelineFocus } from "@/hooks/useTimelineFocus";
 import { toast } from "@/hooks/useToast";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { useLegacyFocusParams } from "@/hooks/useLegacyFocusParams";
-import { isNip29ThreadOnly } from "@/lib/nip29Threads";
+import { KIND_THREAD } from "@/lib/nip29";
+import { isNip29ThreadOnly, isThreadAnnouncement, nip29CommentParentOf, nip29ThreadTitle } from "@/lib/nip29Threads";
 import { withSignature } from "@/lib/publishOutbox";
 import { chatRoute, parseChatRoute } from "@/lib/routes";
 import { type SlashAction } from "@/lib/slashCommands";
@@ -56,6 +62,8 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const EMPTY_MESSAGES: NostrRumor[] = [];
+/** Reading is tracked per channel here, not per thread. */
+const NEVER_NEW = () => false;
 
 /**
  * NIP-29 reply context. A parent already in the loaded window renders with its
@@ -166,6 +174,22 @@ function Nip29ChatMessage({
       ) : undefined,
     [replyToId, replyParent, relayUrl, onJumpToReply],
   );
+  // A NIP-7D thread is read by its title, which opens it.
+  const title = nip29ThreadTitle(event);
+  const heading = useMemo(
+    () => title ? (
+      <button
+        type="button"
+        disabled={!handleOpenThread}
+        onClick={() => handleOpenThread?.(event)}
+        className="mb-0.5 flex max-w-full items-start gap-1.5 text-left text-chat font-semibold leading-snug enabled:hover:underline"
+      >
+        <MessagesSquare className="mt-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="min-w-0 break-words">{title}</span>
+      </button>
+    ) : undefined,
+    [title, handleOpenThread, event],
+  );
   // Timeline rows link to the room; ThreadPanel supplies thread-scoped links.
   const permalink = useMemo(
     () => ({ kind: "nip29", relayUrl, groupId }) as const,
@@ -175,6 +199,7 @@ function Nip29ChatMessage({
   return (
     <ChatMessage
       event={event}
+      heading={heading}
       permalink={permalink}
       canWrite={transport.canWrite}
       canModerate={transport.canModerate}
@@ -243,13 +268,16 @@ interface GroupChatProps {
   calendar?: CalendarTransport;
   /** Non-empty: matching messages replace the timeline in place. */
   searchQuery?: string;
+  /** Show the group's threads (NIP-7D) in the timeline's place. */
+  threadsOpen?: boolean;
+  onThreadsClose?: () => void;
 }
 
 /**
- * Timeline + composer for a NIP-29 group (kind 9 / 1068 polls with `h`, host
+ * Timeline + composer for a NIP-29 group (kind 9 / 11 threads / 1068 polls with `h`, host
  * relay only), assembled into a {@link ChatTransport} for the shared components.
  */
-export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = false, canModerate, calendar, searchQuery = "" }: GroupChatProps) {
+export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = false, canModerate, calendar, searchQuery = "", threadsOpen = false, onThreadsClose }: GroupChatProps) {
   const intl = useIntl();
   const { user } = useCurrentUser();
   const isTouch = useIsTouch();
@@ -282,8 +310,12 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
   const { messages, threadReplies } = useMemo(() => {
     const rows: NostrRumor[] = [];
     const replies: NostrRumor[] = [];
-    for (const event of stored) (isNip29ThreadOnly(event) ? replies : rows).push(event);
-    return { messages: replies.length === 0 ? stored : rows, threadReplies: replies };
+    const threads = new Map(stored.filter((e) => e.kind === KIND_THREAD).map((e) => [e.id, e]));
+    for (const event of stored) {
+      if (isNip29ThreadOnly(event)) replies.push(event);
+      else if (!isThreadAnnouncement(event, threads)) rows.push(event);
+    }
+    return { messages: rows.length === stored.length ? stored : rows, threadReplies: replies };
   }, [stored]);
   const { deleteEvent, removeUser } = useGroupModeration(relayUrl, groupId);
   const { isPinned, pin, unpin } = usePinnedMessages(relayUrl, groupId);  const { mutateAsync: republish } = useRepublish();
@@ -303,13 +335,22 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     searchQuery,
   );
 
+  const forum = useNip29ForumThreads(relayUrl, groupId, threadsOpen);
+  const forumThreads = threadsOpen ? forum.threads : EMPTY_MESSAGES;
+  // A thread opened from the list may be older than the loaded window.
+  const threadRoots = useMemo(
+    () => (forumThreads.length === 0 ? messages : [...messages, ...forumThreads]),
+    [messages, forumThreads],
+  );
+
   // Batched reactions + reply counts for all visible ids (mirrors `useConcordReactions`).
   const visibleIds = useMemo(() => {
     const set = new Set<string>();
     for (const m of messages) set.add(m.id);
     for (const m of searchResults) set.add(m.id);
+    for (const m of forumThreads) set.add(m.id);
     return [...set];
-  }, [messages, searchResults]);
+  }, [messages, searchResults, forumThreads]);
   const { replyCountFor, threadRepliesFor } = useGroupThreads(relayUrl, groupId, visibleIds, threadReplies);
   const sendThreadReply = useSendThreadReply(relayUrl, groupId);
 
@@ -326,13 +367,39 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     chatColumnClass,
     openThread,
     closeThread,
-  } = useThreadPanel({ room, messages });
+  } = useThreadPanel({ room, messages: threadRoots });
 
   // Memoized: an inline object would defeat the thread rows' memo.
   const threadPermalink = useMemo(
     () => (lastThreadRoot ? ({ kind: "nip29", relayUrl, groupId, threadRoot: lastThreadRoot.id } as const) : undefined),
     [relayUrl, groupId, lastThreadRoot],
   );
+
+  const [forumSort, setForumSort] = useState<ForumSort>("active");
+  const [newThreadOpen, setNewThreadOpen] = useState(false);
+  if (newThreadOpen && !threadsOpen) setNewThreadOpen(false);
+  const forumPostList = useMemo(
+    () => forumPosts(forumThreads, threadRepliesFor, { sort: forumSort, isPinned, titleOf: nip29ThreadTitle }),
+    [forumThreads, threadRepliesFor, forumSort, isPinned],
+  );
+  const openForumPost = useCallback((post: ForumPost) => openThread(post.root), [openThread]);
+
+  const createThread = useCreateNip29Thread(relayUrl, groupId);
+  const handleCreateThread = useCallback(async (title: string, content: string, tags: string[][]) => {
+    const event = await createThread(title, content, tags);
+    insertOptimistic(event);
+    markSent(event.id);
+    setNewThreadOpen(false);
+    openThread(event);
+  }, [createThread, insertOptimistic, markSent, openThread]);
+
+  // A jump to a message (a pin, a search hit) is to the timeline.
+  const focusMessage = routeFocus?.threadRoot ? undefined : routeFocus?.messageId;
+  const closeThreadsRef = useRef(onThreadsClose);
+  closeThreadsRef.current = onThreadsClose;
+  useEffect(() => {
+    if (focusMessage) closeThreadsRef.current?.();
+  }, [focusMessage]);
 
   // Suppress redundant native notifications. roomKey shapes must match the
   // service: `h:<relayUrl>|<groupId>` and `h:<relayUrl>|<groupId>:t:<rootId>`.
@@ -373,11 +440,11 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     isLoading,
     hasMore,
     loadOlder,
-    enabled: !searching,
+    enabled: !searching && !threadsOpen,
   });
 
   useEffect(() => {
-    if (!user || messages.length === 0 || covered) return;
+    if (!user || messages.length === 0 || covered || threadsOpen) return;
     const latest = messages[messages.length - 1]?.created_at ?? 0;
     if (latest <= 0) return;
 
@@ -386,7 +453,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     };
     stamp();
     return onReadingResumed(stamp);
-  }, [user, messages, relayUrl, groupId, markRead, covered]);
+  }, [user, messages, relayUrl, groupId, markRead, covered, threadsOpen]);
 
   const handleSlashAction = useCallback(
     async (action: SlashAction) => {
@@ -429,15 +496,16 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     [republish, relayUrl, markSent, markFailed],
   );
 
+  const forgetThread = forum.forget;
   const handleDelete = useCallback(
     (event: NostrEvent) => {
       if (user?.pubkey === event.pubkey) {
         deleteOwnMessage({ event });
       } else {
-        deleteEvent.mutate({ eventId: event.id });
+        deleteEvent.mutate({ eventId: event.id }, { onSuccess: () => forgetThread(event.id) });
       }
     },
-    [user?.pubkey, deleteOwnMessage, deleteEvent],
+    [user?.pubkey, deleteOwnMessage, deleteEvent, forgetThread],
   );
 
   const handleTogglePin = useCallback(
@@ -563,6 +631,26 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     ],
   );
 
+  // Other clients nest NIP-22 comments; the flat panel says which one each answers.
+  const replyContextFor = useCallback((reply: ChatMsg) => {
+    const parentId = nip29CommentParentOf(reply);
+    if (!parentId) return null;
+    const siblings = lastThreadRoot ? threadRepliesFor(lastThreadRoot.id) : [];
+    return (
+      <div className="px-3">
+        <ReplyContext
+          eventId={parentId}
+          parent={siblings.find((r) => r.id === parentId)}
+          relayUrl={relayUrl}
+          onJump={(id) => {
+            const row = document.querySelector<HTMLElement>(`[data-scroll-anchor="reply:${CSS.escape(id)}"]`);
+            if (row) flashRow(row, true);
+          }}
+        />
+      </div>
+    );
+  }, [lastThreadRoot, threadRepliesFor, relayUrl]);
+
   // In-place edits offer the composer's mention candidates.
   const mentionRoster = useMentionRoster(relayUrl, groupId, messages);
 
@@ -618,6 +706,34 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
             )}
           </div>
           </UndividedRowsContext.Provider>
+        ) : threadsOpen && newThreadOpen ? (
+          <NewPostPane
+            threads
+            className="flex-1 min-h-0"
+            channelName={channelName ?? groupId}
+            relayUrl={relayUrl}
+            groupId={groupId}
+            onSubmit={handleCreateThread}
+            onCancel={() => setNewThreadOpen(false)}
+          />
+        ) : threadsOpen ? (
+          <ForumFeed
+            threads
+            className="flex-1 min-h-0"
+            posts={forumPostList}
+            sort={forumSort}
+            onSortChange={setForumSort}
+            isLoading={forum.isLoading}
+            hasMore={forum.hasMore}
+            isLoadingOlder={forum.isLoadingOlder}
+            onLoadOlder={forum.loadOlder}
+            onOpen={openForumPost}
+            isNew={NEVER_NEW}
+            onNewPost={user && canWrite ? () => setNewThreadOpen(true) : undefined}
+            viewer={user?.pubkey}
+            canModerate={canModerate}
+            onDelete={handleDelete}
+          />
         ) : (
           <MessageTimeline
             transport={transport}
@@ -654,7 +770,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
           />
         )}
 
-        {searching ? null : user && canWrite ? (
+        {searching || threadsOpen ? null : user && canWrite ? (
           <ChatComposer
             relayUrl={relayUrl}
             groupId={groupId}
@@ -732,6 +848,10 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
         {lastThreadRoot && (
           <ThreadPanel
             root={lastThreadRoot}
+            rootTitle={nip29ThreadTitle(lastThreadRoot)}
+            title={intl.formatMessage({ id: "threadPanel.thread", defaultMessage: "Thread" })}
+            rootUneditable={lastThreadRoot.kind === KIND_THREAD}
+            replyContextFor={replyContextFor}
             transport={transport}
             relayUrl={relayUrl}
             groupId={groupId}

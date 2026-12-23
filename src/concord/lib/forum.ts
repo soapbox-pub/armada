@@ -119,11 +119,16 @@ export type ForumSort = "active" | "newest";
 export function forumPosts(
   topLevel: readonly ChatMsg[],
   repliesFor: (rootId: string) => readonly ChatMsg[],
-  opts: { sort: ForumSort; isPinned?: (id: string) => boolean },
+  opts: {
+    sort: ForumSort;
+    isPinned?: (id: string) => boolean;
+    /** Reads a root's title; the CORD-03 subject unless another protocol's threads are listed. */
+    titleOf?: (root: ChatMsg) => string | undefined;
+  },
 ): ForumPost[] {
   const out: ForumPost[] = [];
   for (const root of topLevel) {
-    const title = subjectOf(root);
+    const title = (opts.titleOf ?? subjectOf)(root);
     if (!title) continue;
     const replies = repliesFor(root.id);
     // Newest activity is found by scanning, not read off the last slot, so an

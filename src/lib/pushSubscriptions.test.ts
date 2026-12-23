@@ -55,14 +55,14 @@ describe("buildPushSubscriptions", () => {
     expect(buildPushSubscriptions(baseInput())).toEqual([]);
   });
 
-  it("keeps kind-9 all-message and mention filters disjoint", () => {
+  it("keeps all-message and mention filters disjoint", () => {
     const specs = byId(
       buildPushSubscriptions(
         baseInput({ relayUrls: ["wss://r"], groupIds: ["g1", "g2"] }),
       ),
     );
     const all = replacing([...specs.values()], "armada-groups")!;
-    expect(all.filter.kinds).toEqual([9]);
+    expect(all.filter.kinds).toEqual([9, 11]);
     expect(all.filter["#h"]).toEqual(["g1", "g2"]);
     expect(all.filter["#p"]).toBeUndefined();
     expect(all.notification.data.scope).toBe("group");
@@ -181,7 +181,7 @@ describe("buildPushSubscriptions", () => {
       ),
     );
     expect(replacing([...specs.values()], "armada-groups-directed")).toBeUndefined();
-    expect(replacing([...specs.values()], "armada-groups")!.filter.kinds).toEqual([9]);
+    expect(replacing([...specs.values()], "armada-groups")!.filter.kinds).toEqual([9, 11]);
   });
 
   it("omits the directed filter entirely when all its kinds are off", () => {

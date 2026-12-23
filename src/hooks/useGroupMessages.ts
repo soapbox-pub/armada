@@ -7,12 +7,11 @@ import { useSendStatusMap } from "@/hooks/useSendStatusMap";
 import { useTimelineSnapshotWriter } from "@/hooks/useTimelineSnapshot";
 import {
   NIP29_PAGE_SIZE,
-  NIP29_TIMELINE_KINDS,
   nip29PullFull,
   nip29SyncTopic,
   setNip29SyncContext,
 } from "@/lib/nip29Sync";
-import { KIND_GROUP_ADMINS, parseGroupAdmins } from "@/lib/nip29";
+import { KIND_GROUP_ADMINS, NIP29_TIMELINE_KINDS, parseGroupAdmins } from "@/lib/nip29";
 import { isSigned } from "@/lib/nostrRumor";
 import { STORE_READ } from "@/lib/storeQuery";
 import { nip29SnapshotScope, readTimelineSnapshot } from "@/lib/timelineSnapshot";
@@ -26,7 +25,7 @@ import { shareById } from "@/lib/shareRows";
 const KIND_DELETE = 5;
 
 /** Pubkeys in the newest 39001 this relay served, as `useGroup` reads the roster. */
-function groupAdmins(lists: NostrRumor[]): Set<string> {
+export function groupAdmins(lists: NostrRumor[]): Set<string> {
   const newest = lists.reduce<NostrRumor | undefined>(
     (a, b) => (!a || b.created_at > a.created_at ? b : a),
     undefined,
@@ -109,7 +108,7 @@ function paginationCursor(events: NostrRumor[]): number | undefined {
 }
 
 /**
- * Chat messages (kind 9) and polls (kind 1068) for a NIP-29 group, read from the store.
+ * Chat messages (kind 9), threads (kind 11) and polls (kind 1068) for a NIP-29 group, read from the store.
  * Holds NO sockets: the wire ingests and rings `nip29:<groupId>`; newest-page top-up is the sync
  * scheduler's `nip29:` topic (`nip29Sync.ts`). The hook only paginates on scroll-up.
  * Optimistic sends share the relay echo's id, so dedupe is automatic.

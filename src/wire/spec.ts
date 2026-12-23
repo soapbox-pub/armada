@@ -3,7 +3,7 @@ import type { HeldRoleMention } from "@/concord/lib/roleMentions";
 import { isGitAnnouncementDiscoveryRelay, normalizeRelayUrl } from "@/lib/platform";
 import { BUZZ_WIRE_KINDS } from "@/buzz/kinds";
 import { MAX_WRAP_BACKDATE_SECS } from "@/lib/nip17/protocol";
-import { KIND_GROUP_CHAT } from "@/lib/nip29";
+import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { KIND_DIRECT_INVITE, KIND_WRAP } from "@/concord/lib/kinds";
 import { GIT_ISSUE_KIND, GIT_PULL_REQUEST_KIND, GIT_STATUS_KINDS, matchGitTicketRepository, NIP22_COMMENT_KIND, parseGitTicket, type GitRepositoryAttachment } from "@/lib/gitActivity";
 
@@ -13,8 +13,6 @@ import { liveWriterStreams } from "@/concord/lib/community";
 import type { NostrFilter } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 
-/** NIP-88 poll kind (renders in NIP-29 group timelines). */
-const KIND_POLL = 1068;
 /** NIP-09 deletion kind. */
 const KIND_DELETE = 5;
 /** Legacy NIP-04 direct message kind (Armada's DM plane). */
@@ -336,7 +334,7 @@ export function buildWireSpec(inputs: WireInputs): WireSpec {
   for (const [relay, ids] of groupsByRelay) {
     const kinds = buzzRelays.has(relay)
       ? [...BUZZ_WIRE_KINDS]
-      : [KIND_GROUP_CHAT, KIND_POLL, KIND_DELETE];
+      : [...NIP29_TIMELINE_KINDS, KIND_COMMENT, KIND_DELETE];
     add(relay, { kinds, "#h": [...ids].sort() });
   }
 

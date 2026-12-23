@@ -3,17 +3,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { useDebounce } from "@/hooks/useDebounce";
-import { KIND_GROUP_CHAT } from "@/lib/nip29";
+import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29SearchText } from "@/lib/nip29Threads";
 
 import type { NostrEvent } from "@nostrify/nostrify";
-
-const KIND_POLL = 1068;
-const SEARCH_KINDS = [KIND_GROUP_CHAT, KIND_POLL];
 
 function localMatches(events: NostrEvent[], query: string, limit: number): NostrEvent[] {
   const q = query.toLowerCase();
   return events
-    .filter((e) => e.content.toLowerCase().includes(q))
+    .filter((e) => nip29SearchText(e).toLowerCase().includes(q))
     .sort((a, b) => b.created_at - a.created_at)
     .slice(0, limit);
 }
@@ -34,7 +32,7 @@ export function useGroupSearch(
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
   const debounced = useDebounce(query.trim(), 300);
-  const kinds = opts?.kinds ?? SEARCH_KINDS;
+  const kinds = opts?.kinds ?? NIP29_TIMELINE_KINDS;
   const messagesKey = opts?.messagesKey ?? ["nip29", "messages", relayUrl, groupId];
 
   const search = useQuery<NostrEvent[]>({

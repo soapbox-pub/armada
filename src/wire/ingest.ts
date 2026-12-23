@@ -11,8 +11,8 @@ import { isRelayScoped } from "@/lib/db/relayScope";
 import { bufferLiveDmWraps } from "@/lib/nip17/dm17Store";
 import { bufferLiveInviteWraps } from "@/concord/lib/inviteInbox";
 import { KIND_DIRECT_INVITE } from "@/concord/lib/kinds";
-import { KIND_GROUP_CHAT } from "@/lib/nip29";
-import { nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29NotificationText, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { KIND_STREAM_MESSAGE_V2 } from "@/buzz/kinds";
 import { reactionContentKey } from "@/hooks/useReactions";
 import { activeScopeId } from "@/wire/activation";
@@ -34,8 +34,8 @@ const WRAP_KINDS = new Set([1059, 21059]);
 const KIND_DM_WRAP = 1059;
 /** Legacy NIP-04 direct message kind (Armada's DM plane). */
 const KIND_DM = 4;
-/** NIP-88 poll kind — a channel-activity message in NIP-29 timelines. */
-const KIND_POLL = 1068;
+/** NIP-29 channel messages, which notify by the room's level. */
+const NOTIFY_KINDS: readonly number[] = [...NIP29_TIMELINE_KINDS, KIND_STREAM_MESSAGE_V2];
 
 /** Preview text length cap for a foreground notification body. */
 const PREVIEW_MAX = 140;
@@ -476,19 +476,22 @@ function plaintextCandidates(
   const git = gitCandidates(ev, spec);
   if (git.length) return git;
 
-  // NIP-29 chat / poll / Buzz stream-message v2.
+  // NIP-29 chat / thread / poll / comment / Buzz stream-message v2.
   const h = tagValue(ev, "h");
   if (h) {
-    if (ev.kind !== KIND_GROUP_CHAT && ev.kind !== KIND_POLL && ev.kind !== KIND_STREAM_MESSAGE_V2) return [];
+    const mention = Boolean(self) && ev.tags.some(([n, v]) => n === "p" && v === self);
+    // A comment notifies only the person it answers or names, as the push paths do.
+    if (ev.kind === KIND_COMMENT ? !mention : !NOTIFY_KINDS.includes(ev.kind)) return [];
+    const text = nip29NotificationText(ev);
     // `h` ids are relay-local, so carry the source relay.
     return [{
       plane: "nip29",
       author: ev.pubkey,
       createdAt: ev.created_at,
-      mention: Boolean(self) && ev.tags.some(([n, v]) => n === "p" && v === self),
+      mention,
       kind: ev.kind,
-      body: preview(ev.content),
-      content: ev.content,
+      body: preview(text),
+      content: text,
       imetaMime: firstImetaMime(ev.tags),
       threadReply: isThreadReply(ev.kind, ev.tags),
       threadRoot: nip29ThreadRootOf(ev),

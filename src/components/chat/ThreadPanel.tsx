@@ -590,6 +590,10 @@ interface ThreadPanelProps {
   rootHeader?: ReactNode;
   /** The root offers no edit/delete (it isn't the transport's to change). */
   rootReadOnly?: boolean;
+  /** The root can't be edited but can be deleted: an edit gives it a new id, which strands its replies. */
+  rootUneditable?: boolean;
+  /** What a reply answers, shown above it, when that is another reply. */
+  replyContextFor?: (reply: ChatMsg) => ReactNode;
   /** See {@link ThreadMessage}'s `documentMarkdown`. */
   documentMarkdown?: boolean;
   placeholder?: string;
@@ -603,7 +607,7 @@ interface ThreadPanelProps {
  * Thread side panel: root, replies and a reply composer. Transport-driven
  * (`threadRepliesFor`/`sendThreadReply`); replies never appear in the main timeline.
  */
-export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, canWrite, mentionPubkeys, botCommands, conversationRelays, encryptAttachments = false, disappearingTimer, autoFocus = false, open = true, permalink, onClose, onExpandChange, title, rootHeader, rootReadOnly = false, documentMarkdown = false, placeholder, readOnlyNotice, postNotice }: ThreadPanelProps) {
+export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, canWrite, mentionPubkeys, botCommands, conversationRelays, encryptAttachments = false, disappearingTimer, autoFocus = false, open = true, permalink, onClose, onExpandChange, title, rootHeader, rootReadOnly = false, rootUneditable = false, replyContextFor, documentMarkdown = false, placeholder, readOnlyNotice, postNotice }: ThreadPanelProps) {
   const intl = useIntl();
   const isPost = Boolean(rootTitle);
   const threadRepliesFor = transport.threadRepliesFor;
@@ -800,7 +804,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
             {rootTitle}
           </h2>
         ))}
-        <ThreadMessage event={root} permalink={permalink} reactions={reactionsFor?.(root.id)} zaps={zapsFor?.(root.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} everyoneMention={transport.mentionsEveryone?.(root)} onDelete={rootReadOnly ? undefined : onDelete} isEditing={editingId === root.id} onEdit={rootReadOnly ? undefined : startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
+        <ThreadMessage event={root} permalink={permalink} reactions={reactionsFor?.(root.id)} zaps={zapsFor?.(root.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} everyoneMention={transport.mentionsEveryone?.(root)} onDelete={rootReadOnly ? undefined : onDelete} isEditing={editingId === root.id} onEdit={rootReadOnly || rootUneditable ? undefined : startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
         </div>
       )}
       <LabelledRule className="px-3 py-1 mt-1">
@@ -871,6 +875,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
                 reply.created_at - prev.created_at < CONTINUATION_WINDOW_SECONDS;
               return (
                 <div key={reply.id} data-event-id={reply.id} data-scroll-anchor={`reply:${reply.id}`} className="pt-1">
+                  {replyContextFor?.(reply)}
                   <ThreadMessage event={reply} permalink={permalink} reactions={reactionsFor?.(reply.id)} zaps={zapsFor?.(reply.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} continuation={continuation} everyoneMention={transport.mentionsEveryone?.(reply)} onDelete={onDelete} isEditing={editingId === reply.id} onEdit={startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
                 </div>
               );

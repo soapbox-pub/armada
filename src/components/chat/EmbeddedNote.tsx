@@ -5,6 +5,7 @@ import {
   Tag, User, Users, Zap,
 } from "lucide-react";
 import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
 import type { ComponentType, ReactNode } from "react";
 
@@ -72,6 +73,10 @@ import { useVerifiedZapTallies } from "@/hooks/useVerifiedZapTallies";
 import { FormattedMessage, common, defineMessages, t, useIntl, type MessageDescriptor } from "@/i18n";
 
 import type { GitRepositoryAnnouncement } from "@/lib/gitActivity";
+import { useChatScope } from "@/hooks/useChatScope";
+import { KIND_THREAD } from "@/lib/nip29";
+import { nip29ThreadTitle } from "@/lib/nip29Threads";
+import { chatRoute } from "@/lib/routes";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import type { PollTally } from "@/lib/polls";
 import { DisplayName } from "@/components/DisplayName";
@@ -311,6 +316,23 @@ export function EmbeddedEventCard({ event, sourceUrl, privateCopy = false, class
   return <GenericEventCard event={event} sourceUrl={sourceUrl} className={className} />;
 }
 
+/** Where a NIP-29 thread shared into its own channel opens; elsewhere its relay isn't known. */
+function useThreadPath(event: NostrRumor): string | undefined {
+  const scope = useChatScope();
+  if (event.kind !== KIND_THREAD || scope?.kind !== "nip29") return undefined;
+  if (!event.tags.some(([n, v]) => n === "h" && v === scope.groupId)) return undefined;
+  return chatRoute({ kind: "nip29", relayUrl: scope.relayUrl, groupId: scope.groupId, threadRoot: event.id });
+}
+
+/** Its own component so a card with nowhere to go needs no router. */
+function ThreadTitleLink({ path, title }: { path: string; title: string }) {
+  return (
+    <Link to={path} className="mb-0.5 line-clamp-2 text-sm font-semibold leading-snug hover:underline">
+      {title}
+    </Link>
+  );
+}
+
 function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; sourceUrl?: string; className?: string }) {
   const intl = useIntl();
   const author = useAuthor(event.pubkey);
@@ -318,7 +340,8 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
   const displayName = getDisplayName(metadata, event.pubkey);
   const meta = KIND_META[event.kind];
   const label = meta ? intl.formatMessage(meta.label) : null;
-  const title = event.tags.find(([name]) => name === "title")?.[1];
+  const title = nip29ThreadTitle(event) ?? event.tags.find(([name]) => name === "title")?.[1];
+  const threadPath = useThreadPath(event);
 
   const reactionEmoji = event.kind === 7
     ? (event.content === "+" || event.content === "" ? "👍" : event.content === "-" ? "👎" : event.content)
@@ -427,7 +450,9 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
           <TagPreviewCard event={event} meta={meta} />
         ) : (
           <EmbedTruncatedBody>
-            {title && <p className="text-sm font-semibold leading-snug mb-0.5 line-clamp-2">{title}</p>}
+            {title && (threadPath ? (
+              <ThreadTitleLink path={threadPath} title={title} />
+            ) : <p className="text-sm font-semibold leading-snug mb-0.5 line-clamp-2">{title}</p>)}
             <PublicNoteContext.Provider value>
               <ChatContent event={event} className="text-sm leading-relaxed" disableNoteEmbeds />
             </PublicNoteContext.Provider>

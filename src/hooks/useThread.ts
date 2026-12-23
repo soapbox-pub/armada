@@ -4,16 +4,17 @@ import { useCallback, useEffect, useMemo } from "react";
 
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { recordAskedIds, useRefetchOnNewIds } from "@/hooks/useRefetchOnNewIds";
-import { KIND_COMMENT, KIND_GROUP_CHAT } from "@/lib/nip29";
-import { buildNip29ThreadReplyTags, nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { KIND_COMMENT, KIND_GROUP_CHAT, KIND_THREAD } from "@/lib/nip29";
+import { buildNip29CommentTags, buildNip29ThreadReplyTags, nip29ThreadRootOf } from "@/lib/nip29Threads";
 
 import { toChatMsg } from "@/components/chat/transport";
 import type { ChatMsg } from "@/components/chat/transport";
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
+import { isPublishQueuedError } from "@/lib/publishOutbox";
 import { nowSecs } from "@/lib/relayClock";
 
-/** Kind-9 thread replies name their root in `#e`; legacy kind-1111 comments in `#E`. */
+/** Kind-9 thread replies name their root in `#e`; kind-1111 comments in `#E`. */
 function threadFilters(ids: string[], groupId: string, window: Pick<NostrFilter, "since" | "limit">): NostrFilter[] {
   // `#h` is REQUIRED: relay29 serves no filter with an `#E`/`#e` alone.
   return [
@@ -124,7 +125,7 @@ const EMPTY_REPLIES: ChatMsg[] = [];
 const EMPTY_RUMORS: NostrRumor[] = [];
 
 /**
- * Post a kind-9 thread reply to the host relay; the live subscription folds the echo back,
+ * Post a thread reply to the host relay (a kind-1111 comment under a kind-11 thread, else a kind 9); the live subscription folds the echo back,
  * so no optimistic insert. `composerTags` (mentions, hashtags, emoji, imeta, quotes) are merged
  * into the reply skeleton, minus `h`/`e`/`q` and duplicate `p`s.
  */
@@ -133,24 +134,47 @@ export function useSendThreadReply(relayUrl: string, groupId: string) {
   const queryClient = useQueryClient();
   return useCallback(
     async (root: NostrRumor, content: string, composerTags: string[][] = []) => {
-      const tags = buildNip29ThreadReplyTags(root, groupId, relayUrl);
-      for (const tag of composerTags) {
-        // Thread structure comes from buildNip29ThreadReplyTags; the composer's variants would conflict.
-        if (tag[0] === "h" || tag[0] === "e" || (tag[0] === "q" && tag[1] === root.id)) continue;
-        // De-dupe mention p tags against the parent-author p tag.
-        if (tag[0] === "p" && tags.some(([n, v]) => n === "p" && v === tag[1])) continue;
-        tags.push(tag);
-      }
-      await createEvent({
-        kind: KIND_GROUP_CHAT,
+      const isComment = root.kind === KIND_THREAD;
+      const send = (skeleton: string[][]) => createEvent({
+        kind: isComment ? KIND_COMMENT : KIND_GROUP_CHAT,
         content,
-        tags,
+        tags: withComposerTags(skeleton, composerTags, root.id),
         relay: relayUrl,
       });
+      if (!isComment) {
+        await send(buildNip29ThreadReplyTags(root, groupId, relayUrl));
+      } else {
+        try {
+          await send(buildNip29CommentTags(root, groupId, relayUrl));
+        } catch (error) {
+          if (isPublishQueuedError(error)) throw error; // the outbox sends this one
+          // Some relays cap an event's indexable tags below what NIP-22 needs.
+          if (!/too many (indexable )?tags/i.test(relayErrorText(error))) throw error;
+          await send(buildNip29CommentTags(root, groupId, relayUrl, true));
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ["nip29", "reply-counts", relayUrl, groupId] });
     },
     [createEvent, queryClient, relayUrl, groupId],
   );
+}
+
+/** The composer's tags on a reply's own, whose thread structure wins. */
+function withComposerTags(skeleton: string[][], composerTags: string[][], rootId: string): string[][] {
+  const tags = [...skeleton];
+  for (const tag of composerTags) {
+    if (tag[0] === "h" || tag[0] === "e" || (tag[0] === "q" && tag[1] === rootId)) continue;
+    // De-dupe mention p tags against the parent-author p tag.
+    if (tag[0] === "p" && tags.some(([n, v]) => n === "p" && v === tag[1])) continue;
+    tags.push(tag);
+  }
+  return tags;
+}
+
+/** Every message in a publish failure, which is an AggregateError when relays refused it. */
+function relayErrorText(error: unknown): string {
+  if (error instanceof AggregateError) return error.errors.map(relayErrorText).join("\n");
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** De-duped by reply id. A kind 9 that is not a thread reply is dropped. */

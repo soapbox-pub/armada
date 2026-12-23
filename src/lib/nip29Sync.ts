@@ -8,7 +8,7 @@
  * Topics are `nip29:<relayUrl>|<groupId>`; the bus scope is `nip29:<groupId>`.
  */
 import { appEventStore } from "@/lib/db/mainEventStore";
-import { KIND_GROUP_CHAT } from "@/lib/nip29";
+import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { registerSyncTopic } from "@/sync/syncManager";
 import { emitWireScopes } from "@/wire/bus";
 
@@ -20,11 +20,6 @@ interface NostrLike {
     query(filters: NostrFilter[], opts?: { signal?: AbortSignal }): Promise<NostrEvent[]>;
   };
 }
-
-/** NIP-88 poll kind — polls posted to the group render in the timeline. */
-const KIND_POLL = 1068;
-
-export const NIP29_TIMELINE_KINDS = [KIND_GROUP_CHAT, KIND_POLL];
 
 /** How many messages to fetch per page (newest-page pull and each backfill). */
 export const NIP29_PAGE_SIZE = 30;

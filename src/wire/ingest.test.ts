@@ -480,6 +480,23 @@ describe("ingestWireEvents — foreground notify candidates", () => {
     });
   });
 
+  it("announces a kind-11 thread by its title, and a comment only to the person it answers", async () => {
+    const { captured, off, sinks } = withSink({});
+    const root = "a".repeat(64);
+    const thread = plainEvent(11, [["h", "g1"], ["title", "Release plans"]]);
+    const toMe = plainEvent(1111, [["h", "g1"], ["E", root], ["K", "11"], ["p", SELF]]);
+    const toOther = plainEvent(1111, [["h", "g1"], ["E", root], ["K", "11"], ["p", PEER]]);
+    for (const ev of [thread, toMe, toOther]) ev.pubkey = PEER;
+    try {
+      await ingestWireEvents(sinks, [thread, toMe, toOther], { relay: "wss://relay-a.example" });
+    } finally {
+      off();
+    }
+    expect(captured.map((c) => c.eventId)).toEqual([thread.id, toMe.id]);
+    expect(captured[0]).toMatchObject({ body: "Release plans", mention: false });
+    expect(captured[1]).toMatchObject({ mention: true, threadReply: true, threadRoot: root });
+  });
+
   it("keeps the same signed NIP-29 event distinct on two source relays", async () => {
     const { captured, off, sinks } = withSink({});
     const ev = plainEvent(9, [["h", "general"]]);
