@@ -204,6 +204,8 @@ interface SyncOpts {
   interactive?: boolean;
   /** Rewind every relay through the full NIP-59 backdate window. */
   full?: boolean;
+  /** Open every wrap read again, seen or waiting on the signer: a rescan asked for by hand. */
+  reopen?: boolean;
   /** Called as each relay's page with something new in it has been stored (this pass only). */
   onPageStored?: () => void;
 }
@@ -411,6 +413,8 @@ async function openAndStore(
   lastSyncDeclined.set(ctx.self, false);
 
   const seen = seenSetFor(ctx.self);
+  // Opened before: stored again (idempotent) but not notified again.
+  const seenBefore = new Set(wraps.filter((w) => seen.has(w.id)).map((w) => w.id));
   const opened: OpenedDm[] = [];
   const peerSignals: OpenedDm[] = [];
   const openedWrapIds: string[] = [];
@@ -467,7 +471,10 @@ async function openAndStore(
   // Logout's purge halts sync first: nothing decrypted may land after it.
   if (opts?.signal?.aborted || syncHalted()) return false;
   await writeDm17Rumors(ctx.self, opened);
-  feedNotifyCandidates(dm17NotifyCandidates(opened, ctx.self));
+  feedNotifyCandidates(dm17NotifyCandidates(
+    seenBefore.size > 0 ? opened.filter((dm) => !seenBefore.has(dm.wrapId)) : opened,
+    ctx.self,
+  ));
   noteWrapsOpened(openedWrapIds);
   if (remember) persistSeenWraps(ctx.self, newlySeen);
   for (const signal of peerSignals) dispatchDmPeerSignal(signal);
@@ -545,6 +552,27 @@ export function retryStuckDm17Wraps(ctx: SyncCtx): Promise<number> {
   return pass;
 }
 
+/**
+ * Settings' "Rescan messages": one full, interactive pass over the backdate window that
+ * opens every wrap again (opened ones come from the decrypt cache), then the stuck ones
+ * outside it. Manual only; the automatic scans keep their gates.
+ */
+export async function rescanDm17Messages(ctx: SyncCtx): Promise<{ reached: boolean; stuck: number }> {
+  logSync("dm", "rescan asked for by hand");
+  const reached = await syncDm17Inbox(ctx, { force: true, full: true, interactive: true, reopen: true });
+  const stuck = await retryStuckDm17Wraps(ctx);
+  return { reached, stuck };
+}
+
+/** A manual DM rescan: undefined when there is nothing to scan (logged out, DMs off). */
+export function useRescanDm17Messages(): (() => Promise<{ reached: boolean; stuck: number }>) | undefined {
+  const ctx = useDm17SyncCtx();
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
+  const rescan = useCallback(() => rescanDm17Messages(ctxRef.current!), []);
+  return ctx && ctx.relays.length > 0 ? rescan : undefined;
+}
+
 /** How many DM wraps are waiting on the signer, and a retry that asks it again. */
 export function useStuckDm17Wraps(): { count: number; retrying: boolean; retry: () => Promise<number> } {
   const ctx = useDm17SyncCtx();
@@ -584,7 +612,7 @@ export async function syncDm17Inbox(ctx: SyncCtx, opts?: SyncOpts): Promise<bool
     const result = await inflight.pass;
     // A full recovery must not hide behind an in-flight narrow poll, nor a relay behind a
     // pass that had stopped taking them.
-    if ((opts?.full && !inflight.full) || !covered) {
+    if ((opts?.full && !inflight.full) || opts?.reopen || !covered) {
       // Await continuations may resume in either order; clear only the pass we awaited.
       if (inflightSync.get(ctx.self) === inflight) inflightSync.delete(ctx.self);
       return syncDm17Inbox(ctx, { ...opts, force: true });
@@ -797,7 +825,8 @@ async function runInboxSync(
     const claimed = new Set<string>();
     const stores: Promise<boolean>[] = [];
     const storeNow = (events: NostrEvent[]) => {
-      const mine = events.filter((w) => !seen.has(w.id) && !claimed.has(w.id) && !waitsOnSigner(ctx.self, w.id));
+      const mine = events.filter((w) =>
+        !claimed.has(w.id) && (opts?.reopen || (!seen.has(w.id) && !waitsOnSigner(ctx.self, w.id))));
       for (const w of mine) claimed.add(w.id);
       if (mine.length === 0) return;
       const stored = openAndStore(ctx, mine, opts?.interactive ?? false);

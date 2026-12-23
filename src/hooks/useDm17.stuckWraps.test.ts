@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/nativeNotifications", () => ({ nativeDmCoverage: async () => new Map() }));
 
-import { clearDm17SessionState, openLiveDm17Wraps, retryStuckDm17Wraps } from "@/hooks/useDm17";
+import { clearDm17SessionState, openLiveDm17Wraps, rescanDm17Messages, retryStuckDm17Wraps, syncDm17Inbox } from "@/hooks/useDm17";
+import { getArmadaDB } from "@/lib/db/armadaDB";
+import { idLogChunkKey } from "@/lib/db/idLog";
 import { __resetDecryptConsentForTests, setDecryptConsent } from "@/lib/decryptConsent";
-import { bufferLiveDmWraps, queryDm17Thread, readDm17SeenWrapIds } from "@/lib/nip17/dm17Store";
+import { bufferLiveDmWraps, dm17SeenWrapsPrefix, queryDm17Thread, readDm17SeenWrapIds } from "@/lib/nip17/dm17Store";
 import { buildDmRumor, dmChatTags, KIND_DM_CHAT, sealDmRumor, wrapDmSeal } from "@/lib/nip17/protocol";
 import { noteSignerAnswered } from "@/lib/signerAnswers";
 import { resetStuckWraps, signerMayAnswerLater, stuckWrapsFor, waitsOnSigner } from "@/lib/nip17/stuckWraps";
@@ -101,4 +103,41 @@ describe("DM wraps stuck on an unreachable signer", () => {
     const bunkerNo = Object.assign(new Error("user rejected"), { name: "BunkerResponseError" });
     expect(signerMayAnswerLater("bunker", bunkerNo)).toBe(true);
   });
+
+  it("are all opened by a rescan asked for by hand, which the automatic scan leaves alone", async () => {
+    setDecryptConsent("allowed");
+    const sk = generateSecretKey();
+    const self = getPublicKey(sk);
+    const sender = new NSecSigner(generateSecretKey());
+    const senderPk = await sender.getPublicKey();
+    const { signer, state } = flakySigner(sk);
+    const wrapOf = async (content: string) => wrapDmSeal(await sealDmRumor(
+      buildDmRumor({ kind: KIND_DM_CHAT, content, tags: dmChatTags([self]), pubkey: senderPk, createdAt: Math.floor(Date.now() / 1000) }),
+      self, sender,
+    ), self);
+    const stuck = await wrapOf("stuck on the signer");
+    // What an older build left: a wrap the signer never answered, logged as seen.
+    const markedSeen = await wrapOf("marked seen while the signer was away");
+    await getArmadaDB().kv.set(idLogChunkKey(dm17SeenWrapsPrefix(self), 0), markedSeen.id);
+
+    const reads: string[] = [];
+    const answer = async () => [stuck, markedSeen];
+    const nostr = { relay: (url: string) => ({ query: answer, queryStrict: () => (reads.push(url), answer()) }) };
+    const ctx = { nostr: nostr as never, signer: signer as never, self, method: "bunker", relays: ["wss://inbox.example"] };
+
+    bufferLiveDmWraps([stuck], { live: true });
+    await openLiveDm17Wraps(ctx, { interactive: true });
+    expect(stuckWrapsFor(self).map((w) => w.id)).toEqual([stuck.id]);
+
+    // The signer is back, but has answered nothing yet: the automatic scan asks it nothing.
+    state.down = false;
+    const asked = state.asked;
+    await syncDm17Inbox(ctx, { force: true, full: true });
+    expect(state.asked).toBe(asked);
+
+    await expect(rescanDm17Messages(ctx)).resolves.toEqual({ reached: true, stuck: 0 });
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+    const thread = await queryDm17Thread(self, [senderPk], { limit: 10 });
+    expect(thread.map((m) => m.content).sort()).toEqual(["marked seen while the signer was away", "stuck on the signer"]);
+  }, 30_000);
 });

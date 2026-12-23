@@ -1,9 +1,13 @@
+import { Check, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+
 import { ReplaceCommunityListRow } from "@/components/settings/ReplaceCommunityListRow";
 import { SettingsGroup, SettingsRow } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useRescanDm17Messages } from "@/hooks/useDm17";
 import { usePullPortableSetup } from "@/hooks/usePullPortableSetup";
 import { usePublishPortableSetup } from "@/hooks/usePublishPortableSetup";
 import { toast } from "@/hooks/useToast";
@@ -23,6 +27,34 @@ export function SyncSettings() {
   const userWriteRelayUrls = ownsRelayList
     ? config.relayMetadata.relays.filter((r) => r.write).map((r) => r.url)
     : [];
+
+  const rescanDms = useRescanDm17Messages();
+  const [rescan, setRescan] = useState<"idle" | "running" | "done">("idle");
+  useEffect(() => {
+    if (rescan !== "done") return;
+    const timer = setTimeout(() => setRescan("idle"), 3000);
+    return () => clearTimeout(timer);
+  }, [rescan]);
+
+  const rescanMessages = () => {
+    if (!rescanDms || rescan === "running") return;
+    setRescan("running");
+    rescanDms().then(({ reached, stuck }) => {
+      setRescan("done");
+      if (!reached) {
+        toast({
+          title: t({ id: "syncSettings.rescanUnreached", defaultMessage: "Couldn't reach your message relays" }),
+          description: t({ id: "syncSettings.pleaseTryAgain", defaultMessage: "Please try again." }),
+          variant: "destructive",
+        });
+      } else if (stuck > 0) {
+        toast({
+          title: t({ id: "syncSettings.rescanStuck", defaultMessage: "{count, plural, one {# message still needs decrypting} other {# messages still need decrypting}}" }, { count: stuck }),
+          description: t({ id: "syncSettings.rescanStuckDetail", defaultMessage: "Check that your signer is open and connected, then rescan again." }),
+        });
+      }
+    }).catch(() => setRescan("idle"));
+  };
 
   const setAutomaticSettingsSync = (automaticSettingsSync: boolean) => {
     updateConfig((current) => ({ ...current, automaticSettingsSync }));
@@ -138,6 +170,29 @@ export function SyncSettings() {
                   : <FormattedMessage id="syncSettings.startSync" defaultMessage="Start sync" />}
             </Button>
           </div>
+        </SettingsRow>
+      )}
+      {rescanDms && (
+        <SettingsRow
+          label={intl.formatMessage({ id: "syncSettings.rescanMessages", defaultMessage: "Rescan messages" })}
+          description={intl.formatMessage({ id: "syncSettings.rescanMessagesDescription", defaultMessage: "Check your inbox again for direct messages that are missing or didn't decrypt." })}
+          info={intl.formatMessage({ id: "syncSettings.rescanMessagesInfo", defaultMessage: "Reads the last two days of your DM inbox from every message relay and asks your signer to decrypt anything not yet shown, even if it went quiet earlier. Your signer may ask you to approve." })}
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-9 clip-corner-lg touch:h-11 min-w-28"
+            disabled={rescan === "running"}
+            onClick={rescanMessages}
+          >
+            {rescan === "running" ? (
+              <><Loader2 className="size-4 animate-spin" aria-hidden /><FormattedMessage id="syncSettings.rescanning" defaultMessage="Rescanning…" /></>
+            ) : rescan === "done" ? (
+              <><Check className="size-4" aria-hidden /><FormattedMessage id="syncSettings.rescanned" defaultMessage="Rescanned" /></>
+            ) : (
+              <FormattedMessage id="syncSettings.rescan" defaultMessage="Rescan" />
+            )}
+          </Button>
         </SettingsRow>
       )}
       <ReplaceCommunityListRow />
