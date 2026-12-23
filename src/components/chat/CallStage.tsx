@@ -27,6 +27,8 @@ import {
   ScreenShareOff,
   Shrink,
   Video,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { CSSProperties } from "react";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -237,6 +239,22 @@ function uniqueParticipantCount(
     if (key) identities.add(key);
   }
   return identities.size;
+}
+
+/** Everyone in the call once, camera or not, ourselves first. */
+function callRoster(
+  participants: readonly Participant[],
+  resolve: ReturnType<typeof useVoiceIdentity>,
+): Participant[] {
+  const seen = new Set<string>();
+  return [...participants].sort((l, r) => Number(r.isLocal) - Number(l.isLocal)).filter((participant) => {
+    if (isHevcScreenShareParticipant(participant, resolve)) return false;
+    const identity = resolve(participant.identity);
+    if (!identity.verified) return true;
+    if (seen.has(identity.pubkey)) return false;
+    seen.add(identity.pubkey);
+    return true;
+  });
 }
 
 /** The shared look of a tile's bottom-left name pill. */
@@ -745,6 +763,7 @@ function VideoTile({
       {isScreenShare && !isLocal && !fullscreen && (
         <StreamPopoutButton streamKey={trackTileKey(trackRef)} className="right-[6.75rem]" />
       )}
+      {!isScreenShare && !isLocal && <MuteForMeButton pubkey={pubkey} displayName={displayName} variant="tile" />}
       <FocusButton focused={focused} onClick={onToggleFocus} />
       {!isScreenShare && <RaisedHandBadge pubkey={pubkey} />}
       {streaming && (
@@ -785,6 +804,7 @@ function VideoTile({
           )}
         >
           <StageControls
+            roster
             portalContainer={portalContainer}
             className="bg-background/90 pb-[max(0.375rem,var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] text-foreground shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
           />
@@ -939,6 +959,7 @@ function LocalHevcScreenShareTile({
             )}
           >
             <StageControls
+              roster
               portalContainer={portalContainer}
               className="bg-background/90 pb-[max(0.375rem,var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] text-foreground shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
             />
@@ -975,6 +996,34 @@ function FocusButton({ focused, onClick }: { focused: boolean; onClick: () => vo
       )}
     >
       {focused ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+    </button>
+  );
+}
+
+/** Silences one person on this device only, in one click; their tile and roster row share it. */
+function MuteForMeButton({ pubkey, displayName, variant }: { pubkey: string; displayName: string; variant: "tile" | "row" }) {
+  const [volume, setVolume] = useUserVolume(pubkey);
+  const intl = useIntl();
+  const muted = volume === 0;
+  const label = muted
+    ? intl.formatMessage({ id: "callStage.unmuteForMe", defaultMessage: "Unmute {name} for you" }, { name: displayName })
+    : intl.formatMessage({ id: "callStage.muteForMe", defaultMessage: "Mute {name} for you" }, { name: displayName });
+  const Icon = muted ? VolumeX : Volume2;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => setVolume(muted ? 1 : 0)}
+      className={cn(
+        variant === "tile"
+          ? "absolute top-1.5 right-10 rounded-md bg-black/60 p-1 text-white/90 opacity-0 transition-opacity hover:bg-black/80 hover:text-white group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 touch:before:absolute touch:before:-inset-x-1.5 touch:before:-inset-y-2.5"
+          : "inline-flex size-7 touch:size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/10 hover:text-foreground",
+        // Stays up while muted, so it's plain why they can't be heard.
+        muted && "text-destructive opacity-100 hover:text-destructive",
+      )}
+    >
+      <Icon className={variant === "tile" ? "size-3.5" : "size-4"} />
     </button>
   );
 }
@@ -1066,6 +1115,7 @@ function AvatarTile({
           fallbackClassName="text-xl"
         />
       </div>
+      {!isLocal && <MuteForMeButton pubkey={pubkey} displayName={displayName} variant="tile" />}
       <FocusButton focused={focused} onClick={onToggleFocus} />
       <RaisedHandBadge pubkey={pubkey} />
       {streaming && (
@@ -1176,6 +1226,7 @@ export function P2pTile({
         </>
       )}
       {isScreen && track && !self && <StreamPopoutButton streamKey={p2pStreamKey(pubkey)} className="right-10" />}
+      {!isScreen && !self && <MuteForMeButton pubkey={pubkey} displayName={displayName} variant="tile" />}
       <FocusButton focused={focused} onClick={onToggleFocus} />
       <RaisedHandBadge pubkey={pubkey} />
       {self ? (
@@ -1339,8 +1390,11 @@ function useShareSharerLabel(participant: Participant | null): {
 function StageControls({
   className,
   portalContainer,
+  roster = false,
 }: {
   className?: string;
+  /** Offer the people list, where no header does. */
+  roster?: boolean;
   portalContainer?: HTMLElement;
 }) {
   return (
@@ -1355,6 +1409,7 @@ function StageControls({
         portalContainer={portalContainer}
       />
       <DeviceMenu />
+      {roster && <CallRoster />}
       <LeaveButton />
     </div>
   );
@@ -1723,6 +1778,7 @@ function CallHero({
       >
         <CallStatus calling={calling} since={since} />
         <RecordingIndicator />
+        {theater && <CallRoster />}
       </div>
     </div>
   );
@@ -1848,6 +1904,7 @@ function RosterRow({ participant, speaking }: { participant: Participant; speaki
         {participant.isLocal && " (you)"}
       </span>
       {!participant.isMicrophoneEnabled && <MicOff className="size-3.5 shrink-0 text-destructive" />}
+      {!participant.isLocal && <MuteForMeButton pubkey={pubkey} displayName={displayName} variant="row" />}
     </li>
   );
   // Same menu as the tile's, so a hidden card doesn't cost the volume control.
@@ -1878,6 +1935,7 @@ function RosterP2pRow({ peer }: { peer: P2pPeerView }) {
         <DisplayName pubkey={peer.pubkey} name={name} />
       </span>
       {peer.muted && <MicOff className="size-3.5 shrink-0 text-destructive" />}
+      <MuteForMeButton pubkey={peer.pubkey} displayName={name} variant="row" />
     </li>
   );
   return (
@@ -1979,6 +2037,25 @@ function CallRosterChip({
         </PopoverContent>
       </Popover>
     </PortalContainerProvider>
+  );
+}
+
+/** The roster chip where the stage's header isn't on screen: a fullscreen stream and the video-less theater. */
+function CallRoster() {
+  const participants = useParticipants();
+  const resolveIdentity = useVoiceIdentity();
+  const { peers } = useIrohPeers();
+  const speakers = useSpeakers();
+  const speakingIds = useMemo(() => new Set(speakers), [speakers]);
+  const count = uniqueParticipantCount(participants, resolveIdentity) + peers.length;
+  if (count < 2) return null;
+  return (
+    <CallRosterChip
+      count={count}
+      people={callRoster(participants, resolveIdentity)}
+      p2pPeers={peers}
+      speakingIds={speakingIds}
+    />
   );
 }
 
@@ -2109,16 +2186,7 @@ export function CallStage({
       avatarPubkeys.add(identity.pubkey);
       return true;
     });
-  // The strip's roster: one avatar per person, camera or not.
-  const rosterPubkeys = new Set<string>();
-  const roster = [...participants].sort((l, r) => Number(r.isLocal) - Number(l.isLocal)).filter((participant) => {
-    if (isHevcScreenShareParticipant(participant, resolveIdentity)) return false;
-    const identity = resolveIdentity(participant.identity);
-    if (!identity.verified) return true;
-    if (rosterPubkeys.has(identity.pubkey)) return false;
-    rosterPubkeys.add(identity.pubkey);
-    return true;
-  });
+  const roster = callRoster(participants, resolveIdentity);
 
   // The clock starts when someone else is first in the room (a DM is "Calling…"
   // until then), or at join in a channel. Kept here: the strip remounts.
