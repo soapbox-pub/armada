@@ -7,31 +7,26 @@ import { ServerRail } from "@/components/layout/ServerRail";
 import { SwipeReveal } from "@/components/layout/SwipeReveal";
 import { ServerScopeProvider } from "@/components/ServerScopeProvider";
 import { ReplyPreview } from "@/components/chat/ChatMessage";
-import { ThreadPanel } from "@/components/chat/ThreadPanel";
+import { Nip29ThreadDetail } from "@/components/chat/Nip29ThreadDetail";
 import { DisplayName } from "@/components/DisplayName";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ChatScopeContext } from "@/contexts/ChatScopeContext";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEvent } from "@/hooks/useEvent";
 import { useGroupMembership } from "@/hooks/useGroupMembership";
-import { useGroupReactions } from "@/hooks/useReactions";
-import { useGroupThreads, useSendThreadReply } from "@/hooks/useThread";
 import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox, type InboxItem } from "@/hooks/useRelayInbox";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
-import { KIND_THREAD } from "@/lib/nip29";
-import { nip29SearchText, nip29ThreadRootOf, nip29ThreadTitle } from "@/lib/nip29Threads";
+import { nip29SearchText, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { routeParamToRelay } from "@/lib/platform";
 import { chatRoute } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, useIntl } from "@/i18n";
 
-import type { ChatMsg, ChatTransport } from "@/components/chat/transport";
 import type { NostrRumor } from "@/lib/nostrRumor";
 
 /** One inbox row: who mentioned you, where, and a preview — click to open it. */
@@ -112,55 +107,22 @@ function InboxThreadDetail({
   const { data: fetchedRoot } = useEvent(needFetch ? rootId : undefined, [relayUrl]);
   const root: NostrRumor | undefined = needFetch ? fetchedRoot ?? undefined : mention;
 
-  const { threadRepliesFor } = useGroupThreads(relayUrl, groupId, root ? [root.id] : []);
-  const replies = root ? threadRepliesFor(root.id) : [];
-  const replyIdsSig = replies.map((r) => r.id).join(",");
-  const tallyIds = useMemo(
-    () => (root ? [root.id, ...(replyIdsSig ? replyIdsSig.split(",") : [])] : []),
-    [root, replyIdsSig],
-  );
-  const { reactionsFor } = useGroupReactions(relayUrl, groupId, tallyIds);
-  // Memoized: every message row reads this context.
-  const chatScope = useMemo(() => ({ kind: "nip29" as const, relayUrl, groupId }), [relayUrl, groupId]);
-  const sendThreadReply = useSendThreadReply(relayUrl, groupId);
-
   const { data: membership } = useGroupMembership(relayUrl, groupId);
-  const canWrite = Boolean(user && membership?.isMember);
-
-  const transport = useMemo<ChatTransport>(
-    () => ({
-      messages: [],
-      isLoading: false,
-      canWrite,
-      canModerate: false,
-      threadRepliesFor,
-      reactionsFor,
-      sendThreadReply: async (r: ChatMsg, content: string, tags: string[][]) => {
-        await sendThreadReply(r as NostrRumor, content, tags);
-      },
-    }),
-    [canWrite, threadRepliesFor, reactionsFor, sendThreadReply],
-  );
-
+  if (!root) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
   return (
-    <ChatScopeContext.Provider value={chatScope}>
-      {root ? (
-        <ThreadPanel
-          root={root}
-          rootTitle={nip29ThreadTitle(root)}
-          rootUneditable={root.kind === KIND_THREAD}
-          transport={transport}
-          relayUrl={relayUrl}
-          groupId={groupId}
-          canWrite={canWrite}
-          onClose={onClose}
-        />
-      ) : (
-        <div className="flex flex-1 items-center justify-center">
-          <Loader2 className="size-5 animate-spin text-muted-foreground" />
-        </div>
-      )}
-    </ChatScopeContext.Provider>
+    <Nip29ThreadDetail
+      root={root}
+      relayUrl={relayUrl}
+      groupId={groupId}
+      canWrite={Boolean(user && membership?.isMember)}
+      onClose={onClose}
+    />
   );
 }
 

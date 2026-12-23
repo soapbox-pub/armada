@@ -6,10 +6,11 @@ import { ForumFeed } from "@/concord/components/ForumFeed";
 import { NewPostPane } from "@/concord/components/NewPostPane";
 import { forumPosts, type ForumPost, type ForumSort } from "@/concord/lib/forum";
 import { ChatComposer } from "@/components/chat/ChatComposer";
-import { ChatMessage, ReplyContextLine, ReplyPreview, ReplyThumbnail } from "@/components/chat/ChatMessage";
-import { useMediaHeld, useMessageRevealed } from "@/components/chat/mediaHold";
-import { firstImageRef, getReplyToId } from "@/components/chat/messageHelpers";
-import { flashRow } from "@/components/chat/rowFlash";
+import { mergeChannelTimeline } from "@/components/chat/channelTimeline";
+import { ChatMessage } from "@/components/chat/ChatMessage";
+import { MembershipNotice } from "@/components/chat/MembershipNotice";
+import { ReplyContext, useNip29CommentContext } from "@/components/chat/Nip29ReplyContext";
+import { getReplyToId } from "@/components/chat/messageHelpers";
 import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentionRoster";
 import { MessageTimeline } from "@/components/chat/MessageTimeline";
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
@@ -20,13 +21,12 @@ import SignupDialog from "@/components/auth/SignupDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ComposerBoundsProvider } from "@/contexts/ComposerBoundsContext";
-import { useAuthor } from "@/hooks/useAuthor";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useEvent } from "@/hooks/useEvent";
 import { useGroup } from "@/hooks/useGroup";
 import { useCreateNip29Thread, useNip29ForumThreads } from "@/hooks/useNip29ForumThreads";
 import { useGroupMessages } from "@/hooks/useGroupMessages";
+import { useMembershipLog } from "@/hooks/useGroupRoster";
 import { useGroupModeration } from "@/hooks/useGroupModeration";
 import { useGroupSearch } from "@/hooks/useGroupSearch";
 import { useDeleteOwnMessage, useEditMessage } from "@/hooks/useEditMessage";
@@ -43,10 +43,10 @@ import { isReadingNow, onReadingResumed } from "@/lib/activeRooms";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useTimelineFocus } from "@/hooks/useTimelineFocus";
 import { toast } from "@/hooks/useToast";
-import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { useLegacyFocusParams } from "@/hooks/useLegacyFocusParams";
-import { KIND_THREAD } from "@/lib/nip29";
-import { isNip29ThreadOnly, isThreadAnnouncement, nip29CommentParentOf, nip29ThreadTitle } from "@/lib/nip29Threads";
+import { KIND_GROUP_CHAT, KIND_GROUP_POLL, KIND_THREAD } from "@/lib/nip29";
+import { foldMembership, groupSupportsKind } from "@/lib/nip29Channels";
+import { isNip29ThreadOnly, isThreadAnnouncement, nip29ThreadTitle } from "@/lib/nip29Threads";
 import { withSignature } from "@/lib/publishOutbox";
 import { chatRoute, parseChatRoute } from "@/lib/routes";
 import { type SlashAction } from "@/lib/slashCommands";
@@ -64,48 +64,6 @@ import { useAppConfigField } from "@/hooks/useAppConfigField";
 const EMPTY_MESSAGES: NostrRumor[] = [];
 /** Reading is tracked per channel here, not per thread. */
 const NEVER_NEW = () => false;
-
-/**
- * NIP-29 reply context. A parent already in the loaded window renders with its
- * row, so a fresh reply never paints first and gains its context a fetch later.
- */
-function ReplyContext({
-  eventId,
-  parent,
-  relayUrl,
-  onJump,
-}: {
-  eventId: string;
-  parent: ChatMsg | undefined;
-  relayUrl: string;
-  onJump: (id: string) => void;
-}) {
-  if (parent) return <ReplyContextFor event={parent} onJump={onJump} />;
-  return <FetchedReplyContext eventId={eventId} relayUrl={relayUrl} onJump={onJump} />;
-}
-
-function FetchedReplyContext({ eventId, relayUrl, onJump }: { eventId: string; relayUrl: string; onJump: (id: string) => void }) {
-  const { data: event } = useEvent(eventId, [relayUrl]);
-  if (!event) return null;
-  return <ReplyContextFor event={event} onJump={onJump} />;
-}
-
-function ReplyContextFor({ event, onJump }: { event: ChatMsg; onJump: (id: string) => void }) {
-  const author = useAuthor(event.pubkey);
-  const displayName = useScopedDisplayName(event.pubkey, author.data?.metadata);
-  const image = firstImageRef(event);
-  const revealed = useMessageRevealed(event.id);
-  const held = useMediaHeld(event.pubkey) && !revealed;
-  return (
-    <ReplyContextLine
-      name={displayName}
-      pubkey={event.pubkey}
-      preview={<ReplyPreview content={event.content} tags={event.tags} quotesBy={held ? undefined : event.pubkey} hideMediaPlaceholder={!!image} />}
-      thumbnail={image ? <ReplyThumbnail image={image} /> : undefined}
-      onClick={() => onJump(event.id)}
-    />
-  );
-}
 
 interface Nip29ChatMessageProps {
   event: ChatMsg;
@@ -285,6 +243,8 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
   const composerBoundsRef = useRef<HTMLElement | null>(null);
   const { data: groupDetails } = useGroup(relayUrl, groupId);
   const channelName = groupDetails?.group?.name;
+  const takesChat = groupSupportsKind(groupDetails?.group, KIND_GROUP_CHAT);
+  const takesThreads = groupSupportsKind(groupDetails?.group, KIND_THREAD);
   const routeFocus = useMemo(() => {
     const route = parseChatRoute(location.pathname);
     if (
@@ -318,7 +278,8 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     return { messages: rows.length === stored.length ? stored : rows, threadReplies: replies };
   }, [stored]);
   const { deleteEvent, removeUser } = useGroupModeration(relayUrl, groupId);
-  const { isPinned, pin, unpin } = usePinnedMessages(relayUrl, groupId);  const { mutateAsync: republish } = useRepublish();
+  const { isPinned, pin, unpin } = usePinnedMessages(relayUrl, groupId);
+  const { mutateAsync: republish } = useRepublish();
   const { mutateAsync: editMessage } = useEditMessage(relayUrl, groupId);
   const { mutate: deleteOwnMessage } = useDeleteOwnMessage(relayUrl, groupId);
   const { markRead } = useReadStateActions();
@@ -419,7 +380,10 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     return [...new Set([...visibleIds, ...replyIds])];
   }, [visibleIds, threadRoot, threadRepliesFor]);
 
-  const { reactionsFor } = useGroupReactions(relayUrl, groupId, tallyIds);
+  // Comments, and threads older than the window, are in no messages cache.
+  const reactionTargetOf = (id: string) =>
+    threadRoots.find((m) => m.id === id) ?? (threadRoot && threadRepliesFor(threadRoot.id).find((r) => r.id === id));
+  const { reactionsFor } = useGroupReactions(relayUrl, groupId, tallyIds, { targetOf: reactionTargetOf });
   // NIP-57 receipts are published to the app relays the 9734 lists.
   const { zapsFor } = useZapReceipts(
     relayUrl && groupId ? `nip29:${relayUrl}:${groupId}` : undefined,
@@ -540,6 +504,15 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     );
   }, [messages, calendarMsgs]);
 
+  // Only over the span that is loaded: an old join above the first message would say nothing came between.
+  const membership = useMembershipLog(relayUrl, groupId);
+  const timelineEntries = useMemo(() => {
+    const oldest = timelineMessages[0]?.created_at;
+    if (oldest === undefined) return undefined;
+    const shown = hasMore ? membership.filter((e) => e.createdAt >= oldest) : membership;
+    return foldMembership(mergeChannelTimeline(timelineMessages, [], shown));
+  }, [timelineMessages, membership, hasMore]);
+
   const messagesById = useMemo(() => {
     const map = new Map<string, ChatMsg>();
     for (const m of messages) map.set(m.id, m);
@@ -601,9 +574,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
       calendarFor,
       openThread,
       threadRepliesFor,
-      sendThreadReply: async (root, content, tags) => {
-        await sendThreadReply(root, content, tags);
-      },
+      sendThreadReply: (root, content, tags, parent) => sendThreadReply(root, content, tags, parent),
     }),
     [
       timelineMessages,
@@ -631,25 +602,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     ],
   );
 
-  // Other clients nest NIP-22 comments; the flat panel says which one each answers.
-  const replyContextFor = useCallback((reply: ChatMsg) => {
-    const parentId = nip29CommentParentOf(reply);
-    if (!parentId) return null;
-    const siblings = lastThreadRoot ? threadRepliesFor(lastThreadRoot.id) : [];
-    return (
-      <div className="px-3">
-        <ReplyContext
-          eventId={parentId}
-          parent={siblings.find((r) => r.id === parentId)}
-          relayUrl={relayUrl}
-          onJump={(id) => {
-            const row = document.querySelector<HTMLElement>(`[data-scroll-anchor="reply:${CSS.escape(id)}"]`);
-            if (row) flashRow(row, true);
-          }}
-        />
-      </div>
-    );
-  }, [lastThreadRoot, threadRepliesFor, relayUrl]);
+  const replyContextFor = useNip29CommentContext(lastThreadRoot?.id, threadRepliesFor, relayUrl);
 
   // In-place edits offer the composer's mention candidates.
   const mentionRoster = useMentionRoster(relayUrl, groupId, messages);
@@ -729,7 +682,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
             onLoadOlder={forum.loadOlder}
             onOpen={openForumPost}
             isNew={NEVER_NEW}
-            onNewPost={user && canWrite ? () => setNewThreadOpen(true) : undefined}
+            onNewPost={user && canWrite && takesThreads ? () => setNewThreadOpen(true) : undefined}
             viewer={user?.pubkey}
             canModerate={canModerate}
             onDelete={handleDelete}
@@ -737,6 +690,8 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
         ) : (
           <MessageTimeline
             transport={transport}
+            entries={timelineEntries}
+            renderEntry={(entry) => (entry.type === "membership" ? <MembershipNotice entry={entry} /> : null)}
             handleRef={timelineRef}
             newDividerId={newDividerId}
             className="flex-1 min-h-0"
@@ -770,7 +725,15 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
           />
         )}
 
-        {searching || threadsOpen ? null : user && canWrite ? (
+        {searching || threadsOpen ? null : !takesChat ? (
+          <div className="border-t border-chrome p-3 shrink-0 pb-safe">
+            <p className="text-xs text-muted-foreground text-center py-1">
+              {groupDetails?.group?.hasLivekit
+                ? <FormattedMessage id="groupChat.voiceOnly" defaultMessage="This channel is for voice, not messages." />
+                : <FormattedMessage id="groupChat.noChat" defaultMessage="This channel doesn't take chat messages." />}
+            </p>
+          </div>
+        ) : user && canWrite ? (
           <ChatComposer
             relayUrl={relayUrl}
             groupId={groupId}
@@ -791,6 +754,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
             onOptimisticSent={markSent}
             onOptimisticFailed={markFailed}
             canModerate={canModerate}
+            pollsEnabled={groupSupportsKind(groupDetails?.group, KIND_GROUP_POLL)}
             botCommands
             onSlashAction={handleSlashAction}
             onEditLast={editLast}
@@ -852,6 +816,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
             title={intl.formatMessage({ id: "threadPanel.thread", defaultMessage: "Thread" })}
             rootUneditable={lastThreadRoot.kind === KIND_THREAD}
             replyContextFor={replyContextFor}
+            nestedReplies={lastThreadRoot.kind === KIND_THREAD}
             transport={transport}
             relayUrl={relayUrl}
             groupId={groupId}

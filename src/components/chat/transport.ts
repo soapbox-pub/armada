@@ -301,8 +301,8 @@ export interface ChatTransport {
 
   threadRepliesFor?: (rootId: string) => ChatMsg[];
   threadLoading?: (rootId: string) => boolean;
-  /** `content` is the composer's final text. */
-  sendThreadReply?: (root: ChatMsg, content: string, tags: string[][]) => Promise<void>;
+  /** `content` is the composer's final text; `parent` the reply it answers, where replies nest. */
+  sendThreadReply?: (root: ChatMsg, content: string, tags: string[][], parent?: ChatMsg) => Promise<void>;
 }
 
 /** Thread badge summary: distinct repliers (newest-first) and last reply time. */

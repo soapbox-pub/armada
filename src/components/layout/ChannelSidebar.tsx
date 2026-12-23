@@ -1,4 +1,4 @@
-import { CheckCheck, CircleAlert, FolderGit2, Hash, Headphones, IdCard, Inbox, Link as LinkIcon, Loader2, Lock, MessageSquareText, Plus, RefreshCw, Trash2, Volume2, X } from "lucide-react";
+import { CheckCheck, CircleAlert, FolderGit2, Hash, Headphones, IdCard, Inbox, Link as LinkIcon, Loader2, Lock, MessageSquareText, MessagesSquare, Plus, RefreshCw, Trash2, UserPlus, Volume2, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink } from "react-router-dom";
 
@@ -30,6 +30,7 @@ import { useCall } from "@/hooks/useCall";
 import { useVoiceActivity } from "@/hooks/useVoiceActivity";
 import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { useGroup } from "@/hooks/useGroup";
+import { useJoinRequests } from "@/hooks/useGroupRoster";
 import { useLivekitParticipants, useRelayLivekitSupport } from "@/hooks/useLivekit";
 import { useNotifLevels, channelScopeKey } from "@/hooks/useNotifLevels";
 import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
@@ -41,7 +42,9 @@ import { toast } from "@/hooks/useToast";
 import { useUpdateUserGroupList, useUserGroupList } from "@/hooks/useUserGroupList";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
 import { groupRefsOn, missingGroupIds } from "@/lib/nip29";
+import { channelTree } from "@/lib/nip29Channels";
 import { relayToRouteParam } from "@/lib/platform";
+import { chatRoute } from "@/lib/routes";
 import { sanitizeImageSrc } from "@/lib/sanitizeUrl";
 import { useMediaSrc } from "@/hooks/useMediaPolicy";
 import { cn } from "@/lib/utils";
@@ -56,12 +59,18 @@ function ChannelLink({
   onNavigate,
   buzzDm = false,
   dimmed = false,
+  depth = 0,
+  joinRequests = 0,
 }: {
   group: Nip29Group;
   unread?: GroupUnread;
   onNavigate?: () => void;
   buzzDm?: boolean;
   dimmed?: boolean;
+  /** How far down the channel tree (NIP-29 subgroups). */
+  depth?: number;
+  /** People waiting for this admin to let them in. */
+  joinRequests?: number;
 }) {
   const intl = useIntl();
   const { user } = useCurrentUser();
@@ -99,6 +108,8 @@ function ChannelLink({
           <NavLink
         to={`/s/${relayToRouteParam(group.relay)}/${encodeURIComponent(group.id)}`}
         onClick={onNavigate}
+        // Past a few levels the name needs the room more than the tree does.
+        style={depth > 0 ? { marginLeft: `${Math.min(depth, 4) * 0.875}rem` } : undefined}
         className={({ isActive }) =>
           cn(
             "flex items-center gap-2 px-2 py-1.5 touch:py-3 text-sm transition-colors",
@@ -124,6 +135,18 @@ function ChannelLink({
           </Tooltip>
         )}
         {group.isPrivate && <Lock className="size-3 shrink-0 opacity-60" aria-label={intl.formatMessage({ id: "channelSidebar.private", defaultMessage: "Private" })} />}
+        {joinRequests > 0 && (
+          <span
+            className="shrink-0 flex items-center gap-0.5 text-3xs font-bold leading-none"
+            aria-label={intl.formatMessage(
+              { id: "channelSidebar.joinRequests", defaultMessage: "{count, plural, one {# join request} other {# join requests}}" },
+              { count: joinRequests },
+            )}
+          >
+            <UserPlus className="size-3.5" />
+            {Math.min(joinRequests, 99)}
+          </span>
+        )}
         {hasMention ? (
           <span
             className="shrink-0 flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-3xs font-bold leading-none"
@@ -304,6 +327,9 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
 
   const groupIds = useMemo(() => (groups ?? []).map((g) => g.id), [groups]);
   const { byGroup } = useRelayUnread(relayUrl, groupIds);
+  const tree = useMemo(() => channelTree(groups ?? []), [groups]);
+  const joinRequests = useJoinRequests(relayUrl, !isBuzz);
+  const waitingIn = (id: string) => joinRequests.reduce((n, r) => n + Number(r.groupId === id), 0);
   const { unreadCount: inboxUnread } = useRelayInbox(relayUrl, groupIds);
 
   // Monotonic, so already-read channels no-op.
@@ -434,7 +460,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
       addChannelLabel={user ? intl.formatMessage({ id: "channelSidebar.createChannel", defaultMessage: "Create channel" }) : undefined}
       onAddChannel={user ? () => setCreateOpen(true) : undefined}
       preChannels={
-        user || isBuzz ? (
+        (
           <>
             {user && (
               <NavLink
@@ -464,6 +490,23 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
                 )}
               </NavLink>
             )}
+            {!isBuzz && (
+              <NavLink
+                to={chatRoute({ kind: "nip29", relayUrl, pane: "threads" })}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(
+                    "flex w-full items-center gap-2 px-2 py-1.5 touch:py-3 text-sm transition-colors clip-corner-lg",
+                    isActive
+                      ? "bg-primary text-primary-foreground font-medium"
+                      : "text-muted-foreground hover:text-foreground hover:bg-foreground/5",
+                  )
+                }
+              >
+                <MessagesSquare className="size-4 shrink-0" />
+                <span className="truncate flex-1 min-w-0"><FormattedMessage id="channelSidebar.threads" defaultMessage="Threads" /></span>
+              </NavLink>
+            )}
             {isBuzz && (
               <NavLink
                 to={`/s/${relayToRouteParam(relayUrl)}/projects`}
@@ -482,7 +525,7 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
               </NavLink>
             )}
           </>
-        ) : undefined
+        )
       }
       postChannels={
         buzzSections ? (
@@ -576,8 +619,8 @@ export function ChannelSidebar({ relayUrl, onNavigate, className }: ChannelSideb
         </>
       ) : (groups && groups.length > 0) || missingIds.length > 0 ? (
         <>
-          {(groups ?? []).map((group) => (
-            <ChannelLink key={group.id} group={group} unread={byGroup[group.id]} onNavigate={onNavigate} />
+          {tree.map(({ group, depth }) => (
+            <ChannelLink key={group.id} group={group} depth={depth} joinRequests={waitingIn(group.id)} unread={byGroup[group.id]} onNavigate={onNavigate} />
           ))}
           {missingIds.length > 0 && (
             <div className="space-y-0.5 pt-2">

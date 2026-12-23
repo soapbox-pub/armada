@@ -1940,7 +1940,7 @@ function ConcordCommunityPage() {
   const dividerEntries = useMemo(
     () =>
       // A placeholder for hidden posts is nothing new to read.
-      mixedEntries.flatMap((entry) => entry.type === "banned-hidden" || entry.type === "member-joined" ? [] : [{
+      mixedEntries.flatMap((entry) => entry.type === "banned-hidden" || entry.type === "member-joined" || entry.type === "membership" ? [] : [{
         id: entry.id,
         createdAt: entry.createdAt,
         author: entry.type === "chat" ? entry.message.pubkey : entry.type === "dm-timer" ? entry.author : entry.type === "git-ticket-opened" ? entry.activity.ticket.author : entry.type === "git-comment" ? entry.activity.comment.author : entry.type === "git-ci-run" ? entry.activity.run.author : entry.activity.status.author,

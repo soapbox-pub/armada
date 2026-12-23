@@ -26,6 +26,8 @@ export interface GroupMetadataPatch {
   isRestricted?: boolean;
   isClosed?: boolean;
   isHidden?: boolean;
+  /** The group to nest under; null makes it a root. */
+  parent?: string | null;
 }
 
 /** Flag tags and the antonyms relay29 reads to clear them. */
@@ -66,6 +68,8 @@ export function metadataTags(patch: GroupMetadataPatch, current?: NostrRumor): s
   // `restricted`/`hidden` have no documented antonym tags; omitting one clears it.
   if (patch.isRestricted) tags.push(["restricted"]);
   if (patch.isHidden) tags.push(["hidden"]);
+  // Leaving the tag out is what makes a group a root again.
+  if (patch.parent) tags.push(["parent", patch.parent]);
   return tags;
 }
 

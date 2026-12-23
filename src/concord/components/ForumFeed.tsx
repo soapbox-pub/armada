@@ -56,10 +56,13 @@ const ForumPostRow = memo(function ForumPostRow({
   post,
   threads,
   isNew,
+  label,
   onOpen,
   onRequestDelete,
 }: {
   post: ForumPost;
+  /** Where the post lives, when the list spans several channels. */
+  label?: string;
   threads: boolean;
   isNew: boolean;
   onOpen: (post: ForumPost) => void;
@@ -104,6 +107,7 @@ const ForumPostRow = memo(function ForumPostRow({
               </span>
             </span>
             <span className="block truncate text-xs leading-4 text-muted-foreground">
+              {label && <span className="font-medium text-foreground/80">{label} · </span>}
               <DisplayName pubkey={post.root.pubkey} />
               <span title={fullDateTime(post.root.created_at)}> · {shortTimeAgo(post.root.created_at)}</span>
               {hasComments && (
@@ -320,6 +324,7 @@ export function ForumFeed({
   onLoadOlder,
   onOpen,
   isNew,
+  labelOf,
   onNewPost,
   viewer,
   canModerate = false,
@@ -341,6 +346,7 @@ export function ForumFeed({
   onLoadOlder?: () => Promise<number>;
   onOpen: (post: ForumPost) => void;
   isNew: (post: ForumPost) => boolean;
+  labelOf?: (post: ForumPost) => string;
   /** Undefined when the reader may not write. */
   onNewPost?: () => void;
   /** The reader's pubkey: their own posts are theirs to delete. */
@@ -444,14 +450,14 @@ export function ForumFeed({
               {pinned.length > 0 && (
                 <PostGroup eyebrow={intl.formatMessage({ id: "forumFeed.pinned", defaultMessage: "Pinned" })} icon={Pin}>
                   {pinned.map((post) => (
-                    <ForumPostRow key={post.root.id} post={post} threads={threads} isNew={isNew(post)} onOpen={onOpen} onRequestDelete={deleteFor(post)} />
+                    <ForumPostRow key={post.root.id} post={post} threads={threads} isNew={isNew(post)} label={labelOf?.(post)} onOpen={onOpen} onRequestDelete={deleteFor(post)} />
                   ))}
                 </PostGroup>
               )}
               {rest.length > 0 && (
                 <PostGroup eyebrow={pinned.length > 0 ? threads ? intl.formatMessage({ id: "forumFeed.threads", defaultMessage: "Threads" }) : intl.formatMessage({ id: "forumFeed.posts", defaultMessage: "Posts" }) : undefined}>
                   {rest.map((post) => (
-                    <ForumPostRow key={post.root.id} post={post} threads={threads} isNew={isNew(post)} onOpen={onOpen} onRequestDelete={deleteFor(post)} />
+                    <ForumPostRow key={post.root.id} post={post} threads={threads} isNew={isNew(post)} label={labelOf?.(post)} onOpen={onOpen} onRequestDelete={deleteFor(post)} />
                   ))}
                 </PostGroup>
               )}

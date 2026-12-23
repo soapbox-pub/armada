@@ -39,7 +39,7 @@ export type Concord2Pane = (typeof CONCORD2_PANES)[number];
  * Non-channel panes of a NIP-29 server, in the group-id position (static
  * segments outrank `:groupId`, so a group named `projects` is unreachable).
  */
-export const NIP29_PANES = ["projects", "inbox"] as const;
+export const NIP29_PANES = ["projects", "inbox", "threads"] as const;
 export type Nip29Pane = (typeof NIP29_PANES)[number];
 
 export interface Nip29Route {

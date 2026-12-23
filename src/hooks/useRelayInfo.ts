@@ -22,6 +22,8 @@ export interface RelayInfoDocument {
    * `isBuzzRelayInfo`.
    */
   pairing_relay_url?: string;
+  /** NIP-29 options the relay offers. */
+  nip29?: { subgroups?: boolean };
   auth_required?: boolean;
   payment_required?: boolean;
   limitation?: {
@@ -93,6 +95,7 @@ export function sanitizeRelayInfo(payload: unknown): RelayInfoDocument {
   if (Array.isArray(payload.supported_extensions)) {
     info.supported_extensions = payload.supported_extensions.filter((e): e is string => typeof e === 'string');
   }
+  if (isRecord(payload.nip29) && payload.nip29.subgroups === true) info.nip29 = { subgroups: true };
   if (typeof payload.auth_required === 'boolean') info.auth_required = payload.auth_required;
   if (typeof payload.payment_required === 'boolean') info.payment_required = payload.payment_required;
   if (isRecord(payload.limitation)) {

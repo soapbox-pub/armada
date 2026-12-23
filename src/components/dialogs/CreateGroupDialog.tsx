@@ -25,6 +25,8 @@ import { cn } from "@/lib/utils";
 
 interface CreateGroupDialogProps {
   relayUrl: string;
+  /** Nest the new channel under this one. */
+  parent?: { id: string; name: string };
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -52,7 +54,7 @@ function toChannelSlug(name: string): string {
  * Create a NIP-29 group: kind 9007 then 9002 metadata, then add to kind 10009.
  * Buzz relays take everything in ONE 9007 (requires a `name` tag) and need a UUID id.
  */
-export function CreateGroupDialog({ relayUrl, open, onOpenChange }: CreateGroupDialogProps) {
+export function CreateGroupDialog({ relayUrl, parent, open, onOpenChange }: CreateGroupDialogProps) {
   const intl = useIntl();
   const { user } = useCurrentUser();
   const navigate = useNavigate();
@@ -97,6 +99,7 @@ export function CreateGroupDialog({ relayUrl, open, onOpenChange }: CreateGroupD
             about: about.trim() || undefined,
             isPrivate,
             isClosed,
+            ...(parent ? { parent: parent.id } : {}),
           },
         });
       }
@@ -126,7 +129,15 @@ export function CreateGroupDialog({ relayUrl, open, onOpenChange }: CreateGroupD
             <FormattedMessage id="createGroupDialog.heading" defaultMessage="create a channel" />
           </h2>
           <p className="text-sm text-muted-foreground">
-            <FormattedMessage id="createGroupDialog.intro" defaultMessage="Channels are where your community talks. You'll be its first admin." />
+            {parent ? (
+              <FormattedMessage
+                id="createGroupDialog.introSubchannel"
+                defaultMessage="It will sit under <b>#{parent}</b>, with its own members. You'll be its first admin."
+                values={{ parent: parent.name, b: (chunks) => <span className="font-medium text-foreground">{chunks}</span> }}
+              />
+            ) : (
+              <FormattedMessage id="createGroupDialog.intro" defaultMessage="Channels are where your community talks. You'll be its first admin." />
+            )}
           </p>
         </div>
 

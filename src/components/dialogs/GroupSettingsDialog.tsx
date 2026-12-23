@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, Globe, Hash, Loader2, Lock, Mail, TicketPlus } from "lucide-react";
+import { Check, ChevronDown, Copy, Globe, Hash, EyeOff, Loader2, Lock, Mail, PenOff, TicketPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { PrivacyToggle } from "@/components/dialogs/CreateGroupDialog";
@@ -14,10 +14,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useGroupModeration } from "@/hooks/useGroupModeration";
+import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
+import { channelTree, possibleParents } from "@/lib/nip29Channels";
 import { cn } from "@/lib/utils";
 import { writeClipboardText } from "@/lib/clipboard";
 
@@ -35,6 +38,9 @@ function randomInviteCode(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** The Select's value for no parent; Radix refuses an empty one, and no group id has a space. */
+const NO_PARENT = "no parent";
+
 /** Channel admin: edit NIP-29 metadata (kind 9002) and mint invite codes (kind 9009). */
 export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: GroupSettingsDialogProps) {
   const intl = useIntl();
@@ -44,6 +50,12 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
   const [banner, setBanner] = useState(group.banner ?? "");
   const [isPrivate, setIsPrivate] = useState(group.isPrivate);
   const [isClosed, setIsClosed] = useState(group.isClosed);
+  const [isRestricted, setIsRestricted] = useState(group.isRestricted);
+  const [isHidden, setIsHidden] = useState(group.isHidden);
+  const [parentId, setParentId] = useState(group.parentId);
+  const { data: channels, relayInfo } = useRelayGroups(relayUrl);
+  const nests = Boolean(relayInfo?.nip29?.subgroups || channels?.some((g) => g.parentId));
+  const parents = channelTree(possibleParents(channels ?? [], group.id));
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -55,6 +67,9 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
       setBanner(group.banner ?? "");
       setIsPrivate(group.isPrivate);
       setIsClosed(group.isClosed);
+      setIsRestricted(group.isRestricted);
+      setIsHidden(group.isHidden);
+      setParentId(group.parentId);
       setInviteCode(null);
       setCopied(false);
       setAdvancedOpen(false);
@@ -70,6 +85,9 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
           banner: banner.trim(),
           isPrivate,
           isClosed,
+          isRestricted,
+          isHidden,
+          ...(parentId !== group.parentId ? { parent: parentId ?? null } : {}),
         },
         current: group.event,
       });
@@ -214,7 +232,45 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
                     checked={isClosed}
                     onCheckedChange={setIsClosed}
                   />
+                  <PrivacyToggle
+                    id="settings-restricted"
+                    icon={<PenOff className="size-4" />}
+                    title={intl.formatMessage({ id: "groupSettingsDialog.restricted", defaultMessage: "Members-only posting" })}
+                    description={intl.formatMessage({ id: "groupSettingsDialog.restrictedDescription", defaultMessage: "Only members can send messages." })}
+                    checked={isRestricted}
+                    onCheckedChange={setIsRestricted}
+                  />
+                  <PrivacyToggle
+                    id="settings-hidden"
+                    icon={<EyeOff className="size-4" />}
+                    title={intl.formatMessage({ id: "groupSettingsDialog.hidden", defaultMessage: "Hidden" })}
+                    description={intl.formatMessage({ id: "groupSettingsDialog.hiddenDescription", defaultMessage: "Only members can see that it exists." })}
+                    checked={isHidden}
+                    onCheckedChange={setIsHidden}
+                  />
                 </div>
+
+                {nests && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="settings-parent" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      <FormattedMessage id="groupSettingsDialog.parent" defaultMessage="Under" />
+                    </Label>
+                    <Select value={parentId ?? NO_PARENT} onValueChange={(v) => setParentId(v === NO_PARENT ? undefined : v)}>
+                      <SelectTrigger id="settings-parent"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_PARENT}>
+                          {intl.formatMessage({ id: "groupSettingsDialog.noParent", defaultMessage: "No channel (top level)" })}
+                        </SelectItem>
+                        {parents.map(({ group: g, depth }) => (
+                          <SelectItem key={g.id} value={g.id}>{"\u2003".repeat(depth)}#{g.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      <FormattedMessage id="groupSettingsDialog.parentHint" defaultMessage="You need to be an admin of that channel too." />
+                    </p>
+                  </div>
+                )}
               </div>
             </CollapsibleContent>
           </Collapsible>

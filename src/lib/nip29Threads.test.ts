@@ -113,7 +113,7 @@ describe("NIP-7D threads", () => {
   });
 
   it("still names its thread in the compact form", () => {
-    const tags = buildNip29CommentTags(root, "g", RELAY, true);
+    const tags = buildNip29CommentTags(root, "g", RELAY, { compact: true });
     expect(tags.map(([n]) => n)).toEqual(["h", "E", "K", "P"]);
     expect(nip29ThreadRootOf({ kind: 1111, tags })).toBe(ROOT);
   });

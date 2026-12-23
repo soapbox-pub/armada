@@ -1,0 +1,198 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { ChevronLeft, ExternalLink, MessagesSquare } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
+
+import { ChatHeaderAction } from "@/components/chat/ChatHeader";
+import { Nip29ThreadDetail } from "@/components/chat/Nip29ThreadDetail";
+import { ChannelSidebar } from "@/components/layout/ChannelSidebar";
+import { ServerRail } from "@/components/layout/ServerRail";
+import { SwipeReveal } from "@/components/layout/SwipeReveal";
+import { ServerScopeProvider } from "@/components/ServerScopeProvider";
+import { Button } from "@/components/ui/button";
+import { ForumFeed } from "@/concord/components/ForumFeed";
+import { NewPostPane } from "@/concord/components/NewPostPane";
+import { type ForumPost, forumPosts, type ForumSort } from "@/concord/lib/forum";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useGroupMembership } from "@/hooks/useGroupMembership";
+import { useCreateNip29Thread } from "@/hooks/useNip29ForumThreads";
+import { useRelayGroups } from "@/hooks/useRelayGroups";
+import { serverThreadsKey, useServerThreads } from "@/hooks/useServerThreads";
+import { useUserGroupList } from "@/hooks/useUserGroupList";
+import { common, FormattedMessage, useIntl } from "@/i18n";
+import { groupRefsOn } from "@/lib/nip29";
+import { nip29ThreadTitle } from "@/lib/nip29Threads";
+import { routeParamToRelay } from "@/lib/platform";
+import { chatRoute } from "@/lib/routes";
+import { cn } from "@/lib/utils";
+import { activateScope, nip29Scope } from "@/wire/activation";
+
+import type { NostrRumor } from "@/lib/nostrRumor";
+
+const NEVER_NEW = () => false;
+const groupIdOf = (thread: NostrRumor) => thread.tags.find(([n, v]) => n === "h" && v)?.[1] ?? "";
+
+/** A thread beside the list. Writing in a channel's needs membership; "General" is the relay's to refuse. */
+function ServerThreadDetail({ root, relayUrl, onClose, onChanged }: {
+  root: NostrRumor;
+  relayUrl: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { user } = useCurrentUser();
+  const groupId = groupIdOf(root);
+  const { data: membership } = useGroupMembership(relayUrl, groupId || undefined);
+  const { data: list } = useUserGroupList();
+  const joined = groupRefsOn(list?.groups ?? [], relayUrl).some((ref) => ref.id === groupId);
+  return (
+    <Nip29ThreadDetail
+      root={root}
+      relayUrl={relayUrl}
+      groupId={groupId}
+      canWrite={Boolean(user && (!groupId || joined || membership?.isMember))}
+      onClose={onClose}
+      onReplied={onChanged}
+      onDeleted={(event) => {
+        if (event.id === root.id) onClose();
+        onChanged();
+      }}
+    />
+  );
+}
+
+/** Every thread on a NIP-29 server, including those started in no channel ("General"). */
+export function ServerThreadsPage() {
+  const { server } = useParams<{ server: string }>();
+  const relayUrl = server ? routeParamToRelay(server) : undefined;
+  const intl = useIntl();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user } = useCurrentUser();
+  const [channelsOpen, setChannelsOpen] = useState(false);
+  const [selected, setSelected] = useState<NostrRumor | undefined>(undefined);
+  const [writing, setWriting] = useState(false);
+  const [sort, setSort] = useState<ForumSort>("active");
+
+  const { data: groups } = useRelayGroups(relayUrl);
+  const groupIds = useMemo(() => (groups ?? []).map((g) => g.id), [groups]);
+  const names = useMemo(() => new Map((groups ?? []).map((g) => [g.id, g.name])), [groups]);
+  const { threads, repliesFor, isLoading, isError, refetch } = useServerThreads(relayUrl, groupIds);
+  const createThread = useCreateNip29Thread(relayUrl ?? "", "");
+
+  useEffect(() => {
+    if (relayUrl) activateScope(nip29Scope(relayUrl));
+    setSelected(undefined);
+    setWriting(false);
+  }, [relayUrl]);
+
+  const posts = useMemo(
+    () => forumPosts(threads, repliesFor, { sort, titleOf: nip29ThreadTitle }),
+    [threads, repliesFor, sort],
+  );
+  const general = intl.formatMessage({ id: "serverThreads.general", defaultMessage: "General" });
+  const labelOf = useCallback((post: ForumPost) => {
+    const id = groupIdOf(post.root);
+    return id ? `#${names.get(id) ?? id}` : general;
+  }, [names, general]);
+  const open = useCallback((post: ForumPost) => setSelected(post.root), []);
+  const refresh = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: serverThreadsKey(relayUrl) }),
+    [queryClient, relayUrl],
+  );
+
+  if (!relayUrl) return <Navigate to="/" replace />;
+  const selectedGroup = selected ? groupIdOf(selected) : "";
+
+  return (
+    <ServerScopeProvider relayUrl={relayUrl}>
+      <SwipeReveal
+        open={channelsOpen}
+        onReveal={() => setChannelsOpen(true)}
+        onClose={() => setChannelsOpen(false)}
+        underlay={
+          <>
+            <ServerRail />
+            <ChannelSidebar relayUrl={relayUrl} onNavigate={() => setChannelsOpen(false)} className="touch:max-sidebar:flex-1" />
+          </>
+        }
+      >
+        <main className="flex-1 min-w-0 flex flex-col safe-area-top h-full">
+          <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-1.5 shrink-0 clip-panel bg-chrome">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={intl.formatMessage({ id: "serverThreads.backToChannels", defaultMessage: "Back to channels" })}
+              className="size-8 touch:size-11 shrink-0 sidebar:hidden"
+              onClick={() => setChannelsOpen(true)}
+            >
+              <ChevronLeft className="size-5" />
+            </Button>
+            <MessagesSquare className="size-5 text-muted-foreground shrink-0" />
+            <h1 className="min-w-0 flex-1 font-semibold truncate leading-tight">
+              <FormattedMessage id="serverThreads.title" defaultMessage="Threads" />
+            </h1>
+            {selected && selectedGroup && (
+              <ChatHeaderAction
+                icon={ExternalLink}
+                label={intl.formatMessage({ id: "serverThreads.openInChannel", defaultMessage: "Open in channel" })}
+                onClick={() => navigate(chatRoute({ kind: "nip29", relayUrl, groupId: selectedGroup, threadRoot: selected.id }))}
+              />
+            )}
+          </header>
+
+          <div className="flex flex-1 min-h-0">
+            <div className={cn("min-h-0 min-w-0 flex-1 flex-col", selected ? "hidden sidebar:flex" : "flex")}>
+              {writing ? (
+                <NewPostPane
+                  threads
+                  className="flex-1 min-h-0"
+                  channelName={general}
+                  relayUrl={relayUrl}
+                  groupId=""
+                  onSubmit={async (title, content, tags) => {
+                    const event = await createThread(title, content, tags);
+                    setWriting(false);
+                    setSelected(event);
+                    refresh();
+                  }}
+                  onCancel={() => setWriting(false)}
+                />
+              ) : isError && threads.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
+                  <p><FormattedMessage id="serverThreads.unreachable" defaultMessage="Couldn't load this server's threads." /></p>
+                  <Button variant="secondary" size="sm" className="touch:h-11" onClick={() => void refetch()}>
+                    <FormattedMessage {...common.retry} />
+                  </Button>
+                </div>
+              ) : (
+                <ForumFeed
+                  threads
+                  className="flex-1 min-h-0"
+                  posts={posts}
+                  sort={sort}
+                  onSortChange={setSort}
+                  isLoading={isLoading}
+                  onOpen={open}
+                  isNew={NEVER_NEW}
+                  labelOf={labelOf}
+                  onNewPost={user ? () => setWriting(true) : undefined}
+                />
+              )}
+            </div>
+            {selected && (
+              <div className="flex flex-1 min-h-0 min-w-0">
+                <ServerThreadDetail
+                  key={selected.id}
+                  root={selected}
+                  relayUrl={relayUrl}
+                  onClose={() => setSelected(undefined)}
+                  onChanged={refresh}
+                />
+              </div>
+            )}
+          </div>
+        </main>
+      </SwipeReveal>
+    </ServerScopeProvider>
+  );
+}

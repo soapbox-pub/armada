@@ -36,6 +36,17 @@ export interface MemberJoinedTimelineEntry {
   members: string[];
 }
 
+/** People joining, leaving or changing role in a NIP-29 group, oldest first. */
+export interface MembershipTimelineEntry {
+  type: "membership";
+  id: string;
+  createdAt: number;
+  action: "joined" | "left" | "removed" | "role";
+  members: string[];
+  /** For `role`: what they became, as the relay names it. */
+  role?: string;
+}
+
 /**
  * Broader than `ChatTransport`: Git events keep their own Nostr identity, and a
  * DM timer change is conversation state rather than a message.
@@ -45,10 +56,11 @@ export type ChannelTimelineEntry =
   | GitChannelTimelineEntry
   | DmTimerTimelineEntry
   | BannedHiddenTimelineEntry
-  | MemberJoinedTimelineEntry;
+  | MemberJoinedTimelineEntry
+  | MembershipTimelineEntry;
 
 export function isGitTimelineEntry(entry: ChannelTimelineEntry): entry is GitChannelTimelineEntry {
-  return entry.type !== "chat" && entry.type !== "dm-timer" && entry.type !== "banned-hidden" && entry.type !== "member-joined";
+  return entry.type !== "chat" && entry.type !== "dm-timer" && entry.type !== "banned-hidden" && entry.type !== "member-joined" && entry.type !== "membership";
 }
 
 export function gitActivityEntry(activity: GitTimelineActivity): GitChannelTimelineEntry {
@@ -72,6 +84,7 @@ export function timelineEntryAuthor(entry: ChannelTimelineEntry): string | undef
       // Deliberately unattributed: the placeholder names nobody.
       return undefined;
     case "member-joined":
+    case "membership":
       // A folded run names several members; muting one doesn't hide the others.
       return entry.members.length === 1 ? entry.members[0] : undefined;
     case "git-ticket-opened":

@@ -153,6 +153,10 @@ export interface Nip29Group {
   hasLivekit: boolean;
   /** Supported kinds, when restricted. `undefined` = all kinds. */
   supportedKinds?: number[];
+  /** The group this one is a subgroup of. */
+  parentId?: string;
+  /** Its subgroups, in display order. */
+  childIds?: string[];
   event: NostrRumor;
 }
 
@@ -408,6 +412,8 @@ export function parseGroupMetadata(event: NostrRumor, relay: string): Nip29Group
     supportedKinds: supported
       ? supported.slice(1).map(Number).filter((n) => Number.isInteger(n))
       : undefined,
+    parentId: tag(event, "parent")?.[1] || undefined,
+    childIds: event.tags.filter(([n, v]) => n === "child" && v).map(([, v]) => v),
     event,
   };
 }

@@ -139,8 +139,8 @@ function reactionsKey(relayUrl: string | undefined, groupId: string | undefined)
 }
 
 function reactionFilters(ids: string[], groupId: string, window: Pick<NostrFilter, "since" | "limit">): NostrFilter[] {
-  // `#h` is REQUIRED: relay29 serves no filter with an `#e` alone.
-  return [{ kinds: [KIND_REACTION], "#e": ids, "#h": [groupId], ...window }];
+  // `#h` is REQUIRED: relay29 serves no filter with an `#e` alone. "" is a thread in no group.
+  return [{ kinds: [KIND_REACTION], "#e": ids, ...(groupId ? { "#h": [groupId] } : {}), ...window }];
 }
 
 /**
@@ -155,6 +155,8 @@ export function useGroupReactions(
   opts?: {
     /** Messages cache key for resolving targets at click time; Buzz channels pass their own. */
     messagesKey?: readonly unknown[];
+    /** Finds a target the messages cache doesn't hold, such as a thread's comment. */
+    targetOf?: (id: string) => NostrRumor | undefined;
   },
 ): { reactionsFor: (id: string) => MessageReactions } {
   const { nostr } = useNostr();
@@ -173,7 +175,7 @@ export function useGroupReactions(
     queryFn: async ({ signal }) => {
       const ids = idsSig ? idsSig.split(",") : [];
       recordAskedIds(queryClient, queryKey, ids);
-      if (!relayUrl || !groupId || ids.length === 0) return new Map();
+      if (!relayUrl || groupId === undefined || ids.length === 0) return new Map();
       const store = await eventStore;
 
       // Cap so each per-id index cursor stops early (scan cost scales with the window).
@@ -215,13 +217,13 @@ export function useGroupReactions(
       }
       return mergeReactions(groupReactionsByTarget(cached), unmirrored);
     },
-    enabled: Boolean(relayUrl && groupId) && Boolean(idsSig),
+    enabled: Boolean(relayUrl && groupId !== undefined) && Boolean(idsSig),
     staleTime: 15_000,
   });
-  useRefetchOnNewIds(queryKey, idsSig, Boolean(relayUrl && groupId));
+  useRefetchOnNewIds(queryKey, idsSig, Boolean(relayUrl && groupId !== undefined));
 
   useEffect(() => {
-    if (!relayUrl || !groupId || !idsSig) return;
+    if (!relayUrl || groupId === undefined || !idsSig) return;
     const ids = idsSig.split(",");
     const controller = new AbortController();
 
@@ -270,7 +272,7 @@ export function useGroupReactions(
           tags: [
             ["e", mineEventId],
             ["k", String(KIND_REACTION)],
-            ["h", groupId!],
+            ...(groupId ? [["h", groupId]] : []),
           ],
           relay: relayUrl,
         });
@@ -279,7 +281,7 @@ export function useGroupReactions(
           ["e", target.id],
           ["p", target.pubkey],
           ["k", String(target.kind)],
-          ["h", groupId!],
+          ...(groupId ? [["h", groupId]] : []),
           ...customEmojiReactionTags(content, emojiUrl),
         ];
         await createEvent({ kind: KIND_REACTION, content, tags, relay: relayUrl });
@@ -304,6 +306,8 @@ export function useGroupReactions(
   // from a ref at click time.
   const reactRef = useRef(react.mutate);
   reactRef.current = react.mutate;
+  const targetRef = useRef(opts?.targetOf);
+  targetRef.current = opts?.targetOf;
   const reactCache = useRef(new Map<string, (input: ReactInput) => void>());
   const objCache = useRef(new Map<string, { tallies: ReactionTally[]; value: MessageReactions }>());
 
@@ -315,7 +319,7 @@ export function useGroupReactions(
       if (hit && hit.tallies === tallies) return hit.value;
       let fn = reactCache.current.get(id);
       if (!fn) {
-        fn = nip29ReactFn(queryClient, messagesKey, reactRef, id);
+        fn = nip29ReactFn(queryClient, messagesKey, reactRef, targetRef, id);
         setCapped(reactCache.current, id, fn);
       }
       const value: MessageReactions = { tallies, react: fn };
@@ -339,11 +343,12 @@ function nip29ReactFn(
   queryClient: QueryClient,
   messagesKey: readonly unknown[],
   reactRef: { readonly current: (input: { target: NostrRumor } & ReactInput) => void },
+  targetRef: { readonly current: ((id: string) => NostrRumor | undefined) | undefined },
   id: string,
 ): (input: ReactInput) => void {
   return (input) => {
     const messages = queryClient.getQueryData<NostrRumor[]>(messagesKey) ?? [];
-    const target = messages.find((m) => m.id === id);
+    const target = messages.find((m) => m.id === id) ?? targetRef.current?.(id);
     if (!target) return;
     reactRef.current({ target, ...input });
   };

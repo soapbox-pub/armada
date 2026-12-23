@@ -62,7 +62,7 @@ export function useDeleteOwnMessage(relayUrl: string, groupId: string) {
         tags: [
           ["e", event.id],
           ["k", String(event.kind)],
-          ["h", groupId],
+          ...(groupId ? [["h", groupId]] : []),
         ],
         relay: relayUrl,
       });

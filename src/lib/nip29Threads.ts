@@ -61,31 +61,31 @@ export function nip29NotificationText(event: { kind: number; content: string; ta
   return nip29ThreadTitle(event) ?? event.content;
 }
 
-/** Tags for a new NIP-7D thread. */
+/** Tags for a new NIP-7D thread; an empty `groupId` starts it in no group (Flotilla's "General"). */
 export function buildNip29ThreadTags(title: string, groupId: string): string[][] {
-  return [["h", groupId], ["title", title.replace(/\s+/g, " ").trim()]];
+  return [...(groupId ? [["h", groupId]] : []), ["title", title.replace(/\s+/g, " ").trim()]];
 }
 
 /**
- * NIP-22 tags for a comment on a kind-11 thread. The panel is flat, so the
- * parent is always the root. `compact` leaves the parent half out, for a relay
- * that refuses an event for its number of indexable tags.
+ * NIP-22 tags for a comment on a kind-11 thread, or on `parent`, a comment in it.
+ * An empty `groupId` is a thread in no group. `compact` leaves the parent half out,
+ * for a relay that refuses an event for its number of indexable tags.
  */
 export function buildNip29CommentTags(
   root: { id: string; kind: number; pubkey: string },
   groupId: string,
   relayUrl: string,
-  compact = false,
+  { compact = false, parent = root }: { compact?: boolean; parent?: { id: string; kind: number; pubkey: string } } = {},
 ): string[][] {
   const kind = String(root.kind);
   const tags = [
-    ["h", groupId],
+    ...(groupId ? [["h", groupId]] : []),
     ["E", root.id, relayUrl, root.pubkey],
     ["K", kind],
     ["P", root.pubkey],
   ];
   if (!compact) {
-    tags.push(["e", root.id, relayUrl, root.pubkey], ["k", kind], ["p", root.pubkey]);
+    tags.push(["e", parent.id, relayUrl, parent.pubkey], ["k", String(parent.kind)], ["p", parent.pubkey]);
   }
   return tags;
 }

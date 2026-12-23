@@ -70,6 +70,7 @@ const DiscoverPage = lazy(lazyWithReload(() => import("@/pages/DiscoverPage").th
 const DMsPage = lazy(lazyWithReload(() => import("@/pages/DMsPage").then((m) => ({ default: m.DMsPage }))));
 const DownloadsPage = lazy(lazyWithReload(() => import("@/pages/DownloadsPage").then((m) => ({ default: m.DownloadsPage }))));
 const GroupPage = lazy(lazyWithReload(() => import("@/pages/GroupPage").then((m) => ({ default: m.GroupPage }))));
+const ServerThreadsPage = lazy(lazyWithReload(() => import("@/pages/ServerThreadsPage").then((m) => ({ default: m.ServerThreadsPage }))));
 const InboxPage = lazy(lazyWithReload(() => import("@/pages/InboxPage").then((m) => ({ default: m.InboxPage }))));
 const GiftPage = lazy(lazyWithReload(() => import("@/pages/GiftPage")));
 const InvitePage = lazy(lazyWithReload(() => import("@/concord/pages/InvitePage")));
@@ -338,6 +339,7 @@ function AppRoutes() {
           <Route element={<MainLayout />}>
             <Route path="/s/:server" element={<ServerPage />} />
             <Route path="/s/:server/projects" element={<ProjectsPage />} />
+            <Route path="/s/:server/threads" element={<ServerThreadsPage />} />
             <Route path="/s/:server/inbox" element={<RequireAuth><InboxPage /></RequireAuth>} />
             {/* `/t/` and `/m/` markers keep a thread root's two identities distinct (see `lib/routes.ts`). */}
             <Route path="/s/:server/:groupId" element={<GroupPage />} />

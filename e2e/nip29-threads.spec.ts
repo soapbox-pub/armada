@@ -21,7 +21,7 @@ const matches = (e: NostrEvent, f: Filter) =>
 /** A relay for `events`; `accept` may refuse a publish with a reason. */
 async function relay(page: Page, events: NostrEvent[], self: string, accept: (e: NostrEvent) => string | undefined) {
   await page.context().route(`https://${HOST}/**`, (r) =>
-    r.fulfill({ contentType: "application/nostr+json", body: JSON.stringify({ name: "Groups", self, pubkey: self, supported_nips: [1, 11, 29] }) }),
+    r.fulfill({ contentType: "application/nostr+json", body: JSON.stringify({ name: "Groups", self, pubkey: self, supported_nips: [1, 11, 29], nip29: { subgroups: true } }) }),
   );
   const subs = new Map<string, { ws: WebSocketRoute; sub: string; filters: Filter[] }>();
   let n = 0;
@@ -159,4 +159,117 @@ test("reads, answers and starts NIP-7D threads as Flotilla and Nostrord do", asy
   // Back in the chat it is a row like the others.
   await page.getByRole("button", { name: "Back to chat" }).click();
   await expect(page.getByRole("button", { name: "Ferry times" }).first()).toBeVisible();
+});
+
+test("shows the channel tree, General threads, join requests and who came and went", async ({ browser, page }) => {
+  test.setTimeout(240_000);
+  const me = makePerson("derek", "", 286);
+  const ana = makePerson("ana", "", 20);
+  const ben = makePerson("ben", "", 200);
+  const carol = makePerson("carol", "", 120);
+  const relaySk = generateSecretKey();
+  const relayPk = getPublicKey(relaySk);
+  const group = (id: string, ...tags: string[][]) => [
+    finalizeEvent({ kind: 39000, content: "", created_at: now - 9000, tags: [["d", id], ["name", id], ["public"], ["open"], ...tags] }, relaySk),
+    finalizeEvent({ kind: 39001, content: "", created_at: now - 9000, tags: [["d", id], ["p", me.pubkey, "admin"]] }, relaySk),
+    finalizeEvent({ kind: 39002, content: "", created_at: now - 9000, tags: [["d", id], ["p", me.pubkey], ["p", ana.pubkey]] }, relaySk),
+  ];
+  const by = (sk: Uint8Array, kind: number, ago: number, content: string, tags: string[][]) =>
+    finalizeEvent({ kind, content, created_at: now - ago, tags }, sk);
+  const general = by(ana.sk, 11, 5000, "Volleyball or frisbee?", [["title", "Beach games"]]);
+  const comment = by(ben.sk, 1111, 4000, "Frisbee", [
+    ["E", general.id, URL_, ana.pubkey], ["K", "11"], ["P", ana.pubkey],
+    ["e", general.id, URL_, ana.pubkey], ["k", "11"], ["p", ana.pubkey],
+  ]);
+  const request = by(carol.sk, 9021, 300, "Ana sent me", [["h", "lobby"]]);
+  const events = [
+    ...group("hq", ["child", "lobby"]),
+    ...group("lobby", ["parent", "hq"]),
+    ...group("news", ["supported_kinds", "11", "1111", "7"]),
+    general, comment, request,
+    by(ana.sk, 9, 6000, "morning all", [["h", "lobby"]]),
+    by(relaySk, 9000, 5900, "", [["h", "lobby"], ["p", ben.pubkey]]),
+    by(me.sk, 9001, 5800, "", [["h", "lobby"], ["p", ben.pubkey]]),
+  ];
+  const seed = async (on: Page) => {
+    await relay(on, events, relayPk, () => undefined);
+    await loginAs(on, me);
+    await on.goto("/e2e/screenshotSeed.html");
+    await on.waitForFunction(() => Boolean(window.__armadaSeed));
+    await on.evaluate((p) => window.__armadaSeed!(p), { self: me.pubkey, profiles: profilesOf([me, ana, ben, carol], now - 86400), messages: [] });
+  };
+  const published = (kind: number) => events.filter((e) => e.kind === kind && e.pubkey === me.pubkey);
+  const bare = (e: NostrEvent | undefined) => e?.tags.filter(([name]) => name !== "client");
+  await seed(page);
+
+  await page.goto(`/s/${HOST}/lobby`);
+  const waiting = page.getByText("1 person wants to join");
+  await settle(page, () => waiting.isVisible().catch(() => false));
+
+  // The child sits under its parent, further in.
+  const link = (id: string) => page.locator(`a[href$="/${id}"]`).first();
+  const [hq, lobby] = [(await link("hq").boundingBox())!, (await link("lobby").boundingBox())!];
+  expect(lobby.x).toBeGreaterThan(hq.x);
+  expect(lobby.y).toBeGreaterThan(hq.y);
+
+  await expect(page.getByText("ben joined")).toBeVisible();
+  await expect(page.getByText("ben was removed")).toBeVisible();
+
+  // Letting someone in.
+  await waiting.click();
+  await expect(page.getByText("Ana sent me")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("requests.png") });
+  await page.getByRole("button", { name: "Let in" }).click();
+  await expect.poll(() => bare(published(9000)[0])).toEqual([["h", "lobby"], ["p", carol.pubkey]]);
+  await expect(waiting).toHaveCount(0);
+  await expect(page.getByText("carol joined")).toBeVisible();
+
+  // A subchannel says where it goes.
+  await page.locator("main header").first().getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Create subchannel" }).click();
+  await expect(page.getByRole("dialog")).toContainText("#lobby");
+  await page.keyboard.press("Escape");
+
+  // A channel for threads alone is its threads.
+  await page.goto(`/s/${HOST}/news`);
+  await expect(page.getByRole("button", { name: "New thread" })).toBeVisible();
+  await expect(page.getByPlaceholder(/^Message/)).toHaveCount(0);
+
+  // Flotilla's General: a thread in no channel, answered and started without an `h`.
+  await page.goto(`/s/${HOST}/threads`);
+  await page.getByRole("button", { name: /Beach games/ }).first().click();
+  const panel = page.locator("aside").filter({ has: page.getByRole("button", { name: "Close thread" }) });
+  const row = panel.locator('[data-scroll-anchor^="reply:"]').filter({ hasText: "Frisbee" });
+  await row.hover();
+  await row.getByRole("button", { name: "Reply", exact: true }).click();
+  await panel.locator("textarea").fill("I have one");
+  await panel.locator("textarea").press("Enter");
+  await expect.poll(() => bare(published(1111)[0])).toEqual([
+    ["E", general.id, `wss://${HOST}`, ana.pubkey], ["K", "11"], ["P", ana.pubkey],
+    ["e", comment.id, `wss://${HOST}`, ben.pubkey], ["k", "1111"], ["p", ben.pubkey],
+  ]);
+  await row.first().hover();
+  await row.first().getByRole("button", { name: /👍/ }).first().click();
+  await expect.poll(() => published(7)[0]?.tags.find(([name]) => name === "e")?.[1]).toBe(comment.id);
+  expect(published(7)[0].tags.some(([name]) => name === "h")).toBe(false);
+  await page.screenshot({ path: test.info().outputPath("general.png") });
+
+  await page.getByRole("button", { name: "New thread" }).click();
+  await page.getByRole("textbox", { name: "Thread title" }).fill("Who drives?");
+  await page.getByRole("textbox", { name: "Start the conversation" }).fill("Two cars");
+  await page.getByRole("button", { name: "Post", exact: true }).click();
+  await expect.poll(() => bare(published(11)[0])).toEqual([["title", "Who drives?"]]);
+
+  // On a phone the thread takes the page.
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, baseURL: test.info().project.use.baseURL })).newPage();
+  await seed(phone);
+  await phone.goto(`/s/${HOST}/threads`);
+  const item = phone.getByRole("button", { name: /Beach games/ }).first();
+  await settle(phone, () => item.isVisible().catch(() => false));
+  await phone.screenshot({ path: test.info().outputPath("phone-list.png") });
+  await item.tap();
+  await expect(phone.getByRole("heading", { name: "Beach games" })).toBeVisible();
+  await expect(item).toBeHidden();
+  await phone.screenshot({ path: test.info().outputPath("phone-thread.png") });
+  await phone.context().close();
 });
