@@ -124,6 +124,25 @@ describe("ReplyPreview spoilers", () => {
     expect(container.textContent).not.toContain("You can already disable DMs");
   });
 
+  it("covers two apart in plain words", () => {
+    const { container } = render(<ReplyPreview content="||he|| and ||she||" />);
+    expect([...container.querySelectorAll("[aria-hidden]")].map((cover) => cover.textContent)).toEqual(["he", "she"]);
+  });
+
+  // In each the message pairs the marks otherwise than one after another.
+  it.each([
+    "`a || b` is ||secret||",
+    "[a||b](https://x.example/) ||secret||",
+    "https://x.example/a||b ||secret||",
+    "*a ||b* c ||secret|| d",
+    "\\|| ||secret||",
+    "> a ||b\n\n||secret||",
+  ])("covers whatever may be hidden in %s", (content) => {
+    const shown = render(<ReplyPreview content={content} />).container.cloneNode(true) as HTMLElement;
+    for (const cover of shown.querySelectorAll("[aria-hidden]")) cover.remove();
+    expect(shown.textContent).not.toContain("secret");
+  });
+
   it("leaves a lone pair of pipes alone", () => {
     const { container } = render(<ReplyPreview content="a || b" />);
     expect(container.textContent).toBe("a || b");

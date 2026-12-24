@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { isGifLikeUrl, isUnplayableVideo, mimeFromExt, modelFormat, modelMimeFromExt } from "./mediaUrls";
+import { IMETA_MEDIA_URL_REGEX, isGifLikeUrl, isUnplayableVideo, mimeFromExt, modelFormat, modelMimeFromExt } from "./mediaUrls";
+
+describe("IMETA_MEDIA_URL_REGEX", () => {
+  const found = (text: string) => [...text.matchAll(IMETA_MEDIA_URL_REGEX)].map(([url]) => url);
+
+  it("finds a link from the first one in its run of text", () => {
+    expect(found("(https://a.example/x.png) https://p.example/https://b.example/y.mp4?z c")).toEqual([
+      "https://a.example/x.png",
+      "https://p.example/https://b.example/y.mp4?z",
+    ]);
+    expect(found("https://https:// https://c.example/x.gif")).toEqual(["https://c.example/x.gif"]);
+  });
+});
 
 describe("isGifLikeUrl", () => {
   it("matches Tenor and Giphy media hosts (and subdomains)", () => {

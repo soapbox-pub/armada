@@ -1,5 +1,6 @@
 import { parseFileMessageTags, parseImetaMap } from "@/lib/imeta";
 import { emojiImetaUrls } from "@/concord/lib/emojiSet";
+import { maybeInSpoiler } from "@/lib/markdown";
 import { IMAGE_URL_REGEX } from "@/lib/mediaUrls";
 import { KIND_DM_FILE } from "@/lib/nip17/protocol";
 import { inlineReplyQuoteId, leadingReplyPointer } from "@/lib/quoteReply";
@@ -47,10 +48,10 @@ export function firstImageRef(event: ChatMsg): EncryptedRef | undefined {
     if (emoji.has(entry.url)) continue; // an emoji is no attachment (CORD-04 §11)
     const isImage = entry.mime?.startsWith("image/") || IMAGE_URL_REGEX.test(entry.url);
     // A spoilered image gets no thumbnail.
-    if (isImage) return entry.spoiler ? undefined : refOf(entry);
+    if (isImage) return entry.spoiler || maybeInSpoiler(event.content, entry.url) ? undefined : refOf(entry);
   }
   const inline = event.content.match(IMAGE_URL_REGEX)?.[0];
-  return inline ? { url: inline } : undefined;
+  return inline && !maybeInSpoiler(event.content, inline) ? { url: inline } : undefined;
 }
 
 /** Keeps `dim`/`blurhash` so thumbnails get a sized blur-up placeholder. */

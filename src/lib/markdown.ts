@@ -387,8 +387,8 @@ function splitHeadingListBlocks(src: string, document: boolean, budget: TableBud
       const width = table.header.length;
       budget.cells -= width;
       let j = i + 2;
-      // Rows past the budget stay text.
-      for (; j < lines.length && lines[j].trim() !== "" && budget.cells >= width; j++) {
+      // Rows past the budget stay text, and a `||` alone closes a spoiler around the table.
+      for (; j < lines.length && !["", "||"].includes(lines[j].trim()) && budget.cells >= width; j++) {
         const cells = splitTableRow(lines[j]);
         if (!cells) break;
         table.rows.push(table.header.map((_, c) => cells[c] ?? ""));
@@ -638,6 +638,97 @@ export function parseInlineRun<A>(parts: ReadonlyArray<string | InlineAtom<A>>):
   }
   if (slots.length === 0) return parseEncoded(src) as InlineNode<A>[];
   return resolveAtoms(parseEncoded(src), slots, { next: 0 });
+}
+
+/** Part of a run cut by `cutSpoilers`: one outside any spoiler, what one hides, or a `||` of none. */
+export type SpoilerCut<A> = string | InlineAtom<A> | { hidden: Array<string | InlineAtom<A>> } | { bars: true };
+
+/**
+ * A run cut at every `||` that is a mark, where `parseInlineRun` finds one. What is
+ * between two cuts is as it was written, escapes and all.
+ */
+export function cutSpoilers<A>(parts: ReadonlyArray<string | InlineAtom<A>>): SpoilerCut<A>[] {
+  // The run as it is parsed, and what each stretch of that was.
+  let src = "";
+  const written: Array<{ part: string | InlineAtom<A>; length: number }> = [];
+  const add = (part: string | InlineAtom<A>, read: string) => {
+    if (read) written.push({ part, length: read.length });
+    src += read;
+  };
+  for (const part of parts) {
+    if (typeof part !== "string") {
+      add(part, ATOM);
+      continue;
+    }
+    let last = 0;
+    const text = (to?: number) => add(part.slice(last, to), part.slice(last, to));
+    for (const escape of part.matchAll(ESCAPE_RE)) {
+      text(escape.index);
+      add(escape[0], ATOM);
+      last = escape.index + escape[0].length;
+    }
+    text();
+  }
+
+  const out: SpoilerCut<A>[] = [];
+  let next = 0;
+  let within = 0;
+  /** Moves the next `length` of `src` into `to`, or past it. */
+  const take = (length: number, to?: SpoilerCut<A>[]) => {
+    while (length > 0) {
+      const { part, length: whole } = written[next];
+      const n = Math.min(length, whole - within);
+      const taken = typeof part === "string" && n < whole ? part.slice(within, within + n) : part;
+      const before = to?.[to.length - 1];
+      if (typeof taken === "string" && typeof before === "string") to![to!.length - 1] = before + taken;
+      else to?.push(taken);
+      length -= n;
+      within += n;
+      if (within < whole) continue;
+      next++;
+      within = 0;
+    }
+  };
+  const lengthOf = (nodes: InlineNode[]): number =>
+    nodes.reduce((sum, node) => sum + (node.type === "text" ? node.value.length : lengthOf(node.children) + (node.type === "em" ? 2 : 4)), 0);
+  const cut = (nodes: InlineNode[]) => {
+    for (const node of nodes) {
+      if (node.type === "text") {
+        let from = 0;
+        for (let at = node.value.indexOf("||"); at >= 0; at = node.value.indexOf("||", from)) {
+          take(at - from, out);
+          take(2);
+          out.push({ bars: true });
+          from = at + 2;
+        }
+        take(node.value.length - from, out);
+      } else if (node.type === "spoiler") {
+        const hidden: Array<string | InlineAtom<A>> = [];
+        take(2);
+        take(lengthOf(node.children), hidden);
+        take(2);
+        out.push({ hidden });
+      } else {
+        const mark = node.type === "em" ? 1 : 2;
+        take(mark, out);
+        cut(node.children);
+        take(mark, out);
+      }
+    }
+  };
+  cut(parseEncoded(src));
+  return out;
+}
+
+/**
+ * Whether `part` of a message is between its first `||` and its last, so that one of its
+ * spoilers may hide it, for what shows it apart from the rest. Tells of more than is hidden,
+ * never of less.
+ */
+export function maybeInSpoiler(content: string, part: string): boolean {
+  const first = content.indexOf("||");
+  const at = content.indexOf(part);
+  return first >= 0 && at > first && at < content.lastIndexOf("||");
 }
 
 /** Parse inline formatting into an AST; degenerate delimiters stay literal. */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { shapeKey } from "@/concord/lib/floodCluster";
-import { parseInline, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "@/lib/markdown";
+import { cutSpoilers, parseInline, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "@/lib/markdown";
+import { EMBED_MEDIA_URL_REGEX, IMAGE_URL_REGEX } from "@/lib/mediaUrls";
 import { cleanContent, mediaKind } from "@/lib/notificationPreview";
 
 /**
@@ -27,6 +28,8 @@ describe("reading a message made to be costly", () => {
     ["code", (text: string) => [splitInlineCode(text), withoutCode(text)]],
     ["links", (text: string) => splitMarkdownLinks(text)],
     ["styles", (text: string) => parseInline(text)],
+    ["spoilers", (text: string) => cutSpoilers([text])],
+    ["media links", (text: string) => [IMAGE_URL_REGEX.test(text), EMBED_MEDIA_URL_REGEX.test(text)]],
     ["a notification", (text: string) => [cleanContent(text), mediaKind(undefined, text)]],
     ["the flood detector", (text: string) => shapeKey(text)],
   ])("takes no longer than its length for %s", (_, read) => {

@@ -27,7 +27,8 @@ import { MediaSpoilerCover, SPOILER_MEDIA_CLASS } from "@/components/chat/MediaS
 import { CodeBlock, InlineCode } from "@/components/chat/Markdown";
 import { ChatRouteEmbed } from "@/components/chat/ChatRouteEmbed";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
-import { renderInlineMarkdown, renderInlineNodes } from "@/components/chat/markdownRender";
+import { renderInlineNodes } from "@/components/chat/markdownRender";
+import { Spoiler } from "@/components/chat/Spoiler";
 import { SpanPainter } from "@/components/chat/TextSpans";
 import { markTextSpans, stripSentinels } from "@/lib/textSpans/paint";
 import { hasSpanTags, readTextSpans } from "@/lib/textSpans/spans";
@@ -55,7 +56,7 @@ import { parseGiftUrl } from "@/lib/ultraGift";
 import { EVERYONE_MENTION_PATTERN } from "@/concord/lib/everyoneMention";
 import { parseFileMessageTags, parseImetaMap } from "@/lib/imeta";
 import { KIND_DM_FILE } from "@/lib/nip17/protocol";
-import { isIcannHost, orderedListIndent, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks } from "@/lib/markdown";
+import { cutSpoilers, isIcannHost, maybeInSpoiler, orderedListIndent, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks } from "@/lib/markdown";
 import { filenameFromUrl } from "@/lib/fileBytes";
 import { AUDIO_EXTS, EMBED_MEDIA_URL_REGEX, IMAGE_URL_REGEX, isGifLikeUrl, isTorrentAttachment, isUnplayableVideo, mimeFromExt } from "@/lib/mediaUrls";
 import { LINK_TOKEN_PATTERN, linkAddress, trackStyles, withoutTrailingPunctuation } from "@/lib/linkPattern";
@@ -224,7 +225,15 @@ export type ContentToken =
   | { type: "subtext"; tokens: ContentToken[] }
   | ListToken
   | { type: "table"; align: MdAlign[]; header: ContentToken[][]; rows: ContentToken[][][] }
-  | { type: "rule" };
+  | { type: "rule" }
+  | SpoilerToken;
+
+/** A spoiler lifted out of the text by `liftSpoilers`. Those of one `group` are parts of one. */
+interface SpoilerToken {
+  type: "spoiler";
+  tokens: ContentToken[];
+  group: number;
+}
 
 /** `children[i]`, when present, is the list nested under `items[i]`. */
 export interface ListToken {
@@ -233,6 +242,18 @@ export interface ListToken {
   start: number;
   items: ContentToken[][];
   children?: (ListToken | undefined)[];
+}
+
+/** Drop the white space a token's text starts or ends with, in place. */
+function trimText(token: ContentToken | undefined, side: "trimStart" | "trimEnd"): void {
+  if (token?.type === "text") token.value = token.value[side]();
+  else if (token?.type === "spoiler") trimText(token.tokens[side === "trimStart" ? 0 : token.tokens.length - 1], side);
+}
+
+function trimEnds(tokens: ContentToken[]): ContentToken[] {
+  trimText(tokens[0], "trimStart");
+  trimText(tokens[tokens.length - 1], "trimEnd");
+  return tokens;
 }
 
 /**
@@ -254,13 +275,14 @@ function collapseAroundBlocks(tokens: ContentToken[]): ContentToken[] {
       || token.type === "gift-embed"
       || token.type === "buzz-invite-embed"
       || token.type === "group-invite-embed";
-    if (!isBlock) continue;
-    const prev = tokens[i - 1];
-    if (prev?.type === "text") prev.value = prev.value.trimEnd();
-    const next = tokens[i + 1];
-    if (next?.type === "text") next.value = next.value.trimStart();
+    if (isBlock) trimAround(tokens, i);
   }
   return tokens;
+}
+
+function trimAround(tokens: ContentToken[], i: number): void {
+  trimText(tokens[i - 1], "trimEnd");
+  trimText(tokens[i + 1], "trimStart");
 }
 
 /** Tokens inline formatting may span, so `**see https://…**` bolds the link too. */
@@ -281,6 +303,8 @@ function isSpannable(token: ContentToken): boolean {
     case "self-link":
     case "md-link":
       return true;
+    case "spoiler":
+      return token.tokens.every(isSpannable);
     default:
       return false;
   }
@@ -311,18 +335,7 @@ function splitTextToken(value: string, mentions: MentionNameMap): ContentToken[]
 }
 
 function applyTextMentions(tokens: ContentToken[], mentions: MentionNameMap): ContentToken[] {
-  if (!mentions.regex) return tokens;
-  const out: ContentToken[] = [];
-  for (const token of tokens) {
-    if (token.type === "text") {
-      out.push(...splitTextToken(token.value, mentions));
-    } else if (token.type === "quote") {
-      out.push({ type: "quote", tokens: applyTextMentions(token.tokens, mentions) });
-    } else {
-      out.push(token);
-    }
-  }
-  return out;
+  return mentions.regex ? splitTexts(tokens, (value) => splitTextToken(value, mentions)) : tokens;
 }
 
 /** Split authorized literal `@everyone` tokens out of plain-text leaves. */
@@ -353,37 +366,204 @@ function listToken(list: MdList, tokenize: (run: string) => ContentToken[]): Lis
   };
 }
 
-/** A list with `f` applied to every item, nested ones included. */
+/** A list with `f` applied to every item, nested ones included, in the order they are shown. */
 function mapList(list: ListToken, f: (tokens: ContentToken[]) => ContentToken[]): ListToken {
-  return {
-    ...list,
-    items: list.items.map(f),
-    children: list.children?.map((child) => child && mapList(child, f)),
-  };
+  const items: ContentToken[][] = [];
+  const children: ListToken["children"] = [];
+  list.items.forEach((item, i) => {
+    items.push(f(item));
+    const child = list.children?.[i];
+    children.push(child && mapList(child, f));
+  });
+  return { ...list, items, children: list.children && children };
+}
+
+/** A token with `f` applied to every run of tokens in it, in the order they are shown. */
+function mapNested(token: ContentToken, f: (tokens: ContentToken[]) => ContentToken[]): ContentToken {
+  switch (token.type) {
+    case "quote":
+    case "heading":
+    case "subtext":
+    case "spoiler":
+      return { ...token, tokens: f(token.tokens) };
+    case "list":
+      return mapList(token, f);
+    case "table":
+      return { ...token, header: token.header.map((cell) => f(cell)), rows: token.rows.map((row) => row.map((cell) => f(cell))) };
+    default:
+      return token;
+  }
+}
+
+/** `tokens` with every text in them, however deep, split into tokens by `split`. */
+function splitTexts(tokens: ContentToken[], split: (value: string) => ContentToken[]): ContentToken[] {
+  return tokens.flatMap((token) => (token.type === "text" ? split(token.value) : [mapNested(token, (inner) => splitTexts(inner, split))]));
 }
 
 function applyEveryoneMentions(tokens: ContentToken[]): ContentToken[] {
-  const out: ContentToken[] = [];
+  return splitTexts(tokens, splitEveryoneToken);
+}
+
+/** The blocks a message's lines are read into. A style ends with its block, but a spoiler may go on. */
+const LINE_BLOCKS: ReadonlySet<ContentToken["type"]> = new Set(["code-block", "quote", "heading", "subtext", "list", "table", "rule"]);
+
+/** A `||` its own run of text doesn't pair. Told from the same text by being this very object. */
+const BARS: ContentToken = { type: "text", value: "||" };
+
+/** How many of `tokens`, and of those nested in them, are one of `which`. */
+function countIn(tokens: ContentToken[], ...which: (ContentToken | undefined)[]): number {
+  let count = 0;
   for (const token of tokens) {
-    if (token.type === "text") {
-      out.push(...splitEveryoneToken(token.value));
-    } else if (token.type === "quote") {
-      out.push({ ...token, tokens: applyEveryoneMentions(token.tokens) });
-    } else if (token.type === "heading" || token.type === "subtext") {
-      out.push({ ...token, tokens: applyEveryoneMentions(token.tokens) });
-    } else if (token.type === "list") {
-      out.push(mapList(token, applyEveryoneMentions));
-    } else if (token.type === "table") {
-      out.push({
-        ...token,
-        header: token.header.map(applyEveryoneMentions),
-        rows: token.rows.map((row) => row.map(applyEveryoneMentions)),
-      });
-    } else {
-      out.push(token);
-    }
+    if (which.includes(token)) count++;
+    mapNested(token, (inner) => {
+      count += countIn(inner, ...which);
+      return inner;
+    });
   }
-  return out;
+  return count;
+}
+
+/** The last spoiler in another run than the last of the `BARS`, and after it. */
+function lastSpoilerApart(message: ContentToken[]): ContentToken | undefined {
+  let last: ContentToken | undefined;
+  let apart = false;
+  const scan = (tokens: ContentToken[]) => {
+    for (const token of tokens) {
+      if (token === BARS) {
+        last = undefined;
+        apart = false;
+      } else if (token.type === "spoiler") {
+        if (apart) last = token;
+      } else if (LINE_BLOCKS.has(token.type)) {
+        apart = true;
+        if (token.type === "table") continue;
+        mapNested(token, (inner) => {
+          scan(inner);
+          apart = true;
+          return inner;
+        });
+      }
+    }
+  };
+  scan(message);
+  return last;
+}
+
+/**
+ * Lift out the spoilers that the inline styles can't cover: one with a card, media or a
+ * block in it, and one that closes in another block than it opens in, whose every run of
+ * tokens is then a spoiler of the same `group`. A message with none keeps its tokens.
+ */
+function liftSpoilers(tokens: ContentToken[]): ContentToken[] {
+  let lifted = false;
+  let groups = 0;
+  const spoiler = (hidden: ContentToken[], group: number): SpoilerToken => ({
+    type: "spoiler",
+    tokens: hidden.every(isSpannable) ? hidden : trimEnds(collapseAroundBlocks(hidden)),
+    group,
+  });
+  /** Without emptied text, or white space around a spoiler shown as a block. */
+  const settle = (list: ContentToken[]): ContentToken[] => {
+    const kept = list.filter((token) => token.type !== "text" || token.value !== "");
+    kept.forEach((token, i) => {
+      if (token.type === "spoiler" && !isSpannable(token)) trimAround(kept, i);
+    });
+    return kept;
+  };
+
+  /** Each run's own pairs, as the inline styles have them, and `BARS` for each mark left over. */
+  const cut = (list: ContentToken[]): ContentToken[] => {
+    const out: ContentToken[] = [];
+    let run: Array<string | { atom: ContentToken }> = [];
+    const tokenOf = (part: (typeof run)[number]): ContentToken => (typeof part === "string" ? { type: "text", value: part } : part.atom);
+    const endRun = () => {
+      for (const part of cutSpoilers(run)) {
+        if (typeof part === "string" || "atom" in part) {
+          out.push(tokenOf(part));
+        } else if ("hidden" in part) {
+          const hidden = part.hidden.map(tokenOf);
+          lifted ||= !hidden.every(isSpannable);
+          out.push(spoiler(hidden, groups++));
+        } else {
+          out.push(BARS);
+        }
+      }
+      run = [];
+    };
+    for (const token of list) {
+      if (!LINE_BLOCKS.has(token.type)) {
+        run.push(token.type === "text" ? token.value : { atom: token });
+        continue;
+      }
+      endRun();
+      if (token.type === "quote") out.push(mapNested(token, (inner) => pair(cut(inner))));
+      // A cell's `||` is what escapes left of it, so it closes nothing.
+      else if (token.type === "table") out.push(mapNested(token, (cell) => cut(cell).map((t) => (t === BARS ? { ...t } : t))));
+      else out.push(mapNested(token, cut));
+    }
+    endRun();
+    return settle(out);
+  };
+
+  /**
+   * The marks left over, two by two. As on Discord one opens a spoiler only in the text of
+   * the message or quote itself, not in a list or a heading, and the next closes it wherever
+   * it is. Discord pairs them all in order, so one that is left alone may have been meant
+   * for a mark of a spoiler after it: all up to the last of those is hidden.
+   */
+  const pair = (message: ContentToken[]): ContentToken[] => {
+    let left = countIn(message, BARS);
+    const last = lastSpoilerApart(message);
+    /** The mark that opened one stays text until it hides something. */
+    let open: { mark: { type: "text"; value: string }; group: number } | undefined;
+    const walk = (list: ContentToken[], opens: boolean): ContentToken[] => {
+      const out: ContentToken[] = [];
+      let hidden: ContentToken[] = [];
+      const endHidden = () => {
+        if (open && hidden.some((t) => t.type !== "text" || t.value.trim() !== "")) {
+          lifted = true;
+          open.mark.value = "";
+          out.push(spoiler(hidden, open.group));
+        } else {
+          out.push(...hidden);
+        }
+        hidden = [];
+      };
+      for (const token of list) {
+        if (token === BARS) {
+          endHidden();
+          left--;
+          if (open) {
+            if (open.mark.value) out.push(BARS);
+            open = undefined;
+            // Discord reads the rest of this line as the message's own text, in a list too.
+            opens = true;
+          } else if (opens && (left > 0 || last)) {
+            open = { mark: { type: "text", value: "||" }, group: groups++ };
+            out.push(open.mark);
+          } else {
+            out.push(BARS);
+          }
+        } else if (token.type !== "spoiler" && countIn([token], BARS, last) > 0) {
+          endHidden();
+          out.push(mapNested(token, (inner) => walk(inner, false)));
+        } else if (open) {
+          hidden.push(...(token.type === "spoiler" ? token.tokens : [token]));
+          if (token !== last) continue;
+          endHidden();
+          open = undefined;
+        } else {
+          out.push(token);
+        }
+      }
+      endHidden();
+      return settle(out);
+    };
+    return walk(message, true);
+  };
+
+  const out = pair(cut(tokens));
+  return lifted ? out : tokens;
 }
 
 const NO_SEALED_EMOJI: ReadonlyMap<string, SealedEmoji> = new Map();
@@ -804,7 +984,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
           } else if (isInvite) {
             // Never a generic naddr card: an invite's naddr points at encrypted content.
             out.push({ type: "inline-link", url });
-            trailingInvites.push(url);
+            if (!maybeInSpoiler(text, fullMatch)) trailingInvites.push(url);
           } else if (isEndOfLine && isBuzzInviteUrl(url)) {
             // Buzz / NIP-29 invite (`/invite/<code>`); never collides with Concord's naddr.
             out.push({ type: "buzz-invite-embed", url });
@@ -948,7 +1128,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
       }
       return out;
     };
-    const result = blockTokens(splitMarkdownBlocks(text, documentMarkdown));
+    let result = blockTokens(splitMarkdownBlocks(text, documentMarkdown));
 
     const qTagMap = new Map<string, { relay?: string; author?: string }>();
     for (const tag of event.tags) {
@@ -1017,24 +1197,16 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
       }
     }
 
+    // Not in a document, where two `||` paragraphs apart are more likely code than a spoiler.
+    if (!documentMarkdown && text.includes("|")) result = liftSpoilers(result);
+
     for (const url of trailingInvites) {
       if (cardedInvites.has(url)) continue;
       cardedInvites.add(url);
       result.push({ type: "invite-embed", url });
     }
 
-    collapseAroundBlocks(result);
-
-    if (result.length > 0) {
-      const first = result[0];
-      if (first.type === "text") {
-        first.value = first.value.trimStart();
-      }
-      const last = result[result.length - 1];
-      if (last.type === "text") {
-        last.value = last.value.trimEnd();
-      }
-    }
+    trimEnds(collapseAroundBlocks(result));
 
     // Only text leaves read span edges; anywhere else an edge would be a stray glyph.
     if (marked) scrubSentinels(result);
@@ -1140,42 +1312,24 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     return map;
   }, [event.kind, event.content, event.tags]);
 
-  const groupedTokens = useMemo(() => {
-    const result: ContentToken[] = [];
-    let i = 0;
-    while (i < tokens.length) {
-      const token = tokens[i];
-      if (token.type === "image-embed") {
-        const run: ImageRef[] = [imageRefOf(token)];
-        let j = i + 1;
-        while (j < tokens.length && tokens[j].type === "image-embed") {
-          const t = tokens[j] as Extract<ContentToken, { type: "image-embed" }>;
-          run.push(imageRefOf(t));
-          j++;
-        }
-        if (run.length >= 2) {
-          result.push({ type: "image-gallery", urls: run });
-        } else {
-          result.push(token);
-        }
-        i = j;
-      } else {
-        result.push(token);
-        i++;
-      }
-    }
-    return result;
-  }, [tokens]);
+  const groupedTokens = useMemo(() => groupImages(tokens), [tokens]);
 
-  const allImages = useMemo<ImageRef[]>(
-    () =>
-      groupedTokens.flatMap((t) => {
-        if (t.type === "image-embed") return [imageRefOf(t)];
-        if (t.type === "image-gallery") return t.urls;
-        return [];
-      }),
-    [groupedTokens],
-  );
+  /** The lightbox's images, and where in it those of each token begin. */
+  const { allImages, imageIndex } = useMemo(() => {
+    const allImages: ImageRef[] = [];
+    const imageIndex = new Map<ContentToken, number>();
+    const add = (tokens: ContentToken[], hidden: boolean) => {
+      for (const t of tokens) {
+        if (t.type === "spoiler") add(t.tokens, true);
+        if (t.type !== "image-embed" && t.type !== "image-gallery") continue;
+        imageIndex.set(t, allImages.length);
+        const images = t.type === "image-embed" ? [imageRefOf(t)] : t.urls;
+        allImages.push(...(hidden ? images.map((image) => ({ ...image, spoiler: true })) : images));
+      }
+    };
+    add(groupedTokens, false);
+    return { allImages, imageIndex };
+  }, [groupedTokens]);
 
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const closeLightbox = useCallback(() => setLightboxIndex(null), []);
@@ -1188,28 +1342,16 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     [allImages.length],
   );
 
-  const tokenImageIndex = useMemo(() => {
-    const map = new Map<number, number>();
-    let imgCount = 0;
-    groupedTokens.forEach((t, i) => {
-      if (t.type === "image-embed") {
-        map.set(i, imgCount++);
-      } else if (t.type === "image-gallery") {
-        map.set(i, imgCount);
-        imgCount += t.urls.length;
-      }
-    });
-    return map;
-  }, [groupedTokens]);
-
   // A held message whose only holdable content is previews/embeds has no HeldMedia
   // card to carry Load, so it gets a trailing one.
-  const heldPreviewsOnly = useMemo(
-    () =>
-      !groupedTokens.some((t) => HELD_CARD_TOKENS.has(t.type))
-      && groupedTokens.some((t) => HELD_PREVIEW_TOKENS.has(t.type)),
-    [groupedTokens],
-  );
+  const heldPreviewsOnly = useMemo(() => {
+    const held = groupedTokens.flatMap((t) => (t.type === "spoiler" ? t.tokens : [t]));
+    return !held.some((t) => HELD_CARD_TOKENS.has(t.type)) && held.some((t) => HELD_PREVIEW_TOKENS.has(t.type));
+  }, [groupedTokens]);
+
+  // The lifted spoilers uncovered so far, for as long as the message says the same.
+  const [uncovered, setUncovered] = useState<{ of: ContentToken[]; groups: number[] }>({ of: [], groups: [] });
+  const uncoveredGroups = uncovered.of === rawTokens ? uncovered.groups : [];
 
   const isEmojiOnly = groupedTokens.length === 1
     && groupedTokens[0].type === "text"
@@ -1278,21 +1420,17 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
 
   /**
    * Render a token list. Runs of spannable tokens are parsed for inline
-   * markdown as one, with the non-text tokens as atoms. `top` keys lightbox
-   * indexing by position (only the top-level list has one).
+   * markdown as one, with the non-text tokens as atoms.
    */
-  const renderTokens = (tokens: ContentToken[], keyPrefix: string, top: boolean, inQuote = false): ReactNode[] => {
+  const renderTokens = (tokens: ContentToken[], keyPrefix: string, inQuote = false, inSpoiler = false): ReactNode[] => {
     const out: ReactNode[] = [];
     let i = 0;
     while (i < tokens.length) {
       let j = i;
       while (j < tokens.length && isSpannable(tokens[j])) j++;
-      if (j === i) {
-        out.push(renderToken(tokens[i], `${keyPrefix}${i}`, top ? i : null, inQuote));
+      if (j <= i + 1) {
+        out.push(renderToken(tokens[i], `${keyPrefix}${i}`, inQuote, inSpoiler));
         i++;
-      } else if (j === i + 1 && tokens[i].type === "text") {
-        out.push(renderToken(tokens[i], `${keyPrefix}${i}`, null, inQuote));
-        i = j;
       } else {
         const parts = tokens.slice(i, j).map((t) => (t.type === "text" ? t.value : { atom: t }));
         out.push(
@@ -1301,7 +1439,8 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
               parseInlineRun(parts),
               renderLeaf,
               `${keyPrefix}${i}-`,
-              (atom: ContentToken, key) => renderToken(atom, key, null, inQuote),
+              (atom: ContentToken, key) => renderToken(atom, key, inQuote, inSpoiler),
+              inSpoiler,
             )}
           </Fragment>,
         );
@@ -1311,15 +1450,28 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     return out;
   };
 
-  /** `topIndex` drives lightbox indexing (null in quotes, where block tokens demote to links). */
-  const renderToken = (token: ContentToken, key: React.Key, topIndex: number | null, inQuote = false): ReactNode => {
+  /** In quotes, block tokens demote to links. */
+  const renderToken = (token: ContentToken, key: React.Key, inQuote: boolean, inSpoiler: boolean): ReactNode => {
     switch (token.type) {
       case "text":
         return (
           <span key={key}>
-            {renderInlineMarkdown(token.value, renderLeaf, `${key}-`)}
+            {renderInlineNodes(parseInline(token.value), renderLeaf, `${key}-`, undefined, inSpoiler)}
           </span>
         );
+      case "spoiler": {
+        const { group } = token;
+        return (
+          <Spoiler
+            key={key}
+            block={!isSpannable(token)}
+            revealed={uncoveredGroups.includes(group)}
+            onReveal={() => setUncovered({ of: rawTokens, groups: [...uncoveredGroups, group] })}
+          >
+            {renderTokens(token.tokens, `${key}-x`, inQuote, true)}
+          </Spoiler>
+        );
+      }
       case "everyone-mention":
         return (
           <span
@@ -1339,7 +1491,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             key={key}
             className="my-0.5 border-l-[3px] border-chrome pl-2.5 text-foreground/90"
           >
-            {renderTokens(token.tokens, `${key}-q`, false, true)}
+            {renderTokens(token.tokens, `${key}-q`, true, inSpoiler)}
           </blockquote>
         );
       case "md-link": {
@@ -1358,13 +1510,13 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
               token.level === 1 ? "text-lg" : token.level === 2 ? "text-base" : "text-sm",
             )}
           >
-            {renderTokens(token.tokens, `${key}-h`, false, true)}
+            {renderTokens(token.tokens, `${key}-h`, true, inSpoiler)}
           </div>
         );
       case "subtext":
         return (
           <div key={key} className="text-xs leading-snug text-muted-foreground">
-            {renderTokens(token.tokens, `${key}-st`, false, true)}
+            {renderTokens(token.tokens, `${key}-st`, true, inSpoiler)}
           </div>
         );
       case "list": {
@@ -1373,7 +1525,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             const child = list.children?.[j];
             return (
               <li key={`${listKey}-li${j}`}>
-                {renderTokens(item, `${listKey}-li${j}-`, false, true)}
+                {renderTokens(item, `${listKey}-li${j}-`, true, inSpoiler)}
                 {child && renderList(child, `${listKey}-li${j}-l`, depth + 1)}
               </li>
             );
@@ -1399,7 +1551,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
                 <tr className="bg-muted/50">
                   {token.header.map((cell, c) => (
                     <th key={c} className={cn(cellClass(c), "font-semibold")}>
-                      {renderTokens(cell, `${key}-h${c}-`, false, true)}
+                      {renderTokens(cell, `${key}-h${c}-`, true, inSpoiler)}
                     </th>
                   ))}
                 </tr>
@@ -1409,7 +1561,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
                   <tr key={r}>
                     {row.map((cell, c) => (
                       <td key={c} className={cellClass(c)}>
-                        {renderTokens(cell, `${key}-r${r}c${c}-`, false, true)}
+                        {renderTokens(cell, `${key}-r${r}c${c}-`, true, inSpoiler)}
                       </td>
                     ))}
                   </tr>
@@ -1426,8 +1578,9 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         const held = heldReason(token.url) ?? (token.thumb ? heldReason(token.thumb) : undefined);
         if (held !== undefined) return <HeldMedia key={key} kind="image" host={held || undefined} blocked={authorBlocked} onLoad={loadMedia} />;
         const opened = openedReason(token.url) ?? (token.thumb ? openedReason(token.thumb) : undefined);
-        const imgIndex = topIndex !== null ? tokenImageIndex.get(topIndex) ?? 0 : 0;
-        const image = imageRefOf(token);
+        const imgIndex = imageIndex.get(token) ?? 0;
+        // The spoiler around it, uncovered to get here, is cover enough.
+        const image = inSpoiler ? { ...imageRefOf(token), spoiler: false } : imageRefOf(token);
         // A spoilered PNG keeps its cover: the card preview would reveal its art.
         if (!image.spoiler && isCharacterCardCandidate(image.url, image.mime)) {
           return framed(key, "image", opened, (
@@ -1456,11 +1609,11 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         const opened = token.urls
           .flatMap((u) => [openedReason(u.url), u.thumb ? openedReason(u.thumb) : undefined])
           .find((r) => r !== undefined);
-        const galleryStartIndex = topIndex !== null ? tokenImageIndex.get(topIndex) ?? 0 : 0;
+        const galleryStartIndex = imageIndex.get(token) ?? 0;
         return framed(key, "image", opened, (
           <ImageGrid
             key={key}
-            images={token.urls}
+            images={inSpoiler ? token.urls.map((image) => ({ ...image, spoiler: false })) : token.urls}
             onOpen={(idx) => setLightboxIndex(galleryStartIndex + idx)}
           />
         ), token.urls.length);
@@ -1582,7 +1735,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             fallbacks={fallbacks}
             // Tenor/Giphy-style .mp4 is really a GIF.
             gif={isGifLikeUrl(token.url)}
-            spoiler={imeta?.spoiler}
+            spoiler={!inSpoiler && imeta?.spoiler}
             alt={imeta?.alt}
             name={imeta?.name}
           />
@@ -1715,7 +1868,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
 
   const body = (
     <div dir="auto" className={cn("whitespace-pre-wrap break-words overflow-hidden", className, clampClass, isEmojiOnly && (isSingleEmoji ? "text-5xl leading-normal" : "text-4xl leading-tight"))}>
-      {renderTokens(groupedTokens, "", true)}
+      {renderTokens(groupedTokens, "")}
       {holdMedia && heldPreviewsOnly && <HeldPreviews onLoad={loadMedia} />}
 
       {lightboxIndex !== null && (
@@ -1748,6 +1901,23 @@ export const ChatContent = memo(function ChatContent(props: ChatContentProps) {
     </ContentBoundary>
   );
 });
+
+/** Neighbouring images as one gallery, in spoilers too. */
+function groupImages(tokens: ContentToken[]): ContentToken[] {
+  const result: ContentToken[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === "spoiler") {
+      result.push({ ...token, tokens: groupImages(token.tokens) });
+      continue;
+    }
+    const run: ImageRef[] = [];
+    for (let t = tokens[i + run.length]; t?.type === "image-embed"; t = tokens[i + run.length]) run.push(imageRefOf(t));
+    result.push(run.length >= 2 ? { type: "image-gallery", urls: run } : token);
+    i += Math.max(run.length - 1, 0);
+  }
+  return result;
+}
 
 /** Top-level tokens a held message replaces with a {@link HeldMedia} card. */
 const HELD_CARD_TOKENS: ReadonlySet<ContentToken["type"]> = new Set(["image-embed", "image-gallery", "media-embed"]);

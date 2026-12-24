@@ -493,6 +493,7 @@
   "src/concord/hooks/useDecryptedImage.ts#NO_SRCS": "A shared empty map, never written.",
   "src/concord/lib/sealedEmoji.ts#listeners": "One per mounted CustomEmojiImg, removed on unmount.",
   "src/components/chat/ChatContent.tsx#NO_SEALED_EMOJI": "A shared empty map, never written.",
+  "src/components/chat/ChatContent.tsx#LINE_BLOCKS": "Constant: the seven kinds of token that are a block of lines, fixed at load.",
   "src/lib/walletStorage.ts#held": "one entry per account signed in on this device; cleared by logout's purge, and an account's on its removal",
   "src/lib/walletStorage.ts#loading": "one read in flight per account at most; dropped as it lands",
   "src/lib/walletStorage.ts#queues": "one write chain per account signed in on this device"

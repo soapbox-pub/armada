@@ -1,7 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { describe, expect, it } from "vitest";
 
-import { getReplyToId } from "@/components/chat/messageHelpers";
+import { firstImageRef, getReplyToId } from "@/components/chat/messageHelpers";
 
 import type { ChatMsg } from "@/components/chat/transport";
 
@@ -29,5 +29,21 @@ describe("getReplyToId (NIP-29)", () => {
     expect(getReplyToId(msg([["e", PARENT, "", "root", AUTHOR]]))).toBe(PARENT);
     expect(getReplyToId(msg([["e", OTHER, "", "root"], ["e", PARENT, "", "reply"]]))).toBe(PARENT);
     expect(getReplyToId(msg([["e", PARENT]]))).toBeUndefined();
+  });
+});
+
+describe("firstImageRef", () => {
+  const url = "https://x.example/a.png";
+  const imeta = ["imeta", `url ${url}`, "m image/png"];
+
+  it("is the first picture, attached or in the text", () => {
+    expect(firstImageRef(msg([imeta], ""))).toMatchObject({ url });
+    expect(firstImageRef(msg([], `see ${url}`))).toEqual({ url });
+  });
+
+  it("is none for a picture under a spoiler", () => {
+    expect(firstImageRef(msg([[...imeta, "content-warning spoiler"]], ""))).toBeUndefined();
+    expect(firstImageRef(msg([imeta], `||${url}||`))).toBeUndefined();
+    expect(firstImageRef(msg([], `see || ${url} ||`))).toBeUndefined();
   });
 });

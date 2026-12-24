@@ -145,8 +145,11 @@ function InvokedBotName({ pubkey }: { pubkey: string }) {
   return <span className="font-semibold not-italic text-primary"><DisplayName pubkey={pubkey} ultra={false} /></span>;
 }
 
-/** `||spoiler||`, matched as the body's markdown does (`INLINE_PATTERNS`). */
+/** `||spoiler||`, matched as the body does in one line of plain words. */
 const REPLY_SPOILER_RE = /\|\|([\s\S]+?)\|\|(?!\|)/g;
+/** Where a style, code, a link or another line decides what the body pairs, all from the first `||` to the last. */
+const REPLY_SPOILERS_RE = /\|\|([\s\S]+)\|\|/g;
+const REPLY_MARKUP_RE = /[\\`*_~[/\n]/;
 
 /**
  * A covered spoiler in a reply line. Not revealable here: the line is a jump to
@@ -232,7 +235,7 @@ export function ReplyPreview({ content, hideMediaPlaceholder = false, tags, quot
     }
   };
   let last = 0;
-  for (const m of content.matchAll(REPLY_SPOILER_RE)) {
+  for (const m of content.matchAll(REPLY_MARKUP_RE.test(content) ? REPLY_SPOILERS_RE : REPLY_SPOILER_RE)) {
     const start = m.index ?? 0;
     if (start > last) renderSegment(content.slice(last, start), parts, true);
     const hidden: ReactNode[] = [];

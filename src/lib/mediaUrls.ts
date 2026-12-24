@@ -19,19 +19,25 @@ export const AUDIO_EXTS = 'mp3|mpga|wav|ogg|oga|flac|m4a|aac|opus|weba';
 /** All media extensions (image + video + audio + webxdc). */
 export const ALL_MEDIA_EXTS = `${IMAGE_EXTS}|${VIDEO_EXTS}|${AUDIO_EXTS}|xdc`;
 
+/**
+ * How the first link in a run of text starts. It reaches whatever a later one could, and
+ * tried from each, a run of `https://` would take the square of its length.
+ */
+export const FIRST_LINK = "https?:\\/\\/(?<!https?:\\/\\/[^\\s]*?https?:\\/\\/)";
+
 export const IMAGE_URL_REGEX = new RegExp(
-  `https?:\\/\\/[^\\s]+\\.(${IMAGE_EXTS})(\\?[^\\s]*)?`,
+  `${FIRST_LINK}[^\\s]+\\.(${IMAGE_EXTS})(\\?[^\\s]*)?`,
   'i',
 );
 /** Matches any media URL (video, audio, webxdc) that is rendered as an embed — not a link preview. */
 export const EMBED_MEDIA_URL_REGEX = new RegExp(
-  `https?:\\/\\/[^\\s]+\\.(${VIDEO_EXTS}|${AUDIO_EXTS}|xdc)(\\?[^\\s]*)?`,
+  `${FIRST_LINK}[^\\s]+\\.(${VIDEO_EXTS}|${AUDIO_EXTS}|xdc)(\\?[^\\s]*)?`,
   'i',
 );
 
 /** Matches all NIP-92 media URLs for imeta tag generation (images + video + audio + webxdc). */
 export const IMETA_MEDIA_URL_REGEX = new RegExp(
-  `https?:\\/\\/[^\\s]+\\.(${ALL_MEDIA_EXTS})(\\?[^\\s]*)?`,
+  `${FIRST_LINK}[^\\s]+\\.(${ALL_MEDIA_EXTS})(\\?[^\\s]*)?`,
   'gi',
 );
 /**

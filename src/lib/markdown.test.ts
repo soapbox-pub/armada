@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { linkLabelSpoofs, orderedListIndent, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "./markdown";
+import { cutSpoilers, linkLabelSpoofs, orderedListIndent, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "./markdown";
 
 describe("splitMarkdownBlocks", () => {
   it("passes plain text through as one block", () => {
@@ -251,6 +251,29 @@ describe("parseInline", () => {
   });
 });
 
+describe("cutSpoilers", () => {
+  it("cuts a run at the spoilers it is parsed into, and leaves the rest as written", () => {
+    expect(cutSpoilers(["a ||b ", { atom: 1 }, "|| **c ||\\*d|| e** \\*f || g"])).toEqual([
+      "a ",
+      { hidden: ["b ", { atom: 1 }] },
+      " **c ",
+      { hidden: ["\\*d"] },
+      " e** \\*f ",
+      { bars: true },
+      " g",
+    ]);
+  });
+
+  it("has a mark for each that a style keeps from pairing", () => {
+    expect(cutSpoilers(["**a ||b** c||"])).toEqual(["**a ", { bars: true }, "b** c", { bars: true }]);
+    expect(cutSpoilers(["\\||a|| ", { atom: 1 }])).toEqual(["\\||a", { bars: true }, " ", { atom: 1 }]);
+  });
+
+  it("hides all of one within another", () => {
+    expect(cutSpoilers(["|||| *a* ||||"])).toEqual([{ hidden: ["|| *a* ||"] }]);
+  });
+});
+
 describe("splitMarkdownBlocks (chat headings and lists)", () => {
   it("extracts Discord-style headings up to level 3", () => {
     expect(splitMarkdownBlocks("# Title\n## Subtitle\n### Section\nbody")).toEqual([
@@ -492,6 +515,14 @@ describe("splitMarkdownBlocks (tables)", () => {
   it("parses a table inside a quote", () => {
     expect(splitMarkdownBlocks("> | a |\n> |---|\n> | 1 |")).toEqual([
       { type: "quote", blocks: [{ type: "table", align: [undefined], header: ["a"], rows: [["1"]] }] },
+    ]);
+  });
+
+  it("ends at a || on its own line, which closes a spoiler around it", () => {
+    expect(splitMarkdownBlocks("||\n| a |\n|---|\n| 1 |\n||\nafter")).toEqual([
+      { type: "text", text: "||" },
+      { type: "table", align: [undefined], header: ["a"], rows: [["1"]] },
+      { type: "text", text: "||\nafter" },
     ]);
   });
 });

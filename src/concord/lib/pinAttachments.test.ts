@@ -39,6 +39,9 @@ describe("pinAttachmentEntries", () => {
   it("carries a spoiler through to the gallery refs", () => {
     expect(pinImageRefs("", imeta("url https://x.example/a.png", "m image/png", "content-warning"))[0].spoiler).toBe(true);
     expect(pinImageRefs("", imeta("url https://x.example/a.png", "m image/png"))[0].spoiler).toBeUndefined();
+    expect(pinImageRefs("||https://x.example/a.png||", imeta("url https://x.example/a.png", "m image/png"))[0].spoiler).toBe(true);
+    expect(pinImageRefs("|| https://x.example/a.png ||", [])[0].spoiler).toBe(true);
+    expect(pinImageRefs("https://x.example/a.png ||not it||", [])[0].spoiler).toBeUndefined();
   });
 
   it("classifies images by mime first, extension only when mime is absent", () => {

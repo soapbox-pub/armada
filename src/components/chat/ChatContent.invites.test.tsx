@@ -80,4 +80,10 @@ describe("ChatContent invites", () => {
     const { container } = renderContent(`see ${INVITE} here\n${INVITE}`);
     expect(cards(container)).toEqual([INVITE]);
   });
+
+  it("puts no card after the text for one in a spoiler", () => {
+    const { container } = renderContent(`||join ${INVITE} now||`);
+    expect(cards(container)).toEqual([]);
+    expect(container.querySelector("a")).not.toBeNull();
+  });
 });

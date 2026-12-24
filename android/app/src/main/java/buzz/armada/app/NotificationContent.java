@@ -44,13 +44,15 @@ final class NotificationContent {
      * A media URL plus any whitespace immediately before it, so stripping it
      * from the middle of a sentence ("a <url> b") doesn't leave a double space.
      * That is tried only from where it starts, or a long run of it would be read
-     * again from each space.
+     * again from each space, and the URL not from a link right behind another,
+     * which reaches whatever it could, or a run of {@code https://} would be
+     * read again from each.
      * {@code \S+} up to a media extension with an optional query string mirrors
      * {@code IMETA_MEDIA_URL_REGEX}. Group 1 captures the extension so a
      * media-only message can still be labeled by kind.
      */
     private static final Pattern MEDIA_URL = Pattern.compile(
-            "(?<!\\s)\\s*https?://\\S+\\.(" + MEDIA_EXTS + ")(?:\\?\\S*)?",
+            "(?<!\\s)\\s*https?://(?<!https?://\\S{0,255}https?://)\\S+\\.(" + MEDIA_EXTS + ")(?:\\?\\S*)?",
             Pattern.CASE_INSENSITIVE);
 
     /**
