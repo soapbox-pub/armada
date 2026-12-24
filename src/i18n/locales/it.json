@@ -886,6 +886,7 @@
   "chatContent.copyInvoice": "Copia fattura Lightning",
   "chatContent.downloadFailed": "Download non riuscito",
   "chatContent.downloadFailedDescription": "Impossibile salvare questa immagine. Riprova.",
+  "chatContent.failed": "Impossibile mostrare questo messaggio.",
   "chatContent.invoicePaid": "Fattura pagata",
   "chatContent.loadFailedDescription": "Riprova.",
   "chatContent.loadFailedTitle": "Impossibile caricare questa immagine",

@@ -886,6 +886,7 @@
   "chatContent.copyInvoice": "Lightning-factuur kopiëren",
   "chatContent.downloadFailed": "Downloaden mislukt",
   "chatContent.downloadFailedDescription": "Kan deze afbeelding niet opslaan. Probeer het opnieuw.",
+  "chatContent.failed": "Dit bericht kon niet worden weergegeven.",
   "chatContent.invoicePaid": "Factuur betaald",
   "chatContent.loadFailedDescription": "Probeer het opnieuw.",
   "chatContent.loadFailedTitle": "Kan deze afbeelding niet laden",

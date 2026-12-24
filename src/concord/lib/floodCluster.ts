@@ -106,7 +106,8 @@ export interface FloodOptions {
 
 const URL_RUN = /https?:\/\/\S+/g;
 const TRAILING_NONCE = /([>!])\s*[a-z0-9]{4,9}$/;
-const DIGIT_TOKEN = /[\p{L}\p{N}]*\p{N}[\p{L}\p{N}]*/gu;
+/** A word with a digit in it, tried only from its start: a long one without would be read from each letter. */
+const DIGIT_TOKEN = /(?<![\p{L}\p{N}])[\p{L}\p{N}]*\p{N}[\p{L}\p{N}]*/gu;
 /** Three-plus of one letter: elongation (`nooo`), laughter (`kkkk`), mash (`ggggg`). */
 const LETTER_RUN = /(\p{L})\1{2,}/gu;
 const INVISIBLE = /[\u200b-\u200f\u2060\ufeff]/g;

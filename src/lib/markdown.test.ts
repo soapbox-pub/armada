@@ -219,6 +219,33 @@ describe("parseInline", () => {
     expect(parseInline("** **")).toEqual([{ type: "text", value: "** **" }]);
   });
 
+  it("stops nesting styles at a fixed depth", () => {
+    // `||||` is two of them, so a message can open thousands.
+    let depth = 0;
+    let nodes = parseInline("||".repeat(20_000));
+    while (nodes[0].type === "spoiler") {
+      depth++;
+      nodes = nodes[0].children;
+    }
+    expect(depth).toBe(32);
+    expect(nodes).toEqual([{ type: "text", value: "||".repeat(20_000 - 64) }]);
+  });
+
+  it("finds each style as though nothing stood before the last one", () => {
+    expect(parseInline("**a**_b_*c*")).toEqual([
+      { type: "strong", children: [{ type: "text", value: "a" }] },
+      { type: "em", children: [{ type: "text", value: "b" }] },
+      { type: "em", children: [{ type: "text", value: "c" }] },
+    ]);
+    expect(parseInline("*a **b* c** ||d *e||*")).toEqual([
+      { type: "text", value: "*a " },
+      { type: "strong", children: [{ type: "text", value: "b* c" }] },
+      { type: "text", value: " " },
+      { type: "spoiler", children: [{ type: "text", value: "d *e" }] },
+      { type: "text", value: "*" },
+    ]);
+  });
+
   it("leaves stray asterisks literal", () => {
     expect(parseInline("2 * 3 = 6")).toEqual([{ type: "text", value: "2 * 3 = 6" }]);
   });

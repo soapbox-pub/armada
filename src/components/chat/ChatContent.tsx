@@ -7,6 +7,7 @@ import { BlurhashCanvas } from "@/components/BlurhashCanvas";
 import { AudioMessage } from "@/components/chat/AudioMessage";
 import { CashuToken } from "@/components/chat/CashuToken";
 import { CharacterCardEmbed } from "@/components/chat/CharacterCard";
+import { ContentBoundary } from "@/components/chat/ContentBoundary";
 import { rememberImageDim, seenImageDim } from "@/components/chat/imageDims";
 import { emojify } from "@/components/chat/emojify";
 import { EmbeddedNaddr, EmbeddedNote } from "@/components/chat/EmbeddedNote";
@@ -57,7 +58,7 @@ import { KIND_DM_FILE } from "@/lib/nip17/protocol";
 import { isIcannHost, orderedListIndent, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks } from "@/lib/markdown";
 import { filenameFromUrl } from "@/lib/fileBytes";
 import { AUDIO_EXTS, EMBED_MEDIA_URL_REGEX, IMAGE_URL_REGEX, isGifLikeUrl, isTorrentAttachment, isUnplayableVideo, mimeFromExt } from "@/lib/mediaUrls";
-import { LINK_TOKEN_PATTERN, linkAddress, trackStyles } from "@/lib/linkPattern";
+import { LINK_TOKEN_PATTERN, linkAddress, trackStyles, withoutTrailingPunctuation } from "@/lib/linkPattern";
 import { KIND_GROUP_METADATA, nip29GroupPath, parseGroupAddress, type GroupAddress } from "@/lib/nip29";
 import { normalizeRelayUrl, relayToRouteParam } from "@/lib/platform";
 import { displayHost, isMagnetUri, sanitizeUrl } from "@/lib/sanitizeUrl";
@@ -255,9 +256,9 @@ function collapseAroundBlocks(tokens: ContentToken[]): ContentToken[] {
       || token.type === "group-invite-embed";
     if (!isBlock) continue;
     const prev = tokens[i - 1];
-    if (prev?.type === "text") prev.value = prev.value.replace(/\s+$/, "");
+    if (prev?.type === "text") prev.value = prev.value.trimEnd();
     const next = tokens[i + 1];
-    if (next?.type === "text") next.value = next.value.replace(/^\s+/, "");
+    if (next?.type === "text") next.value = next.value.trimStart();
   }
   return tokens;
 }
@@ -509,7 +510,7 @@ function usableMime(m: string | undefined): string | undefined {
  */
 const SEGMENT_RE = new RegExp(
   // Markdown image `![alt](url)` first, so its wrapper is consumed.
-  "!\\[[^\\]]*\\]\\((https?:\\/\\/[^\\s)]+)\\)" +
+  "!\\[[^[\\]]*\\]\\((https?:\\/\\/[^\\s)]+)\\)" +
   "|(?:lightning:)?(ln(?:bc|tb|bcrt|tbs)\\d*[munp]?1[023456789acdefghjklmnpqrstuvwxyz]+)" +
   // Scheme OR bare `domain.tld/path` (so a bech32 id inside a scheme-less link
   // can't split it into a mention); normalized to `https://` at use.
@@ -618,7 +619,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         if (bolt11) {
           out.push({ type: "lightning-invoice", invoice: bolt11.toLowerCase() });
         } else if (magnet) {
-          const trimmed = magnet.replace(/[.,;:!?)\]"']+$/, "");
+          const trimmed = withoutTrailingPunctuation(magnet);
           const lineRest = segment.substring(index + trimmed.length).split("\n", 1)[0];
           out.push(
             !isMagnetUri(trimmed) ? { type: "text", value: trimmed }
@@ -628,12 +629,12 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
           lastIndex = index + trimmed.length;
           continue;
         } else if (nsite) {
-          const trimmed = nsite.replace(/[.,;:!?)\]"']+$/, "");
+          const trimmed = withoutTrailingPunctuation(nsite);
           out.push(isNsiteUrl(trimmed) ? { type: "nsite-link", url: trimmed } : { type: "text", value: trimmed });
           lastIndex = index + trimmed.length;
           continue;
         } else if (payment) {
-          const trimmed = payment.replace(/[.,;:!?)\]"']+$/, "");
+          const trimmed = withoutTrailingPunctuation(payment);
           out.push(isPaymentUri(trimmed) ? { type: "payment-link", url: trimmed } : { type: "text", value: trimmed });
           lastIndex = index + trimmed.length;
           continue;
@@ -704,7 +705,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             if (out.length > 0) {
               const prev = out[out.length - 1];
               if (prev.type === "text") {
-                prev.value = prev.value.replace(/\s+$/, "");
+                prev.value = prev.value.trimEnd();
               }
             }
             out.push({
@@ -736,7 +737,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             if (out.length > 0) {
               const prev = out[out.length - 1];
               if (prev.type === "text") {
-                prev.value = prev.value.replace(/\s+$/, "");
+                prev.value = prev.value.trimEnd();
               }
             }
             out.push({
@@ -756,7 +757,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             if (out.length > 0) {
               const prev = out[out.length - 1];
               if (prev.type === "text") {
-                prev.value = prev.value.replace(/\s+$/, "");
+                prev.value = prev.value.trimEnd();
               }
             }
             out.push({
@@ -1027,11 +1028,11 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     if (result.length > 0) {
       const first = result[0];
       if (first.type === "text") {
-        first.value = first.value.replace(/^\s+/, "");
+        first.value = first.value.trimStart();
       }
       const last = result[result.length - 1];
       if (last.type === "text") {
-        last.value = last.value.replace(/\s+$/, "");
+        last.value = last.value.trimEnd();
       }
     }
 
@@ -1740,7 +1741,13 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
 }
 
 /** Memoized: rows re-render for reasons unrelated to the body. */
-export const ChatContent = memo(ChatContentInner);
+export const ChatContent = memo(function ChatContent(props: ChatContentProps) {
+  return (
+    <ContentBoundary content={props.contentOverride ?? props.event.content}>
+      <ChatContentInner {...props} />
+    </ContentBoundary>
+  );
+});
 
 /** Top-level tokens a held message replaces with a {@link HeldMedia} card. */
 const HELD_CARD_TOKENS: ReadonlySet<ContentToken["type"]> = new Set(["image-embed", "image-gallery", "media-embed"]);

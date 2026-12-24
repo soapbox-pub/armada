@@ -30,10 +30,11 @@ export const NOTIFICATION_FALLBACK_ICON = "/favicon.png";
 export const NOTIFICATION_BADGE_ICON = "/badge-96.png";
 
 /**
- * A media URL plus preceding whitespace (so stripping leaves no double space).
+ * A media URL plus preceding whitespace (so stripping leaves no double space), which is
+ * tried only from where it starts, or a long run of it would be read again from each space.
  * Group 1 captures the extension. Mirrors `IMETA_MEDIA_URL_REGEX` and Android's `MEDIA_URL`.
  */
-const MEDIA_URL = new RegExp(`\\s*https?://\\S+\\.(${ALL_MEDIA_EXTS})(?:\\?\\S*)?`, "gi");
+const MEDIA_URL = new RegExp(`(?<!\\s)\\s*https?://\\S+\\.(${ALL_MEDIA_EXTS})(?:\\?\\S*)?`, "gi");
 
 /**
  * A NIP-21 `nostr:npub…` / `nostr:nprofile…` mention starting a token, so one

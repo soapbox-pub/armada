@@ -65,7 +65,26 @@ export type InlineNode<A = never> =
  * `~~~` fence on lines of its own, so inline `~~strike~~` can't open one. A
  * language needs its newline, so ```https://…``` keeps its scheme.
  */
-const FENCE_RE = /```(?:([\w+-]*)\n)?([\s\S]*?)```|(?<![^\n])~~~([\w+-]*)\n((?:[\s\S]*?\n)?)~~~(?![^\n])/g;
+const FENCES = { "`": /```(?:([\w+-]*)\n)?([\s\S]*?)```/y, "~": /~~~([\w+-]*)\n((?:[\s\S]*?\n)?)~~~(?![^\n])/y };
+const FENCE_OPEN_RE = /```|(?<![^\n])~~~(?=[\w+-]*\n)/g;
+
+/** The fences in `src`, as matches of their language and code. */
+function matchFences(src: string): RegExpExecArray[] {
+  const out: RegExpExecArray[] = [];
+  // Where one can't be closed neither can a later one, so only the first reads to the end.
+  const closable = { "`": true, "~": true };
+  FENCE_OPEN_RE.lastIndex = 0;
+  for (let open = FENCE_OPEN_RE.exec(src); open; open = FENCE_OPEN_RE.exec(src)) {
+    const mark = open[0][0] as keyof typeof FENCES;
+    const re = FENCES[mark];
+    re.lastIndex = open.index;
+    const fence = closable[mark] ? re.exec(src) : null;
+    closable[mark] = fence !== null;
+    if (fence) out.push(fence);
+    FENCE_OPEN_RE.lastIndex = fence ? re.lastIndex : open.index + 1;
+  }
+  return out;
+}
 
 /**
  * A quote line: `> text` (or a bare `>`), Discord-style. The space is required
@@ -95,7 +114,7 @@ type TableBudget = { cells: number };
 
 function splitBlocks(src: string, document: boolean, depth: number, budget: TableBudget): MdBlock[] {
   if (depth === 0) {
-    const fences = [...src.matchAll(FENCE_RE)].map((m) => [m.index, m.index + m[0].length]);
+    const fences = matchFences(src).map((m) => [m.index, m.index + m[0].length]);
     for (const m of src.matchAll(REST_QUOTE_RE)) {
       const at = m.index;
       if (fences.some(([s, e]) => at >= s && at < e)) continue;
@@ -109,10 +128,10 @@ function splitBlocks(src: string, document: boolean, depth: number, budget: Tabl
 function splitFencedBlocks(src: string, document: boolean, depth: number, budget: TableBudget): MdBlock[] {
   const blocks: MdBlock[] = [];
   let last = 0;
-  for (const m of src.matchAll(FENCE_RE)) {
+  for (const m of matchFences(src)) {
     if (m.index > last) blocks.push(...splitQuoteBlocks(src.slice(last, m.index), document, depth, budget));
-    const lang = m[1] ?? m[3];
-    const code = (m[2] ?? m[4]).replace(/\n$/, "");
+    const lang = m[1];
+    const code = m[2].replace(/\n$/, "");
     if (code.trim() !== "") {
       blocks.push({ type: "code", lang: lang || undefined, code });
     } else {
@@ -163,27 +182,35 @@ function splitQuoteBlocks(src: string, document: boolean, depth: number, budget:
   return blocks;
 }
 
+// These end in `\s+(\S.*|.)$` rather than `\s+(.+)$`, which reads a long run of spaces
+// again from each of them when the line doesn't match after all.
 /** ATX heading: `## text` (1-6 hashes, space required so `#hashtag` stays literal). */
-const HEADING_RE = /^(#{1,6})\s+(.+)$/;
-/** Optional closing sequence of an ATX heading: `## Title ##`. */
-const HEADING_CLOSE_RE = /\s+#+\s*$/;
+const HEADING_RE = /^(#{1,6})\s+(\S.*|.)$/;
 /** Setext underline (3+ so a stray `=`/`-` stays literal): `=` is level 1, `-` level 2. */
 const SETEXT_RE = /^ {0,3}(={3,}|-{3,})[ \t]*$/;
 /** Deepest heading level chat recognizes (`# `, `## `, `### `, as in Discord). */
 const CHAT_HEADING_MAX_LEVEL = 3;
 /** Discord's subtext line: `-# text` (space required). */
-const SUBTEXT_RE = /^-#\s+(.+)$/;
+const SUBTEXT_RE = /^-#\s+(\S.*|.)$/;
 /** Thematic break: 3+ of one of `-`, `*`, `_`, optionally spaced (CommonMark). */
 const RULE_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 /** Unordered list item: `- text` (space required so `*italic*` stays literal). */
-const UNORDERED_ITEM_RE = /^([ \t]*)[-*+]\s+(.+)$/;
+const UNORDERED_ITEM_RE = /^([ \t]*)[-*+]\s+(\S.*|.)$/;
 /** Ordered list item: `1. text` / `1) text`. */
-const ORDERED_ITEM_RE = /^([ \t]*)(\d{1,9})[.)]\s+(.+)$/;
+const ORDERED_ITEM_RE = /^([ \t]*)(\d{1,9})[.)]\s+(\S.*|.)$/;
 /** A list starts at most 3 spaces in; deeper, it is text. */
 const LIST_ROOT_MAX_INDENT = 3;
 /** Indented 2+ columns past its parent, an item nests under the item above it. */
 const LIST_NEST_INDENT = 2;
 const LIST_MAX_DEPTH = 5;
+
+/** A heading's text without its optional closing sequence: `## Title ##`. */
+function withoutHeadingClose(text: string): string {
+  const said = text.trimEnd();
+  let end = said.length;
+  while (said[end - 1] === "#") end--;
+  return end < said.length && /\s/.test(said[end - 1] ?? "") ? said.slice(0, end) : text;
+}
 
 function indentWidth(lead: string): number {
   let width = 0;
@@ -194,7 +221,7 @@ function indentWidth(lead: string): number {
 /** A delimiter-row cell: `---`, `:--`, `--:` or `:-:`. */
 const TABLE_DELIM_CELL_RE = /^:?-+:?$/;
 /** A delimiter row's characters; a cheap test before splitting it. */
-const TABLE_DELIM_ROW_RE = /^[ \t]*\|?[ \t:|-]*-[ \t:|-]*$/;
+const TABLE_DELIM_ROW_RE = /^[ \t:|-]+$/;
 const TABLE_MAX_COLUMNS = 32;
 /** Cells, headers included, across every table in one message. */
 const TABLE_MAX_CELLS = 2000;
@@ -320,7 +347,7 @@ function splitHeadingListBlocks(src: string, document: boolean, budget: TableBud
     if (heading && heading[1].length <= maxHeading) {
       flushText();
       flushList();
-      blocks.push({ type: "heading", level: heading[1].length, text: heading[2].replace(HEADING_CLOSE_RE, "").trim() });
+      blocks.push({ type: "heading", level: heading[1].length, text: withoutHeadingClose(heading[2]).trim() });
       continue;
     }
     const subtext = SUBTEXT_RE.exec(line);
@@ -388,15 +415,18 @@ export type MdLinkSegment =
   | { type: "spoof"; text: string; url: string };
 
 /**
- * `[text](url)` / `![alt](url)`, http(s) only so pseudo-scheme URLs stay literal.
- * The destination may be `<url>` or hold balanced parens (`/wiki/Foo_(bar)`), as in
- * CommonMark; an opening bracket after an odd run of backslashes is escaped.
+ * What follows the text of `[text](url)`, http(s) only so pseudo-scheme URLs stay
+ * literal. The destination may be `<url>` or hold balanced parens (`/wiki/Foo_(bar)`),
+ * as in CommonMark.
  */
-const MD_LINK_RE =
-  /(?<=(?:^|[^\\])(?:\\\\)*)(!?)\[([^\]\n]+)\]\((?:<(https?:\/\/[^\s<>]+)>|(https?:\/\/(?:[^\s()]|\([^\s()]*\))+))\)/g;
+const LINK_ADDRESS_RE = /\]\((?:<(https?:\/\/[^\s<>]+)>|(https?:\/\/(?:[^\s()]|\([^\s()]*\))+))\)/y;
+/** Where a link's text ends, if it is one: it has neither. */
+const LABEL_END_RE = /[\]\n]|$/g;
 
-/** A domain-like token, with or without a scheme, in any script and with fullwidth/ideographic dots. */
-const LABEL_DOMAIN_RE = /(?:https?:\/\/)?((?:[\p{L}\p{N}-]+[.．。｡])+\p{L}{2,})/giu;
+/** What a domain is spelled with, in any script and with fullwidth/ideographic dots. */
+const DOMAIN_CHARS_RE = /[\p{L}\p{N}.．。｡-]+/gu;
+/** The domain-like token at the start of a run of those: sought only there, not from every letter. */
+const LEADING_DOMAIN_RE = /^(?:[\p{L}\p{N}-]+[.．。｡])+\p{L}{2,}/u;
 
 /** Whether a scheme-less host reads as a domain: its suffix is a real ICANN one, so `package.json` is a file name. */
 export function isIcannHost(host: string): boolean {
@@ -418,11 +448,20 @@ function hostOf(url: string): string | undefined {
 export function linkLabelSpoofs(text: string, url: string): boolean {
   const real = hostOf(url);
   if (!real) return true;
-  for (const m of text.matchAll(LABEL_DOMAIN_RE)) {
-    const host = hostOf(`http://${m[1]}`);
-    const schemed = m[0].length > m[1].length;
-    if (host === real || (host && !schemed && !isIcannHost(host))) continue;
-    return true;
+  let last = 0;
+  for (const run of text.matchAll(DOMAIN_CHARS_RE)) {
+    let at = run.index;
+    for (const part of run[0].split(/(?<=[.．。｡])(?=[.．。｡])/)) {
+      const from = at + (/^[.．。｡]/.test(part) ? 1 : 0);
+      at += part.length;
+      const named = LEADING_DOMAIN_RE.exec(text.slice(from, at))?.[0];
+      if (!named) continue;
+      const schemed = /https?:\/\/$/i.test(text.slice(Math.max(last, from - 8), from));
+      last = from + named.length;
+      const host = hostOf(`http://${named}`);
+      if (host === real || (host && !schemed && !isIcannHost(host))) continue;
+      return true;
+    }
   }
   return false;
 }
@@ -430,27 +469,44 @@ export function linkLabelSpoofs(text: string, url: string): boolean {
 /**
  * Split on markdown links. `![alt](url)` yields the bare URL so it embeds like a
  * pasted image. A link whose label names another host is a `spoof`, rendered as
- * its source so every URL in it is linked to where it says.
+ * its source so every URL in it is linked to where it says. An opening bracket after
+ * an odd run of backslashes is escaped.
  */
 export function splitMarkdownLinks(src: string): MdLinkSegment[] {
   const out: MdLinkSegment[] = [];
   let last = 0;
-  MD_LINK_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = MD_LINK_RE.exec(src)) !== null) {
-    if (m.index > last) out.push({ type: "text", value: src.slice(last, m.index) });
-    const url = m[3] ?? m[4];
-    if (m[1]) out.push({ type: "text", value: url });
-    else if (linkLabelSpoofs(m[2], url)) out.push({ type: "spoof", text: m[2], url });
-    else out.push({ type: "link", text: m[2], url });
-    last = m.index + m[0].length;
+  // Where a label opened here would end, and the address after it. They hold for every
+  // bracket up to there, or a run of `[` would each read to the end.
+  let close = 0;
+  let address: RegExpExecArray | null = null;
+  let image = -1;
+  for (let at = src.includes("](") ? 0 : src.length; at < src.length; at++) {
+    const c = src[at];
+    if (c === "\\") at++;
+    else if (c === "!") image = at + 1;
+    if (c !== "[") continue;
+    if (close <= at) {
+      LABEL_END_RE.lastIndex = at;
+      close = LABEL_END_RE.exec(src)!.index;
+      LINK_ADDRESS_RE.lastIndex = close;
+      address = LINK_ADDRESS_RE.exec(src);
+    }
+    if (!address || close === at + 1) continue;
+    const start = image === at ? at - 1 : at;
+    const text = src.slice(at + 1, close);
+    const url = address[1] ?? address[2];
+    if (start > last) out.push({ type: "text", value: src.slice(last, start) });
+    if (image === at) out.push({ type: "text", value: url });
+    else out.push({ type: linkLabelSpoofs(text, url) ? "spoof" : "link", text, url });
+    last = close + address[0].length;
+    at = last - 1;
   }
   if (last < src.length) out.push({ type: "text", value: src.slice(last) });
   return out;
 }
 
 /** Inline code; an opening backtick after an odd run of backslashes is escaped. */
-const INLINE_CODE_RE = /(?<=(?:^|[^\\])(?:\\\\)*)`([^`\n]+)`/g;
+const INLINE_CODE_RE = /`(?<=(?:^|[^\\])(?:\\\\)*`)([^`\n]+)`/g;
 
 /** Split out `` `inline code` `` so the URL/nostr tokenizer can skip it. */
 export function splitInlineCode(src: string): InlineCodeSegment[] {
@@ -478,29 +534,71 @@ export function withoutCode(src: string): string {
   const outside = (s: string) => s.replace(INLINE_CODE_RE, blankOut);
   let out = "";
   let last = 0;
-  for (const m of src.matchAll(FENCE_RE)) {
+  for (const m of matchFences(src)) {
     // An empty fence renders as text (see `splitFencedBlocks`).
-    if ((m[2] ?? m[4]).trim() === "") continue;
+    if (m[2].trim() === "") continue;
     out += outside(src.slice(last, m.index)) + blankOut(m[0]);
     last = m.index + m[0].length;
   }
   return out + outside(src.slice(last));
 }
 
-/** Inline patterns in tie-break priority order (longer delimiters first). */
-const INLINE_PATTERNS: ReadonlyArray<{
-  type: InlineFormat;
-  re: RegExp;
-}> = [
-  // Negative lookahead so `**bold *and italic***` closes at the LAST `**`.
-  { type: "strong", re: /\*\*([\s\S]+?)\*\*(?!\*)/ },
-  { type: "u", re: /__([\s\S]+?)__(?!_)/ },
-  { type: "s", re: /~~([\s\S]+?)~~(?!~)/ },
-  { type: "spoiler", re: /\|\|([\s\S]+?)\|\|(?!\|)/ },
-  // Single `*`/`_` only at word boundaries, so `2*3*4` and snake_case stay literal.
-  { type: "em", re: /(?<!\w)\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/ },
-  { type: "em", re: /(?<![\w])_([^_\n]+)_(?![\w])/ },
+/** Inline styles and their marks, in tie-break priority order (longer marks first). */
+const STYLES: ReadonlyArray<{ type: InlineFormat; mark: string }> = [
+  { type: "strong", mark: "**" },
+  { type: "u", mark: "__" },
+  { type: "s", mark: "~~" },
+  { type: "spoiler", mark: "||" },
+  { type: "em", mark: "*" },
+  { type: "em", mark: "_" },
 ];
+/** Styles nested deeper than this stay literal, or `||||||…` would overflow the stack. */
+const MAX_STYLE_DEPTH = 32;
+
+/** Where a style is, marks and all. One around nothing but spaces is `blank`, and stays literal. */
+interface Styled {
+  start: number;
+  end: number;
+  blank: boolean;
+}
+
+function styledAt(text: string, mark: string, start: number, end: number): Styled {
+  return { start, end, blank: text.slice(start + mark.length, end - mark.length).trim() === "" };
+}
+
+/**
+ * What is between two pairs of `mark` from `from` on, the second not one of three, so
+ * `**bold *and italic***` closes at the LAST `**`.
+ */
+function findPaired(text: string, mark: string, from: number): Styled | undefined {
+  const start = text.indexOf(mark, from);
+  let close = start < 0 ? -1 : text.indexOf(mark, start + 3);
+  if (close < 0) return undefined;
+  while (text[close + 2] === mark[0]) close++;
+  return styledAt(text, mark, start, close + 2);
+}
+
+/**
+ * What is between the single `mark` at `start` and the next, both at a word's edge, so
+ * `2*3*4` and snake_case stay literal. Whatever is before `from` doesn't count.
+ */
+function singleAt(text: string, mark: string, start: number, from: number): Styled | undefined {
+  const close = text.indexOf(mark, start + 1);
+  if (close < start + 2) return undefined;
+  const inner = text.slice(start + 1, close);
+  if (inner.includes("\n") || (mark === "*" && inner !== inner.trim())) return undefined;
+  const after = text[close + 1] ?? "";
+  if ((start > from && /\w/.test(text[start - 1])) || /\w/.test(after) || after === mark) return undefined;
+  return styledAt(text, mark, start, close + 1);
+}
+
+function findSingle(text: string, mark: string, from: number): Styled | undefined {
+  for (let at = text.indexOf(mark, from); at >= 0; at = text.indexOf(mark, at + 1)) {
+    const found = singleAt(text, mark, at, from);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 /**
  * Stands in for one atom (an opaque token, or an escaped character) while
@@ -577,28 +675,29 @@ function resolveAtoms<A>(
   return out;
 }
 
-function parseEncoded(text: string): InlineNode[] {
+function parseEncoded(text: string, depth = 0): InlineNode[] {
   const out: InlineNode[] = [];
-  let rest = text;
-
-  while (rest.length > 0) {
-    let best: { index: number; length: number; content: string; type: InlineFormat } | null = null;
-    for (const { type, re } of INLINE_PATTERNS) {
-      const m = re.exec(rest);
-      if (!m) continue;
-      if (m[1].trim() === "") continue; // "** **" etc. stays literal
-      if (!best || m.index < best.index) {
-        best = { index: m.index, length: m[0].length, content: m[1], type };
-      }
-    }
-    if (!best) {
-      out.push({ type: "text", value: rest });
-      break;
-    }
-    if (best.index > 0) out.push({ type: "text", value: rest.slice(0, best.index) });
-    out.push({ type: best.type, children: parseEncoded(best.content) });
-    rest = rest.slice(best.index + best.length);
+  const find = (mark: string, from: number) => (mark.length === 2 ? findPaired : findSingle)(text, mark, from);
+  let from = 0;
+  // The next of each style, looked for again only once it is behind: a search for all of
+  // them after every one found would take the square of the text's length.
+  const next = depth < MAX_STYLE_DEPTH ? STYLES.map(({ mark }) => find(mark, 0)) : [];
+  for (;;) {
+    let best = -1;
+    next.forEach((found, i) => {
+      const { mark } = STYLES[i];
+      if (found && found.start < from) found = next[i] = find(mark, from);
+      // What stood before a mark right here no longer counts.
+      else if (mark.length === 1 && text[from] === mark) found = next[i] = singleAt(text, mark, from, from) ?? found;
+      if (found && !found.blank && (best < 0 || found.start < next[best]!.start)) best = i;
+    });
+    if (best < 0) break;
+    const { type, mark } = STYLES[best];
+    const { start, end } = next[best]!;
+    if (start > from) out.push({ type: "text", value: text.slice(from, start) });
+    out.push({ type, children: parseEncoded(text.slice(start + mark.length, end - mark.length), depth + 1) });
+    from = end;
   }
-
+  if (from < text.length) out.push({ type: "text", value: text.slice(from) });
   return out;
 }

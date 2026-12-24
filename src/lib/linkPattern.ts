@@ -20,6 +20,13 @@ export function trackStyles(open: Set<string>, text: string): void {
   }
 }
 
+/** A `magnet:`, `nsite:` or payment URI, which runs on to the next space, without the punctuation after it. */
+export function withoutTrailingPunctuation(uri: string): string {
+  let end = uri.length;
+  while (end > 0 && ".,;:!?)]\"'".includes(uri[end - 1])) end--;
+  return uri.slice(0, end);
+}
+
 /** Without the punctuation after it, but for a `)` that balances one in it (`/wiki/Ditto_(Pokémon)`). */
 function withoutPunctuation(url: string): string {
   let end = url.length;

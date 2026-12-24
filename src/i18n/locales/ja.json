@@ -886,6 +886,7 @@
   "chatContent.copyInvoice": "Lightning インボイスをコピー",
   "chatContent.downloadFailed": "ダウンロードに失敗しました",
   "chatContent.downloadFailedDescription": "この画像を保存できませんでした。もう一度お試しください。",
+  "chatContent.failed": "このメッセージを表示できませんでした。",
   "chatContent.invoicePaid": "インボイス支払い済み",
   "chatContent.loadFailedDescription": "もう一度お試しください。",
   "chatContent.loadFailedTitle": "この画像を読み込めませんでした",
