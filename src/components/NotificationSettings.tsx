@@ -20,6 +20,13 @@ import {
   type NotificationSoundId,
   type NotificationSoundSettings as NotificationSoundSettingsValue,
 } from "@/lib/notificationSounds";
+import {
+  CALL_SOUND_SETTINGS_KEY,
+  loadCallSoundSettings,
+  playJoinSound,
+  saveCallSoundSettings,
+  type CallSoundSettings as CallSoundSettingsValue,
+} from "@/lib/callSounds";
 import { isBrave } from "@/lib/bravePush";
 import { hasIosPush } from "@/lib/nativePush";
 import { hasNappPush } from "@/lib/nappPush";
@@ -83,6 +90,7 @@ export function NotificationSettings() {
           onSetPrefs={(p) => native.setPrefs(p).catch(() => {})}
         />
         <NativeNotificationHealthPanel native={native} />
+        <CallSoundSettings />
       </>
     );
   }
@@ -91,7 +99,61 @@ export function NotificationSettings() {
     <>
       <WebPushSettings />
       {!isNativeRuntime() && <NotificationSoundSettings />}
+      <CallSoundSettings />
     </>
+  );
+}
+
+/** The chirps a call plays when someone joins or leaves; every platform plays them in-page. */
+function CallSoundSettings() {
+  const intl = useIntl();
+  const [settings, setSettings] = useState<CallSoundSettingsValue>(loadCallSoundSettings);
+
+  useEffect(() => {
+    const syncFromStorage = (event: StorageEvent) => {
+      if (event.key === CALL_SOUND_SETTINGS_KEY) setSettings(loadCallSoundSettings());
+    };
+    window.addEventListener("storage", syncFromStorage);
+    return () => window.removeEventListener("storage", syncFromStorage);
+  }, []);
+
+  const update = (patch: Partial<CallSoundSettingsValue>) => {
+    setSettings((current) => saveCallSoundSettings({ ...current, ...patch }));
+  };
+
+  return (
+    <SettingsGroup title={intl.formatMessage({ id: "notificationSettings.callSounds", defaultMessage: "Call sounds" })}>
+      <SettingsRow
+        label={intl.formatMessage({ id: "notificationSettings.joinLeaveSounds", defaultMessage: "Join and leave sounds" })}
+        description={intl.formatMessage({ id: "notificationSettings.joinLeaveSoundsDescription", defaultMessage: "Chimes when you or someone else joins or leaves a call." })}
+      >
+        <Switch
+          checked={settings.joinLeave}
+          onCheckedChange={(joinLeave) => update({ joinLeave })}
+          aria-label={intl.formatMessage({ id: "notificationSettings.joinLeaveSounds", defaultMessage: "Join and leave sounds" })}
+        />
+      </SettingsRow>
+
+      {settings.joinLeave && (
+        <SettingsRow stack label={intl.formatMessage({ id: "notificationSettings.volume", defaultMessage: "Volume" })}>
+          <div className="flex items-center gap-3 sm:w-72">
+            <Slider
+              aria-label={intl.formatMessage({ id: "notificationSettings.joinLeaveVolumeLabel", defaultMessage: "Join and leave sound volume" })}
+              className="flex-1 touch:h-11"
+              min={0}
+              max={1}
+              step={0.05}
+              value={[settings.volume]}
+              onValueChange={([volume]) => update({ volume })}
+              onValueCommit={([volume]) => playJoinSound({ joinLeave: true, volume })}
+            />
+            <span className="w-11 shrink-0 text-right text-sm tabular-nums">
+              {intl.formatNumber(settings.volume, { style: "percent", maximumFractionDigits: 0 })}
+            </span>
+          </div>
+        </SettingsRow>
+      )}
+    </SettingsGroup>
   );
 }
 

@@ -57,25 +57,76 @@ function playNotes(
   return oscs;
 }
 
-/** Rising chirp: someone joined. (C6 → E6) */
-export function playJoinSound(): void {
+export const CALL_SOUND_SETTINGS_KEY = "armada:call-sounds";
+
+/** The join/leave chirps' switch and volume, per device. */
+export interface CallSoundSettings {
+  joinLeave: boolean;
+  /** A multiplier on the chirps' own level, in [0, 1]. */
+  volume: number;
+}
+
+export const DEFAULT_CALL_SOUND_SETTINGS: CallSoundSettings = { joinLeave: true, volume: 1 };
+
+function normalizeCallSoundSettings(value: unknown): CallSoundSettings {
+  const stored = value && typeof value === "object" ? (value as Partial<CallSoundSettings>) : {};
+  return {
+    joinLeave: typeof stored.joinLeave === "boolean" ? stored.joinLeave : DEFAULT_CALL_SOUND_SETTINGS.joinLeave,
+    volume:
+      typeof stored.volume === "number" && Number.isFinite(stored.volume)
+        ? Math.min(1, Math.max(0, stored.volume))
+        : DEFAULT_CALL_SOUND_SETTINGS.volume,
+  };
+}
+
+export function loadCallSoundSettings(): CallSoundSettings {
+  try {
+    const raw = localStorage.getItem(CALL_SOUND_SETTINGS_KEY);
+    return raw ? normalizeCallSoundSettings(JSON.parse(raw)) : { ...DEFAULT_CALL_SOUND_SETTINGS };
+  } catch {
+    return { ...DEFAULT_CALL_SOUND_SETTINGS };
+  }
+}
+
+/** Persist a normalized preference and return the value that was saved. */
+export function saveCallSoundSettings(settings: CallSoundSettings): CallSoundSettings {
+  const normalized = normalizeCallSoundSettings(settings);
+  try {
+    localStorage.setItem(CALL_SOUND_SETTINGS_KEY, JSON.stringify(normalized));
+  } catch { /* ignore */ }
+  return normalized;
+}
+
+/** The chirps' peak gain under `settings`, or null when they are off. */
+function joinLeaveGain(base: number, settings: CallSoundSettings | undefined): number | null {
+  const { joinLeave, volume } = settings ?? loadCallSoundSettings();
+  if (!joinLeave || volume <= 0) return null;
+  return base * volume;
+}
+
+/** Rising chirp: someone joined. (C6 → E6) `settings` overrides the stored ones, for a preview. */
+export function playJoinSound(settings?: CallSoundSettings): void {
+  const gain = joinLeaveGain(0.12, settings);
+  if (gain === null) return;
   playNotes(
     [
       { freq: 1046.5, start: 0, dur: 0.12 },
       { freq: 1318.5, start: 0.1, dur: 0.16 },
     ],
-    0.12,
+    gain,
   );
 }
 
 /** Falling chirp: someone left. (E6 → C6) */
-export function playLeaveSound(): void {
+export function playLeaveSound(settings?: CallSoundSettings): void {
+  const gain = joinLeaveGain(0.1, settings);
+  if (gain === null) return;
   playNotes(
     [
       { freq: 1318.5, start: 0, dur: 0.12 },
       { freq: 987.77, start: 0.1, dur: 0.18 },
     ],
-    0.1,
+    gain,
   );
 }
 

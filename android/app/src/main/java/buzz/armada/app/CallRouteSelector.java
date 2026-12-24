@@ -2,6 +2,7 @@ package buzz.armada.app;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -27,10 +28,16 @@ import java.util.List;
  * re-applied whenever the system reports a switch away from it while it is
  * still available. The earpiece holds a proximity wake lock, as a phone call
  * does. Live only between begin() and end(), which also drops the choice.
+ *
+ * The last speaker/earpiece pick is remembered across calls and restarts and
+ * applied at the next begin(), unless a headset is attached then; a headset
+ * plugged in later takes over from a remembered pick, not from one made this call.
  */
 @RequiresApi(Build.VERSION_CODES.S)
 final class CallRouteSelector {
     private static final String TAG = "CallRouteSelector";
+    private static final String PREFS = "armada_call_route";
+    private static final String KEY_BUILTIN = "builtin";
 
     interface Listener {
         void onRoutesChanged(JSObject snapshot);
@@ -43,12 +50,16 @@ final class CallRouteSelector {
     /** The user's pick for this call, by device id; null when the system chooses. */
     @Nullable
     private Integer requested;
+    /** Whether `requested` came from an earlier call rather than this one. */
+    private boolean remembered = false;
     @Nullable
     private PowerManager.WakeLock proximityLock;
 
     private final AudioDeviceCallback deviceCallback = new AudioDeviceCallback() {
         @Override
         public void onAudioDevicesAdded(AudioDeviceInfo[] added) {
+            // Also called once on registration with what is already attached.
+            if (remembered && requested != null && addsExternalRoute(added)) release();
             publish();
         }
 
@@ -81,6 +92,38 @@ final class CallRouteSelector {
         } catch (Exception e) {
             Log.w(TAG, "Could not watch call routes", e);
         }
+        applyRemembered();
+    }
+
+    private void applyRemembered() {
+        String type = prefs().getString(KEY_BUILTIN, null);
+        if (type == null) return;
+        AudioDeviceInfo device = null;
+        try {
+            AudioDeviceInfo[] devices = audioManager.getAvailableCommunicationDevices().toArray(new AudioDeviceInfo[0]);
+            if (anyExternal(devices)) return;
+            for (AudioDeviceInfo d : devices) {
+                if (type.equals(typeOf(d))) device = d;
+            }
+            if (device == null || !audioManager.setCommunicationDevice(device)) return;
+        } catch (Exception e) {
+            Log.w(TAG, "Could not apply the remembered call route", e);
+            return;
+        }
+        requested = device.getId();
+        remembered = true;
+        holdProximity(device.getType() == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE);
+    }
+
+    /** Hand the route back to the system, as if nothing had been picked. */
+    private void release() {
+        requested = null;
+        remembered = false;
+        try {
+            audioManager.clearCommunicationDevice();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not release the call route", e);
+        }
     }
 
     void end() {
@@ -95,6 +138,7 @@ final class CallRouteSelector {
             Log.w(TAG, "Could not release call routes", e);
         }
         requested = null;
+        remembered = false;
         holdProximity(false);
     }
 
@@ -112,7 +156,9 @@ final class CallRouteSelector {
         }
         if (ok) {
             requested = id;
+            remembered = false;
             holdProximity(device.getType() == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE);
+            if (builtIn(device)) prefs().edit().putString(KEY_BUILTIN, typeOf(device)).apply();
         }
         return ok;
     }
@@ -237,6 +283,24 @@ final class CallRouteSelector {
         if ("wired".equals(type)) return 2;
         if ("speaker".equals(type)) return 3;
         return 4;
+    }
+
+    private SharedPreferences prefs() {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    private boolean addsExternalRoute(AudioDeviceInfo[] added) {
+        for (AudioDeviceInfo d : added) {
+            if (typeOf(d) != null && !builtIn(d) && find(d.getId()) != null) return true;
+        }
+        return false;
+    }
+
+    private static boolean anyExternal(AudioDeviceInfo[] devices) {
+        for (AudioDeviceInfo d : devices) {
+            if (typeOf(d) != null && !builtIn(d)) return true;
+        }
+        return false;
     }
 
     private static boolean builtIn(AudioDeviceInfo d) {
