@@ -13,7 +13,7 @@ import { nip19 } from "nostr-tools";
 
 import { buzzThreadRef, isBroadcastReply } from "@/buzz/protocol";
 import { KIND_COMMENT, KIND_GROUP_CHAT, KIND_THREAD } from "@/lib/nip29";
-import { leadingReplyPointer } from "@/lib/quoteReply";
+import { inlineReplyQuoteId, leadingReplyPointer } from "@/lib/quoteReply";
 
 interface TaggedEvent {
   kind: number;
@@ -63,9 +63,10 @@ export function nip29NotificationText(event: { kind: number; content: string; ta
   return nip29ThreadTitle(event) ?? nip29Body(event);
 }
 
-/** A message's own text: without the pointer to its parent that a Flotilla reply opens with. */
+/** A message's or comment's own text: without the pointer to its parent that a Flotilla reply opens with. */
 export function nip29Body(event: { kind: number; content: string; tags: string[][] }): string {
-  return (event.kind === KIND_GROUP_CHAT ? leadingReplyPointer(event)?.body : undefined) ?? event.content;
+  const replies = event.kind === KIND_GROUP_CHAT || event.kind === KIND_COMMENT;
+  return (replies ? leadingReplyPointer(event)?.body : undefined) ?? event.content;
 }
 
 /**
@@ -114,12 +115,18 @@ export function buildNip29CommentTags(
   ].filter(([name, value]) => value && !drop.includes(name));
 }
 
-/** The comment a nested NIP-22 reply answers, when that isn't the thread itself. */
+/**
+ * The comment a nested NIP-22 reply answers, when that isn't the thread itself. Flotilla
+ * tags the thread as the parent of every reply and points at the comment from the text.
+ */
 export function nip29CommentParentOf(event: { kind: number; content: string; tags: string[][] }): string | undefined {
   if (event.kind !== KIND_COMMENT) return undefined;
   const root = nip29ThreadRootOf(event);
   const parent = event.tags.find(([n, v]) => n === "e" && v)?.[1];
-  return parent && parent !== root ? parent : undefined;
+  if (parent && parent !== root) return parent;
+  // The `q` alone once an edit here has dropped the pointer from the text.
+  const pointed = leadingReplyPointer(event)?.parentId ?? inlineReplyQuoteId(event);
+  return pointed !== root ? pointed : undefined;
 }
 
 /** How long after a thread its own chat announcement can come. */

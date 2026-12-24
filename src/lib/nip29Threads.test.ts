@@ -9,6 +9,7 @@ import {
   isNip29ThreadOnly,
   isThreadAnnouncement,
   nip29AddressedTo,
+  nip29Body,
   nip29CommentParentOf,
   nip29NotificationText,
   nip29SearchText,
@@ -166,5 +167,27 @@ describe("isGeneralComment", () => {
     expect(isGeneralComment({ kind: 1111, tags })).toBe(true);
     expect(isGeneralComment({ kind: 1111, tags: [["h", "g"], ...tags] })).toBe(false);
     expect(isGeneralComment({ kind: 1111, tags: [["E", ROOT], ["K", "1621"]] })).toBe(false);
+  });
+});
+
+describe("a Flotilla reply to a comment", () => {
+  // Its tags name the thread as the parent; only the text's pointer and `q` name the comment.
+  const nevent = nip19.neventEncode({ id: PARENT, author: AUTHOR });
+  const tags = [["K", "11"], ["E", ROOT], ["k", "11"], ["e", ROOT], ["p", "d".repeat(64)], ["q", PARENT, RELAY, AUTHOR], ["p", AUTHOR, RELAY]];
+  const reply = { kind: 1111, content: `nostr:${nevent}\n\nTuesday`, tags };
+
+  it("answers the comment it points at, and says only its own text", () => {
+    expect(nip29CommentParentOf(reply)).toBe(PARENT);
+    expect(nip29Body(reply)).toBe("Tuesday");
+    expect(nip29NotificationText(reply)).toBe("Tuesday");
+    expect(nip29AddressedTo(reply, AUTHOR)).toBe(true);
+  });
+
+  it("still answers it after an edit that dropped the pointer", () => {
+    expect(nip29CommentParentOf({ ...reply, content: "Wednesday" })).toBe(PARENT);
+  });
+
+  it("leaves a quote inside a comment a quote", () => {
+    expect(nip29CommentParentOf({ ...reply, content: `see nostr:${nevent}` })).toBeUndefined();
   });
 });

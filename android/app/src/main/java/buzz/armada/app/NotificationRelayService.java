@@ -8789,10 +8789,11 @@ public class NotificationRelayService extends Service {
     private static final Pattern REPLY_POINTER = Pattern.compile(
             "^\\s*nostr:(?:note1|nevent1)[02-9ac-hj-np-z]+[^\\S\\n]*\\n\\s*(?=\\S)");
 
-    /** A kind-9 reply's own text: without the pointer to its parent that a NIP-C7 reply can open with. */
+    /** A reply's own text: without the pointer to its parent that Flotilla's open with (nip29Body). */
     static String withoutReplyPointer(JSONObject event) {
         String content = event.optString("content");
-        if (event.optInt("kind", -1) != 9 || tagValue(event, "q") == null) return content;
+        int kind = event.optInt("kind", -1);
+        if ((kind != 9 && kind != 1111) || tagValue(event, "q") == null) return content;
         return REPLY_POINTER.matcher(content).replaceFirst("");
     }
 

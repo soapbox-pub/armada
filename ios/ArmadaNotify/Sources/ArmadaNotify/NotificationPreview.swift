@@ -326,10 +326,10 @@ enum NotificationPreview {
         return tags.contains { $0.count > 1 && $0[0] == "P" && $0[1] == pubkey }
     }
 
-    /// A kind-9 reply's own text: without the pointer to its parent that a NIP-C7 reply can
-    /// open with (`nip29Body`).
+    /// A reply's own text: without the pointer to its parent that Flotilla's open with
+    /// (`nip29Body`).
     static func withoutReplyPointer(_ content: String, kind: Int, tags: [[String]]) -> String {
-        guard kind == 9, tags.contains(where: { $0.count > 1 && $0[0] == "q" }) else { return content }
+        guard kind == 9 || kind == 1111, tags.contains(where: { $0.count > 1 && $0[0] == "q" }) else { return content }
         let text = content.drop(while: { $0.isWhitespace })
         guard text.hasPrefix("nostr:nevent1") || text.hasPrefix("nostr:note1"),
               let end = text.firstIndex(where: { $0.isWhitespace }) else { return content }

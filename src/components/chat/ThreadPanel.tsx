@@ -57,6 +57,7 @@ import { ComposerBoundsProvider, getComposerCollisionPadding, useComposerBoundsR
 import { contextActionsAt, keepSelectionOnRightPress, withImageActions } from "@/contexts/ChatImageMenuContext";
 import { isIosApp } from "@/lib/platform";
 import { sendsOnEnter } from "@/lib/sendOnEnter";
+import { nip29Body } from "@/lib/nip29Threads";
 import { hasZaps } from "@/lib/zaps";
 import { fullDateTime, shortClockTime, shortTimeAgo } from "@/lib/formatTime";
 import { writeClipboardText } from "@/lib/clipboard";
@@ -100,6 +101,7 @@ export type ThreadMessagePresentation = "chat" | "comment" | "post";
 
 export function ThreadMessage({
   event,
+  text,
   reactions,
   zaps,
   zapEnabled = false,
@@ -121,6 +123,8 @@ export function ThreadMessage({
   documentMarkdown = false,
 }: {
   event: ChatMsg;
+  /** What it says, where that isn't all of its content (a pointer to its parent left out). */
+  text?: string;
   presentation?: ThreadMessagePresentation;
   /** Long-form markdown (a NIP-34 issue/comment) rather than chat text; no note embeds. */
   documentMarkdown?: boolean;
@@ -161,6 +165,7 @@ export function ThreadMessage({
   const metadata = author.data?.metadata;
   const displayName = useScopedDisplayName(event.pubkey, metadata);
   const intl = useIntl();
+  const shown = useMemo(() => (text === undefined || text === event.content ? event : { ...event, content: text }), [event, text]);
   const when = new Date(event.created_at * 1000);
 
   const [jsonOpen, setJsonOpen] = useState(false);
@@ -233,7 +238,7 @@ export function ThreadMessage({
     menuActions.push({ id: "zap", label: intl.formatMessage({ id: "threadPanel.action.zap", defaultMessage: "Zap message" }), icon: Zap, onSelect: () => setZapOpen(true) });
   }
   if (onReply && !isComment && !isEditing) {
-    menuActions.push({ id: "reply", label: intl.formatMessage(common.reply), icon: Reply, onSelect: () => onReply(event) });
+    menuActions.push({ id: "reply", label: intl.formatMessage(common.reply), icon: Reply, onSelect: () => onReply(shown) });
   }
   if (canEdit && !isEditing) {
     menuActions.push({ id: "edit", label: intl.formatMessage({ id: "threadPanel.action.edit", defaultMessage: "Edit message" }), icon: Pencil, onSelect: () => onEdit?.(event) });
@@ -243,7 +248,7 @@ export function ThreadMessage({
     label: intl.formatMessage({ id: "threadPanel.action.copyText", defaultMessage: "Copy text" }),
     icon: Copy,
     groupStart: true,
-    onSelect: () => writeClipboardText(event.content).catch(() => undefined),
+    onSelect: () => writeClipboardText(shown.content).catch(() => undefined),
   });
   if (!isRumor) {
     menuActions.push({ id: "copy-id", label: intl.formatMessage({ id: "threadPanel.action.copyId", defaultMessage: "Copy message ID" }), icon: Link2, onSelect: copyMessageId });
@@ -300,14 +305,14 @@ export function ThreadMessage({
 
   const body = isEditing ? (
     <MessageEditBox
-      content={event.content}
+      content={shown.content}
       tags={event.tags}
       sendOnEnter={sendsOnEnter(config.sendOnEnter, isTouch)}
       onSubmit={(text, emoji) => onEditSubmit?.(event, text, emoji)}
       onCancel={() => onEditCancel?.()}
     />
   ) : (
-    <ChatContent event={event} className={isPost ? "text-chat leading-relaxed" : "text-chat"} everyoneMention={everyoneMention} documentMarkdown={documentMarkdown} disableNoteEmbeds={documentMarkdown} />
+    <ChatContent event={shown} className={isPost ? "text-chat leading-relaxed" : "text-chat"} everyoneMention={everyoneMention} documentMarkdown={documentMarkdown} disableNoteEmbeds={documentMarkdown} />
   );
   const reactionRow = ((zaps && hasZaps(zaps.tally)) || (reactions && reactions.tallies.length > 0)) ? (
     <ReactionBar
@@ -338,7 +343,7 @@ export function ThreadMessage({
           size="icon"
           aria-label={intl.formatMessage(common.reply)}
           className="size-8 touch:size-11 text-muted-foreground hover:text-primary"
-          onClick={() => onReply(event)}
+          onClick={() => onReply(shown)}
         >
           <Reply className="size-4 touch:size-5" />
         </Button>
@@ -459,7 +464,7 @@ export function ThreadMessage({
           <div className="-ml-2 mt-0.5">
             <button
               type="button"
-              onClick={() => onReply(event)}
+              onClick={() => onReply(shown)}
               className="inline-flex items-center gap-1 clip-corner px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground touch:py-2"
             >
               <Reply className="size-3.5" />
@@ -883,10 +888,11 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
                 !!prev &&
                 prev.pubkey === reply.pubkey &&
                 reply.created_at - prev.created_at < CONTINUATION_WINDOW_SECONDS;
+              const replyContext = replyContextFor?.(reply);
               return (
                 <div key={reply.id} data-event-id={reply.id} data-scroll-anchor={`reply:${reply.id}`} className="pt-1">
-                  {replyContextFor?.(reply)}
-                  <ThreadMessage event={reply} onReply={onReplyTo} permalink={permalink} reactions={reactionsFor?.(reply.id)} zaps={zapsFor?.(reply.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} continuation={continuation} everyoneMention={transport.mentionsEveryone?.(reply)} onDelete={onDelete} isEditing={editingId === reply.id} onEdit={startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
+                  {replyContext}
+                  <ThreadMessage event={reply} text={replyContext ? nip29Body(reply) : undefined} onReply={onReplyTo} permalink={permalink} reactions={reactionsFor?.(reply.id)} zaps={zapsFor?.(reply.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} continuation={continuation} everyoneMention={transport.mentionsEveryone?.(reply)} onDelete={onDelete} isEditing={editingId === reply.id} onEdit={startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
                 </div>
               );
             })}

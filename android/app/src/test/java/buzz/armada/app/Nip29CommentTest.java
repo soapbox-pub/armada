@@ -42,6 +42,7 @@ public class Nip29CommentTest {
     @Test
     public void aReplysPointerIsNotItsText() throws Exception {
         assertEquals("yes", NotificationRelayService.withoutReplyPointer(event(9, "nostr:nevent1qqs\n\nyes", tag("q", "x"))));
+        assertEquals("yes", NotificationRelayService.withoutReplyPointer(event(1111, "nostr:nevent1qqs\n\nyes", tag("q", "x"))));
         assertEquals("nostr:nevent1qqs", NotificationRelayService.withoutReplyPointer(event(9, "nostr:nevent1qqs", tag("q", "x"))));
         assertEquals("nostr:nevent1qqs\nyes", NotificationRelayService.withoutReplyPointer(event(9, "nostr:nevent1qqs\nyes")));
     }
