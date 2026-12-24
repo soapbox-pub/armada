@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { metadataTags, waitForGroupMetadata } from "@/hooks/useGroupModeration";
+import { keptChildOrder, metadataTags, waitForGroupMetadata } from "@/hooks/useGroupModeration";
 
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -54,8 +54,8 @@ describe("metadataTags (kind 9002)", () => {
     expect(tags).toContainEqual(["private"]);
   });
 
-  it("reorders the children it has, never adding or dropping one", () => {
-    const tags = metadataTags({ childOrder: ["c2", "gone", "c1"] }, current);
+  it("declares the children in their new order, in place of the old list", () => {
+    const tags = metadataTags({ childOrder: ["c2", "c1"] }, current);
     expect(tags.filter(([n]) => n === "child")).toEqual([["child", "c2"], ["child", "c1"]]);
     expect(tags).toHaveLength(metadataTags({}, current).length);
   });
@@ -82,5 +82,21 @@ describe("waitForGroupMetadata", () => {
       .mockResolvedValue([{ ...meta, kind: 9007 }]);
     expect(await waitForGroupMetadata({ query }, "g", undefined, [0, 0])).toBe(false);
     expect(query.mock.calls[1][0]).toEqual([{ kinds: [39000], "#d": ["g"], limit: 1 }]);
+  });
+});
+
+describe("keptChildOrder", () => {
+  const serving = (...children: string[]) => ({
+    query: async () => [{ ...current, tags: [["d", "g"], ...children.map((c) => ["child", c])] } as NostrEvent],
+  });
+  const order = ["b", "a"];
+
+  it("tells a relay that stored the order from one that kept only part of it", async () => {
+    expect(await keptChildOrder(serving("b", "a"), "g", undefined, order, [0])).toBe(true);
+    expect(await keptChildOrder(serving("a"), "g", undefined, order, [0, 1])).toBe(false);
+  });
+
+  it("claims nothing when the relay can't be read", async () => {
+    expect(await keptChildOrder({ query: async () => { throw new Error("down"); } }, "g", undefined, order, [0])).toBeUndefined();
   });
 });

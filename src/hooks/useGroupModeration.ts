@@ -29,7 +29,7 @@ export interface GroupMetadataPatch {
   isHidden?: boolean;
   /** The group to nest under; null makes it a root. */
   parent?: string | null;
-  /** The subgroups' ids in their new order. Only reorders the ones the group has: a relay refuses any other set. */
+  /** Every subgroup's id, in order (`orderedChildIds`): a relay refuses a list that leaves one out. */
   childOrder?: string[];
 }
 
@@ -42,6 +42,7 @@ const FLAG_TAGS: Record<string, keyof GroupMetadataPatch> = {
   open: "isClosed",
   restricted: "isRestricted",
   hidden: "isHidden",
+  child: "childOrder",
 };
 
 /**
@@ -65,15 +66,6 @@ export function metadataTags(patch: GroupMetadataPatch, current?: NostrRumor): s
     return true;
   });
 
-  if (patch.childOrder) {
-    const at = new Map(patch.childOrder.map((id, i) => [id, i]));
-    const place = (tag: string[]) => at.get(tag[1]) ?? Infinity;
-    const ordered = tags.filter(([n]) => n === "child").sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
-    tags.forEach(([n], i) => {
-      if (n === "child") tags[i] = ordered.shift()!;
-    });
-  }
-
   if (patch.name !== undefined) tags.push(["name", patch.name]);
   if (patch.about !== undefined) tags.push(["about", patch.about]);
   if (patch.picture !== undefined) tags.push(["picture", patch.picture]);
@@ -89,6 +81,7 @@ export function metadataTags(patch: GroupMetadataPatch, current?: NostrRumor): s
   if (patch.isHidden) tags.push(["hidden"]);
   // Leaving the tag out is what makes a group a root again.
   if (patch.parent) tags.push(["parent", patch.parent]);
+  for (const id of patch.childOrder ?? []) tags.push(["child", id]);
   return tags;
 }
 
@@ -222,6 +215,41 @@ export async function waitForGroupMetadata(
     }
   }
   return false;
+}
+
+/**
+ * Whether the relay's 39000 lists the subgroups in the order an accepted 9002 gave.
+ * groups_relay keeps only one tag of each name it doesn't know, so it answers OK and
+ * stores the last child alone. Undefined when it couldn't be read.
+ */
+export async function keptChildOrder(
+  relay: Pick<NRelay, "query">,
+  groupId: string,
+  relaySelf: string | undefined,
+  order: readonly string[],
+  delays: number[] = [250, 1_000, 2_500],
+): Promise<boolean | undefined> {
+  const filter: NostrFilter = {
+    kinds: [KIND_GROUP_METADATA],
+    "#d": [groupId],
+    ...(relaySelf ? { authors: [relaySelf] } : {}),
+  };
+  let answer: boolean | undefined;
+  let elapsed = 0;
+  for (const at of delays) {
+    await new Promise((resolve) => setTimeout(resolve, at - elapsed));
+    elapsed = at;
+    try {
+      const events = await relay.query([filter], { signal: AbortSignal.timeout(5_000) });
+      const newest = events.sort((a, b) => b.created_at - a.created_at)[0];
+      if (!newest) continue;
+      answer = newest.tags.filter(([n]) => n === "child").map(([, id]) => id).join() === order.join();
+      if (answer) return true;
+    } catch {
+      // A failed read is not an answer; try the next one.
+    }
+  }
+  return answer;
 }
 
 export function useCreateGroup(relayUrl: string) {

@@ -2545,6 +2545,8 @@
   "groupSettingsDialog.inviteRejected": "Le relais a refusé l’invitation.",
   "groupSettingsDialog.invites": "Invitations",
   "groupSettingsDialog.noParent": "Aucun salon (premier niveau)",
+  "groupSettingsDialog.orderNotKept": "Ce serveur n’a pas conservé l’ordre des sous-salons",
+  "groupSettingsDialog.orderNotKeptHint": "Les autres modifications ont été enregistrées.",
   "groupSettingsDialog.parent": "Sous",
   "groupSettingsDialog.parentHint": "Vous devez aussi être administrateur de ce salon.",
   "groupSettingsDialog.private": "Privé",

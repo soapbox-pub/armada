@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { mergeChannelTimeline } from "@/components/chat/channelTimeline";
 import { parseGroupMetadata } from "@/lib/nip29";
-import { channelTree, foldMembership, groupSupportsKind, membershipEntries, pendingJoinRequests, possibleParents, listedAsMember, membershipStatus } from "@/lib/nip29Channels";
+import { channelTree, foldMembership, groupSupportsKind, membershipEntries, pendingJoinRequests, possibleParents, listedAsMember, membershipStatus, orderedChildIds } from "@/lib/nip29Channels";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
 
@@ -32,6 +32,18 @@ describe("channelTree", () => {
   it("offers no parent that is the channel or below it", () => {
     const groups = [group("top"), group("mid", ["parent", "top"]), group("low", ["parent", "mid"]), group("other")];
     expect(possibleParents(groups, "mid").map((g) => g.id)).toEqual(["top", "other"]);
+  });
+});
+
+describe("orderedChildIds", () => {
+  it("adds channels that name the parent but the relay never listed", () => {
+    const top = group("top", ["child", "b"]);
+    expect(orderedChildIds([group("a", ["parent", "top"]), group("b", ["parent", "top"]), top, group("other")], top)).toEqual(["b", "a"]);
+  });
+
+  it("keeps a listed channel it can't see, and drops one known to be elsewhere", () => {
+    const top = group("top", ["child", "hidden"], ["child", "moved"], ["child", "a"]);
+    expect(orderedChildIds([top, group("moved"), group("a", ["parent", "top"])], top)).toEqual(["hidden", "a"]);
   });
 });
 

@@ -2545,6 +2545,8 @@
   "groupSettingsDialog.inviteRejected": "De relay heeft de uitnodiging geweigerd.",
   "groupSettingsDialog.invites": "Uitnodigingen",
   "groupSettingsDialog.noParent": "Geen kanaal (bovenste niveau)",
+  "groupSettingsDialog.orderNotKept": "Deze server heeft de volgorde van de subkanalen niet bewaard",
+  "groupSettingsDialog.orderNotKeptHint": "Eventuele andere wijzigingen zijn opgeslagen.",
   "groupSettingsDialog.parent": "Onder",
   "groupSettingsDialog.parentHint": "Je moet ook beheerder van dat kanaal zijn.",
   "groupSettingsDialog.private": "Privé",

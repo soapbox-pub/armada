@@ -1,3 +1,4 @@
+import { useNostr } from "@nostrify/react";
 import { Check, ChevronDown, Copy, Globe, Hash, EyeOff, Loader2, Lock, Mail, PenOff, TicketPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -17,11 +18,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useGroupModeration } from "@/hooks/useGroupModeration";
+import { keptChildOrder, useGroupModeration } from "@/hooks/useGroupModeration";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, t, useIntl } from "@/i18n";
-import { channelTree, possibleParents } from "@/lib/nip29Channels";
+import { channelTree, orderedChildIds, possibleParents } from "@/lib/nip29Channels";
 import { cn } from "@/lib/utils";
 import { writeClipboardText } from "@/lib/clipboard";
 
@@ -39,15 +40,13 @@ function randomInviteCode(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The subchannels the relay lists for a channel, in its order. */
-const uniqueChildIds = (group: Nip29Group): string[] => [...new Set(group.childIds ?? [])];
-
 /** The Select's value for no parent; Radix refuses an empty one, and no group id has a space. */
 const NO_PARENT = "no parent";
 
 /** Channel admin: edit NIP-29 metadata (kind 9002) and mint invite codes (kind 9009). */
 export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: GroupSettingsDialogProps) {
   const intl = useIntl();
+  const { nostr } = useNostr();
   const { editMetadata, createInvite } = useGroupModeration(relayUrl, group.id);
   const [name, setName] = useState(group.name);
   const [about, setAbout] = useState(group.about ?? "");
@@ -60,7 +59,9 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
   const { data: channels, relayInfo } = useRelayGroups(relayUrl);
   const nests = Boolean(relayInfo?.nip29?.subgroups || channels?.some((g) => g.parentId));
   const parents = channelTree(possibleParents(channels ?? [], group.id));
-  const [childOrder, setChildOrder] = useState<string[]>(() => uniqueChildIds(group));
+  // Unset until moved: the channels load after the dialog mounts.
+  const [movedOrder, setMovedOrder] = useState<string[] | undefined>(undefined);
+  const childOrder = movedOrder ?? orderedChildIds(channels ?? [], group);
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -75,7 +76,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
       setIsRestricted(group.isRestricted);
       setIsHidden(group.isHidden);
       setParentId(group.parentId);
-      setChildOrder(uniqueChildIds(group));
+      setMovedOrder(undefined);
       setInviteCode(null);
       setCopied(false);
       setAdvancedOpen(false);
@@ -93,11 +94,20 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
           isClosed,
           isRestricted,
           isHidden,
-          ...(childOrder.join() !== uniqueChildIds(group).join() ? { childOrder } : {}),
+          ...(movedOrder ? { childOrder: movedOrder } : {}),
           ...(parentId !== group.parentId ? { parent: parentId ?? null } : {}),
         },
         current: group.event,
       });
+      if (movedOrder && await keptChildOrder(nostr.relay(relayUrl), group.id, relayInfo?.self, movedOrder) === false) {
+        toast({
+          title: t({ id: "groupSettingsDialog.orderNotKept", defaultMessage: "This server didn't keep the subchannel order" }),
+          description: t({ id: "groupSettingsDialog.orderNotKeptHint", defaultMessage: "Any other changes were saved." }),
+          variant: "destructive",
+        });
+        onOpenChange(false);
+        return;
+      }
       toast({ title: t({ id: "groupSettingsDialog.channelUpdated", defaultMessage: "Channel updated" }) });
       onOpenChange(false);
     } catch (e) {
@@ -198,7 +208,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
               <ChannelOrderList
                 ids={childOrder}
                 nameOf={(id) => channels?.find((g) => g.id === id)?.name ?? id}
-                onChange={setChildOrder}
+                onChange={setMovedOrder}
               />
             </div>
           )}

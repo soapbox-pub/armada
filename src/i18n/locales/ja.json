@@ -2545,6 +2545,8 @@
   "groupSettingsDialog.inviteRejected": "リレーが招待を拒否しました。",
   "groupSettingsDialog.invites": "招待",
   "groupSettingsDialog.noParent": "なし（最上位）",
+  "groupSettingsDialog.orderNotKept": "このサーバーはサブチャンネルの順序を保存しませんでした",
+  "groupSettingsDialog.orderNotKeptHint": "その他の変更は保存されました。",
   "groupSettingsDialog.parent": "親チャンネル",
   "groupSettingsDialog.parentHint": "そのチャンネルの管理者である必要もあります。",
   "groupSettingsDialog.private": "非公開",

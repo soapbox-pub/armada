@@ -2545,6 +2545,8 @@
   "groupSettingsDialog.inviteRejected": "The relay rejected the invite.",
   "groupSettingsDialog.invites": "Invites",
   "groupSettingsDialog.noParent": "No channel (top level)",
+  "groupSettingsDialog.orderNotKept": "This server didn't keep the subchannel order",
+  "groupSettingsDialog.orderNotKeptHint": "Any other changes were saved.",
   "groupSettingsDialog.parent": "Under",
   "groupSettingsDialog.parentHint": "You need to be an admin of that channel too.",
   "groupSettingsDialog.private": "Private",

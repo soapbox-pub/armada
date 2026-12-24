@@ -61,6 +61,22 @@ export function channelTree(groups: readonly Nip29Group[]): ChannelTreeRow[] {
   return rows;
 }
 
+/**
+ * Every child of `group`, in order. NIP-29 has the relay keep the parent's `child` list,
+ * but zooid and pyramid store only what an edit says, so a channel naming this one as its
+ * parent counts unlisted. A listed one this account can't see stays: a relay that does
+ * keep the list refuses an edit without it.
+ */
+export function orderedChildIds(groups: readonly Nip29Group[], group: Nip29Group): string[] {
+  const known = new Map(groups.map((g) => [g.id, g]));
+  const listed = (group.childIds ?? []).filter((id) => {
+    const child = known.get(id);
+    return !child || child.parentId === group.id;
+  });
+  const unlisted = groups.filter((g) => g.parentId === group.id && g.id !== group.id).map((g) => g.id);
+  return [...new Set([...listed, ...unlisted])];
+}
+
 /** The channels `id` may move under: not itself, nor anything already below it. */
 export function possibleParents(groups: readonly Nip29Group[], id: string): Nip29Group[] {
   const below = new Set([id]);
