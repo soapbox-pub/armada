@@ -951,6 +951,10 @@
   .chat-reply:hover .chat-reply-connector {
     border-color: hsl(var(--primary) / 0.7);
   }
+  /* The part of a message a reply quoted, painted after a jump to it (replyExcerptDom.ts). */
+  ::highlight(reply-excerpt) {
+    background-color: hsl(var(--primary) / 0.5);
+  }
 
   /*
    * ── Cut-corner chrome dialog ──────────────────────────────────────────

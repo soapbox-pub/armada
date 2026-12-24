@@ -1,13 +1,15 @@
 import { useCallback } from "react";
 
-import { ReplyContextLine, ReplyPreview, ReplyThumbnail } from "@/components/chat/ChatMessage";
+import { ReplyContextLine, ReplyExcerpt, ReplyPreview, ReplyThumbnail } from "@/components/chat/ChatMessage";
 import { useMediaHeld, useMessageRevealed } from "@/components/chat/mediaHold";
 import { firstImageRef } from "@/components/chat/messageHelpers";
+import { armExcerptHighlight } from "@/components/chat/replyExcerptDom";
 import { flashRow } from "@/components/chat/rowFlash";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useEvent } from "@/hooks/useEvent";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { nip29Body, nip29CommentParentOf } from "@/lib/nip29Threads";
+import { excerptIn } from "@/lib/replyExcerpt";
 
 import type { ChatMsg } from "@/components/chat/transport";
 
@@ -19,36 +21,46 @@ export function ReplyContext({
   eventId,
   parent,
   relayUrl,
+  excerpt,
   onJump,
 }: {
   eventId: string;
   parent: ChatMsg | undefined;
   relayUrl: string;
+  /** The part of the parent the reply quotes, shown only while the parent still says it. */
+  excerpt?: string;
   onJump: (id: string) => void;
 }) {
-  if (parent) return <ReplyContextFor event={parent} onJump={onJump} />;
-  return <FetchedReplyContext eventId={eventId} relayUrl={relayUrl} onJump={onJump} />;
+  if (parent) return <ReplyContextFor event={parent} excerpt={excerpt} onJump={onJump} />;
+  return <FetchedReplyContext eventId={eventId} relayUrl={relayUrl} excerpt={excerpt} onJump={onJump} />;
 }
 
-function FetchedReplyContext({ eventId, relayUrl, onJump }: { eventId: string; relayUrl: string; onJump: (id: string) => void }) {
+function FetchedReplyContext({ eventId, relayUrl, excerpt, onJump }: { eventId: string; relayUrl: string; excerpt?: string; onJump: (id: string) => void }) {
   const { data: event } = useEvent(eventId, [relayUrl]);
   if (!event) return null;
-  return <ReplyContextFor event={event} onJump={onJump} />;
+  return <ReplyContextFor event={event} excerpt={excerpt} onJump={onJump} />;
 }
 
-function ReplyContextFor({ event, onJump }: { event: ChatMsg; onJump: (id: string) => void }) {
+function ReplyContextFor({ event, excerpt, onJump }: { event: ChatMsg; excerpt?: string; onJump: (id: string) => void }) {
   const author = useAuthor(event.pubkey);
   const displayName = useScopedDisplayName(event.pubkey, author.data?.metadata);
-  const image = firstImageRef(event);
+  const body = nip29Body(event);
+  const quoted = excerpt && excerptIn(body, excerpt) ? excerpt : undefined;
+  const image = quoted ? undefined : firstImageRef(event);
   const revealed = useMessageRevealed(event.id);
   const held = useMediaHeld(event.pubkey) && !revealed;
   return (
     <ReplyContextLine
       name={displayName}
       pubkey={event.pubkey}
-      preview={<ReplyPreview content={nip29Body(event)} tags={event.tags} quotesBy={held ? undefined : event.pubkey} hideMediaPlaceholder={!!image} />}
+      preview={quoted
+        ? <ReplyExcerpt text={quoted} />
+        : <ReplyPreview content={body} tags={event.tags} quotesBy={held ? undefined : event.pubkey} hideMediaPlaceholder={!!image} />}
       thumbnail={image ? <ReplyThumbnail image={image} /> : undefined}
-      onClick={() => onJump(event.id)}
+      onClick={() => {
+        armExcerptHighlight(event.id, quoted);
+        onJump(event.id);
+      }}
     />
   );
 }

@@ -4303,6 +4303,7 @@
   "replaceCommunityList.malformedDescription": "Il tuo elenco delle community salvato è danneggiato o in un formato che Armada non sa leggere, quindi non può essere aggiornato. Puoi sostituirlo con {count, plural, one {la # community} other {le # community}} che questo dispositivo conosce.",
   "replaceCommunityList.malformedLabel": "Impossibile leggere l'elenco delle community",
   "replaceCommunityList.replacing": "Sostituzione…",
+  "replyExcerpt.quoted": "«{text}»",
   "replyPreview.spoiler": "Spoiler",
   "report.audience.concord": "Solo i moderatori di questa community possono leggerla.",
   "report.audience.network": "Questa segnalazione è pubblica. Chiunque può leggerla, compreso il tuo commento.",

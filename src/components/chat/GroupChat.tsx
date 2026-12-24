@@ -9,6 +9,7 @@ import { ChatComposer } from "@/components/chat/ChatComposer";
 import { mergeChannelTimeline } from "@/components/chat/channelTimeline";
 import { ChatMessage } from "@/components/chat/ChatMessage";
 import { MembershipNotice } from "@/components/chat/MembershipNotice";
+import { replyExcerptOf } from "@/lib/replyExcerpt";
 import { ReplyContext, useNip29CommentContext } from "@/components/chat/Nip29ReplyContext";
 import { getReplyToId } from "@/components/chat/messageHelpers";
 import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentionRoster";
@@ -132,12 +133,13 @@ function Nip29ChatMessage({
     const content = nip29Body(event);
     return content === event.content ? event : { ...event, content };
   }, [event]);
+  const excerpt = replyExcerptOf(event);
   const replyContext = useMemo(
     () =>
       replyToId ? (
-        <ReplyContext eventId={replyToId} parent={replyParent} relayUrl={relayUrl} onJump={onJumpToReply} />
+        <ReplyContext eventId={replyToId} parent={replyParent} relayUrl={relayUrl} excerpt={excerpt} onJump={onJumpToReply} />
       ) : undefined,
-    [replyToId, replyParent, relayUrl, onJumpToReply],
+    [replyToId, replyParent, relayUrl, excerpt, onJumpToReply],
   );
   // A NIP-7D thread is read by its title, which opens it.
   const title = nip29ThreadTitle(event);

@@ -4303,6 +4303,7 @@
   "replaceCommunityList.malformedDescription": "Tu lista de comunidades guardada está dañada o en un formato que Armada no puede leer, así que no se puede actualizar. Puedes reemplazarla con {count, plural, one {la # comunidad} other {las # comunidades}} que conoce este dispositivo.",
   "replaceCommunityList.malformedLabel": "No se puede leer la lista de comunidades",
   "replaceCommunityList.replacing": "Reemplazando…",
+  "replyExcerpt.quoted": "«{text}»",
   "replyPreview.spoiler": "Spoiler",
   "report.audience.concord": "Solo los moderadores de esta comunidad pueden leerla.",
   "report.audience.network": "Esta denuncia es pública. Cualquiera puede leerla, incluido tu comentario.",

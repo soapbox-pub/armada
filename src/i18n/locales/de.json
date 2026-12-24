@@ -4303,6 +4303,7 @@
   "replaceCommunityList.malformedDescription": "Deine gespeicherte Community-Liste ist beschädigt oder in einem Format, das Armada nicht lesen kann, und kann daher nicht aktualisiert werden. Du kannst sie durch {count, plural, one {die # Community} other {die # Communities}} ersetzen, die dieses Gerät kennt.",
   "replaceCommunityList.malformedLabel": "Community-Liste kann nicht gelesen werden",
   "replaceCommunityList.replacing": "Wird ersetzt…",
+  "replyExcerpt.quoted": "„{text}“",
   "replyPreview.spoiler": "Spoiler",
   "report.audience.concord": "Nur die Moderatoren dieser Community können sie lesen.",
   "report.audience.network": "Diese Meldung ist öffentlich. Jeder kann sie lesen, auch deinen Kommentar.",

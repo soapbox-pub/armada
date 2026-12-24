@@ -2,6 +2,7 @@
  * Centering + highlighting a jumped-to row, shared by the timeline and thread
  * panel so both permalink shapes look identical.
  */
+import { paintArmedExcerpt } from "@/components/chat/replyExcerptDom";
 
 /** The jump indicator: an inset shadow, so nothing shifts when it lands. */
 const INDICATOR = "shadow-[inset_3px_0_0_0_hsl(var(--primary))]";
@@ -53,6 +54,7 @@ export function flashRow(row: HTMLElement, focus = false): void {
   });
   row.classList.add(FLASH_WASH, INDICATOR, "transition-colors", "duration-1000", "rounded-md");
   const washMs = focus ? 3000 : 2000;
+  paintArmedExcerpt(row, washMs + 1000);
   setTimeout(() => row.classList.remove(FLASH_WASH), washMs);
   setTimeout(() => {
     row.classList.remove("transition-colors", "duration-1000", "rounded-md", INDICATOR);

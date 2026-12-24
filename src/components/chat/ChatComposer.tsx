@@ -27,7 +27,7 @@ import { BrowseEmojiPacksButton } from "@/components/chat/BrowseEmojiPacksButton
 import { mayFocusOnSwitch, registerTypeToFocus } from "@/components/chat/typeToFocus";
 import { authorsByRecency } from "@/components/chat/transport";
 import type { PollDraft } from "@/components/chat/transport";
-import { ReplyPreview } from "@/components/chat/ChatMessage";
+import { ReplyExcerpt, ReplyPreview } from "@/components/chat/ChatMessage";
 import { useMediaHeld, useMessageRevealed } from "@/components/chat/mediaHold";
 import { EmojiShortcodeAutocomplete } from "@/components/chat/EmojiShortcodeAutocomplete";
 import { GifPicker } from "@/components/chat/GifPicker";
@@ -49,6 +49,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useComposerBoundsRef } from "@/contexts/ComposerBoundsContext";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
 import { useStableCallback } from "@/hooks/useStableCallback";
+import { armExcerptHighlight, usePendingReplyExcerpt } from "@/components/chat/replyExcerptDom";
+import { EXCERPT_TAG } from "@/lib/replyExcerpt";
 import { useAppContext } from "@/hooks/useAppContext";
 import { primeAudioMetadata, primeAudioWaveform } from "@/hooks/useAudioMetadata";
 import { useAuthor } from "@/hooks/useAuthor";
@@ -979,6 +981,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   // Called when the field's width settles after the compact controls animate.
   const remeasureRef = useRef<() => void>(() => {});
 
+  // The part of `replyTo` its Reply was picked with highlighted, if any.
+  const replyExcerpt = usePendingReplyExcerpt(replyTo?.id);
+
   // Deferred a frame: a context menu still trapping focus would pull it back.
   useEffect(() => {
     if (!replyTo) return;
@@ -1553,6 +1558,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     // NIP-C7 `q` on every plane, ahead of any embed `q`. Always `p`-tag the author.
     if (replyTo) {
       tags.push(["q", replyTo.id, sealed ? "" : relayUrl, replyTo.pubkey]);
+      if (replyExcerpt) tags.push([EXCERPT_TAG, replyExcerpt]);
       if (replyTo.pubkey !== user?.pubkey && !mentionedPubkeys.has(replyTo.pubkey)) {
         tags.push(["p", replyTo.pubkey]);
       }
@@ -2232,7 +2238,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
 
       {replyTo && (
         <div className="px-3 pt-2">
-          <ReplyBanner event={replyTo} onCancel={onCancelReply} onJump={onJumpToReply} />
+          <ReplyBanner event={replyTo} excerpt={replyExcerpt} onCancel={onCancelReply} onJump={onJumpToReply} />
         </div>
       )}
 
@@ -2718,7 +2724,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   );
 }
 
-function ReplyBanner({ event, onCancel, onJump }: { event: NostrRumor; onCancel?: () => void; onJump?: (id: string) => void }) {
+function ReplyBanner({ event, excerpt, onCancel, onJump }: { event: NostrRumor; excerpt?: string; onCancel?: () => void; onJump?: (id: string) => void }) {
   const author = useAuthor(event.pubkey);
   const metadata = author.data?.metadata;
   const displayName = useScopedDisplayName(event.pubkey, metadata);
@@ -2736,7 +2742,10 @@ function ReplyBanner({ event, onCancel, onJump }: { event: NostrRumor; onCancel?
       <button
         type="button"
         disabled={!onJump}
-        onClick={() => onJump?.(event.id)}
+        onClick={() => {
+          armExcerptHighlight(event.id, excerpt);
+          onJump?.(event.id);
+        }}
         // Keep the draft focused, so the keyboard stays up while the timeline scrolls.
         onMouseDown={(e) => e.preventDefault()}
         className="min-w-0 flex w-full items-center gap-1.5 text-left text-muted-foreground enabled:cursor-pointer disabled:cursor-default"
@@ -2758,7 +2767,9 @@ function ReplyBanner({ event, onCancel, onJump }: { event: NostrRumor; onCancel?
           <DisplayName pubkey={event.pubkey} name={displayName} />
         </span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground/70">
-          <ReplyPreview content={event.content} tags={held ? undefined : event.tags} quotesBy={held ? undefined : event.pubkey} />
+          {excerpt
+            ? <ReplyExcerpt text={excerpt} />
+            : <ReplyPreview content={event.content} tags={held ? undefined : event.tags} quotesBy={held ? undefined : event.pubkey} />}
         </span>
       </button>
     </ComposerBanner>

@@ -66,6 +66,7 @@ import { clientNameOf } from "@/lib/clientTag";
 import { parseProxyTag } from "@/lib/nip48";
 import { reportDestination, type ReportTarget } from "@/lib/report";
 import { getActivePubkey } from "@/lib/activeAccount";
+import { noteReplyExcerpt, QUOTABLE_ATTR, selectedExcerpt } from "@/components/chat/replyExcerptDom";
 import { removeMessageFromDevice } from "@/lib/removeMessageFromDevice";
 import { requestCommand } from "@/hooks/useCommandBus";
 import { commandLine } from "@/lib/botCommands";
@@ -249,6 +250,11 @@ export function ReplyPreview({ content, hideMediaPlaceholder = false, tags, quot
   if (last < content.length) renderSegment(content.slice(last), parts, true);
   if (!hasText) return hideMediaPlaceholder ? null : <>📎</>;
   return <>{parts}</>;
+}
+
+/** The part of its parent a reply quotes, in place of the parent's preview. */
+export function ReplyExcerpt({ text }: { text: string }) {
+  return <FormattedMessage id="replyExcerpt.quoted" defaultMessage="“{text}”" values={{ text }} />;
 }
 
 /** Reply thumbnail, resolved like the body (decrypts Concord media); renders nothing until ready. */
@@ -585,7 +591,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
   const editOnDoubleTap = doubleTapToEdit && canEdit && !isEditing;
   const replyOnDoubleTap = canWrite && Boolean(onReply) && !isEditing && (replyGestures === "doubleTap" || replyGestures === "both");
   const editThis = useStableCallback(() => onEdit?.(event));
-  const replyToThis = useStableCallback(() => onReply?.(event));
+  const replyToThis = useStableCallback(() => replyQuoting(false));
   const canDelete = Boolean(onDelete) && ((isOwn && !isPending && !isFailed) || canModerate);
   // Who may pin is the caller's call (moderators in a channel, anyone in a DM): it passes `onTogglePin` or not.
   const canPin = Boolean(onTogglePin) && !isPending && !isFailed;
@@ -611,6 +617,18 @@ const ChatMessageInner = memo(function ChatMessageInner({
     [],
   );
   const contextMenu = useLazyContextMenu();
+  // The highlight a Reply quotes, also read at each press on the row (the
+  // toolbar, a right-click): picking a menu item can collapse it first.
+  const stagedExcerptRef = useRef<string | undefined>(undefined);
+  const stageExcerpt = () => {
+    stagedExcerptRef.current = selectedExcerpt(event.id, event.content);
+  };
+  const replyQuoting = (quote: boolean) => {
+    if (!onReply) return;
+    noteReplyExcerpt(event.id, quote ? (selectedExcerpt(event.id, event.content) ?? stagedExcerptRef.current) : undefined);
+    stagedExcerptRef.current = undefined;
+    onReply(event);
+  };
   const [menuPickerOpen, setMenuPickerOpen] = useState(false);
   // Opened once the menu has unmounted: its focus trap outlives the close and
   // would pull focus back out of the picker, which dismisses it.
@@ -700,7 +718,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
     menuActions.push({ id: "jump", label: intl.formatMessage({ id: "chatMessage.jump", defaultMessage: "Jump to message" }), icon: CornerDownRight, onSelect: onJump });
   }
   if (canWrite && !isEditing && onReply) {
-    menuActions.push({ id: "reply", label: intl.formatMessage(common.reply), icon: Reply, onSelect: () => onReply(event) });
+    menuActions.push({ id: "reply", label: intl.formatMessage(common.reply), icon: Reply, onSelect: () => replyQuoting(true) });
   }
   if (canWrite && !isEditing && onOpenThread) {
     menuActions.push({
@@ -867,7 +885,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
               size="icon"
               aria-label={intl.formatMessage(common.reply)}
               className="size-8 md:size-8 touch:size-11 touch:md:size-11 text-muted-foreground hover:text-primary"
-              onClick={() => onReply(event)}
+              onClick={() => replyQuoting(true)}
             >
               <Reply className="size-4 touch:size-5" />
             </Button>
@@ -973,7 +991,9 @@ const ChatMessageInner = memo(function ChatMessageInner({
           />
         </div>
       ) : (
-        <ChatContent event={event} className="text-chat" highlight={highlight} everyoneMention={everyoneMention} />
+        <div {...{ [QUOTABLE_ATTR]: "" }}>
+          <ChatContent event={event} className="text-chat" highlight={highlight} everyoneMention={everyoneMention} />
+        </div>
       )}
     </>
   );
@@ -1057,7 +1077,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
             "data-active": sheetOpen || undefined,
             "data-event-id": event.id,
           } as React.HTMLAttributes<HTMLDivElement>}
-          onSwipeReply={isTouch && canWrite && onReply && (replyGestures === "swipe" || replyGestures === "both") ? () => onReply(event) : undefined}
+          onSwipeReply={isTouch && canWrite && onReply && (replyGestures === "swipe" || replyGestures === "both") ? () => replyQuoting(false) : undefined}
           // Your own message edits ahead of a double-tap reply; everyone else's still replies.
           onDoubleTap={!isTouch ? undefined : editOnDoubleTap ? editThis : replyOnDoubleTap ? replyToThis : undefined}
           onDoubleClick={!isTouch && editOnDoubleTap ? editThis : undefined}
@@ -1093,6 +1113,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
       <span
         className="block"
         onMouseDownCapture={keepSelectionOnRightPress}
+        onPointerDownCapture={stageExcerpt}
         onContextMenuCapture={stageLinkActions}
         onContextMenu={contextMenu.onContextMenu}
       >
