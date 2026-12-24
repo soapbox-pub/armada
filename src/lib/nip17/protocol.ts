@@ -28,6 +28,7 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 import { dmPeersOf } from "./conversation";
 import { nowSecs } from "@/lib/relayClock";
 import { withTextSpanTags } from "@/lib/textSpans/tags";
+import { withEditedAttachments } from "@/lib/editedAttachments";
 import { assertSignedBy } from "@/lib/signedEvent";
 
 /** NIP-17 chat message rumor. */
@@ -250,6 +251,8 @@ export function buildDmEditRumors(
   editedAt = nowSecs(),
   /** The edited text's colour and time spans: the original's count the old text's code points. */
   spanTags: readonly string[][] = [],
+  /** The attachments' `imeta`, when the edit replaced any: the whole set. */
+  attachmentTags: readonly string[][] = [],
 ): DmEditRumors {
   if (original.kind !== KIND_DM_CHAT) throw new Error("Only NIP-17 chat messages can be edited");
 
@@ -258,7 +261,7 @@ export function buildDmEditRumors(
     kind: KIND_DM_CHAT,
     content,
     tags: [
-      ...withTextSpanTags(original.tags.filter(([name]) => name !== "edited"), spanTags),
+      ...withTextSpanTags(withEditedAttachments(original.tags.filter(([name]) => name !== "edited"), attachmentTags), spanTags),
       ["edited", String(editTimestamp)],
     ],
     pubkey: original.pubkey,

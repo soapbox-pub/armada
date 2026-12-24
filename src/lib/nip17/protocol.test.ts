@@ -247,6 +247,26 @@ describe("rumor tag builders + peer attribution", () => {
     });
   });
 
+  it("puts an edit's replaced attachments in place of the original's", () => {
+    const old = ["imeta", "url https://blossom.example/old.png", "m image/png"];
+    const kept = ["imeta", "url https://blossom.example/kept.png", "m image/png"];
+    const next = ["imeta", "url https://blossom.example/new.png", "m image/png", "decryption-key k"];
+    const original = buildDmRumor({
+      kind: KIND_DM_CHAT,
+      content: "pics https://blossom.example/old.png https://blossom.example/kept.png",
+      tags: dmChatTags([peer], { extraTags: [old, kept] }),
+      pubkey: self,
+      createdAt: 1_700_000_000,
+    });
+
+    const { replacement } = buildDmEditRumors(original, [peer], "pics https://blossom.example/new.png https://blossom.example/kept.png", 1_700_000_500, [], [next, kept]);
+    expect(replacement.tags).toEqual([["p", peer], next, kept, ["edited", "1700000500"]]);
+
+    // A text-only edit names no attachment and keeps them all.
+    const { replacement: textOnly } = buildDmEditRumors(original, [peer], "pics!", 1_700_000_500);
+    expect(textOnly.tags).toEqual([["p", peer], old, kept, ["edited", "1700000500"]]);
+  });
+
   it("refuses to edit a non-chat rumor", () => {
     const reaction = buildDmRumor({
       kind: KIND_DM_REACTION,

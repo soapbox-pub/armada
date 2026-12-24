@@ -32,6 +32,7 @@ import { sameReactionTallies, setCapped, stableZapsFor, toChatMsg } from "@/comp
 import type { ChatMsg, ChatTransport, MessageCalendar, MessagePoll, MessageReactions, OnchainZapAnnouncement, PollDraft, ReactInput, ReactionTally, ZapPayment } from "@/components/chat/transport";
 import { t } from "@/i18n";
 import { toast } from "@/hooks/useToast";
+import { attachmentImetas } from "@/lib/editedAttachments";
 import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 /** Stable empties, so memoized rows keep constant props. */
@@ -563,7 +564,7 @@ export function useTransport(
       const trimmed = content.trim();
       const spans = emoji.filter(isTextSpanTag);
       const spansSame = JSON.stringify(spans) === JSON.stringify(original.tags.filter(isTextSpanTag));
-      if (!trimmed || (trimmed === original.content.trim() && spansSame)) return;
+      if (!trimmed || (trimmed === original.content.trim() && spansSame && attachmentImetas(emoji).length === 0)) return;
       await send({
         content: trimmed,
         kind: KIND_EDIT,
@@ -572,8 +573,8 @@ export function useTransport(
         // CORD-08 §2: keep the ORIGINAL's NIP-40 deadline verbatim (`null` = none),
         // or the edit could outlive or change the message's expiry.
         expiration: expirationOf(original.tags) ?? null,
-        // The edited text's emoji, which the fold draws it with (`withEditedEmoji`), and
-        // its colour and time spans, which describe only the edited text.
+        // The edited text's emoji, which the fold draws it with (`withEditedEmoji`), any
+        // replaced attachments (`withEditedAttachments`), and its colour and time spans.
         extraTags: [...emoji.filter(([name]) => name === "emoji" || name === "imeta"), ...spans],
       });
     },

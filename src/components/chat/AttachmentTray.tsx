@@ -415,7 +415,7 @@ function AudioCardPreview({ item }: { item: TrayAttachment }) {
  * uploads are decrypted, plain URLs load under the media policy (a forwarded
  * chip would otherwise leak the forwarder's address to the original host).
  */
-function AttachmentPreviewImage({
+export function AttachmentPreviewImage({
   url,
   mime,
   encryption,

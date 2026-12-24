@@ -21,6 +21,7 @@ import { dmTimerSeconds, isExpired } from "@/lib/nip17/protocol";
 import { reactionContentKey, reactionGroup } from "@/hooks/useReactions";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
 import { readRumorEmoji, withEditedEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
+import { withEditedAttachments } from "@/lib/editedAttachments";
 import { isTextSpanTag, withTextSpanTags } from "@/lib/textSpans/tags";
 import type { RsvpVote } from "@/lib/calendar";
 import type { PollVote } from "@/lib/polls";
@@ -866,7 +867,8 @@ export function foldTimeline(
       // Each edit's emoji over the last's, in order (CORD-04 §11): one from a client
       // that tags none keeps what an earlier edit drew.
       let tags = msg.tags.filter(([name]) => name !== "edited");
-      for (const e of own) tags = withEditedEmoji(tags, e.tags, e.content);
+      // An edit naming attachments replaces them whole; one naming none keeps them.
+      for (const e of own) tags = withEditedEmoji(withEditedAttachments(tags, e.tags), e.tags, e.content);
       // Colour and time spans count the edited text's code points, so only the winning
       // edit's own describe it.
       tags = withTextSpanTags(tags, best.tags.filter(isTextSpanTag));
