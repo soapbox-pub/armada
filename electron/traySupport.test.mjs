@@ -8,8 +8,10 @@ const {
   detectLinuxTrayEnvironment,
   detectLinuxTraySupport,
   legacyX11TrayLikelyAvailable,
+  linuxWindowsUseWayland,
   parseStatusNotifierItems,
   queryStatusNotifierItems,
+  raiseWindow,
   statusNotifierWatcherOwned,
 } = require("./traySupport.js");
 
@@ -136,5 +138,67 @@ describe("Linux tray support", () => {
     });
 
     await expect(queryStatusNotifierItems(execFileImpl)).resolves.toBeNull();
+  });
+});
+
+describe("raising the window", () => {
+  function fakeWindow({ minimized = false, visible = true, focused = false } = {}) {
+    const calls = [];
+    const win = {
+      isMinimized: () => minimized,
+      isVisible: () => visible,
+      isFocused: () => focused,
+      restore: () => {
+        calls.push("restore");
+        minimized = false;
+      },
+      hide: () => {
+        calls.push("hide");
+        visible = false;
+      },
+      show: () => {
+        calls.push("show");
+        visible = true;
+      },
+      focus: () => calls.push("focus"),
+    };
+    return { win, calls };
+  }
+
+  it("detects Wayland windows from the ozone switches, else the session", () => {
+    expect(linuxWindowsUseWayland({ env: { WAYLAND_DISPLAY: "wayland-0" } })).toBe(true);
+    expect(linuxWindowsUseWayland({ env: { XDG_SESSION_TYPE: "Wayland" } })).toBe(true);
+    expect(linuxWindowsUseWayland({ env: { DISPLAY: ":0", XDG_SESSION_TYPE: "x11" } })).toBe(false);
+    expect(linuxWindowsUseWayland({ env: { WAYLAND_DISPLAY: "wayland-0" }, ozonePlatform: "x11" })).toBe(false);
+    expect(linuxWindowsUseWayland({ env: { WAYLAND_DISPLAY: "wayland-0" }, ozonePlatformHint: "x11" })).toBe(false);
+    expect(linuxWindowsUseWayland({ env: { WAYLAND_DISPLAY: "wayland-0" }, ozonePlatformHint: "auto" })).toBe(true);
+    expect(linuxWindowsUseWayland({ env: { DISPLAY: ":0" }, ozonePlatform: "wayland" })).toBe(true);
+  });
+
+  it("maps a minimized Wayland window afresh instead of only restoring it", () => {
+    const { win, calls } = fakeWindow({ minimized: true });
+    raiseWindow(win, { wayland: true });
+    expect(calls).toEqual(["restore", "hide", "show", "focus"]);
+  });
+
+  it("maps an unfocused Wayland window afresh, minimized by the compositor or buried", () => {
+    const { win, calls } = fakeWindow();
+    raiseWindow(win, { wayland: true });
+    expect(calls).toEqual(["hide", "show", "focus"]);
+  });
+
+  it("shows a Wayland window hidden to the tray, or focused already, without remapping it", () => {
+    const hidden = fakeWindow({ visible: false });
+    raiseWindow(hidden.win, { wayland: true });
+    expect(hidden.calls).toEqual(["show", "focus"]);
+    const focused = fakeWindow({ focused: true });
+    raiseWindow(focused.win, { wayland: true });
+    expect(focused.calls).toEqual(["show", "focus"]);
+  });
+
+  it("restores, shows and focuses elsewhere", () => {
+    const { win, calls } = fakeWindow({ minimized: true });
+    raiseWindow(win);
+    expect(calls).toEqual(["restore", "show", "focus"]);
   });
 });
