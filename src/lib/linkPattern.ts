@@ -7,3 +7,40 @@
  */
 export const LINK_TOKEN_PATTERN =
   "(?:(?:https?|wss?):\\/\\/|(?:[\\w-]{1,63}\\.){1,10}[a-z]{2,24}\\/)[^\\s<>|\"]+";
+
+/** A markdown style's marks, the longer of two first. */
+const STYLE_MARKS = ["**", "__", "~~", "*", "_"];
+/** One of them where it can open or close; a lone `*` or `_` only at a word's edge, `_` being no letter of one. */
+const STYLE_MARK_RE = /\*\*|__|~~|(?<![^\W_])[*_](?!\s)|(?<!\s)[*_](?![^\W_])/g;
+
+/** Flips in `open` the styles `text` opens and closes, for {@link linkAddress}. */
+export function trackStyles(open: Set<string>, text: string): void {
+  for (const [mark] of text.matchAll(STYLE_MARK_RE)) {
+    if (!open.delete(mark)) open.add(mark);
+  }
+}
+
+/** Without the punctuation after it, but for a `)` that balances one in it (`/wiki/Ditto_(Pokémon)`). */
+function withoutPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && ".,;:!?)]".includes(url[end - 1])) end--;
+  let unclosed = 0;
+  for (let i = 0; i < end; i++) unclosed += url[i] === "(" ? 1 : url[i] === ")" ? -1 : 0;
+  while (url[end] === ")" && unclosed-- > 0) end++;
+  return end > 10 ? url.slice(0, end) : url;
+}
+
+/**
+ * The address in a link token, which runs on to the next space: no punctuation
+ * after it, and no mark closing a style that is `open` before it (`**https://…**`).
+ */
+export function linkAddress(token: string, open: ReadonlySet<string>): string {
+  const left = new Set(open);
+  let url = withoutPunctuation(token);
+  for (;;) {
+    const mark = STYLE_MARKS.find((mark) => left.has(mark) && url.endsWith(mark));
+    if (!mark) return url;
+    left.delete(mark);
+    url = withoutPunctuation(url.slice(0, -mark.length));
+  }
+}

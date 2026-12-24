@@ -118,6 +118,33 @@ describe("ChatContent link canonicalization", () => {
     expect(hrefs(container)).toEqual(["https://youtu.be/abc12345678"]);
   });
 
+  it("ends a link in a style at the marks closing it", () => {
+    const link = (content: string) => {
+      const { container } = renderContent(`${content} end`);
+      const a = container.querySelector("a");
+      const found = [a?.getAttribute("href"), container.textContent];
+      cleanup();
+      return found;
+    };
+    const url = "https://example.com/a_b";
+    for (const mark of ["**", "*", "_", "__", "~~", "***", "**_"]) {
+      const close = [...mark].reverse().join("");
+      expect(link(`see ${mark}${url}${close}`), mark).toEqual([url, `see ${url} end`]);
+      expect(link(`${mark}see (${url}).${close}, or`), mark).toEqual([url, `see (${url})., or end`]);
+    }
+    for (const [opened, close] of [["**`code` ", "**"], ["**[site](https://other.example/) ", "**"], ["**bold *", "***"], ["__**both ", "**__"], ["__*both ", "*__"]]) {
+      const { container } = renderContent(`${opened}${url}${close} end`);
+      expect(hrefs(container).at(-1), opened).toBe(url);
+      cleanup();
+    }
+    expect(renderContent(`**${url}** end`).container.querySelector("strong > a")).not.toBeNull();
+    // Marks that close nothing are the address's own.
+    for (const before of ["", "**bold** ", "snake_case "]) {
+      expect(link(`${before}${url}_`)[0]).toBe(`${url}_`);
+      expect(link(`${before}${url}**`)[0]).toBe(`${url}**`);
+    }
+  });
+
   it("ends a Discord-style <url> at the bracket and hides the brackets", () => {
     const { container } = renderContent("see <https://example.com/post?id=7> here");
     expect(hrefs(container)).toEqual(["https://example.com/post?id=7"]);

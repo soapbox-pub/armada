@@ -10,6 +10,9 @@
  * `imeta` by exact string.
  */
 
+import { LINK_TOKEN_PATTERN, linkAddress, trackStyles } from "@/lib/linkPattern";
+import { withoutCode } from "@/lib/markdown";
+
 /**
  * Click/campaign identifiers stripped on every host. Params meaningful on some
  * sites (`ref`, `source`, `s`, `t`) belong in host rules instead.
@@ -488,38 +491,28 @@ export function stripTrackingParams(url: string): string {
   return `${base}${keptQuery ? `?${keptQuery}` : ""}${fragment}`;
 }
 
-/** URLs in a message body (like the renderer's tokenizer, minus relay `wss?:` URLs). */
-const URL_IN_TEXT_RE = /https?:\/\/[^\s<]+/gi;
+/** A markdown link's address, up to the `)` after it, or a link as the renderer finds one. */
+const LINK_IN_TEXT_RE = new RegExp(
+  `(?<=\\]\\()(https?:\\/\\/(?:[^\\s()<>]|\\([^\\s()]*\\))+)(?=\\))|${LINK_TOKEN_PATTERN}`,
+  "giu",
+);
 
 /**
- * Trim greedy trailing punctuation, keeping a `)` that balances one in the URL.
- * Mirrors `ChatContent`'s tokenizer; this copy serves the send path.
+ * Strip tracking from every link in text (send path). A link ends where the
+ * renderer ends it, or the marks closing a style or a spoiler around it would
+ * go with its last parameter; code is sent as written.
  */
-function splitTrailingPunctuation(url: string): [string, string] {
-  const m = /^(.*?)([.,;:!?)\]]+)$/.exec(url);
-  if (!m) return [url, ""];
-  let [, head, punct] = m;
-  while (punct.startsWith(")")) {
-    const opens = (head.match(/\(/g) ?? []).length;
-    const closes = (head.match(/\)/g) ?? []).length;
-    if (opens <= closes) break;
-    head += ")";
-    punct = punct.slice(1);
-  }
-  if (!punct || !head || head.length <= 10) return [url, ""];
-  return [head, punct];
-}
-
-/** Strip tracking from every URL in text (send path); identity when unchanged. */
 export function stripTrackingParamsInText(text: string): string {
   if (!text.includes("http")) return text;
-  let changed = false;
-  const out = text.replace(URL_IN_TEXT_RE, (match) => {
-    const [url, punct] = splitTrailingPunctuation(match);
-    const cleaned = stripTrackingParams(url);
-    if (cleaned === url) return match;
-    changed = true;
-    return `${cleaned}${punct}`;
-  });
-  return changed ? out : text;
+  const prose = withoutCode(text);
+  const styles = new Set<string>();
+  let out = "";
+  let last = 0;
+  for (const { 0: token, 1: address, index } of prose.matchAll(LINK_IN_TEXT_RE)) {
+    trackStyles(styles, prose.slice(last, index));
+    const url = address ?? linkAddress(token, styles);
+    out += text.slice(last, index) + stripTrackingParams(url);
+    last = index + url.length;
+  }
+  return out + text.slice(last);
 }

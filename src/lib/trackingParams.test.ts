@@ -165,6 +165,22 @@ describe("stripTrackingParamsInText", () => {
     );
   });
 
+  it("keeps what closes a spoiler, a style, a quote or a link around the URL", () => {
+    const url = "https://example.com/a";
+    for (const around of [
+      "||%||", "**%**", "_%_", "__%__", "~~%~~", "***%***", "**see %** and", "||**%**||", "\"%\"", "<%>", "<rainbow>%</rainbow>",
+      "[a](%)", "[a](%)*", "**[a](%)**", "[a](<%>)", "[a](%) (b)", "**`x` %**", "__*hi %*__", "_*__%.__*_",
+    ]) {
+      expect(stripTrackingParamsInText(around.replace("%", `${url}?utm_source=x`)), around).toBe(around.replace("%", url));
+    }
+  });
+
+  it("sends code as written", () => {
+    for (const code of ["`https://example.com/a?utm_source=x`", "```\nhttps://example.com/a?utm_source=x\n```"]) {
+      expect(stripTrackingParamsInText(`${code} https://example.com/a?utm_source=x`)).toBe(`${code} https://example.com/a`);
+    }
+  });
+
   it("does not disturb newlines or surrounding text", () => {
     expect(
       stripTrackingParamsInText("line one\nhttps://youtu.be/abc?si=1\nline three"),

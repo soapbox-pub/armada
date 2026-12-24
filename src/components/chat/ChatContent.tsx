@@ -57,7 +57,7 @@ import { KIND_DM_FILE } from "@/lib/nip17/protocol";
 import { isIcannHost, orderedListIndent, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks } from "@/lib/markdown";
 import { filenameFromUrl } from "@/lib/fileBytes";
 import { AUDIO_EXTS, EMBED_MEDIA_URL_REGEX, IMAGE_URL_REGEX, isGifLikeUrl, isTorrentAttachment, isUnplayableVideo, mimeFromExt } from "@/lib/mediaUrls";
-import { LINK_TOKEN_PATTERN } from "@/lib/linkPattern";
+import { LINK_TOKEN_PATTERN, linkAddress, trackStyles } from "@/lib/linkPattern";
 import { KIND_GROUP_METADATA, nip29GroupPath, parseGroupAddress, type GroupAddress } from "@/lib/nip29";
 import { normalizeRelayUrl, relayToRouteParam } from "@/lib/platform";
 import { displayHost, isMagnetUri, sanitizeUrl } from "@/lib/sanitizeUrl";
@@ -586,7 +586,8 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     const cardedInvites = new Set<string>();
     const trailingInvites: string[] = [];
 
-    const tokenizeSegment = (segment: string): ContentToken[] => {
+    /** `styles` are those the run opened before `segment`. */
+    const tokenizeSegment = (segment: string, styles: Set<string>): ContentToken[] => {
       const regex = SEGMENT_RE;
       regex.lastIndex = 0;
 
@@ -609,7 +610,9 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
         const index = match.index;
 
         if (index > lastIndex) {
-          out.push({ type: "text", value: segment.substring(lastIndex, index) });
+          const value = segment.substring(lastIndex, index);
+          trackStyles(styles, value);
+          out.push({ type: "text", value });
         }
 
         if (bolt11) {
@@ -642,23 +645,8 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
               : { type: "text", value: cashu },
           );
         } else if (url) {
-          // Strip trailing punctuation (not for markdown images, delimited by `)`).
-          const trailingPunctMatch = forceImage ? null : url.match(/^(.*?)([.,;:!?)\]]+)$/);
-          if (trailingPunctMatch) {
-            let [, urlWithoutPunct, trailingPunct] = trailingPunctMatch;
-            // Keep a `)` that balances a `(` in the URL (`/wiki/Ditto_(Pokémon)`).
-            while (trailingPunct.startsWith(")")) {
-              const opens = (urlWithoutPunct.match(/\(/g) ?? []).length;
-              const closes = (urlWithoutPunct.match(/\)/g) ?? []).length;
-              if (opens <= closes) break;
-              urlWithoutPunct += ")";
-              trailingPunct = trailingPunct.slice(1);
-            }
-            if (trailingPunct && urlWithoutPunct && urlWithoutPunct.length > 10) {
-              url = urlWithoutPunct;
-              fullMatch = urlWithoutPunct;
-            }
-          }
+          // A markdown image's is delimited by `)`, with nothing after it.
+          if (!forceImage) url = fullMatch = linkAddress(url, styles);
 
           // A bare `name.ext/…` is a link only under a real suffix (`package.json/x` is a path).
           if (!/^(?:https?|wss?):\/\//i.test(url) && !isIcannHost(url.slice(0, url.indexOf("/")).toLowerCase())) {
@@ -893,7 +881,9 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
       }
 
       if (lastIndex < segment.length) {
-        out.push({ type: "text", value: segment.substring(lastIndex) });
+        const value = segment.substring(lastIndex);
+        trackStyles(styles, value);
+        out.push({ type: "text", value });
       }
       return out;
     };
@@ -902,6 +892,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     // `[text](url)` before URL tokenizing.
     const tokenizeRun = (run: string): ContentToken[] => {
       const out: ContentToken[] = [];
+      const styles = new Set<string>();
       for (const seg of splitInlineCode(run)) {
         if (seg.code) {
           out.push({ type: "inline-code", code: seg.value });
@@ -914,13 +905,13 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
             // Its source, with each URL an inline link: the label is tokenized apart so a
             // URL in it can't run on into `](`, and nothing in it unfurls into a card.
             out.push({ type: "text", value: "[" });
-            for (const t of tokenizeSegment(part.text)) {
+            for (const t of tokenizeSegment(part.text, styles)) {
               const url = t.type.endsWith("-embed") && "url" in t ? t.url : undefined;
               out.push(url ? { type: "inline-link", url } : t);
             }
             out.push({ type: "text", value: "](" }, { type: "inline-link", url: cleanUrl(part.url) }, { type: "text", value: ")" });
           } else {
-            out.push(...tokenizeSegment(part.value));
+            out.push(...tokenizeSegment(part.value, styles));
           }
         }
       }
