@@ -182,6 +182,27 @@ describe("chat plane (CORD-03)", () => {
     expect([...readRumorEmoji(byContent.get("yo :party: !")!).sealed.keys()]).toEqual(["party"]);
   });
 
+  it("replaces a message's image with the one its edit names, and keeps it under a text-only edit", async () => {
+    const channel = makeChannel();
+    const alice = signer();
+    const image = (n: number) => `https://blossom.example/${String(n).padStart(64, "0")}.bin`;
+    const imeta = (n: number) => ["imeta", `url ${image(n)}`, "m image/png", "encryption-algorithm aes-gcm", `decryption-key ${"a".repeat(64)}`, `decryption-nonce ${"b".repeat(32)}`];
+    const wave = emojiTags({ shortcode: "wave", image: { url: `https://blossom.example/${"9".padStart(64, "0")}`, key: "a".repeat(64), nonce: "b".repeat(32), hash: "9".padStart(64, "c") }, m: "image/png" });
+    const msg = chatRumor(alice, KIND_MESSAGE, `look :wave:\n${image(1)}`, 1000, [...wave, imeta(1)]);
+    const swap = chatRumor(alice, KIND_EDIT, `look :wave:\n${image(2)}`, 2000, [["e", msg.id], ...wave, imeta(2)]);
+    const other = chatRumor(alice, KIND_MESSAGE, `see ${image(3)}`, 1100, [imeta(3)]);
+    const textOnly = chatRumor(alice, KIND_EDIT, `seen ${image(3)}`, 2100, [["e", other.id]]);
+    const wraps = await Promise.all([msg, swap, other, textOnly].map((r) => wrapChat(r, channel, alice)));
+    const byContent = new Map(foldTimeline(await openChatBatch(wraps, channel)).messages.map((m) => [m.content, m.tags]));
+
+    const swapped = byContent.get(`look :wave:\n${image(2)}`)!;
+    expect(swapped).toContainEqual(imeta(2));
+    expect(swapped).not.toContainEqual(imeta(1));
+    // The emoji's own imeta is no attachment, and stays.
+    expect([...readRumorEmoji(swapped).sealed.keys()]).toEqual(["wave"]);
+    expect(byContent.get(`seen ${image(3)}`)).toContainEqual(imeta(3));
+  });
+
   it("keeps an emoji an earlier edit drew under a later edit that tags none", async () => {
     const channel = makeChannel();
     const alice = signer();

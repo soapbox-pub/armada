@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { EditAttachments, type ReplacedImage } from "@/components/chat/EditAttachments";
 import { MentionAutocomplete } from "@/components/chat/MentionAutocomplete";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
 import { RichTextarea } from "@/components/chat/RichTextarea";
@@ -9,6 +10,9 @@ import { useChatScope } from "@/hooks/useChatScope";
 import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { FormattedMessage, common } from "@/i18n";
 import { collectEmojiTags, emojisCarriedBy } from "@/lib/customEmoji";
+import { attachmentImetas } from "@/lib/editedAttachments";
+import { parseImetaMap } from "@/lib/imeta";
+import { mimeFromExt } from "@/lib/mediaUrls";
 import { readTextSpans, restoreTextSpans } from "@/lib/textSpans/spans";
 import { isTextSpanTag } from "@/lib/textSpans/tags";
 
@@ -18,7 +22,10 @@ interface MessageEditBoxProps {
   /** The message's tags: its own NIP-30 emoji draw as images too. */
   tags: string[][];
   sendOnEnter: boolean;
-  /** `emoji`: the NIP-30 tags, and a community emoji's `imeta`, for the text's emoji. */
+  /**
+   * `emoji`: the NIP-30 tags, and a community emoji's `imeta`, for the text's emoji; then,
+   * when an image was replaced, every attachment's `imeta` (the edit names the whole set).
+   */
   onSubmit: (text: string, emoji: string[][]) => void;
   onCancel: () => void;
 }
@@ -47,8 +54,42 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
   const textEffects = scope?.kind === "concord" || scope?.kind === "dm" || spanKey !== "[]";
   // The message's own emoji win over the palette's, as they do on screen; a community
   // emoji's keys ride only inside its Community's encryption (CORD-04 §11).
-  const submit = () =>
-    onSubmit(text, collectEmojiTags(text, [...emojis, ...emojisCarriedBy(tags)], { sealed: scope?.kind === "concord" }));
+  // Images can be replaced where the edit carries their `imeta`: Concord's fold and a NIP-17 replacement.
+  const replaceable = scope?.kind === "concord" || scope?.kind === "dm";
+  const images = useMemo(
+    () =>
+      replaceable
+        ? [...parseImetaMap(attachmentImetas(tags)).values()].filter((entry) =>
+          (entry.mime || mimeFromExt(entry.url.split(/[?#]/)[0].split(".").pop()?.toLowerCase() ?? "")).startsWith("image/"))
+        : [],
+    [replaceable, tags],
+  );
+  const [replaced, setReplaced] = useState<ReadonlyMap<string, ReplacedImage>>(() => new Map());
+  const [uploading, setUploading] = useState(false);
+  // The text names an attachment by its URL where it shows one; the new image takes its place.
+  const replacedRef = useRef(replaced);
+  replacedRef.current = replaced;
+  const onReplace = useCallback((originalUrl: string, image: ReplacedImage) => {
+    const shown = replacedRef.current.get(originalUrl)?.url ?? originalUrl;
+    setText((current) => current.split(shown).join(image.url));
+    setReplaced((prev) => new Map(prev).set(originalUrl, image));
+  }, []);
+  const expiresAt = useMemo(() => {
+    const value = Number(tags.find(([name]) => name === "expiration")?.[1]);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  }, [tags]);
+
+  const submit = () => {
+    if (uploading) return;
+    const emojiTags = collectEmojiTags(text, [...emojis, ...emojisCarriedBy(tags)], { sealed: scope?.kind === "concord" });
+    const attachments = replaced.size === 0
+      ? []
+      : attachmentImetas(tags).map((tag) => {
+        const url = tag.find((field) => field.startsWith("url "))?.slice(4);
+        return (url && replaced.get(url)?.imeta) || tag;
+      });
+    onSubmit(text, [...emojiTags, ...attachments]);
+  };
   const { replaceRange } = rich.handle;
   const insertMention = useCallback(
     ({ start, end, replacement }: { start: number; end: number; replacement: string }) => replaceRange(start, end, replacement),
@@ -107,10 +148,21 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
           restrictToPubkeys={mentionRoster}
         />
       )}
+      {images.length > 0 && (
+        <EditAttachments
+          images={images}
+          encrypt
+          expiresAt={expiresAt}
+          replaced={replaced}
+          onReplace={onReplace}
+          onBusyChange={setUploading}
+        />
+      )}
       <div className="flex items-center gap-2 touch:gap-4 mt-1 text-2xs text-muted-foreground">
         <button
           type="button"
-          className="font-semibold text-primary hover:underline touch:py-2"
+          className="font-semibold text-primary hover:underline disabled:opacity-50 disabled:no-underline touch:py-2"
+          disabled={uploading}
           onClick={submit}
         >
           <FormattedMessage {...common.save} />
