@@ -1,6 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useNostr } from "@nostrify/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ExternalLink, MessagesSquare } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 
 import { ChatHeaderAction } from "@/components/chat/ChatHeader";
@@ -17,6 +18,7 @@ import { type ForumPost, forumPosts, type ForumSort } from "@/concord/lib/forum"
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGroupMembership } from "@/hooks/useGroupMembership";
 import { useCreateNip29Thread } from "@/hooks/useNip29ForumThreads";
+import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { serverThreadsKey, useServerThreads } from "@/hooks/useServerThreads";
 import { useUserGroupList } from "@/hooks/useUserGroupList";
@@ -37,12 +39,20 @@ const NEVER_NEW = () => false;
 const groupIdOf = (thread: NostrRumor) => thread.tags.find(([n, v]) => n === "h" && v)?.[1] ?? "";
 
 /** A thread beside the list. Writing in a channel's needs membership; "General" is the relay's to refuse. */
-function ServerThreadDetail({ root, relayUrl, onClose, onChanged }: {
+function ServerThreadDetail({ root, relayUrl, latest, onClose, onChanged }: {
   root: NostrRumor;
   relayUrl: string;
+  /** When its newest comment was made. */
+  latest: number;
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { markRead } = useReadStateActions();
+  const inChannel = Boolean(groupIdOf(root));
+  // A channel's own page marks its threads read; "General" has no other.
+  useEffect(() => {
+    if (!inChannel) markRead(channelReadKey(relayUrl, ""), latest);
+  }, [inChannel, relayUrl, latest, markRead]);
   const { user } = useCurrentUser();
   const groupId = groupIdOf(root);
   const { data: membership } = useGroupMembership(relayUrl, groupId || undefined);
@@ -66,11 +76,12 @@ function ServerThreadDetail({ root, relayUrl, onClose, onChanged }: {
 
 /** Every thread on a NIP-29 server, including those started in no channel ("General"). */
 export function ServerThreadsPage() {
-  const { server } = useParams<{ server: string }>();
+  const { server, threadRoot, messageId } = useParams<{ server: string; threadRoot?: string; messageId?: string }>();
   const relayUrl = server ? routeParamToRelay(server) : undefined;
   const intl = useIntl();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { nostr } = useNostr();
   const { user } = useCurrentUser();
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [selected, setSelected] = useState<NostrRumor | undefined>(undefined);
@@ -96,6 +107,30 @@ export function ServerThreadsPage() {
     setWriting(false);
     setTarget("");
   }, [relayUrl]);
+
+  // `/threads/t/<root>` from a notification or the inbox: a thread older than the list is fetched.
+  const listed = threadRoot ? threads.find((e) => e.id === threadRoot) : undefined;
+  const { data: fetched } = useQuery({
+    queryKey: ["nip29", "server-thread", relayUrl, threadRoot],
+    queryFn: async ({ signal }) => (await nostr.relay(relayUrl!).query(
+      [{ ids: [threadRoot!], kinds: [KIND_THREAD], limit: 1 }],
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) },
+    ))[0] ?? null,
+    enabled: Boolean(relayUrl && threadRoot && !listed && !isLoading),
+    retry: 1,
+  });
+  const routed = listed ?? fetched ?? undefined;
+  const routedId = routed?.id;
+  const routedRef = useRef(routed);
+  routedRef.current = routed;
+  // By `messageId` too: a second notification can name another comment of the open thread.
+  useEffect(() => {
+    if (routedId) setSelected(routedRef.current);
+  }, [routedId, messageId]);
+  const closeThread = useCallback(() => {
+    setSelected(undefined);
+    if (threadRoot && relayUrl) navigate(chatRoute({ kind: "nip29", relayUrl, pane: "threads" }), { replace: true });
+  }, [threadRoot, relayUrl, navigate]);
 
   const posts = useMemo(
     () => forumPosts(threads, repliesFor, { sort, titleOf: nip29ThreadTitle }),
@@ -220,7 +255,8 @@ export function ServerThreadsPage() {
                   key={selected.id}
                   root={selected}
                   relayUrl={relayUrl}
-                  onClose={() => setSelected(undefined)}
+                  latest={repliesFor(selected.id).at(-1)?.created_at ?? selected.created_at}
+                  onClose={closeThread}
                   onChanged={refresh}
                 />
               </div>

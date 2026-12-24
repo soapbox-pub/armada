@@ -306,6 +306,38 @@ enum NotificationPreview {
         return root.isEmpty ? nil : root
     }
 
+    /// Whether an event is a comment on a NIP-7D thread in no group (`isGeneralComment`).
+    static func isGeneralComment(kind: Int, tags: [[String]]) -> Bool {
+        func has(_ name: String, _ test: (String) -> Bool) -> Bool {
+            tags.contains { $0.count > 1 && $0[0] == name && test($0[1]) }
+        }
+        return kind == 1111 && !has("h") { !$0.isEmpty } && has("K") { $0 == "11" } && has("E") { !$0.isEmpty }
+    }
+
+    /// Whether an event is addressed to `pubkey` (`nip29AddressedTo`): by a `p` tag, or as a
+    /// comment straight on their thread, whose author Nostrord names in `P` alone.
+    static func addressedTo(_ pubkey: String, kind: Int, tags: [[String]]) -> Bool {
+        func first(_ name: String) -> String? {
+            tags.first(where: { $0.count > 1 && $0[0] == name && !$0[1].isEmpty })?[1]
+        }
+        if tags.contains(where: { $0.count > 1 && $0[0] == "p" && $0[1] == pubkey }) { return true }
+        guard kind == 1111 else { return false }
+        if let parent = first("e"), parent != first("E") { return false }
+        return tags.contains { $0.count > 1 && $0[0] == "P" && $0[1] == pubkey }
+    }
+
+    /// A kind-9 reply's own text: without the pointer to its parent that a NIP-C7 reply can
+    /// open with (`nip29Body`).
+    static func withoutReplyPointer(_ content: String, kind: Int, tags: [[String]]) -> String {
+        guard kind == 9, tags.contains(where: { $0.count > 1 && $0[0] == "q" }) else { return content }
+        let text = content.drop(while: { $0.isWhitespace })
+        guard text.hasPrefix("nostr:nevent1") || text.hasPrefix("nostr:note1"),
+              let end = text.firstIndex(where: { $0.isWhitespace }) else { return content }
+        let gap = text[end...].prefix(while: { $0.isWhitespace })
+        let rest = text[gap.endIndex...]
+        return gap.contains(where: { $0.isNewline }) && !rest.isEmpty ? String(rest) : content
+    }
+
     /// Elide to `contentCap`.
     static func truncate(_ text: String, max: Int = contentCap) -> String {
         guard text.count > max else { return text }

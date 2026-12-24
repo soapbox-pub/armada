@@ -48,6 +48,16 @@ final class PayloadTests: XCTestCase {
         )
         XCTAssertNil(PushProcessor.scope(of: event(kind: 9, tags: [["h", "a"], ["h", "b"]]), config: cfg))
         XCTAssertNil(PushProcessor.scope(of: event(kind: 1, tags: [["h", "g"]]), config: cfg))
+        // Nostrord names a thread's author in `P` alone; Flotilla's "General" has no `h`.
+        XCTAssertEqual(
+            PushProcessor.scope(of: event(kind: 1111, tags: [["h", "g"], ["E", "r"], ["P", self_]]), config: cfg),
+            .groupMention
+        )
+        XCTAssertEqual(
+            PushProcessor.scope(of: event(kind: 1111, tags: [["E", "r"], ["K", "11"], ["p", self_]]), config: cfg),
+            .groupMention
+        )
+        XCTAssertNil(PushProcessor.scope(of: event(kind: 1111, tags: [["E", "r"], ["K", "1621"], ["p", self_]]), config: cfg))
 
         let stream = concordStream()
         let wrap = NostrEvent.parse(vectorObject("concord")["wrap"] as! [String: Any])!

@@ -7,7 +7,7 @@ import { flashRow } from "@/components/chat/rowFlash";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useEvent } from "@/hooks/useEvent";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
-import { nip29CommentParentOf } from "@/lib/nip29Threads";
+import { nip29Body, nip29CommentParentOf } from "@/lib/nip29Threads";
 
 import type { ChatMsg } from "@/components/chat/transport";
 
@@ -46,7 +46,7 @@ function ReplyContextFor({ event, onJump }: { event: ChatMsg; onJump: (id: strin
     <ReplyContextLine
       name={displayName}
       pubkey={event.pubkey}
-      preview={<ReplyPreview content={event.content} tags={event.tags} quotesBy={held ? undefined : event.pubkey} hideMediaPlaceholder={!!image} />}
+      preview={<ReplyPreview content={nip29Body(event)} tags={event.tags} quotesBy={held ? undefined : event.pubkey} hideMediaPlaceholder={!!image} />}
       thumbnail={image ? <ReplyThumbnail image={image} /> : undefined}
       onClick={() => onJump(event.id)}
     />

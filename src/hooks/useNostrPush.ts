@@ -337,6 +337,7 @@ export function useNostrPush(): UsePushNotificationsReturn {
     dmStrangerFilter,
     dmLevels,
     roomMutes,
+    watchedGroups,
     dmSk,
     dmNip07,
     notificationSettingsReady,
@@ -412,6 +413,7 @@ export function useNostrPush(): UsePushNotificationsReturn {
         dmPreviews: prefs.dmPreviews === true,
         dmLevels,
         roomMutes,
+        ...(watchedGroups ? { nip29Groups: watchedGroups } : {}),
         concordReady: concordConfigReady,
         concord: concord.flatMap((sub) =>
           sub.streams.map((s) => ({
@@ -461,6 +463,7 @@ export function useNostrPush(): UsePushNotificationsReturn {
     dmConfigReady,
     dmLevels,
     roomMutes,
+    watchedGroups,
     concord,
     concordConfigReady,
     dmSk,

@@ -21,6 +21,10 @@ const ROUNDTRIPS: Array<[ChatRoute, string]> = [
   // NIP-29 / Buzz.
   [{ kind: "nip29", relayUrl: "wss://relay.example" }, "/s/relay.example"],
   [
+    { kind: "nip29", relayUrl: "wss://relay.example", pane: "threads", threadRoot: "r1", messageId: "m1" },
+    "/s/relay.example/threads/t/r1/m/m1",
+  ],
+  [
     { kind: "nip29", relayUrl: "wss://relay.example", pane: "inbox" },
     "/s/relay.example/inbox",
   ],

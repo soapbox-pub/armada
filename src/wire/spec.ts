@@ -3,7 +3,7 @@ import type { HeldRoleMention } from "@/concord/lib/roleMentions";
 import { isGitAnnouncementDiscoveryRelay, normalizeRelayUrl } from "@/lib/platform";
 import { BUZZ_WIRE_KINDS } from "@/buzz/kinds";
 import { MAX_WRAP_BACKDATE_SECS } from "@/lib/nip17/protocol";
-import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { KIND_COMMENT, KIND_DELETE_EVENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { KIND_DIRECT_INVITE, KIND_WRAP } from "@/concord/lib/kinds";
 import { GIT_ISSUE_KIND, GIT_PULL_REQUEST_KIND, GIT_STATUS_KINDS, matchGitTicketRepository, NIP22_COMMENT_KIND, parseGitTicket, type GitRepositoryAttachment } from "@/lib/gitActivity";
 
@@ -334,7 +334,7 @@ export function buildWireSpec(inputs: WireInputs): WireSpec {
   for (const [relay, ids] of groupsByRelay) {
     const kinds = buzzRelays.has(relay)
       ? [...BUZZ_WIRE_KINDS]
-      : [...NIP29_TIMELINE_KINDS, KIND_COMMENT, KIND_DELETE];
+      : [...NIP29_TIMELINE_KINDS, KIND_COMMENT, KIND_DELETE, KIND_DELETE_EVENT];
     add(relay, { kinds, "#h": [...ids].sort() });
   }
 

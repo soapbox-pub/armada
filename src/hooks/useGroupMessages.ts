@@ -3,6 +3,7 @@ import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useEventStore } from "@/hooks/useEventStore";
+import { groupAdmins, groupDeletesFilter, useGroupDeletes, withoutDeleted } from "@/hooks/useGroupDeletes";
 import { useSendStatusMap } from "@/hooks/useSendStatusMap";
 import { useTimelineSnapshotWriter } from "@/hooks/useTimelineSnapshot";
 import {
@@ -10,54 +11,18 @@ import {
   nip29PullFull,
   nip29SyncTopic,
   setNip29SyncContext,
+  wasPruned,
 } from "@/lib/nip29Sync";
-import { KIND_GROUP_ADMINS, NIP29_TIMELINE_KINDS, parseGroupAdmins } from "@/lib/nip29";
+import { KIND_GROUP_ADMINS, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { isSigned } from "@/lib/nostrRumor";
 import { STORE_READ } from "@/lib/storeQuery";
 import { nip29SnapshotScope, readTimelineSnapshot } from "@/lib/timelineSnapshot";
 import { useSyncTopic } from "@/sync/useSyncTopic";
 import { useWireScopes } from "@/wire/useWireScopes";
 
-import type { NostrEvent } from "@nostrify/nostrify";
+import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { shareById } from "@/lib/shareRows";
-
-const KIND_DELETE = 5;
-
-/** Pubkeys in the newest 39001 this relay served, as `useGroup` reads the roster. */
-export function groupAdmins(lists: NostrRumor[]): Set<string> {
-  const newest = lists.reduce<NostrRumor | undefined>(
-    (a, b) => (!a || b.created_at > a.created_at ? b : a),
-    undefined,
-  );
-  return new Set(newest ? parseGroupAdmins(newest).map((a) => a.pubkey) : []);
-}
-
-/**
- * NIP-09 honours a kind 5 only from the target's author. Group admins' kind-5s are
- * honoured too (the NIP-29 way is a 9005, which the relay applies by dropping the
- * event); any other member's kind 5 is ignored, or it would hide others' messages.
- */
-export function withoutDeleted(
-  events: NostrRumor[],
-  deletes: NostrRumor[],
-  admins: ReadonlySet<string>,
-): NostrRumor[] {
-  const deleters = new Map<string, Set<string>>();
-  for (const d of deletes) {
-    for (const [n, v] of d.tags) {
-      if (n !== "e" || !v) continue;
-      let set = deleters.get(v);
-      if (!set) deleters.set(v, (set = new Set()));
-      set.add(d.pubkey);
-    }
-  }
-  if (deleters.size === 0) return events;
-  return events.filter((e) => {
-    const by = deleters.get(e.id);
-    return !by || !(by.has(e.pubkey) || [...by].some((pk) => admins.has(pk)));
-  });
-}
 
 /**
  * Max gap (seconds, 6h) before the oldest message is treated as a stale-relay outlier rather
@@ -150,6 +115,36 @@ export function useGroupMessages(
   }, [syncTopic, nostr]);
   const sync = useSyncTopic(syncTopic);
 
+  /**
+   * An edit in Flotilla (as here) is a delete, then the message again under its old date, which a
+   * live subscription's `since` keeps from us. Asked for by that date once the author has deleted one.
+   */
+  const findEdits = useCallback(async (deleted: NostrRumor[]) => {
+    if (!relayUrl || !groupId) return;
+    const dates = deleted.map((e) => e.created_at);
+    const gone = new Set(deleted.map((e) => e.id));
+    const filter: NostrFilter = {
+      kinds: NIP29_TIMELINE_KINDS,
+      authors: [...new Set(deleted.map((e) => e.pubkey))],
+      "#h": [groupId],
+      since: Math.min(...dates),
+      until: Math.max(...dates),
+      limit: 50,
+    };
+    const store = await eventStore;
+    // Twice: Flotilla can hold a message back a few seconds, for undoing it.
+    for (const delay of [1_500, 10_000]) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      const found = await nostr.relay(relayUrl).query([filter], { signal: AbortSignal.timeout(8000) }).catch(() => []);
+      const known = new Set(queryClient.getQueryData<NostrRumor[]>(messagesKey(relayUrl, groupId))?.map((e) => e.id));
+      const fresh = found.filter((e) => !gone.has(e.id) && !known.has(e.id) && dates.includes(e.created_at));
+      if (fresh.length === 0) continue;
+      await Promise.all(fresh.map((e) => store.event(e, { relay: relayUrl }).catch(() => undefined)));
+      void queryClient.invalidateQueries({ queryKey: messagesKey(relayUrl, groupId) });
+      return;
+    }
+  }, [nostr, eventStore, queryClient, relayUrl, groupId]);
+
   const query = useQuery<NostrRumor[]>({
     // Pure store read: no retry ladder holding the skeleton.
     ...STORE_READ,
@@ -160,7 +155,7 @@ export function useGroupMessages(
       const store = await eventStore;
 
       // A queryFn return overwrites, so fold in older pages and optimistic sends.
-      const existing = queryClient.getQueryData<NostrRumor[]>(messagesKey(relayUrl, groupId)) ?? [];
+      const existing = (queryClient.getQueryData<NostrRumor[]>(messagesKey(relayUrl, groupId)) ?? []).filter((e) => !wasPruned(e.id));
 
       // Scoped to THIS relay's tenant: the same group id elsewhere is an unrelated channel.
       const [cached, deletes, adminLists] = await Promise.all([
@@ -168,11 +163,13 @@ export function useGroupMessages(
           [{ kinds: NIP29_TIMELINE_KINDS, "#h": [groupId!], limit: Math.max(NIP29_PAGE_SIZE, existing.length) }],
           { relay: relayUrl },
         ),
-        // The store self-applies same-author NIP-09; admins' kind-5s are applied here.
-        store.query([{ kinds: [KIND_DELETE], "#h": [groupId!], limit: 200 }], { relay: relayUrl }),
+        // The store self-applies same-author NIP-09; moderators' deletes are applied here.
+        store.query([groupDeletesFilter(groupId!)], { relay: relayUrl }),
         store.query([{ kinds: [KIND_GROUP_ADMINS], "#d": [groupId!] }], { relay: relayUrl }),
       ]);
       const local = withoutDeleted(sortDedupe([...existing, ...cached]), deletes, groupAdmins(adminLists));
+      const own = existing.filter((e) => deletes.some((d) => d.pubkey === e.pubkey && d.tags.some(([n, v]) => n === "e" && v === e.id)));
+      if (own.length > 0 && !signal.aborted) void findEdits(own);
 
       // No network here; `hasMore` reflects the last scheduler round's page fullness.
       const full = syncTopic ? nip29PullFull(syncTopic) : undefined;
@@ -237,9 +234,11 @@ export function useGroupMessages(
     retry: false,
   });
 
+  const isDeleted = useGroupDeletes(relayUrl, groupId);
   const focusedData = useMemo(
-    () => sortDedupe([...(query.data ?? []), ...(focusQuery.data ?? []), ...(focusFetch.data ?? [])]),
-    [query.data, focusQuery.data, focusFetch.data],
+    () => sortDedupe([...(query.data ?? []), ...(focusQuery.data ?? []), ...(focusFetch.data ?? [])])
+      .filter((e) => !isDeleted(e) && !wasPruned(e.id)),
+    [query.data, focusQuery.data, focusFetch.data, isDeleted],
   );
 
   useWireScopes((scopes) => {

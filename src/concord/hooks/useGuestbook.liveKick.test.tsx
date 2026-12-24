@@ -148,6 +148,7 @@ function foldedFor(owner: string): FoldedControl {
 class FakeStore implements WireEventStore {
   events: NostrEvent[] = [];
   async event(): Promise<void> {}
+  async remove(): Promise<void> {}
 }
 
 function wireSinks(spec: Partial<WireSpec>) {

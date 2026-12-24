@@ -114,4 +114,27 @@ describe("nip29Sync — the nip29: topic handler", () => {
     expect(m.syncState(topic).lastSyncedAt).toBeUndefined();
     release();
   });
+
+  it("drops a stored message its relay no longer has, and only on the relay's word", { timeout: 60_000 }, async () => {
+    const [first, moderated, last] = [groupMsg(GROUP), groupMsg(GROUP), groupMsg(GROUP)];
+    const round = async (byId: NostrEvent[]) => {
+      const m = await freshModules();
+      const store = await m.appEventStore();
+      await store.event(moderated, { relay: RELAY });
+      const topic = m.nip29SyncTopic(RELAY, GROUP);
+      m.setNip29SyncContext(topic, {
+        nostr: { relay: () => ({ query: async ([filter]) => (filter.ids ? byId : [first, last]) }) },
+      });
+      const scopes: string[] = [];
+      m.onWireScopes((batch) => scopes.push(...batch));
+      const release = m.want(topic, "visible", { force: true });
+      await vi.waitFor(() => expect(scopes).toContain(`nip29:${GROUP}`), { timeout: 15_000 });
+      release();
+      const held = await store.query([{ ids: [moderated.id] }], { relay: RELAY });
+      return { held: held.length, pruned: m.wasPruned(moderated.id) };
+    };
+    // Not even a message it had just served came back: no answer to act on.
+    expect(await round([])).toEqual({ held: 1, pruned: false });
+    expect(await round([first])).toEqual({ held: 0, pruned: true });
+  });
 });

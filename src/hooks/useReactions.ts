@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
+import { dropDeleted, useGroupDeletes } from "@/hooks/useGroupDeletes";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { recordAskedIds, useRefetchOnNewIds } from "@/hooks/useRefetchOnNewIds";
@@ -234,11 +235,19 @@ export function useGroupReactions(
     (async () => {
       try {
         for await (const msg of nostr.relay(relayUrl).req(
-          reactionFilters(ids, groupId, { since: nowSecs() - 5 }),
+          [
+            ...reactionFilters(ids, groupId, { since: nowSecs() - 5 }),
+            // The wire carries a group's deletions; outside one they are asked for here.
+            ...(groupId ? [] : [{ kinds: [KIND_DELETE], "#k": [String(KIND_REACTION)], since: nowSecs() - 5 }]),
+          ],
           { signal: controller.signal },
         )) {
           if (msg[0] !== "EVENT") continue;
           const event = msg[2] as NostrRumor;
+          if (event.kind === KIND_DELETE) {
+            queryClient.setQueryData<Map<string, NostrRumor[]>>(queryKey, (old) => old && dropDeleted(old, event));
+            continue;
+          }
           queryClient.setQueryData<Map<string, NostrRumor[]>>(queryKey, (old) =>
             mergeReactions(old, [event]),
           );
@@ -320,15 +329,16 @@ export function useGroupReactions(
     },
   });
 
+  const isDeleted = useGroupDeletes(relayUrl, groupId);
   const talliesById = useMemo(() => {
     const out = new Map<string, ReactionTally[]>();
     const map = reactionsQuery.data;
     if (!map) return out;
     for (const [targetId, reactions] of map) {
-      out.set(targetId, tallyReactions(reactions, user?.pubkey, mutedPubkeys));
+      out.set(targetId, tallyReactions(reactions.some(isDeleted) ? reactions.filter((e) => !isDeleted(e)) : reactions, user?.pubkey, mutedPubkeys));
     }
     return out;
-  }, [reactionsQuery.data, user?.pubkey, mutedPubkeys]);
+  }, [reactionsQuery.data, user?.pubkey, mutedPubkeys, isDeleted]);
 
   // Stable closures/objects per id so unchanged rows keep React.memo; `mutate` churns, so read it
   // from a ref at click time.

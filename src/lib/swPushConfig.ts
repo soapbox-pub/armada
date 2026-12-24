@@ -106,6 +106,11 @@ export interface SwPushConfig {
    * no page is open.
    */
   roomMutes?: Record<string, number>;
+  /**
+   * The watched NIP-29 groups as `<relay>|<id>`. No filter can ask for comments on threads in
+   * no group alone, so one from a group not listed here, or from no server listed, is dropped.
+   */
+  nip29Groups?: string[];
   /** Whether the DM plane was authoritative; explicit `false` suppresses it, omission = legacy ready. */
   dmReady?: boolean;
   /** Same as `dmReady`, for the Concord stream set. */

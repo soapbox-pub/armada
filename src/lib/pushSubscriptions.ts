@@ -160,6 +160,31 @@ export function buildPushSubscriptions(input: PushSubscriptionInput): PushSubscr
         },
       });
     }
+
+    if (prefs.replies && watchedGroups.length > 0) {
+      const directed = { title: "New message", body: "", data: { scope: "group-mention" as const, relays, inline_event: true } };
+      // Nostrord names the author of the thread it comments on in `P` alone.
+      specs.push({
+        id: logicalId("armada-groups-thread-replies"),
+        relays,
+        filter: { kinds: [KIND_GROUP_REPLY], "#h": watchedGroups, "#P": [pubkey] },
+        notification: directed,
+      });
+      // Threads in no group (Flotilla's "General"). No filter can say "without an `h`", so a
+      // group's comments match too, and the worker drops one from a group not watched.
+      const general = { kinds: [KIND_GROUP_REPLY], "#K": [String(KIND_GROUP_THREAD)] };
+      specs.push({
+        id: logicalId("armada-groups-general"),
+        relays,
+        filter: { ...general, "#p": [pubkey] },
+        notification: directed,
+      }, {
+        id: logicalId("armada-groups-general-replies"),
+        relays,
+        filter: { ...general, "#P": [pubkey] },
+        notification: directed,
+      });
+    }
   }
 
   const dmRelays = uniqSorted(input.dmRelays);

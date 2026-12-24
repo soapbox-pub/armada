@@ -2,7 +2,7 @@ import { parseFileMessageTags, parseImetaMap } from "@/lib/imeta";
 import { emojiImetaUrls } from "@/concord/lib/emojiSet";
 import { IMAGE_URL_REGEX } from "@/lib/mediaUrls";
 import { KIND_DM_FILE } from "@/lib/nip17/protocol";
-import { inlineReplyQuoteId } from "@/lib/quoteReply";
+import { inlineReplyQuoteId, leadingReplyPointer } from "@/lib/quoteReply";
 
 import type { ChatMsg } from "@/components/chat/transport";
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
@@ -13,7 +13,7 @@ import type { ImetaEntry } from "@/lib/imeta";
  * tags Armada sent before it spoke NIP-C7 on NIP-29.
  */
 export function getReplyToId(event: ChatMsg): string | undefined {
-  const quoted = inlineReplyQuoteId(event);
+  const quoted = leadingReplyPointer(event)?.parentId ?? inlineReplyQuoteId(event);
   if (quoted) return quoted;
   const replyTag = event.tags.find(([name, , , marker]) => name === "e" && marker === "reply");
   if (replyTag) return replyTag[1];

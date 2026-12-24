@@ -220,7 +220,10 @@ describe("write batching: pattern proofs + the wire ingest regression guard", ()
     const events = [chatEvent(1), chatEvent(2), chatEvent(3), chatEvent(4), chatEvent(5)];
 
     const sinks: WireSinks = {
-      eventStore: Promise.resolve(store),
+      eventStore: Promise.resolve({
+        event: (event) => store.event(event),
+        remove: (filters) => store.remove(filters),
+      }),
       getSpec: () => undefined,
       getSelfPubkey: () => undefined,
     };

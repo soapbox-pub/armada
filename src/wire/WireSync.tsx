@@ -63,6 +63,7 @@ import { perfCount, perfMark } from "@/lib/perf";
 import { emitWireScopes, onWireScopes } from "@/wire/bus";
 import { useWireNip29Groups } from "@/wire/useWireNip29Groups";
 import { concordCandidateRings, ingestWireEvents } from "@/wire/ingest";
+import { useGeneralThreadsWire } from "@/wire/useGeneralThreadsWire";
 import { registerCandidateRecheck, registerPushedEventIngest } from "@/wire/notify";
 import { verifyEventOnce } from "@/lib/verifyCache";
 import { bootLedgers, isLedgerFilter, partitionByLedger, recordLedger, type BootLedger } from "@/wire/bootLedger";
@@ -890,6 +891,9 @@ function WireSyncInner() {
   }, [nip29Groups, groupList?.groups]);
   // …minus the servers deferred under the unread-dot rule.
   const groups = useWireNip29Deferral(allNip29Groups);
+  useGeneralThreadsWire(groups, user?.pubkey, (event, relay) => {
+    void ingestWireEvents(sinksRef.current, [event], { live: true, relay });
+  });
 
   // Live gift-wrap relays: MUST match useDm17's inbox scan — effective DM
   // relays UNION the published kind 10050 (where senders deliver); otherwise

@@ -5,8 +5,10 @@ import {
   buildNip29CommentTags,
   buildNip29ThreadReplyTags,
   buildNip29ThreadTags,
+  isGeneralComment,
   isNip29ThreadOnly,
   isThreadAnnouncement,
+  nip29AddressedTo,
   nip29CommentParentOf,
   nip29NotificationText,
   nip29SearchText,
@@ -140,5 +142,29 @@ describe("isThreadAnnouncement", () => {
     expect(isThreadAnnouncement(msg({ pubkey: PARENT }), threads)).toBe(false);
     expect(isThreadAnnouncement(msg({ created_at: 9000 }), threads)).toBe(false);
     expect(isThreadAnnouncement(msg(), new Map([[PARENT, { pubkey: AUTHOR, created_at: 1000 }]]))).toBe(false);
+  });
+});
+
+describe("nip29AddressedTo", () => {
+  const comment = (...tags: string[][]) => ({ kind: 1111, content: "hi", tags: [["E", ROOT], ["K", "11"], ["P", AUTHOR], ...tags] });
+
+  it("takes Nostrord's comment on a thread, which names its author in P alone", () => {
+    expect(nip29AddressedTo(comment(), AUTHOR)).toBe(true);
+    expect(nip29AddressedTo(comment(["e", ROOT]), AUTHOR)).toBe(true);
+  });
+
+  it("gives an answer to another comment to that comment's author only", () => {
+    const nested = comment(["e", PARENT], ["p", "d".repeat(64)]);
+    expect(nip29AddressedTo(nested, AUTHOR)).toBe(false);
+    expect(nip29AddressedTo(nested, "d".repeat(64))).toBe(true);
+  });
+});
+
+describe("isGeneralComment", () => {
+  it("is a comment on a thread in no group", () => {
+    const tags = [["E", ROOT], ["K", "11"]];
+    expect(isGeneralComment({ kind: 1111, tags })).toBe(true);
+    expect(isGeneralComment({ kind: 1111, tags: [["h", "g"], ...tags] })).toBe(false);
+    expect(isGeneralComment({ kind: 1111, tags: [["E", ROOT], ["K", "1621"]] })).toBe(false);
   });
 });

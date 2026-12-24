@@ -32,3 +32,30 @@ export function inlineReplyQuoteId(ev: { content: string; tags: string[][] }): s
   }
   return undefined;
 }
+
+const LEADING_REF_REGEX = /^\s*nostr:((?:note1|nevent1)[023456789acdefghjklmnpqrstuvwxyz]+)[^\S\n]*\n\s*(?=\S)/;
+
+/**
+ * A NIP-C7 reply as Flotilla writes it: the parent's `nostr:nevent` on a line of its own
+ * ahead of the text. It counts only when the event `q`-tags that parent AND `p`-tags its
+ * author, which a pasted quote doesn't, and there is text left to show without it.
+ */
+export function leadingReplyPointer(ev: { content: string; tags: string[][] }): { parentId: string; body: string } | undefined {
+  const match = LEADING_REF_REGEX.exec(ev.content);
+  if (!match) return undefined;
+  const [parentId] = referencedEventIds(match[1]);
+  const quote = parentId && ev.tags.find(([n, v]) => n === "q" && v === parentId);
+  if (!quote) return undefined;
+  const author = quote[3] || pointerAuthor(match[1]);
+  if (!author || !ev.tags.some(([n, v]) => n === "p" && v === author)) return undefined;
+  return { parentId, body: ev.content.slice(match[0].length) };
+}
+
+function pointerAuthor(ref: string): string | undefined {
+  try {
+    const decoded = nip19.decode(ref);
+    return decoded.type === "nevent" ? decoded.data.author : undefined;
+  } catch {
+    return undefined;
+  }
+}

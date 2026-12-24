@@ -161,6 +161,7 @@ export function useIosPush(): UsePushNotificationsReturn {
     dmStrangerFilter,
     dmLevels,
     roomMutes,
+    watchedGroups,
     dmSk,
     dmBunker,
     configReady,
@@ -209,6 +210,7 @@ export function useIosPush(): UsePushNotificationsReturn {
         directMessages: prefs.directMessages,
         dmLevels,
         roomMutes,
+        ...(watchedGroups ? { nip29Groups: watchedGroups } : {}),
         self: user.pubkey,
         knownPeers: dmKnownPeers,
         knownConversations: [
@@ -276,6 +278,7 @@ export function useIosPush(): UsePushNotificationsReturn {
     dmStrangerFilter,
     dmLevels,
     roomMutes,
+    watchedGroups,
     dmSk,
     dmBunker,
     concord,

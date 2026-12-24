@@ -186,6 +186,11 @@ final class PreviewTests: XCTestCase {
             NotificationPreview.nip29ThreadRoot(kind: 9, tags: [["e", "root", "", "root"], ["e", "parent", "", "reply"]]),
             "root"
         )
+        let me = "me"
+        XCTAssertFalse(NotificationPreview.addressedTo(me, kind: 1111, tags: [["E", "r"], ["P", me], ["e", "c"], ["p", "you"]]))
+        XCTAssertTrue(NotificationPreview.addressedTo(me, kind: 1111, tags: [["E", "r"], ["P", me], ["e", "r"]]))
+        XCTAssertEqual(NotificationPreview.withoutReplyPointer("nostr:nevent1qqs\n\nyes", kind: 9, tags: [["q", "x"]]), "yes")
+        XCTAssertEqual(NotificationPreview.withoutReplyPointer("nostr:nevent1qqs", kind: 9, tags: [["q", "x"]]), "nostr:nevent1qqs")
         XCTAssertEqual(NotificationPreview.nip29ThreadRoot(kind: 1111, tags: [["E", "root"], ["e", "parent"]]), "root")
         XCTAssertNil(NotificationPreview.nip29ThreadRoot(kind: 9, tags: [["e", "root"]]))
         XCTAssertNil(NotificationPreview.nip29ThreadRoot(kind: 9, tags: [["e", "root", "", "root"]]))

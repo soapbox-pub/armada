@@ -199,8 +199,10 @@ struct PushProcessor {
             return addressedToSelf ? .dm : nil
         }
         if event.kind == 4 { return .dm }
-        if groupKinds.contains(event.kind), event.uniqueTag("h") != nil {
-            return addressedToSelf ? .groupMention : .group
+        if groupKinds.contains(event.kind),
+           event.uniqueTag("h") != nil || NotificationPreview.isGeneralComment(kind: event.kind, tags: event.tags) {
+            return NotificationPreview.addressedTo(config.selfPubkey, kind: event.kind, tags: event.tags)
+                ? .groupMention : .group
         }
         return nil
     }
@@ -572,9 +574,26 @@ struct PushProcessor {
     /// app re-reads on open, which is exactly the case the "no relay, no
     /// store" rule calls refetchable.
     private func prepareGroup(event: NostrEvent, relays: [String]) -> PreparedPush? {
-        guard let groupId = event.uniqueTag("h"), let eventId = event.id else {
+        // "" is a thread in no group (Flotilla's "General").
+        let general = NotificationPreview.isGeneralComment(kind: event.kind, tags: event.tags)
+        guard let groupId = event.uniqueTag("h") ?? (general ? "" : nil), let eventId = event.id else {
             trace("grp-no-h")
             return nil
+        }
+        let mention = NotificationPreview.addressedTo(config.selfPubkey, kind: event.kind, tags: event.tags)
+        var relays = relays
+        if event.kind == 1111 {
+            // Mirrors `prepareGroup` in pushRuntime.ts: no filter asks for "General" alone, so
+            // comments from groups not watched, and from servers not joined, are dropped here.
+            if !mention { return dropped }
+            if let watched = config.nip29Groups {
+                if general {
+                    relays = relays.filter { relay in watched.contains { $0.hasPrefix(Self.withoutSlash(relay) + "|") || $0.hasPrefix(relay + "|") } }
+                    if relays.isEmpty { return dropped }
+                } else if !watched.contains(where: { $0.hasSuffix("|\(groupId)") }) {
+                    return dropped
+                }
+            }
         }
 
         if event.pubkey == config.selfPubkey { return dropped }
@@ -586,20 +605,21 @@ struct PushProcessor {
         // coin toss.
         var named = [(relay: String, title: String)]()
         for relay in relays {
-            if let title = store?.nip29RoomTitle(relayUrl: relay, groupId: groupId) {
+            if general {
+                named.append((relay, Self.serverName(relay)))
+            } else if let title = store?.nip29RoomTitle(relayUrl: relay, groupId: groupId) {
                 named.append((relay, title))
             }
         }
         let only = named.count == 1 ? named[0] : nil
 
-        let mention = event.tags.contains {
-            $0.count > 1 && $0[0] == "p" && $0[1] == config.selfPubkey
-        }
         let profile = store?.profile(pubkey: event.pubkey)
+        let text = NotificationPreview.threadTitle(kind: event.kind, tags: event.tags)
+            ?? NotificationPreview.withoutReplyPointer(event.content, kind: event.kind, tags: event.tags)
         var message = NotificationPreview.Message(
             plane: .nip29,
             kind: event.kind,
-            content: NotificationPreview.threadTitle(kind: event.kind, tags: event.tags) ?? event.content,
+            content: text,
             authorName: profile?.name ?? strings.anonymous,
             roomTitle: only?.title,
             mention: mention,
@@ -620,7 +640,7 @@ struct PushProcessor {
             drop: false,
             title: presented.title,
             body: presented.body,
-            threadId: "h:\(groupId)",
+            threadId: general ? "h:\(relay ?? "")" : "h:\(groupId)",
             path: path,
             quiet: false,
             sender: PreparedPush.Sender(
@@ -643,7 +663,19 @@ struct PushProcessor {
             trimmed = "ws:" + trimmed.dropFirst(5)
         }
         let thread = threadRoot.map { "/t/\(escape($0))" } ?? ""
-        return "/s/\(escape(trimmed))/\(escape(groupId))\(thread)/m/\(escape(eventId))"
+        let room = groupId.isEmpty ? "threads" : escape(groupId)
+        return "/s/\(escape(trimmed))/\(room)\(thread)/m/\(escape(eventId))"
+    }
+
+    private static func withoutSlash(_ relayUrl: String) -> String {
+        relayUrl.hasSuffix("/") ? String(relayUrl.dropLast()) : relayUrl
+    }
+
+    /// What names a server where no channel does.
+    private static func serverName(_ relayUrl: String) -> String {
+        let bare = withoutSlash(relayUrl)
+        guard let scheme = bare.range(of: "://") else { return bare }
+        return String(bare[scheme.upperBound...])
     }
 
     private func escape(_ value: String) -> String {

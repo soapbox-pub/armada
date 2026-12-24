@@ -477,6 +477,8 @@ export interface ChatMessageProps {
    * message ID" (no relay-addressable id).
    */
   rumor?: unknown;
+  /** The event as sent, for "View event JSON", when `event` shows less of it. */
+  source?: unknown;
   /**
    * Declared bot command names, so an untagged `/cmd` in a 1:1 DM renders as an
    * action line without promoting undeclared `/word` prose.
@@ -533,6 +535,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
   nameBadge,
   permalink,
   rumor,
+  source,
   knownCommands,
 }: ChatMessageProps) {
   const canReact = canWrite && (canReactProp ?? true);
@@ -1155,7 +1158,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
       <EventJsonDialog
         open={jsonOpen}
         onOpenChange={setJsonOpen}
-        source={rumor ?? event}
+        source={rumor ?? source ?? event}
         description={
           isRumor
             ? intl.formatMessage({ id: "chatMessage.rawRumor", defaultMessage: "The raw, unsigned rumor for this message." })

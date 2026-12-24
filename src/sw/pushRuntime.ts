@@ -39,7 +39,7 @@ import { getDisplayName } from "@/lib/getDisplayName";
 import { mediaPolicyFromConfig, mediaSrc, type MediaPolicy } from "@/lib/mediaPolicy";
 import { queryDm17Screen, withArrival, writeDm17Rumors } from "@/lib/nip17/dm17Store";
 import { dmScreenOf, mergeDmScreens, strangerDmFiltered } from "@/lib/dmStrangerFilter";
-import { nip29NotificationText, nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { isGeneralComment, nip29AddressedTo, nip29NotificationText, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { dmAt, KIND_DM_CHAT, KIND_DM_FILE, openDmWrap } from "@/lib/nip17/protocol";
 import { dmConvKey } from "@/lib/nip17/conversation";
 import {
@@ -311,7 +311,12 @@ function groupUrl(relayUrl: string, groupId: string, eventId: string, threadRoot
     relayUrl.replace(/^wss?:\/\//i, (m) => (m.toLowerCase() === "ws://" ? "ws:" : "")),
   );
   const thread = threadRoot ? `/t/${encodeURIComponent(threadRoot)}` : "";
-  return `/s/${param}/${encodeURIComponent(groupId)}${thread}/m/${encodeURIComponent(eventId)}`;
+  return `/s/${param}/${groupId ? encodeURIComponent(groupId) : "threads"}${thread}/m/${encodeURIComponent(eventId)}`;
+}
+
+/** What names a server where no channel does. */
+function serverName(relayUrl: string): string {
+  return relayUrl.replace(/^wss?:\/\//i, "").replace(/\/$/, "");
 }
 
 /** Show nothing at all for this push (see {@link PreparedPush.drop}). */
@@ -426,8 +431,8 @@ export function pushScope(event: NostrEvent, cfg: SwPushConfig | null): PushScop
     return addressedToSelf ? "dm" : undefined;
   }
   if (event.kind === 4) return "dm";
-  if (GROUP_KINDS.has(event.kind) && uniqueTag(event.tags, "h") !== undefined) {
-    return addressedToSelf ? "group-mention" : "group";
+  if (GROUP_KINDS.has(event.kind) && (uniqueTag(event.tags, "h") !== undefined || isGeneralComment(event))) {
+    return addressedToSelf || (cfg?.self && nip29AddressedTo(event, cfg.self)) ? "group-mention" : "group";
   }
   return undefined;
 }
@@ -699,8 +704,18 @@ async function prepareGroup(
   relays: string[],
   cfg: SwPushConfig | null,
 ): Promise<PreparedPush | undefined> {
-  const groupId = uniqueTag(ev.tags, "h");
-  if (!groupId || typeof ev.content !== "string") return undefined;
+  // "" is a thread in no group (Flotilla's "General").
+  const groupId = uniqueTag(ev.tags, "h") ?? (isGeneralComment(ev) ? "" : undefined);
+  if (groupId === undefined || typeof ev.content !== "string") return undefined;
+  if (ev.kind === KIND_COMMENT) {
+    if (cfg?.self && !nip29AddressedTo(ev, cfg.self)) return DROP;
+    const watched = cfg?.nip29Groups;
+    if (watched && groupId && !watched.some((key) => key.endsWith(`|${groupId}`))) return DROP;
+    if (watched && !groupId) {
+      relays = relays.filter((relay) => watched.some((key) => key.startsWith(`${normalizeRelayUrl(relay) ?? relay}|`)));
+      if (relays.length === 0) return DROP;
+    }
+  }
   if (cfg?.self && ev.pubkey === cfg.self) return DROP; // our own, from another device
   if (cfg?.mutedPeers?.includes(ev.pubkey)) return DROP; // a blocked author
   const muteKeys = relays.flatMap((relay) => {
@@ -711,13 +726,13 @@ async function prepareGroup(
 
   // Name the room only if exactly ONE relay tenant knows this group id.
   const identities = await Promise.all(
-    relays.map(async (relay) => ({ relay, room: await nip29RoomIdentity(relay, groupId) })),
+    relays.map(async (relay) => ({ relay, room: groupId ? await nip29RoomIdentity(relay, groupId) : { title: serverName(relay) } })),
   );
   const named = identities.filter((i) => i.room.title);
   const exact = identities.length === 1 ? identities[0] : undefined;
   const only = exact ?? (named.length === 1 ? named[0] : undefined);
 
-  const mention = Boolean(cfg?.self) && ev.tags.some(([n, v]) => n === "p" && v === cfg?.self);
+  const mention = Boolean(cfg?.self) && nip29AddressedTo(ev, cfg!.self);
   const policy = policyOf(cfg);
   const threadRoot = nip29ThreadRootOf(ev);
   return present(
@@ -733,7 +748,7 @@ async function prepareGroup(
     // A kind-39000 `picture` is operator-controlled: policed like an avatar.
     { title: only?.room.title, image: mediaSrc(only?.room.iconUrl, policy) },
     {
-      tag: `h:${groupId}`,
+      tag: groupId ? `h:${groupId}` : `h:${only?.relay ?? relays[0]}`,
       // Unresolved unless exactly one tenant identifies the group.
       roomKey: only ? `h:${only.relay}|${groupId}` : undefined,
       eventId: ev.id,

@@ -446,6 +446,27 @@ describe("preparePush — relay-scoped NIP-29 identity", () => {
     expect(prepared?.url).toContain("relay-a.example");
   });
 
+  it("opens a comment on a General thread on its server's Threads page, from a joined server only", async () => {
+    const root = "a".repeat(64);
+    const self = getPublicKey(generateSecretKey());
+    const comment = (tags: string[][]) => finalizeEvent({
+      kind: 1111, content: "Tuesday", tags: [["E", root], ["K", "11"], ...tags], created_at: now(),
+    }, generateSecretKey());
+    const push = (event: ReturnType<typeof comment>, relay = "wss://relay-a.example") => preparePush(
+      { relays: [relay], event },
+      { policy: "generic", self, knownPeers: [], nip29Groups: ["wss://relay-a.example|general"] },
+    );
+
+    const mine = comment([["P", self]]);
+    const prepared = await push(mine);
+    expect(prepared?.url).toBe(`/s/relay-a.example/threads/t/${root}/m/${mine.id}`);
+    expect(prepared?.title).toContain("relay-a.example");
+    expect((await push(mine, "wss://elsewhere.example"))?.drop).toBe(true);
+    // The same filter also matches comments in groups set to "nothing".
+    expect((await push(comment([["h", "muted"], ["p", self]])))?.drop).toBe(true);
+    expect((await push(comment([["h", "general"], ["p", self]])))?.drop).toBeUndefined();
+  });
+
   it("opens a thread reply inside its thread", async () => {
     const root = "a".repeat(64);
     const event = finalizeEvent({

@@ -51,6 +51,8 @@ export interface PushWatchSet {
   dmLevels: Record<string, NotifLevel>;
   /** The timed mutes the device judges itself (see {@link TimedMutesOnDevice}), by room key. */
   roomMutes: Record<string, number>;
+  /** The watched NIP-29 groups as `<relay>|<id>`; undefined until the list is read. */
+  watchedGroups?: string[];
   /** nsec logins ONLY; bunker/extension keys stay off-device. */
   dmSk?: string;
   /**
@@ -306,6 +308,10 @@ export function usePushWatchSet(prefs: PushPrefs, onDevice: TimedMutesOnDevice):
     && dmConfigReady
     && concordConfigReady;
   const groupPlaneReady = notificationSettingsReady && groupListReady;
+  const watchedGroups = useMemo(
+    () => (groupPlaneReady ? nip29Groups.map((g) => `${g.relay}|${g.groupId}`) : undefined),
+    [groupPlaneReady, nip29Groups],
+  );
   const dmPlaneReady = notificationSettingsReady
     && dmConfigReady
     && dmRelayListReady;
@@ -322,6 +328,7 @@ export function usePushWatchSet(prefs: PushPrefs, onDevice: TimedMutesOnDevice):
     dmStrangerFilter,
     dmLevels,
     roomMutes,
+    watchedGroups,
     dmSk,
     dmBunker,
     dmNip07,

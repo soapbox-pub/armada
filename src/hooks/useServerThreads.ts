@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo } from "react";
 
 import { bucketReplies } from "@/hooks/useThread";
 import { toChatMsg } from "@/components/chat/transport";
-import { KIND_COMMENT, KIND_THREAD } from "@/lib/nip29";
+import { KIND_COMMENT, KIND_DELETE, KIND_DELETE_EVENT, KIND_THREAD } from "@/lib/nip29";
 import { nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { nowSecs } from "@/lib/relayClock";
 
@@ -80,7 +80,7 @@ export function useServerThreads(relayUrl: string | undefined, groupIds: readonl
     if (!relayUrl) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const base: NostrFilter = { kinds: [KIND_THREAD, KIND_COMMENT], since: nowSecs() };
+    const base: NostrFilter = { kinds: [KIND_THREAD, KIND_COMMENT, KIND_DELETE, KIND_DELETE_EVENT], since: nowSecs() };
     for (const filter of idsKey ? [base, { ...base, "#h": idsKey.split(",") }] : [base]) void (async () => {
       try {
         for await (const msg of nostr.relay(relayUrl).req([filter], { signal: controller.signal })) {

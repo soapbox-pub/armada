@@ -79,6 +79,11 @@ export interface IosPushConfig {
    * they end; the extension drops a DM until then, as it does one at `nothing`.
    */
   roomMutes?: Record<string, number>;
+  /**
+   * The watched NIP-29 groups as `<relay>|<id>`. No filter can ask for comments on threads in
+   * no group alone, so one from a group not listed here, or from no server listed, is dropped.
+   */
+  nip29Groups?: string[];
   self: string;
   knownPeers: string[];
   /** Exact authored/pinned NIP-17 conversation keys (groups stay exact). */

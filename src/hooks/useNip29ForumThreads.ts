@@ -3,9 +3,9 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useCallback, useMemo } from "react";
 
 import { useEventStore } from "@/hooks/useEventStore";
-import { groupAdmins, withoutDeleted } from "@/hooks/useGroupMessages";
+import { groupAdmins, groupDeletesFilter, withoutDeleted } from "@/hooks/useGroupDeletes";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
-import { KIND_COMMENT, KIND_DELETE, KIND_GROUP_ADMINS, KIND_THREAD } from "@/lib/nip29";
+import { KIND_COMMENT, KIND_GROUP_ADMINS, KIND_THREAD } from "@/lib/nip29";
 import { buildNip29ThreadTags, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { STORE_READ } from "@/lib/storeQuery";
 import { useWireScopes } from "@/wire/useWireScopes";
@@ -50,7 +50,7 @@ export function useNip29ForumThreads(relayUrl: string, groupId: string, enabled:
       const read = (filter: NostrFilter) => store.query([filter], { relay: relayUrl });
       const [threads, deletes, adminLists] = await Promise.all([
         read({ kinds: [KIND_THREAD], "#h": [groupId], limit: 200 }),
-        read({ kinds: [KIND_DELETE], "#h": [groupId], limit: 200 }),
+        read(groupDeletesFilter(groupId)),
         read({ kinds: [KIND_GROUP_ADMINS], "#d": [groupId] }),
       ]);
       return { threads, deletes, admins: groupAdmins(adminLists) };

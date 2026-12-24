@@ -2,9 +2,10 @@ import { useNostr } from "@nostrify/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 
+import { dropDeleted, useGroupDeletes } from "@/hooks/useGroupDeletes";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { recordAskedIds, useRefetchOnNewIds } from "@/hooks/useRefetchOnNewIds";
-import { KIND_COMMENT, KIND_GROUP_CHAT, KIND_THREAD } from "@/lib/nip29";
+import { KIND_COMMENT, KIND_DELETE, KIND_GROUP_CHAT, KIND_THREAD } from "@/lib/nip29";
 import { buildNip29CommentTags, buildNip29ThreadReplyTags, nip29ThreadRootOf } from "@/lib/nip29Threads";
 
 import { toChatMsg } from "@/components/chat/transport";
@@ -17,7 +18,13 @@ import { nowSecs } from "@/lib/relayClock";
 /** Kind-9 thread replies name their root in `#e`; kind-1111 comments in `#E`. */
 function threadFilters(ids: string[], groupId: string, window: Pick<NostrFilter, "since" | "limit">): NostrFilter[] {
   // A thread in no group ("") has comments only.
-  if (!groupId) return [{ kinds: [KIND_COMMENT], "#E": ids, ...window }];
+  if (!groupId) {
+    return [
+      { kinds: [KIND_COMMENT], "#E": ids, ...window },
+      // Live, their deletions too: the wire carries only a group's.
+      ...(window.since === undefined ? [] : [{ kinds: [KIND_DELETE], "#k": [String(KIND_COMMENT)], ...window }]),
+    ];
+  }
   // `#h` is REQUIRED: relay29 serves no filter with an `#E`/`#e` alone.
   return [
     { kinds: [KIND_GROUP_CHAT], "#e": ids, "#h": [groupId], ...window },
@@ -77,6 +84,10 @@ export function useGroupThreads(
         )) {
           if (msg[0] !== "EVENT") continue;
           const event = msg[2] as NostrEvent;
+          if (event.kind === KIND_DELETE) {
+            queryClient.setQueryData<Map<string, NostrRumor[]>>(queryKey, (old) => old && dropDeleted(old, event));
+            continue;
+          }
           const root = nip29ThreadRootOf(event);
           if (!root) continue;
           queryClient.setQueryData<Map<string, NostrRumor[]>>(queryKey, (old) => {
@@ -96,10 +107,12 @@ export function useGroupThreads(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nostr, relayUrl, groupId, idsSig, queryClient]);
 
+  const isDeleted = useGroupDeletes(relayUrl, groupId);
   const merged = useMemo(() => {
-    if (localReplies.length === 0) return query.data;
-    return bucketReplies([...localReplies, ...[...(query.data?.values() ?? [])].flat()]);
-  }, [query.data, localReplies]);
+    const fetched = [...(query.data?.values() ?? [])].flat();
+    if (localReplies.length === 0 && !fetched.some(isDeleted)) return query.data;
+    return bucketReplies([...localReplies, ...fetched].filter((e) => !isDeleted(e)));
+  }, [query.data, localReplies, isDeleted]);
 
   const replyCountFor = useCallback(
     (id: string) => merged?.get(id)?.length ?? 0,

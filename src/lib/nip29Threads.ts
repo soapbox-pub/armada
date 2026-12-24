@@ -13,6 +13,7 @@ import { nip19 } from "nostr-tools";
 
 import { buzzThreadRef, isBroadcastReply } from "@/buzz/protocol";
 import { KIND_COMMENT, KIND_GROUP_CHAT, KIND_THREAD } from "@/lib/nip29";
+import { leadingReplyPointer } from "@/lib/quoteReply";
 
 interface TaggedEvent {
   kind: number;
@@ -53,12 +54,37 @@ export function nip29ThreadTitle(event: { kind: number; content: string; tags: s
 /** What a search over a group's messages matches: a thread's title is part of its text. */
 export function nip29SearchText(event: { kind: number; content: string; tags: string[][] }): string {
   const title = nip29ThreadTitle(event);
-  return title && !event.content.trim().startsWith(title) ? `${title}\n${event.content}` : event.content;
+  const body = nip29Body(event);
+  return title && !body.trim().startsWith(title) ? `${title}\n${body}` : body;
 }
 
 /** What a notification says for an event: a thread is announced by its title. */
 export function nip29NotificationText(event: { kind: number; content: string; tags: string[][] }): string {
-  return nip29ThreadTitle(event) ?? event.content;
+  return nip29ThreadTitle(event) ?? nip29Body(event);
+}
+
+/** A message's own text: without the pointer to its parent that a Flotilla reply opens with. */
+export function nip29Body(event: { kind: number; content: string; tags: string[][] }): string {
+  return (event.kind === KIND_GROUP_CHAT ? leadingReplyPointer(event)?.body : undefined) ?? event.content;
+}
+
+/**
+ * Whether an event is addressed to `pubkey`: by a `p` tag, or as a comment straight on
+ * their thread. Nostrord names the thread's author there in `P` alone.
+ */
+export function nip29AddressedTo(event: { kind: number; content: string; tags: string[][] }, pubkey: string): boolean {
+  if (event.tags.some(([n, v]) => n === "p" && v === pubkey)) return true;
+  return event.kind === KIND_COMMENT
+    && !nip29CommentParentOf(event)
+    && event.tags.some(([n, v]) => n === "P" && v === pubkey);
+}
+
+/** Whether an event is a comment on a NIP-7D thread started in no group. */
+export function isGeneralComment(event: TaggedEvent): boolean {
+  return event.kind === KIND_COMMENT
+    && !event.tags.some(([n, v]) => n === "h" && v)
+    && event.tags.some(([n, v]) => n === "K" && v === String(KIND_THREAD))
+    && nip29ThreadRootOf(event) !== undefined;
 }
 
 /** Tags for a new NIP-7D thread; an empty `groupId` starts it in no group (Flotilla's "General"). */

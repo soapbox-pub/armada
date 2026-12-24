@@ -175,6 +175,8 @@ struct PushConfig {
     /// they end. A DM in one is dropped until then, as one at `nothing` is, and
     /// notifies again after with no app run in between.
     let roomMutes: [String: Int]
+    /// The watched NIP-29 groups as `<relay>|<id>`; nil from an app that didn't say.
+    let nip29Groups: [String]?
     /// The viewer's own pubkey (hex) — to drop self-sent copies.
     let selfPubkey: String
     /// follows ∪ accepted ∪ pinned (hex) — the "known" senders.
@@ -206,6 +208,7 @@ struct PushConfig {
         directMessages: Bool = true,
         dmLevels: [String: DmNotificationLevel] = [:],
         roomMutes: [String: Int] = [:],
+        nip29Groups: [String]? = nil,
         selfPubkey: String,
         knownPeers: Set<String>,
         knownConversations: Set<String> = [],
@@ -221,6 +224,7 @@ struct PushConfig {
         self.directMessages = directMessages
         self.dmLevels = dmLevels
         self.roomMutes = roomMutes
+        self.nip29Groups = nip29Groups
         self.selfPubkey = selfPubkey
         self.knownPeers = knownPeers
         self.knownConversations = knownConversations
@@ -323,6 +327,7 @@ struct PushConfig {
             directMessages: directMessages,
             dmLevels: dmLevels,
             roomMutes: roomMutes,
+            nip29Groups: object["nip29Groups"] as? [String],
             selfPubkey: selfPubkey,
             knownPeers: knownPeers,
             knownConversations: knownConversations,

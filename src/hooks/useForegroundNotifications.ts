@@ -315,7 +315,7 @@ export function foregroundPushRoomKey(
   candidate: Pick<NotifyCandidate, "plane" | "roomKey" | "relayUrl" | "groupId">,
   relayByGroup: ReadonlyMap<string, string>,
 ): string {
-  if (candidate.plane !== "nip29" || !candidate.groupId) return candidate.roomKey;
+  if (candidate.plane !== "nip29" || candidate.groupId === undefined) return candidate.roomKey;
   const relay = candidate.relayUrl
     ? normalizeRelayUrl(candidate.relayUrl) ?? candidate.relayUrl
     : relayByGroup.get(candidate.groupId);
@@ -697,7 +697,9 @@ export function useForegroundNotifications(): void {
     ): Promise<{ title?: string; image?: string }> => {
       try {
         if (cand.plane === "nip29") {
-          if (!relayUrl || !cand.groupId) return {};
+          if (!relayUrl || cand.groupId === undefined) return {};
+          // A thread in no channel is the server's own.
+          if (!cand.groupId) return { title: relayUrl.replace(/^wss?:\/\//i, "").replace(/\/$/, "") };
           const room = await nip29RoomIdentity(relayUrl, cand.groupId);
           // A kind-39000 `picture` is the relay operator's URL: policed like an avatar.
           return { title: room.title, image: mediaSrc(room.iconUrl, ctx.current.mediaPolicy) };
@@ -885,7 +887,7 @@ export function useForegroundNotifications(): void {
           const relay = cand.relayUrl
             ? normalizeRelayUrl(cand.relayUrl) ?? cand.relayUrl
             : cand.groupId ? c.relayByGroup.get(cand.groupId) : undefined;
-          if (!relay || !cand.groupId) {
+          if (!relay || cand.groupId === undefined) {
             suppress(initialRoomKey);
             continue; // not a group we're in
           }

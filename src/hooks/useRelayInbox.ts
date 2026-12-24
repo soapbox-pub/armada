@@ -4,14 +4,16 @@ import { useMemo } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
+import { withoutDeleted } from "@/hooks/useGroupDeletes";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
 import { channelReadKey, useReadState } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
-import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
-import { nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { KIND_COMMENT, KIND_DELETE_EVENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29AddressedTo, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { useWireScopes } from "@/wire/useWireScopes";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
+import type { NostrFilter } from "@nostrify/nostrify";
 
 /**
  * Kinds that can @-mention you in a group: NIP-29 chat, threads, polls, NIP-22 comments, and the Buzz
@@ -36,6 +38,7 @@ export interface RelayInbox {
   unreadCount: number;
 }
 
+const NO_ADMINS: ReadonlySet<string> = new Set();
 const EMPTY: RelayInbox = { items: [], unreadCount: 0 };
 
 /**
@@ -65,20 +68,26 @@ export function useRelayInbox(
     queryFn: async ({ signal }) => {
       const store = await eventStore;
       const ids = idsKey ? idsKey.split(",") : [];
-      const cached = await store.query([
-        { kinds: MENTION_KINDS, "#p": [user!.pubkey], "#h": ids, limit: SCAN_LIMIT },
-      ], { relay: relayUrl });
+      const mine: NostrFilter[] = [
+        { kinds: MENTION_KINDS, "#p": [user!.pubkey], limit: SCAN_LIMIT },
+        // Nostrord names a thread's author in `P` alone.
+        { kinds: [KIND_COMMENT], "#P": [user!.pubkey], limit: SCAN_LIMIT },
+      ];
+      const inGroups = mine.map((filter) => ({ ...filter, "#h": ids }));
+      const [cached, deletes] = await Promise.all([
+        store.query(inGroups, { relay: relayUrl }),
+        store.query([{ kinds: [KIND_DELETE_EVENT], "#h": ids, limit: SCAN_LIMIT }], { relay: relayUrl }),
+      ]);
 
       // Best-effort top-up for mentions older than the wire's live window. Asked with and without
       // the groups: relay29 answers no filter that names none, and a "General" comment is in none.
       const byId = new Map(cached.map((ev) => [ev.id, ev]));
-      const mine = { kinds: MENTION_KINDS, "#p": [user!.pubkey], limit: SCAN_LIMIT };
-      const reads = [{ ...mine, "#h": ids }, mine].map((filter) =>
-        nostr.relay(relayUrl!).query([filter], { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }));
+      const reads = [inGroups, mine].map((filters) =>
+        nostr.relay(relayUrl!).query(filters, { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }));
       for (const read of await Promise.allSettled(reads)) {
         if (read.status === "fulfilled") for (const ev of read.value) byId.set(ev.id, ev);
       }
-      return [...byId.values()];
+      return withoutDeleted([...byId.values()], deletes, NO_ADMINS);
     },
     enabled: Boolean(relayUrl && groupIds.length > 0 && user),
     staleTime: 10_000,
@@ -88,7 +97,8 @@ export function useRelayInbox(
 
   useWireScopes((scopes) => {
     if (!idsKey) return;
-    for (const id of idsKey.split(",")) {
+    // "" rings for a comment on a thread in no group.
+    for (const id of ["", ...idsKey.split(",")]) {
       if (scopes.has(`nip29:${id}`)) {
         void queryClient.invalidateQueries({ queryKey });
         return;
@@ -108,7 +118,7 @@ export function useRelayInbox(
       if (mutedPubkeys.has(event.pubkey)) continue;
       const h = event.tags.find(([n]) => n === "h")?.[1] ?? "";
       if (h ? !groupSet.has(h) : !nip29ThreadRootOf(event)) continue;
-      if (!event.tags.some(([n, v]) => n === "p" && v === user.pubkey)) continue;
+      if (!nip29AddressedTo(event, user.pubkey)) continue;
 
       const lastRead = readState[channelReadKey(relayUrl, h)] ?? 0;
       const unread = event.created_at > lastRead;

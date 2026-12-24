@@ -7,6 +7,7 @@ import { useAuthor } from "@/hooks/useAuthor";
 import { useAddrEvent, useEvent } from "@/hooks/useEvent";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { parseAddrPinRef, type PinAddr } from "@/lib/nip29";
+import { nip29Body } from "@/lib/nip29Threads";
 import { cn } from "@/lib/utils";
 import { defineMessages, FormattedMessage, useIntl } from "@/i18n";
 
@@ -32,7 +33,7 @@ function PinnedRow({
   const author = useAuthor(event?.pubkey);
   const scopedName = useScopedDisplayName(event?.pubkey, author.data?.metadata);
   const displayName = event ? scopedName : "";
-  const preview = event ? previewText(event.content) : intl.formatMessage({ id: "pinnedMessagesBar.pinnedMessage", defaultMessage: "Pinned message" });
+  const preview = event ? previewText(nip29Body(event)) : intl.formatMessage({ id: "pinnedMessagesBar.pinnedMessage", defaultMessage: "Pinned message" });
 
   return (
     <div className="group/pin flex items-start gap-2 min-w-0 clip-corner px-2 py-1.5 hover:bg-secondary/60">

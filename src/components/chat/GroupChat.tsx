@@ -47,7 +47,7 @@ import { toast } from "@/hooks/useToast";
 import { useLegacyFocusParams } from "@/hooks/useLegacyFocusParams";
 import { KIND_GROUP_CHAT, KIND_GROUP_POLL, KIND_THREAD } from "@/lib/nip29";
 import { foldMembership, groupSupportsKind } from "@/lib/nip29Channels";
-import { isNip29ThreadOnly, isThreadAnnouncement, nip29ThreadTitle } from "@/lib/nip29Threads";
+import { isNip29ThreadOnly, isThreadAnnouncement, nip29Body, nip29ThreadTitle } from "@/lib/nip29Threads";
 import { withSignature } from "@/lib/publishOutbox";
 import { chatRoute, parseChatRoute } from "@/lib/routes";
 import { type SlashAction } from "@/lib/slashCommands";
@@ -126,6 +126,11 @@ function Nip29ChatMessage({
   );
 
   const replyToId = getReplyToId(event);
+  // A Flotilla reply opens with a pointer to its parent, which the reply line already shows.
+  const shown = useMemo(() => {
+    const content = nip29Body(event);
+    return content === event.content ? event : { ...event, content };
+  }, [event]);
   const replyContext = useMemo(
     () =>
       replyToId ? (
@@ -157,7 +162,8 @@ function Nip29ChatMessage({
 
   return (
     <ChatMessage
-      event={event}
+      event={shown}
+      source={event}
       heading={heading}
       permalink={permalink}
       canWrite={transport.canWrite}

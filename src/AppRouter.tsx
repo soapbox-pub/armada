@@ -340,6 +340,8 @@ function AppRoutes() {
             <Route path="/s/:server" element={<ServerPage />} />
             <Route path="/s/:server/projects" element={<ProjectsPage />} />
             <Route path="/s/:server/threads" element={<ServerThreadsPage />} />
+            <Route path="/s/:server/threads/t/:threadRoot" element={<ServerThreadsPage />} />
+            <Route path="/s/:server/threads/t/:threadRoot/m/:messageId" element={<ServerThreadsPage />} />
             <Route path="/s/:server/inbox" element={<RequireAuth><InboxPage /></RequireAuth>} />
             {/* `/t/` and `/m/` markers keep a thread root's two identities distinct (see `lib/routes.ts`). */}
             <Route path="/s/:server/:groupId" element={<GroupPage />} />

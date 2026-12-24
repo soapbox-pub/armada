@@ -6,6 +6,7 @@
  * bus. These tests pin that routing.
  */
 
+import type { NostrFilter } from "@nostrify/nostrify";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import type { EventTemplate, NostrEvent } from "nostr-tools/pure";
 import { schnorr } from "@noble/curves/secp256k1.js";
@@ -83,6 +84,10 @@ class FakeStore implements WireEventStore {
     this.events.push(ev);
     this.relays.push(opts?.relay);
   }
+  removed: Array<{ filters: NostrFilter[]; relay?: string }> = [];
+  async remove(filters: NostrFilter[], opts?: { relay?: string }): Promise<void> {
+    this.removed.push({ filters, relay: opts?.relay });
+  }
 }
 
 function makeSinks(spec: Partial<WireSpec>, store = new FakeStore()) {
@@ -142,6 +147,15 @@ describe("ingestWireEvents", () => {
     );
 
     expect(store.events).toHaveLength(1);
+    expect(scopes.has("nip29:g1")).toBe(true);
+  });
+
+  it("applies a moderator's 9005 to that relay's copy, within its own group", async () => {
+    const { store, sinks } = makeSinks({});
+    const scopes = await collectScopes(() =>
+      ingestWireEvents(sinks, [plainEvent(9005, [["h", "g1"], ["e", "a".repeat(64)]])], { relay: "wss://r.example" }),
+    );
+    expect(store.removed).toEqual([{ filters: [{ ids: ["a".repeat(64)], "#h": ["g1"] }], relay: "wss://r.example" }]);
     expect(scopes.has("nip29:g1")).toBe(true);
   });
 
@@ -495,6 +509,22 @@ describe("ingestWireEvents — foreground notify candidates", () => {
     expect(captured.map((c) => c.eventId)).toEqual([thread.id, toMe.id]);
     expect(captured[0]).toMatchObject({ body: "Release plans", mention: false });
     expect(captured[1]).toMatchObject({ mention: true, threadReply: true, threadRoot: root });
+  });
+
+  it("notifies a comment on a thread in no group without storing it, and only where it names a relay", async () => {
+    const { captured, off, sinks } = withSink({});
+    const root = "a".repeat(64);
+    const ev = plainEvent(1111, [["E", root], ["K", "11"], ["P", SELF]]);
+    ev.pubkey = PEER;
+    try {
+      const scopes = await collectScopes(() => ingestWireEvents(sinks, [ev], { relay: "wss://relay-a.example", live: true }));
+      expect(scopes.has("nip29:")).toBe(true);
+    } finally {
+      off();
+    }
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({ plane: "nip29", groupId: "", threadRoot: root, mention: true });
+    expect((await sinks.eventStore as unknown as FakeStore).events).toHaveLength(0);
   });
 
   it("keeps the same signed NIP-29 event distinct on two source relays", async () => {

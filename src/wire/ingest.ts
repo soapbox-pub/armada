@@ -11,8 +11,8 @@ import { isRelayScoped } from "@/lib/db/relayScope";
 import { bufferLiveDmWraps } from "@/lib/nip17/dm17Store";
 import { bufferLiveInviteWraps } from "@/concord/lib/inviteInbox";
 import { KIND_DIRECT_INVITE } from "@/concord/lib/kinds";
-import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
-import { nip29NotificationText, nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { KIND_COMMENT, KIND_DELETE_EVENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { isGeneralComment, nip29AddressedTo, nip29NotificationText, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { KIND_STREAM_MESSAGE_V2 } from "@/buzz/kinds";
 import { reactionContentKey } from "@/hooks/useReactions";
 import { activeScopeId } from "@/wire/activation";
@@ -26,7 +26,7 @@ import { isGitRepositoryAttachedAt, matchGitTicketRepository, parseGitComment, p
 import type { OpenedChat } from "@/concord/lib/chat";
 import type { ChannelSilence, WireSpec } from "@/wire/spec";
 import type { Channel } from "@/concord/lib/types";
-import type { NostrEvent } from "@nostrify/nostrify";
+import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
 /** Gift-wrap kinds (Concord / NIP-59) — never persisted sealed. */
 const WRAP_KINDS = new Set([1059, 21059]);
@@ -54,6 +54,7 @@ function preview(text: string | undefined): string | undefined {
  */
 export interface WireEventStore {
   event(event: NostrEvent, opts?: { signal?: AbortSignal; relay?: string }): Promise<void>;
+  remove(filters: NostrFilter[], opts?: { relay?: string }): Promise<void>;
 }
 
 export interface WireSinks {
@@ -117,6 +118,7 @@ function scopeOf(ev: NostrEvent, spec: WireSpec | undefined): string | undefined
   if (ciRepository) return `git:${ciRepository.coordinate}`;
   const h = tagValue(ev, "h");
   if (h) return `nip29:${h}`;
+  if (isGeneralComment(ev)) return "nip29:";
   if (ev.kind === 4) return "dm";
   return undefined;
 }
@@ -339,7 +341,8 @@ export async function ingestWireEvents(
     });
     const writes = fresh.map((ev) =>
       Promise.resolve()
-        .then(() => store.event(ev, { relay: opts?.relay }))
+        // A comment outside every group is no group's to file; its page reads the relay.
+        .then(() => (isGeneralComment(ev) ? undefined : store.event(ev, { relay: opts?.relay })))
         .catch(() => {
           // duplicate or rejected: the store is authoritative
           seenPlain.delete(plainSeenKey(ev, opts?.relay));
@@ -361,6 +364,13 @@ export async function ingestWireEvents(
     }
     // Ring only after the commit, so re-reads see the events.
     await Promise.all(writes);
+    // A moderator's delete, which the relay has already applied to its own copy.
+    const { relay } = opts ?? {};
+    if (relay) await Promise.all(fresh.filter((ev) => ev.kind === KIND_DELETE_EVENT).map((ev) => {
+      const ids = ev.tags.flatMap(([n, v]) => (n === "e" && v ? [v] : []));
+      const h = tagValue(ev, "h");
+      return h && ids.length > 0 ? store.remove([{ ids, "#h": [h] }], { relay }).catch(() => undefined) : undefined;
+    }));
   }
 
   if (scopes.size > 0) emitWireScopes(scopes);
@@ -477,9 +487,10 @@ function plaintextCandidates(
   if (git.length) return git;
 
   // NIP-29 chat / thread / poll / comment / Buzz stream-message v2.
-  const h = tagValue(ev, "h");
-  if (h) {
-    const mention = Boolean(self) && ev.tags.some(([n, v]) => n === "p" && v === self);
+  // A comment in no group is a thread started in Flotilla's "General": group "".
+  const h = tagValue(ev, "h") ?? (relay && isGeneralComment(ev) ? "" : undefined);
+  if (h !== undefined) {
+    const mention = Boolean(self) && nip29AddressedTo(ev, self!);
     // A comment notifies only the person it answers or names, as the push paths do.
     if (ev.kind === KIND_COMMENT ? !mention : !NOTIFY_KINDS.includes(ev.kind)) return [];
     const text = nip29NotificationText(ev);
