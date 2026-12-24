@@ -912,6 +912,8 @@
   "chatHeader.moreOptions": "その他のオプション",
   "chatHeader.searchMessages": "メッセージを検索",
   "chatHeader.showMembers": "メンバーを表示",
+  "chatHeader.showTopic": "トピック全文を表示",
+  "chatHeader.topicTitle": "チャンネルのトピック",
   "chatImageMenuContext.copyEmail": "メールアドレスをコピー",
   "chatImageMenuContext.copySelection": "選択範囲をコピー",
   "chatMessage.copiedNpub": "npub をコピーしました",

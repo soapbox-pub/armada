@@ -912,6 +912,8 @@
   "chatHeader.moreOptions": "Más opciones",
   "chatHeader.searchMessages": "Buscar mensajes",
   "chatHeader.showMembers": "Mostrar miembros",
+  "chatHeader.showTopic": "Mostrar el tema completo",
+  "chatHeader.topicTitle": "Tema del canal",
   "chatImageMenuContext.copyEmail": "Copiar dirección de correo",
   "chatImageMenuContext.copySelection": "Copiar selección",
   "chatMessage.copiedNpub": "npub copiado",

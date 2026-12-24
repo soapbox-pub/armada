@@ -912,6 +912,8 @@
   "chatHeader.moreOptions": "Plus d’options",
   "chatHeader.searchMessages": "Rechercher des messages",
   "chatHeader.showMembers": "Afficher les membres",
+  "chatHeader.showTopic": "Afficher le sujet en entier",
+  "chatHeader.topicTitle": "Sujet du salon",
   "chatImageMenuContext.copyEmail": "Copier l’adresse e-mail",
   "chatImageMenuContext.copySelection": "Copier la sélection",
   "chatMessage.copiedNpub": "npub copiée",
