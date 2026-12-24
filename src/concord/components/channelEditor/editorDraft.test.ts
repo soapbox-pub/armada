@@ -39,7 +39,7 @@ const base = (over: Partial<EditorBase> = {}): EditorBase => ({
   category: undefined,
   syncedTo: undefined,
   isPrivate: false,
-  systemMessages: false,
+  systemMessages: "auto",
   rules: {},
   ...over,
 });
@@ -47,15 +47,17 @@ const draft = (over: Partial<EditorDraft> = {}): EditorDraft => ({ ...EMPTY_DRAF
 const kinds = (b: EditorBase, d: EditorDraft) => pendingSteps(b, d).map((s) => s.kind);
 
 describe("system messages", () => {
-  it("moves them here on checking and points them nowhere on unchecking", () => {
-    expect(pendingSteps(base(), draft({ systemMessages: true }))).toEqual([{ kind: "system", on: true }]);
-    expect(pendingSteps(base({ systemMessages: true }), draft({ systemMessages: false }))).toEqual([{ kind: "system", on: false }]);
-    expect(kinds(base({ systemMessages: true }), draft({ systemMessages: true }))).toEqual([]);
+  it("move here, nowhere, or back to the automatic choice", () => {
+    expect(pendingSteps(base(), draft({ systemMessages: "here" }))).toEqual([{ kind: "system", to: "here" }]);
+    expect(pendingSteps(base({ systemMessages: "here" }), draft({ systemMessages: "none" }))).toEqual([{ kind: "system", to: "none" }]);
+    expect(pendingSteps(base({ systemMessages: "none" }), draft({ systemMessages: "auto" }))).toEqual([{ kind: "system", to: "auto" }]);
+    expect(kinds(base({ systemMessages: "here" }), draft({ systemMessages: "here" }))).toEqual([]);
+    expect(kinds(base({ systemMessages: "elsewhere" }), draft({ systemMessages: "elsewhere" }))).toEqual([]);
   });
 
   it("are not offered to a Channel that isn't public chat", () => {
-    expect(kinds(base(), draft({ systemMessages: true, view: "voice" }))).toEqual(["view"]);
-    expect(kinds(base(), draft({ systemMessages: true, isPrivate: true }))).toEqual(["private"]);
+    expect(kinds(base(), draft({ systemMessages: "here", view: "voice" }))).toEqual(["view"]);
+    expect(kinds(base(), draft({ systemMessages: "here", isPrivate: true }))).toEqual(["private"]);
   });
 });
 
@@ -145,7 +147,7 @@ describe("rules", () => {
 describe("editorValues", () => {
   it("is the fold while nothing was touched", () => {
     const b = base({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, syncedTo: CATEGORY, isPrivate: true });
-    expect(editorValues(b, EMPTY_DRAFT)).toEqual({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, synced: true, isPrivate: true, systemMessages: false });
+    expect(editorValues(b, EMPTY_DRAFT)).toEqual({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, synced: true, isPrivate: true, systemMessages: "auto" });
   });
 
   it("lays the draft over it", () => {

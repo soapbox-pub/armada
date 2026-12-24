@@ -31,7 +31,7 @@ const env = vi.hoisted(() => ({
   publiciseChannel: vi.fn(async (_: unknown) => {}),
   deleteChannel: vi.fn(async (_: unknown) => {}),
   updateMetadata: vi.fn(async (_: unknown) => {}),
-  systemChannel: undefined as string | null | undefined,
+  systemChannel: undefined as string | undefined,
   toast: vi.fn(),
   rotate: vi.fn(async (_: string) => {}),
   overwrites: [] as unknown[],
@@ -181,36 +181,45 @@ describe("a channel's fields", () => {
     expect(env.setChannelTopic).toHaveBeenCalledTimes(2);
   });
 
-  it("moves system messages to a channel when its box is checked", async () => {
-    pane(channel({ idHex: SYNCED, name: "lounge" }));
-    const box = screen.getByRole("checkbox", { name: /Send system messages to this channel/ });
-    expect(box).not.toBeChecked();
-    fireEvent.click(box);
+  const joinMessages = () => screen.getByRole("combobox", { name: "Join messages" });
+  const pick = (name: string) => {
+    fireEvent.keyDown(joinMessages(), { key: "Enter" });
+    fireEvent.click(screen.getByRole("option", { name }));
     save();
-    await waitFor(() => expect(env.toast).toHaveBeenCalledWith({ title: "Changes saved" }));
-    expect(env.updateMetadata).toHaveBeenCalledWith({ systemChannel: SYNCED });
+  };
+
+  it("moves join messages to a channel, nowhere, or back to automatic", async () => {
+    pane(channel({ idHex: SYNCED, name: "lounge" }));
+    expect(joinMessages()).toHaveTextContent("Automatic");
+    pick("This channel");
+    await waitFor(() => expect(env.updateMetadata).toHaveBeenLastCalledWith({ systemChannel: SYNCED }));
+    cleanup();
+    env.systemChannel = SYNCED;
+    pane(channel({ idHex: SYNCED, name: "lounge" }));
+    expect(joinMessages()).toHaveTextContent("This channel");
+    pick("Don't show them");
+    await waitFor(() => expect(env.updateMetadata).toHaveBeenLastCalledWith({ systemChannel: null }));
+    cleanup();
+    env.systemChannel = "none";
+    pane(channel({ idHex: SYNCED, name: "lounge" }));
+    expect(joinMessages()).toHaveTextContent("Don't show them");
+    pick("Automatic");
+    await waitFor(() => expect(env.updateMetadata).toHaveBeenLastCalledWith({ systemChannel: "auto" }));
   });
 
-  it("shows where system messages go, and unchecking that channel sends them nowhere", async () => {
+  it("names the other channel join messages go to", () => {
     env.systemChannel = SYNCED;
     pane(channel());
-    expect(screen.getByRole("checkbox", { name: /Send system messages/ })).not.toBeChecked();
-    cleanup();
-    pane(channel({ idHex: SYNCED, name: "lounge" }));
-    const box = screen.getByRole("checkbox", { name: /Send system messages/ });
-    expect(box).toBeChecked();
-    fireEvent.click(box);
-    save();
-    await waitFor(() => expect(env.updateMetadata).toHaveBeenCalledWith({ systemChannel: null }));
+    expect(joinMessages()).toHaveTextContent(/^#/);
   });
 
-  it("offers no system messages to a private channel, and only Manage community may move them", () => {
+  it("offers no join messages to a private channel, and only Manage community may move them", () => {
     pane(channel({ idHex: STAFF, name: "staff" }));
-    expect(screen.queryByRole("checkbox", { name: /Send system messages/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Join messages" })).not.toBeInTheDocument();
     cleanup();
     env.me = JOINED;
     pane(channel());
-    expect(screen.getByRole("checkbox", { name: /Send system messages/ })).toBeDisabled();
+    expect(joinMessages()).toBeDisabled();
     expect(screen.getByText("Changing this needs the Manage community permission.")).toBeInTheDocument();
   });
 

@@ -61,7 +61,7 @@ export function useMetadataActions(community: Community | undefined) {
   const updateMetadata = useMutation<
     void,
     Error,
-    { name?: string; description?: string; icon?: ImagePointer | null; banner?: ImagePointer | null; relays?: string[]; av_brokers?: string[]; voice_relays?: string[]; message_expiration?: number; systemChannel?: string | null }
+    { name?: string; description?: string; icon?: ImagePointer | null; banner?: ImagePointer | null; relays?: string[]; av_brokers?: string[]; voice_relays?: string[]; message_expiration?: number; systemChannel?: string | null | "auto" }
   >({
     mutationFn: async (patch) => {
       if (!user || !community) throw new Error(t({ id: "useRoles.notReady", defaultMessage: "Not ready." }));
@@ -93,7 +93,7 @@ export function useMetadataActions(community: Community | undefined) {
           else delete next.message_expiration;
         }
 
-        const metadata = patch.systemChannel !== undefined ? withSystemChannel(next, patch.systemChannel) : next;
+        const metadata = patch.systemChannel !== undefined ? withSystemChannel(next, patch.systemChannel === "auto" ? undefined : patch.systemChannel) : next;
 
         // Publish to old ∪ new relays so members still on the old ones see the move.
         const publishRelays =

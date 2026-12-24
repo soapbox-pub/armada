@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SearchField } from "@/components/ui/search-field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ChannelTypeStrip } from "@/concord/components/ChannelTypeStrip";
-import { EVERYONE, memberFrom, RULE_GROUPS, ruleState, takesSystemMessages, targetKey, type RuleState } from "@/concord/components/channelEditor/editorDraft";
+import { EVERYONE, memberFrom, RULE_GROUPS, ruleState, takesSystemMessages, targetKey, type RuleState, type SystemMessages } from "@/concord/components/channelEditor/editorDraft";
 import { GROUP_LABEL, SHEET_ROW, SHEET_TILE, well, type Surface } from "@/concord/components/channelEditor/editorStyles";
 import type { EditorModel, EditorTarget } from "@/concord/components/channelEditor/useChannelEditor";
 import type { EditorConfirm } from "@/concord/components/channelEditor/useEditorFlow";
@@ -301,30 +302,39 @@ export function GeneralFields({ model, surface }: { model: EditorModel; surface:
             <ChannelTypeStrip value={model.values.view} onChange={model.setView} disabled={disabled} className={well(surface)} />
           </div>
           {takesSystemMessages(model.values) && (
-            <label htmlFor={`${id}-system`} className={cn("flex cursor-pointer items-start gap-3 clip-corner-lg p-3", well(surface), !model.canManageMetadata && "cursor-default")}>
-              <Checkbox
-                id={`${id}-system`}
-                className="mt-0.5"
-                checked={model.values.systemMessages}
-                onCheckedChange={(on) => model.setSystemMessages(on === true)}
+            <EditorField htmlFor={`${id}-system`} label={<FormattedMessage id="channelEditor.systemMessages" defaultMessage="Join messages" />}>
+              <Select
+                value={model.values.systemMessages}
+                onValueChange={(to) => model.setSystemMessages(to as SystemMessages)}
                 disabled={!model.canManageMetadata || model.busy}
-              />
-              <span className="min-w-0 space-y-0.5">
-                <span className="block text-sm font-medium">
-                  <FormattedMessage id="channelEditor.systemMessages" defaultMessage="Send system messages to this channel" />
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {model.canManageMetadata ? (
-                    <FormattedMessage
-                      id="channelEditor.systemMessagesHint"
-                      defaultMessage="Notices of new members joining appear here. Only one channel gets them, so checking this moves them from any other."
-                    />
-                  ) : (
-                    <FormattedMessage id="channelEditor.systemMessagesNeedsPermission" defaultMessage="Changing this needs the Manage community permission." />
-                  )}
-                </span>
-              </span>
-            </label>
+              >
+                <SelectTrigger id={`${id}-system`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">
+                    <FormattedMessage id="channelEditor.systemMessagesAuto" defaultMessage="Automatic" />
+                  </SelectItem>
+                  <SelectItem value="here">
+                    <FormattedMessage id="channelEditor.systemMessagesHere" defaultMessage="This channel" />
+                  </SelectItem>
+                  {model.systemElsewhere !== undefined && <SelectItem value="elsewhere">#{model.systemElsewhere}</SelectItem>}
+                  <SelectItem value="none">
+                    <FormattedMessage id="channelEditor.systemMessagesNone" defaultMessage="Don't show them" />
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {model.canManageMetadata ? (
+                  <FormattedMessage
+                    id="channelEditor.systemMessagesHint"
+                    defaultMessage="Where the community shows that someone joined. Only one channel does. Automatic picks the welcome channel, then #general, then the first public one."
+                  />
+                ) : (
+                  <FormattedMessage id="channelEditor.systemMessagesNeedsPermission" defaultMessage="Changing this needs the Manage community permission." />
+                )}
+              </p>
+            </EditorField>
           )}
         </>
       )}

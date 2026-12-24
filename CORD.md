@@ -720,7 +720,7 @@ Control fold alone. A Community MAY name it in its metadata:
   "custom": { "armada.system_channel": { "channel": "<channel id hex>" } } }
 ```
 
-`"channel": null` means none: no Channel shows join lines. One pointer on the
+`"channel": "none"` means no Channel shows join lines. One pointer on the
 Community, rather than a flag per Channel, keeps it to one destination by
 construction, and setting it is an ordinary metadata edition requiring
 MANAGE_METADATA. An absent or malformed member, or a pointer at a Channel
@@ -730,4 +730,4 @@ Channel named "general", else the first public chat Channel in sidebar order.
 
 Implementation: `client/src/concord/lib/systemChannel.ts`,
 `announcementChannel` in `client/src/concord/lib/joinAnnouncements.ts`, and the
-"Send system messages to this channel" box in the Channel editor's General tab.
+"Join messages" choice in the Channel editor's General tab.

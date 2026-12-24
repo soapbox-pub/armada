@@ -12,8 +12,21 @@ import { channelView } from "@/concord/lib/channelView";
 import type { FoldedControl } from "@/concord/lib/control";
 import type { CoalescedMember } from "@/concord/lib/guestbook";
 import { sentDuringMembership } from "@/concord/lib/membershipFloor";
-import { systemChannelChoice } from "@/concord/lib/systemChannel";
+import { systemChannelChoice, type SystemChannelChoice } from "@/concord/lib/systemChannel";
 import { clockNowMs } from "@/lib/relayClock";
+
+const publicChats = (folded: FoldedControl) =>
+  [...folded.channels.values()].filter((c) => !c.deleted && !c.isPrivate && channelView(c.metadata) === "chat");
+
+/**
+ * The Community's own choice for join lines, `null` for none. A pointer at anything but a
+ * public chat Channel is no choice: `undefined`, the automatic one.
+ */
+export function chosenAnnouncementChannel(folded: FoldedControl | undefined): SystemChannelChoice {
+  const chosen = systemChannelChoice(folded?.metadata);
+  if (!folded || !chosen) return chosen;
+  return publicChats(folded).some((c) => c.channelIdHex === chosen) ? chosen : undefined;
+}
 
 /**
  * The Channel joins are announced in: the one the Community chose (none if it chose
@@ -23,10 +36,9 @@ import { clockNowMs } from "@/lib/relayClock";
  */
 export function announcementChannel(folded: FoldedControl | undefined): string | undefined {
   if (!folded) return undefined;
-  const chat = [...folded.channels.values()].filter((c) => !c.deleted && !c.isPrivate && channelView(c.metadata) === "chat");
-  const chosen = systemChannelChoice(folded.metadata);
-  if (chosen === null) return undefined;
-  if (chosen && chat.some((c) => c.channelIdHex === chosen)) return chosen;
+  const chosen = chosenAnnouncementChannel(folded);
+  if (chosen !== undefined) return chosen ?? undefined;
+  const chat = publicChats(folded);
   if (gateState(folded).on) {
     const welcome = welcomeChannels(folded).find((id) => chat.some((c) => c.channelIdHex === id));
     if (welcome) return welcome;

@@ -21,6 +21,7 @@ import {
   type EditorValues,
   type Rule,
   type RuleState,
+  type SystemMessages,
 } from "@/concord/components/channelEditor/editorDraft";
 import type { ApplyPhase, ApplySink } from "@/concord/components/accessReview/useApplyRun";
 import { useCommunityManagement } from "@/concord/hooks/useCommunityActions";
@@ -29,7 +30,7 @@ import { useGuestbook } from "@/concord/hooks/useGuestbook";
 import { useRankedRoles } from "@/concord/hooks/useRankedRoles";
 import { useMetadataActions } from "@/concord/hooks/useRoles";
 import { gateState, welcomeChannels } from "@/concord/lib/approvalGate";
-import { announcementChannel } from "@/concord/lib/joinAnnouncements";
+import { chosenAnnouncementChannel } from "@/concord/lib/joinAnnouncements";
 import { keyWork, reviewAccess, reviewMoves, withRules, type AccessReview } from "@/concord/lib/accessReview";
 import { categoryKey, categoryNames } from "@/concord/lib/channelCategory";
 import { bytesToHex } from "@/concord/lib/derive";
@@ -115,7 +116,9 @@ export interface EditorModel {
   setCategory: (key: string | undefined) => void;
   setSynced: (synced: boolean) => void;
   setPrivate: (isPrivate: boolean) => void;
-  setSystemMessages: (on: boolean) => void;
+  setSystemMessages: (to: SystemMessages) => void;
+  /** The other Channel join lines go to, when the Community chose one. */
+  systemElsewhere: string | undefined;
   targets: EditorTarget[];
   setRule: (key: string, bit: bigint, state: RuleState) => void;
   /** `@everyone`'s rule here denies posting, reacting and joining calls, which Locks a restricted Channel (CORD-03 §1). */
@@ -215,6 +218,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     return out;
   }, [roster, scopeHex]);
 
+  const systemChoice = useMemo(() => chosenAnnouncementChannel(folded), [folded]);
   const base = useMemo<EditorBase>(
     () => ({
       kind: scope.kind,
@@ -224,10 +228,10 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
       category: ranked ? channel?.categoryId : channel?.category?.trim() || undefined,
       syncedTo: ranked && scope.kind === "channel" ? roster?.syncs?.[scopeHex] : undefined,
       isPrivate: channel?.isPrivate ?? false,
-      systemMessages: scope.kind === "channel" && announcementChannel(folded) === scopeHex,
+      systemMessages: systemChoice === undefined ? "auto" : systemChoice === null ? "none" : systemChoice === scopeHex ? "here" : "elsewhere",
       rules,
     }),
-    [scope.kind, scope.name, channel, rankedCategory, members, ranked, roster, scopeHex, rules, folded],
+    [scope.kind, scope.name, channel, rankedCategory, members, ranked, roster, scopeHex, rules, systemChoice],
   );
   const values = useMemo(() => editorValues(base, draft), [base, draft]);
 
@@ -418,7 +422,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
       case "public":
         return manage.publiciseChannel({ channelIdHex: scopeHex });
       case "system":
-        return updateMetadata({ systemChannel: step.on ? scopeHex : null });
+        return updateMetadata({ systemChannel: step.to === "here" ? scopeHex : step.to === "none" ? null : "auto" });
       case "rules":
         return ranked$.applyRules({
           scope: scopeHex,
@@ -546,6 +550,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     setSynced: (synced) => patch({ synced }),
     setPrivate: (isPrivate) => patch({ isPrivate }),
     setSystemMessages: (systemMessages) => patch({ systemMessages }),
+    systemElsewhere: systemChoice && systemChoice !== scopeHex ? folded?.channels.get(systemChoice)?.name : undefined,
     targets,
     setRule,
     removeTarget,
