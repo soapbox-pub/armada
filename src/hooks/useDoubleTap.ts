@@ -8,7 +8,7 @@ const TAP_MAX_MS = 250;
 const TAP_SLOP_PX = 10;
 
 /** Controls and media keep their own taps. */
-const OWN_TAPS = "a, button, input, textarea, select, img, video, audio, iframe, [contenteditable], [role=button], [role=menuitem]";
+export const OWN_TAPS = "a, button, input, textarea, select, img, video, audio, iframe, [contenteditable], [role=button], [role=menuitem]";
 
 /**
  * Double-tap on touch, from pointer events. Returns handlers to compose with
