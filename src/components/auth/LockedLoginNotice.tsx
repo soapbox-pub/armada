@@ -11,7 +11,7 @@ export function LockedLoginNotice() {
   const [locked] = useState(() => hasLockedLogins(LOGIN_STORAGE_KEY));
   if (!locked) return null;
   return (
-    <div role="status" className="flex w-full gap-3 bg-muted p-4 text-left clip-corner-lg">
+    <div role="status" className="flex w-full gap-3 bg-muted/40 p-4 text-left clip-corner-lg">
       <LockKeyhole className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
       <div className="space-y-3">
         <div className="space-y-1">
