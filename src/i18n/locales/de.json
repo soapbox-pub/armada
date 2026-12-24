@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "Die Lightning-Adresse des Empfängers nimmt keine Zahlungen an.",
   "lnurl.serviceError": "Fehler des Lightning-Wallet-Dienstes.",
   "lnurl.unreachable": "Der Lightning-Wallet-Dienst des Empfängers ist nicht erreichbar.",
+  "lockedLoginNotice.description": "Er ist noch auf diesem Gerät, aber das System hat den Schlüssel, der ihn schützt, nicht freigegeben. Versuche es erneut, starte deinen Computer neu oder melde dich mit deinem geheimen Schlüssel an.",
+  "lockedLoginNotice.title": "Dein gespeicherter Login konnte nicht entsperrt werden",
   "loginArea.logIn": "Anmelden",
   "loginArea.signUp": "Registrieren",
   "loginScreen.awaitingConnect": "Warte auf Verbindung mit dem Signer…",

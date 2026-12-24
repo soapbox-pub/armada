@@ -58,6 +58,16 @@ const {
   Notification,
   screen,
 } = require("electron");
+const { keepStateKey, runUnlockProcess, unlockDirectory, unlockWithKeptKeys } = require("./secretKeys");
+// A process started only to open one secret (secretKeys.js) is not the app: it
+// takes no lock, opens no window and exits.
+const unlockDir = process.platform === "win32" ? unlockDirectory(process.argv) : null;
+if (unlockDir) {
+  runUnlockProcess(unlockDir, { app, safeStorage });
+  return;
+}
+// Before Chromium reads `Local State`, which is when it may replace the key.
+if (process.platform === "win32") keepStateKey(app.getPath("userData"));
 // electron-updater and its dependency tree are ~650 KB of source kept resident
 // once required; only the self-updating packages ever use it, and only once
 // installElectronUpdater runs, so it is required then.
@@ -1830,6 +1840,30 @@ function installPermissionHandlers() {
 // only lends it the cipher. Buffers cross the bridge as base64 because the
 // bridge carries JSON.
 
+// Chromium writes a new key to `Local State` within 10 s of making it.
+const KEEP_KEY_DELAY_MS = 15_000;
+let keepKeyTimer = null;
+
+/** Keep the key a secret was just encrypted with, once `Local State` has it (secretKeys.js). */
+function scheduleKeepStateKey() {
+  if (process.platform !== "win32" || keepKeyTimer) return;
+  keepKeyTimer = setTimeout(() => {
+    keepKeyTimer = null;
+    keepStateKey(app.getPath("userData"));
+  }, KEEP_KEY_DELAY_MS);
+  keepKeyTimer.unref();
+}
+
+// The renderer stores what it had encrypted in localStorage, which Chromium can
+// hold in memory for a minute: a crash or power cut then loses a new login.
+const FLUSH_SECRET_DELAY_MS = 1_000;
+let flushSecretTimer = null;
+
+function scheduleSecretFlush() {
+  clearTimeout(flushSecretTimer);
+  flushSecretTimer = setTimeout(() => session.defaultSession.flushStorageData(), FLUSH_SECRET_DELAY_MS);
+}
+
 function installSecretIpc() {
   // Whether encryption is usable, plus which backend is doing it. On Linux a
   // machine with no keyring daemon falls back to `basic_text` — a hardcoded
@@ -1854,24 +1888,35 @@ function installSecretIpc() {
     try {
       if (typeof plaintext !== "string") return null;
       if (!safeStorage.isEncryptionAvailable()) return null;
-      return safeStorage.encryptString(plaintext).toString("base64");
+      const ciphertext = safeStorage.encryptString(plaintext).toString("base64");
+      scheduleKeepStateKey();
+      scheduleSecretFlush();
+      return ciphertext;
     } catch {
       return null;
     }
   });
 
   // Returns null rather than throwing when the ciphertext can't be opened (a
-  // reset keyring, a profile copied to another machine). The renderer treats
+  // reset keyring, a profile copied to another machine), on Windows only after
+  // trying the keys Chromium may have replaced. The renderer treats
   // null as "locked, not empty" and must not overwrite the blob — it is very
   // likely the only copy of the user's identity key.
-  handleFromMainWindow("armada:decrypt-secret", (_event, base64) => {
+  handleFromMainWindow("armada:decrypt-secret", async (_event, base64) => {
+    if (typeof base64 !== "string" || !base64) return null;
     try {
-      if (typeof base64 !== "string" || !base64) return null;
-      if (!safeStorage.isEncryptionAvailable()) return null;
-      return safeStorage.decryptString(Buffer.from(base64, "base64"));
+      if (safeStorage.isEncryptionAvailable()) {
+        return safeStorage.decryptString(Buffer.from(base64, "base64"));
+      }
     } catch {
-      return null;
+      // Not this key's.
     }
+    if (process.platform !== "win32") return null;
+    return unlockWithKeptKeys(base64, {
+      userDataPath: app.getPath("userData"),
+      // Unpackaged, execPath is Electron itself and needs the app's path.
+      execArgs: app.isPackaged ? [] : [app.getAppPath()],
+    });
   });
 }
 
@@ -2365,6 +2410,7 @@ void acquireSingleInstanceLock({
   // deferred until the connection is released. `closeDb` clears the handle
   // before it awaits, so the re-entrant quit falls straight through.
   app.on("will-quit", (event) => {
+    if (process.platform === "win32") keepStateKey(app.getPath("userData"));
     if (!dbServer) return;
     event.preventDefault();
     // Re-quitting from will-quit's own preventDefault continuation is a no-op:

@@ -78,7 +78,7 @@ async function secureGet(pubkey: string): Promise<string | null> {
     }
   }
   const raw = localStorage.getItem(secureKey(pubkey));
-  if (raw === null) return null;
+  if (raw === null) return unlockParked(pubkey);
   const envelope = parseEnvelope(raw);
   const plaintext = envelope ? await desktopDecryptSecret(envelope.data) : null;
   if (plaintext !== null) return plaintext;
@@ -89,6 +89,13 @@ async function secureGet(pubkey: string): Promise<string | null> {
     localStorage.removeItem(secureKey(pubkey));
   } catch { /* best-effort */ }
   return null;
+}
+
+/** A parked envelope's plaintext, once it opens. It stays parked: the next write stores it anew. */
+async function unlockParked(pubkey: string): Promise<string | null> {
+  const parked = localStorage.getItem(lockedKey(pubkey));
+  const envelope = parked === null ? null : parseEnvelope(parked);
+  return envelope ? desktopDecryptSecret(envelope.data) : null;
 }
 
 /** Write the secure entry; throws when the store can't take it. */

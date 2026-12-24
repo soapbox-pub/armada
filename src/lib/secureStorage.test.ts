@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { secureStorage } from "@/lib/secureStorage";
+import { setNsecMemoryOnly } from "@/lib/memoryOnlyNsec";
+import { hasLockedLogins, secureStorage } from "@/lib/secureStorage";
 
 // The desktop/web paths are what this file covers, so Capacitor reports web.
 vi.mock("@capacitor/core", () => ({
@@ -212,17 +213,131 @@ describe("secureStorage when the stored blob can't be decrypted", () => {
     expect(rawStored(LOCKED)).toBe(envelope);
   });
 
-  it("keeps the first parked copy rather than clobbering it", async () => {
+  it("parks a second unreadable blob beside the first", async () => {
     const { cipher } = installDesktopBridge();
-    const first = JSON.stringify({ v: 1, enc: "safeStorage", data: cipher.encrypt(LOGINS) });
-    localStorage.setItem(KEY, first);
+    const first = { v: 1, enc: "safeStorage", data: cipher.encrypt(LOGINS) };
+    localStorage.setItem(KEY, JSON.stringify(first));
     installDesktopBridge({ decryptFails: true });
 
     await secureStorage.getItem(KEY);
-    const second = JSON.stringify({ v: 1, enc: "safeStorage", data: "ENC:bGF0ZXI=" });
-    localStorage.setItem(KEY, second);
+    const second = { v: 1, enc: "safeStorage", data: "ENC:bGF0ZXI=" };
+    localStorage.setItem(KEY, JSON.stringify(second));
+    await secureStorage.getItem(KEY);
     await secureStorage.getItem(KEY);
 
-    expect(rawStored(LOCKED)).toBe(first);
+    expect(JSON.parse(rawStored(LOCKED)!)).toEqual([first, second]);
+  });
+});
+
+describe("secureStorage recovering a parked login", () => {
+  const login = (name: string) => ({ id: `nsec:${name}`, type: "nsec", pubkey: name, data: { nsec: `nsec1${name}` } });
+  const list = (...names: string[]) => JSON.stringify(names.map(login));
+  const pubkeys = (value: string | null) => (JSON.parse(value ?? "[]") as { pubkey: string }[]).map((l) => l.pubkey);
+
+  /** Alice's login, parked by a launch whose decrypt failed; the provider then wrote `[]`. */
+  async function parkAlice() {
+    installDesktopBridge();
+    await secureStorage.setItem(KEY, list("alice"));
+    installDesktopBridge({ decryptFails: true });
+    expect(await secureStorage.getItem(KEY)).toBeNull();
+    await secureStorage.setItem(KEY, "[]");
+    expect(hasLockedLogins(KEY)).toBe(true);
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setNsecMemoryOnly(false);
+  });
+
+  it("signs back in on the next read that can decrypt it", async () => {
+    await parkAlice();
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual([]);
+    expect(hasLockedLogins(KEY)).toBe(true);
+
+    installDesktopBridge();
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual(["alice"]);
+    expect(hasLockedLogins(KEY)).toBe(false);
+    expect(rawStored()).not.toContain("nsec1");
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual(["alice"]);
+  });
+
+  it("adds it behind an account signed in meanwhile, which stays active", async () => {
+    await parkAlice();
+    installDesktopBridge();
+    await secureStorage.setItem(KEY, list("bob"));
+
+    vi.useFakeTimers();
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual(["bob"]);
+    await vi.runAllTimersAsync();
+    expect(hasLockedLogins(KEY)).toBe(false);
+    expect(JSON.stringify({ ...localStorage })).not.toContain("nsec1");
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual(["bob", "alice"]);
+  });
+
+  /** The rewrite each launch makes, under a key that then never reached disk. */
+  async function killedBeforeTheKeyWasSaved() {
+    const { bridge } = installDesktopBridge();
+    const { decryptSecret } = bridge as { decryptSecret: (blob: string) => Promise<string | null> };
+    const lost = JSON.stringify({ v: 1, enc: "safeStorage", data: "ENC:lost" });
+    localStorage.setItem(KEY, lost);
+    bridge.decryptSecret = async (blob: string) => (blob === "ENC:lost" ? null : decryptSecret(blob));
+  }
+
+  it("falls back to the copy last read when the rewrite's key was never saved", async () => {
+    installDesktopBridge();
+    await secureStorage.setItem(KEY, list("alice"));
+    await secureStorage.getItem(KEY);
+    for (let kill = 0; kill < 3; kill++) {
+      await killedBeforeTheKeyWasSaved();
+      expect(pubkeys(await secureStorage.getItem(KEY))).toEqual(["alice"]);
+    }
+  });
+
+  it("keeps no older copy of an account signed out or made memory-only", async () => {
+    installDesktopBridge();
+    await secureStorage.setItem(KEY, list("alice", "bob"));
+    await secureStorage.getItem(KEY);
+    await secureStorage.setItem(KEY, list("bob"));
+    expect(rawStored(`${KEY}-previous`)).toBeNull();
+
+    await secureStorage.getItem(KEY);
+    setNsecMemoryOnly(true);
+    await secureStorage.setItem(KEY, list("bob"));
+    expect(rawStored(`${KEY}-previous`)).toBeNull();
+    expect(rawStored()).toBeNull();
+  });
+
+  it("does not bring back an account signed out since", async () => {
+    await parkAlice();
+    installDesktopBridge();
+    vi.useFakeTimers();
+    await secureStorage.setItem(KEY, list("bob", "alice"));
+    await secureStorage.setItem(KEY, list("bob"));
+    await secureStorage.getItem(KEY);
+    await vi.runAllTimersAsync();
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual(["bob"]);
+  });
+
+  it("does not outlive a logout that purged it mid-recovery", async () => {
+    await parkAlice();
+    const { bridge } = installDesktopBridge();
+    await secureStorage.setItem(KEY, list("bob"));
+    vi.useFakeTimers();
+    await secureStorage.getItem(KEY);
+    const encrypt = bridge.encryptSecret as (plaintext: string) => Promise<string>;
+    bridge.encryptSecret = async (plaintext: string) => {
+      localStorage.clear();
+      return encrypt(plaintext);
+    };
+    await vi.runAllTimersAsync();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps a recovered nsec off disk and signed out when nsecs are memory-only", async () => {
+    await parkAlice();
+    installDesktopBridge();
+    setNsecMemoryOnly(true);
+    expect(pubkeys(await secureStorage.getItem(KEY))).toEqual([]);
+    expect(hasLockedLogins(KEY)).toBe(false);
   });
 });

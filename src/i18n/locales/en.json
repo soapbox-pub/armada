@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "Recipient's lightning address doesn't accept payments.",
   "lnurl.serviceError": "Lightning wallet service error.",
   "lnurl.unreachable": "Couldn't reach the recipient's lightning wallet service.",
+  "lockedLoginNotice.description": "It is still on this device, but the system didn't release the key that protects it. Try again, restart your computer, or log in with your secret key.",
+  "lockedLoginNotice.title": "Your saved login couldn't be unlocked",
   "loginArea.logIn": "Log in",
   "loginArea.signUp": "Sign up",
   "loginScreen.awaitingConnect": "Waiting for signer connection…",

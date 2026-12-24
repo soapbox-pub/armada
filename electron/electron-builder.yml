@@ -46,6 +46,8 @@ files:
   - appOrigin.js
   - desktopIntegration.js
   - updateSupport.js
+  # Required by main.js at startup; unlisted, the shell cannot boot.
+  - secretKeys.js
   # The updater's release feed: the electron-updater Provider and the bundled
   # build of src/lib/desktopUpdate.ts it reads the release event and the site
   # manifest through. Unlisted, the app still boots, on its shipped web bundle

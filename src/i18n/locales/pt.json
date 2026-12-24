@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "O endereço lightning do destinatário não aceita pagamentos.",
   "lnurl.serviceError": "Erro no serviço de carteira lightning.",
   "lnurl.unreachable": "Não foi possível acessar o serviço de carteira lightning do destinatário.",
+  "lockedLoginNotice.description": "Ele ainda está neste dispositivo, mas o sistema não liberou a chave que o protege. Tente de novo, reinicie o computador ou entre com sua chave secreta.",
+  "lockedLoginNotice.title": "Não foi possível desbloquear seu login salvo",
   "loginArea.logIn": "Entrar",
   "loginArea.signUp": "Criar conta",
   "loginScreen.awaitingConnect": "Aguardando a conexão do assinador…",

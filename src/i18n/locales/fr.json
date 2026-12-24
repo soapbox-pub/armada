@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "L’adresse Lightning du destinataire n’accepte pas les paiements.",
   "lnurl.serviceError": "Erreur du service de portefeuille Lightning.",
   "lnurl.unreachable": "Impossible de joindre le service de portefeuille Lightning du destinataire.",
+  "lockedLoginNotice.description": "Elle est toujours sur cet appareil, mais le système n'a pas fourni la clé qui la protège. Réessayez, redémarrez votre ordinateur ou connectez-vous avec votre clé secrète.",
+  "lockedLoginNotice.title": "Votre connexion enregistrée n'a pas pu être déverrouillée",
   "loginArea.logIn": "Se connecter",
   "loginArea.signUp": "S’inscrire",
   "loginScreen.awaitingConnect": "En attente de la connexion du signataire…",

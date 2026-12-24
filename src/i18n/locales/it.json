@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "L’indirizzo Lightning del destinatario non accetta pagamenti.",
   "lnurl.serviceError": "Errore del servizio wallet Lightning.",
   "lnurl.unreachable": "Impossibile raggiungere il servizio wallet Lightning del destinatario.",
+  "lockedLoginNotice.description": "È ancora su questo dispositivo, ma il sistema non ha fornito la chiave che lo protegge. Riprova, riavvia il computer o accedi con la tua chiave segreta.",
+  "lockedLoginNotice.title": "Non è stato possibile sbloccare l'accesso salvato",
   "loginArea.logIn": "Accedi",
   "loginArea.signUp": "Registrati",
   "loginScreen.awaitingConnect": "In attesa della connessione del firmatario…",

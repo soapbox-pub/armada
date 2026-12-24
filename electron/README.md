@@ -67,9 +67,13 @@ It also adds desktop-native behavior the web build can't:
   - Migration is lazy, on first successful read. If the credential store is
     unavailable the adapter writes plaintext rather than failing the write.
   - A blob that won't decrypt (reset keyring, profile copied to another
-    machine) means *locked*, not *empty*: it is copied to `armada:login-locked`
+    machine) means *locked*, not *empty*: it is moved to `armada:login-locked`
     before the signed-out UI can overwrite it, since it may be the only copy of
-    the user's key.
+    the user's key. Every launch tries it again, and merges what opens.
+  - On Windows Chromium replaces the key in `Local State` when DPAPI can't
+    unwrap it at launch, which locks everything encrypted before.
+    `secretKeys.js` keeps each wrapped key in `userData/secret-keys.json` and
+    opens such a blob in a windowless second process holding the old one.
   - On Linux, `main.js` restores `DBUS_SESSION_BUS_ADDRESS` from
     `/run/user/<uid>/bus` when the launcher stripped it. Version-manager shims
     do this — asdf's `node` shim drops it, and `npm start` runs through that

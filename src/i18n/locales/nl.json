@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "Het Lightning-adres van de ontvanger accepteert geen betalingen.",
   "lnurl.serviceError": "Fout bij de Lightning-walletdienst.",
   "lnurl.unreachable": "Kon de Lightning-walletdienst van de ontvanger niet bereiken.",
+  "lockedLoginNotice.description": "Hij staat nog op dit apparaat, maar het systeem gaf de sleutel die hem beschermt niet vrij. Probeer het opnieuw, herstart je computer of log in met je geheime sleutel.",
+  "lockedLoginNotice.title": "Je opgeslagen login kon niet worden ontgrendeld",
   "loginArea.logIn": "Inloggen",
   "loginArea.signUp": "Registreren",
   "loginScreen.awaitingConnect": "Wachten op verbinding met signer…",

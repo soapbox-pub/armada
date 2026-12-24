@@ -186,6 +186,18 @@ describe("wallet connections on the desktop", () => {
     expect(localStorage.getItem(`armada:nwc:${A}-locked`)).toBe(envelope);
   });
 
+  it("reads a parked envelope once it decrypts", async () => {
+    writeWalletStorage(A, CONNECTION, URI);
+    await vi.waitFor(() => expect(localStorage.getItem(`armada:nwc:${A}`)).not.toBeNull());
+    clearWalletStorageMemory();
+    platform.decrypts = false;
+    expect((await loadWalletStorage(A)).connections).toEqual([]);
+    clearWalletStorageMemory();
+    platform.decrypts = true;
+    expect(await loadWalletStorage(A)).toEqual({ connections: CONNECTION, active: URI });
+    expect(inLocalStorage(URI)).toBe(false);
+  });
+
   it("removes the envelope and any parked copy", async () => {
     writeWalletStorage(A, CONNECTION, URI);
     localStorage.setItem(`armada:nwc:${A}-locked`, "x");

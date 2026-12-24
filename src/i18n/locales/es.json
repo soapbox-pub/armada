@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "La dirección Lightning del destinatario no acepta pagos.",
   "lnurl.serviceError": "Error del servicio de billetera Lightning.",
   "lnurl.unreachable": "No se pudo contactar con el servicio de billetera Lightning del destinatario.",
+  "lockedLoginNotice.description": "Sigue en este dispositivo, pero el sistema no liberó la clave que la protege. Inténtalo de nuevo, reinicia el ordenador o inicia sesión con tu clave secreta.",
+  "lockedLoginNotice.title": "No se pudo desbloquear tu sesión guardada",
   "loginArea.logIn": "Iniciar sesión",
   "loginArea.signUp": "Registrarse",
   "loginScreen.awaitingConnect": "Esperando la conexión del firmante…",

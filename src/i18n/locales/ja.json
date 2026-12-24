@@ -2934,6 +2934,8 @@
   "lnurl.notPayable": "受取人の Lightning アドレスは支払いを受け付けていません。",
   "lnurl.serviceError": "Lightning ウォレットサービスのエラーです。",
   "lnurl.unreachable": "受取人の Lightning ウォレットサービスに接続できませんでした。",
+  "lockedLoginNotice.description": "この端末に残っていますが、それを保護する鍵をシステムが渡しませんでした。もう一度試すか、コンピューターを再起動するか、秘密鍵でログインしてください。",
+  "lockedLoginNotice.title": "保存されたログイン情報のロックを解除できませんでした",
   "loginArea.logIn": "ログイン",
   "loginArea.signUp": "登録",
   "loginScreen.awaitingConnect": "署名アプリの接続を待っています…",

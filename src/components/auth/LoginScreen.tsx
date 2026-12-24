@@ -27,6 +27,7 @@ import {
 } from '@/hooks/useLoginActions';
 import { AndroidSignerOptions } from '@/components/auth/AndroidSignerOptions';
 import { ReceiverTransfer } from '@/components/auth/DeviceTransfer';
+import { LockedLoginNotice } from '@/components/auth/LockedLoginNotice';
 import { getNsecCredential } from '@/lib/credentialManager';
 import { useLoggedInAccounts } from '@/hooks/useLoggedInAccounts';
 import { APP_NAME } from '@/lib/platform';
@@ -398,6 +399,8 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ isOpen, onClose, onLogin, onS
             </p>
           )}
         </div>
+
+        {view === 'form' && !currentUser && <LockedLoginNotice />}
 
         <div className='w-full space-y-4 text-left'>
           {showDeviceTransfer ? (
