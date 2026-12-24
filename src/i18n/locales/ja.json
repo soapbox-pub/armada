@@ -3064,6 +3064,7 @@
   "memberList.everyoneHeading": "全員 · {count}",
   "memberList.everyoneLabel": "全員",
   "memberList.heading": "メンバー · {count}",
+  "memberList.invitePeople": "招待する",
   "memberList.manage": "{name} を管理",
   "memberList.mention": "メンション",
   "memberList.message": "メッセージ",

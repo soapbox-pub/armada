@@ -130,6 +130,7 @@ export function CommunitySettingsView({
   editorOps,
   onNewChannel,
   onOpenInvites,
+  onOpenMembers,
   tab,
   onTabChange,
   tabStrip = false,
@@ -150,6 +151,8 @@ export function CommunitySettingsView({
   /** Opens the page's new-channel dialog. */
   onNewChannel?: () => void;
   onOpenInvites?: () => void;
+  /** Phones: the count opens the member list, which desktop already shows beside the page. */
+  onOpenMembers?: () => void;
 }) {
   const intl = useIntl();
   const { updateMetadata, isUpdating } = useMetadataActions(community);
@@ -437,6 +440,8 @@ export function CommunitySettingsView({
                   { id: "communitySettingsView.memberCount", defaultMessage: "{count, plural, one {# member} other {# members}}" },
                   { count: memberCount },
                 )}
+                onClick={onOpenMembers}
+                chevron={!!onOpenMembers}
               />
               <VisibilityRow community={community} onOpenInvites={onOpenInvites} />
             </SettingsGroup>

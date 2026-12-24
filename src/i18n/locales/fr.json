@@ -3064,6 +3064,7 @@
   "memberList.everyoneHeading": "Tout le monde · {count}",
   "memberList.everyoneLabel": "Tout le monde",
   "memberList.heading": "Membres · {count}",
+  "memberList.invitePeople": "Inviter des personnes",
   "memberList.manage": "Gérer {name}",
   "memberList.mention": "Mentionner",
   "memberList.message": "Message",

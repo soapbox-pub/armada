@@ -3064,6 +3064,7 @@
   "memberList.everyoneHeading": "Iedereen · {count}",
   "memberList.everyoneLabel": "Iedereen",
   "memberList.heading": "Leden · {count}",
+  "memberList.invitePeople": "Mensen uitnodigen",
   "memberList.manage": "{name} beheren",
   "memberList.mention": "Vermelden",
   "memberList.message": "Bericht",

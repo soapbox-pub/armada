@@ -135,3 +135,20 @@ describe("MemberList sections", () => {
     expect(container.querySelectorAll(".gutter-tick").length).toBe(3);
   });
 });
+
+describe("MemberList invite action", () => {
+  it("offers Invite people under the header only when given a handler, phones only", () => {
+    const onInvite = vi.fn();
+    const { getByRole, rerender, queryByRole } = render(
+      <MemberList admins={[]} members={pubkeys(2)} onInvite={onInvite} />,
+    );
+    const button = getByRole("button", { name: "Invite people" });
+    // Desktop shows the list beside the page and keeps inviting in its menus.
+    expect(button.className).toContain("sidebar:hidden");
+    act(() => button.click());
+    expect(onInvite).toHaveBeenCalledTimes(1);
+
+    rerender(<MemberList admins={[]} members={pubkeys(2)} />);
+    expect(queryByRole("button", { name: "Invite people" })).toBeNull();
+  });
+});
