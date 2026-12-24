@@ -1,0 +1,3 @@
+/* Permission prompts; keep in step with App/Info.plist (the English is the fallback there). */
+"NSCameraUsageDescription" = "Armada 使用相机进行视频通话，并将你拍摄的照片附加到消息中。";
+"NSMicrophoneUsageDescription" = "Armada 使用麦克风进行语音房间、通话和语音消息。";

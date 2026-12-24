@@ -5,7 +5,7 @@ import XCTest
 /// The extension's own copy of the `notification.*` catalog.
 final class StringsTests: XCTestCase {
 
-    private let languages = ["en", "de", "es", "fr", "it", "nl", "pt", "ja"]
+    private let languages = ["en", "de", "es", "fr", "it", "nl", "pt", "ja", "zh"]
 
     func testEveryLanguageHasEveryKey() {
         XCTAssertEqual(Set(Strings.tables.keys), Set(languages))
@@ -68,6 +68,7 @@ final class StringsTests: XCTestCase {
         XCTAssertEqual(Strings(locale: "ko").anonymous, "Anonymous")
         XCTAssertEqual(Strings(locale: "pt-BR").language, "pt")
         XCTAssertEqual(Strings(locale: "de-AT").language, "de")
+        XCTAssertEqual(Strings(locale: "zh-CN").language, "zh")
         XCTAssertEqual(Strings(locale: "JA").chat, "チャット")
     }
 
