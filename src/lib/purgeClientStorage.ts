@@ -12,6 +12,7 @@ import { clearThumbs } from "@/lib/imageThumb";
 import { resetClockOffset } from "@/lib/relayClock";
 import { clearRevealedMedia } from "@/components/chat/revealedMedia";
 import { clearTokenCache } from "@/components/chat/tokenCache";
+import { clearReplyExcerpt } from "@/components/chat/replyExcerptDom";
 import { clearRenderedPlaintext } from "@/hooks/dmRenderCache";
 import { clearAudioMetadata } from "@/hooks/useAudioMetadata";
 import { clearRecentDecrypts } from "@/lib/AppSigner";
@@ -196,6 +197,7 @@ function clearSessionMemos(): void {
   clearDm17ThreadSnapshotMemory();
   clearDm17SessionState();
   clearPendingDm17();
+  clearReplyExcerpt();
   forgetConcordArrivals();
   clearMuteListMemos();
   clearGroupListMemo();

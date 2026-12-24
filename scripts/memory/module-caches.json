@@ -20,6 +20,7 @@
   "src/components/chat/EmbeddedNote.tsx#VIDEO_KINDS": "unreviewed",
   "src/components/chat/imageDims.ts#dims": "unreviewed",
   "src/components/chat/imageDims.ts#embedHeights": "unreviewed",
+  "src/components/chat/replyExcerptDom.ts#listeners": "One entry per mounted composer subscribed to the pending reply excerpt; each unsubscribes on unmount.",
   "src/components/chat/revealedMedia.ts#listeners": "unreviewed",
   "src/components/chat/revealedMedia.ts#messages": "unreviewed",
   "src/components/chat/tokenCache.ts#TOKEN_CACHE": "unreviewed",

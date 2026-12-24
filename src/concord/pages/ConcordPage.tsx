@@ -22,6 +22,7 @@ import { CallStageSlot } from "@/components/chat/CallStageSlot";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatMessage } from "@/components/chat/ChatMessage";
 import { getQuoteReplyToId } from "@/components/chat/messageHelpers";
+import { replyExcerptOf } from "@/lib/replyExcerpt";
 import { ReplyContext } from "@/components/chat/ReplyContext";
 import { useConcordReplyParents } from "@/concord/hooks/useReplyParents";
 import { AccountBar } from "@/components/auth/AccountBar";
@@ -459,9 +460,10 @@ const ConcordChatMessage = memo(function ConcordChatMessage({
 }: ChatMessage2Props) {
   // Memoized: props of the memoized ChatMessage below.
   const threadInfo = useMemo(() => threadSummary(replies), [replies]);
+  const excerpt = replyExcerptOf(event);
   const replyContext = useMemo(
-    () => (replyToId ? <ReplyContext parentId={replyToId} parent={replyParent} onJump={onJumpToReply} /> : undefined),
-    [replyToId, replyParent, onJumpToReply],
+    () => (replyToId ? <ReplyContext parentId={replyToId} parent={replyParent} excerpt={excerpt} onJump={onJumpToReply} /> : undefined),
+    [replyToId, replyParent, excerpt, onJumpToReply],
   );
   // Concord messages are unsigned rumors with no relay-addressable id, so the
   // context menu offers "View event JSON" instead of ID/Ditto off-ramps.

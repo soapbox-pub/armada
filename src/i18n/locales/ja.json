@@ -4279,6 +4279,7 @@
   "replaceCommunityList.malformedDescription": "保存済みのコミュニティリストが壊れているか、Armadaが読めない形式のため、更新できません。このデバイスが把握している{count, plural, other {#件のコミュニティ}}で置き換えることができます。",
   "replaceCommunityList.malformedLabel": "コミュニティリストを読み取れません",
   "replaceCommunityList.replacing": "置き換え中…",
+  "replyExcerpt.quoted": "「{text}」",
   "replyPreview.spoiler": "ネタバレ",
   "report.audience.concord": "このコミュニティのモデレーターだけが読めます。",
   "report.audience.network": "この報告は公開されます。あなたのコメントも含め、誰でも読めます。",

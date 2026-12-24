@@ -4279,6 +4279,7 @@
   "replaceCommunityList.malformedDescription": "Your saved community list is damaged or in a format Armada can't read, so it can't be updated. You can replace it with the {count, plural, one {# community} other {# communities}} this device knows.",
   "replaceCommunityList.malformedLabel": "Community list can't be read",
   "replaceCommunityList.replacing": "Replacing…",
+  "replyExcerpt.quoted": "“{text}”",
   "replyPreview.spoiler": "Spoiler",
   "report.audience.concord": "Only this community's moderators can read it.",
   "report.audience.network": "This report is public. Anyone can read it, including your comment.",

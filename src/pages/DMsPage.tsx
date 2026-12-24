@@ -16,6 +16,7 @@ import { useSwipeLayout } from "@/components/layout/SwipeReveal";
 import type { ChatMsg } from "@/components/chat/transport";
 import { useChatEditing } from "@/components/chat/useChatEditing";
 import { getQuoteReplyToId } from "@/components/chat/messageHelpers";
+import { replyExcerptOf } from "@/lib/replyExcerpt";
 import { ReplyContext } from "@/components/chat/ReplyContext";
 import { MessageRow } from "@/components/chat/MessageRow";
 import { MessageTimeline } from "@/components/chat/MessageTimeline";
@@ -838,17 +839,18 @@ const Conversation = memo(function Conversation({
 
   // Reuse reply-context elements per parent so replies don't re-render with the whole thread.
   const replyNodes = useRef(
-    new Map<string, { parent: NostrRumor | undefined; onJump: typeof jumpToMessage; node: ReactNode }>(),
+    new Map<string, { parent: NostrRumor | undefined; excerpt: string | undefined; onJump: typeof jumpToMessage; node: ReactNode }>(),
   );
   useEffect(() => replyNodes.current.clear(), [conversation]);
   const replyContextFor = (msg: ChatMsg): ReactNode => {
     const replyId = dmReplyToId(msg);
     if (!replyId) return undefined;
     const parent = messagesById.get(replyId) ?? olderReplyParents.get(replyId);
+    const excerpt = replyExcerptOf(msg);
     const hit = replyNodes.current.get(msg.id);
-    if (hit && hit.parent === parent && hit.onJump === jumpToMessage) return hit.node;
-    const node = <ReplyContext parentId={replyId} parent={parent} onJump={jumpToMessage} />;
-    replyNodes.current.set(msg.id, { parent, onJump: jumpToMessage, node });
+    if (hit && hit.parent === parent && hit.excerpt === excerpt && hit.onJump === jumpToMessage) return hit.node;
+    const node = <ReplyContext parentId={replyId} parent={parent} excerpt={excerpt} onJump={jumpToMessage} />;
+    replyNodes.current.set(msg.id, { parent, excerpt, onJump: jumpToMessage, node });
     return node;
   };
 
