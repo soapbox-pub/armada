@@ -4,6 +4,7 @@ import { EditAttachments, type ReplacedImage } from "@/components/chat/EditAttac
 import { MentionAutocomplete } from "@/components/chat/MentionAutocomplete";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
 import { RichTextarea } from "@/components/chat/RichTextarea";
+import { TextareaResizeHandle } from "@/components/chat/TextareaResizeHandle";
 import { useRichText } from "@/components/chat/useRichText";
 import { useAutosizeTextarea } from "@/hooks/useAutosizeTextarea";
 import { useChatScope } from "@/hooks/useChatScope";
@@ -15,6 +16,9 @@ import { parseImetaMap } from "@/lib/imeta";
 import { mimeFromExt } from "@/lib/mediaUrls";
 import { readTextSpans, restoreTextSpans } from "@/lib/textSpans/spans";
 import { isTextSpanTag } from "@/lib/textSpans/tags";
+
+/** The tallest a drag may make the field. */
+const maxChosenHeight = () => Math.max(160, Math.round(window.innerHeight * 0.7));
 
 interface MessageEditBoxProps {
   /** The message's canonical content. */
@@ -97,7 +101,8 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
   );
   // An edit carries its text and emoji, nothing that notifies: profiles, but no @everyone or roles.
   const mentionRoster = useContext(MentionRosterContext);
-  const autosizeRef = useAutosizeTextarea(rich.display);
+  const [chosenHeight, setChosenHeight] = useState<number | null>(null);
+  const autosizeRef = useAutosizeTextarea(rich.display, 160, chosenHeight ?? 0);
   // Place the caret at the end when an edit opens (autoFocus puts it at the start).
   const caretPlacedRef = useRef(false);
   const setRef = useCallback(
@@ -118,27 +123,37 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
 
   return (
     <div className="relative mt-0.5">
-      <RichTextarea
-        rich={rich}
-        ref={setRef}
-        textEffects={textEffects}
-        onKeyDown={(e) => {
-          // The mention menu claims Enter/Tab/Escape while open; Enter may also be confirming an IME composition.
-          if (e.defaultPrevented || e.nativeEvent.isComposing) return;
-          const saveKey = sendOnEnter
-            ? e.key === "Enter" && !e.shiftKey
-            : e.key === "Enter" && (e.ctrlKey || e.metaKey);
-          if (saveKey) {
-            e.preventDefault();
-            submit();
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-        rows={1}
-        className="block w-full resize-none rounded-md bg-background border border-input px-2 py-1.5 text-chat max-h-40 overflow-y-auto focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      />
+      <div className="relative">
+        <RichTextarea
+          rich={rich}
+          ref={setRef}
+          textEffects={textEffects}
+          onKeyDown={(e) => {
+            // The mention menu claims Enter/Tab/Escape while open; Enter may also be confirming an IME composition.
+            if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+            const saveKey = sendOnEnter
+              ? e.key === "Enter" && !e.shiftKey
+              : e.key === "Enter" && (e.ctrlKey || e.metaKey);
+            if (saveKey) {
+              e.preventDefault();
+              submit();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onCancel();
+            }
+          }}
+          rows={1}
+          style={chosenHeight === null ? undefined : { maxHeight: "none" }}
+          className="block w-full resize-none rounded-md bg-background border border-input px-2 py-1.5 text-chat max-h-40 overflow-y-auto focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        />
+        <TextareaResizeHandle
+          edge="bottom"
+          targetRef={textareaRef}
+          maxHeight={maxChosenHeight}
+          onResize={setChosenHeight}
+          className="-bottom-1.5"
+        />
+      </div>
       {mentionRoster && (
         <MentionAutocomplete
           textareaRef={textareaRef}

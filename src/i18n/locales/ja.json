@@ -5018,6 +5018,8 @@
   "textAttachment.showAll": "{count, plural, other {全#行を表示}}",
   "textAttachment.showLess": "折りたたむ",
   "textAttachment.showPreview": "プレビューを表示",
+  "textareaResizeHandle.hint": "ドラッグでサイズ変更 · ダブルクリックで元に戻す",
+  "textareaResizeHandle.label": "テキストボックスのサイズを変更",
   "themeBackgroundField.fill": "塗りつぶし",
   "themeBackgroundField.fit": "背景の表示方法",
   "themeBackgroundField.label": "背景画像",
