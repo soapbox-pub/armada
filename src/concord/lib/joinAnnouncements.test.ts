@@ -5,6 +5,7 @@ import { GATE_BITS } from "@/concord/lib/approvalGate";
 import { foldControlState } from "@/concord/lib/control";
 import type { CoalescedMember } from "@/concord/lib/guestbook";
 import { announcementChannel, groupMemberJoins, joinAnnouncements } from "@/concord/lib/joinAnnouncements";
+import { systemChannelChoice, withSystemChannel } from "@/concord/lib/systemChannel";
 import { EVERYONE_DEFAULT } from "@/concord/lib/roles";
 import { overwriteLocator, overwriteToJSON } from "@/concord/lib/roster";
 import { hexKey, rankedCommunity } from "@/test/concordEditions";
@@ -54,6 +55,38 @@ describe("announcementChannel", () => {
       r.c.owner,
     );
     expect(announcementChannel(folded)).toBe(welcome);
+  });
+});
+
+describe("announcementChannel with a chosen channel", () => {
+  it("follows the Community's choice, none included, while it is a public chat channel", () => {
+    const r = setup();
+    const [general, lobby, voice] = [hexKey(), hexKey(), hexKey()];
+    const folded = foldControlState(
+      [...r.base, r.channel(general, { name: "general" }), r.channel(lobby, { name: "lobby" }), r.channel(voice, { name: "hangout", view: "voice" })],
+      r.c.id,
+      r.c.owner,
+    );
+    const choose = (choice: string | null | undefined) => ({ ...folded, metadata: withSystemChannel({ name: "c", relays: [] }, choice) });
+    expect(announcementChannel(choose(undefined))).toBe(general);
+    expect(announcementChannel(choose(lobby))).toBe(lobby);
+    expect(announcementChannel(choose(null))).toBeUndefined();
+    // A pointer at a channel that can't take them falls back to the automatic choice.
+    expect(announcementChannel(choose(voice))).toBe(general);
+    expect(announcementChannel(choose(hexKey()))).toBe(general);
+  });
+});
+
+describe("systemChannelChoice", () => {
+  it("round-trips a channel, none and automatic, keeping other extensions", () => {
+    const id = hexKey();
+    const meta = { name: "c", relays: [], custom: { "x.other": 1 } };
+    expect(systemChannelChoice(withSystemChannel(meta, id.toUpperCase()))).toBe(id);
+    expect(systemChannelChoice(withSystemChannel(meta, null))).toBeNull();
+    const cleared = withSystemChannel(withSystemChannel(meta, id), undefined);
+    expect(systemChannelChoice(cleared)).toBeUndefined();
+    expect(cleared.custom).toEqual({ "x.other": 1 });
+    expect(systemChannelChoice({ name: "c", relays: [], custom: { "armada.system_channel": { channel: "nope" } } })).toBeUndefined();
   });
 });
 

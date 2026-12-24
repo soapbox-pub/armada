@@ -27,7 +27,9 @@ import { useCommunityManagement } from "@/concord/hooks/useCommunityActions";
 import { useChannels } from "@/concord/hooks/useControlPlane";
 import { useGuestbook } from "@/concord/hooks/useGuestbook";
 import { useRankedRoles } from "@/concord/hooks/useRankedRoles";
+import { useMetadataActions } from "@/concord/hooks/useRoles";
 import { gateState, welcomeChannels } from "@/concord/lib/approvalGate";
+import { announcementChannel } from "@/concord/lib/joinAnnouncements";
 import { keyWork, reviewAccess, reviewMoves, withRules, type AccessReview } from "@/concord/lib/accessReview";
 import { categoryKey, categoryNames } from "@/concord/lib/channelCategory";
 import { bytesToHex } from "@/concord/lib/derive";
@@ -93,6 +95,8 @@ export interface EditorModel {
   ranked: boolean;
   canManageChannels: boolean;
   canManageRoles: boolean;
+  /** Choosing the system-message Channel edits the Community's metadata (MANAGE_METADATA). */
+  canManageMetadata: boolean;
   /** The sync switch is the viewer's to flip: every rule it swaps is one they could write. */
   canSync: boolean;
   /** A private Channel in the scope has no key on this device, so who reads it can't be changed from here. */
@@ -111,6 +115,7 @@ export interface EditorModel {
   setCategory: (key: string | undefined) => void;
   setSynced: (synced: boolean) => void;
   setPrivate: (isPrivate: boolean) => void;
+  setSystemMessages: (on: boolean) => void;
   targets: EditorTarget[];
   setRule: (key: string, bit: bigint, state: RuleState) => void;
   /** `@everyone`'s rule here denies posting, reacting and joining calls, which Locks a restricted Channel (CORD-03 §1). */
@@ -178,6 +183,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
   const { user } = useCurrentUser();
   const ranked$ = useRankedRoles(community);
   const manage = useCommunityManagement(community);
+  const { updateMetadata } = useMetadataActions(community);
   const { folded } = ranked$;
   const channels = useChannels(community, true);
   const { coalesced } = useGuestbook(community);
@@ -218,9 +224,10 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
       category: ranked ? channel?.categoryId : channel?.category?.trim() || undefined,
       syncedTo: ranked && scope.kind === "channel" ? roster?.syncs?.[scopeHex] : undefined,
       isPrivate: channel?.isPrivate ?? false,
+      systemMessages: scope.kind === "channel" && announcementChannel(folded) === scopeHex,
       rules,
     }),
-    [scope.kind, scope.name, channel, rankedCategory, members, ranked, roster, scopeHex, rules],
+    [scope.kind, scope.name, channel, rankedCategory, members, ranked, roster, scopeHex, rules, folded],
   );
   const values = useMemo(() => editorValues(base, draft), [base, draft]);
 
@@ -240,6 +247,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
   );
   const ownerHex = folded?.ownerHex;
   const canManageChannels = Boolean(me && roster && isAuthorized(roster, me, ownerHex, Permissions.MANAGE_CHANNELS));
+  const canManageMetadata = Boolean(me && roster && isAuthorized(roster, me, ownerHex, Permissions.MANAGE_METADATA));
   const canManageRoles = Boolean(ranked && me && roster && isAuthorized(roster, me, ownerHex, Permissions.MANAGE_ROLES));
 
   // What `applyRules` will refuse, asked up front so the controls say so instead of Save.
@@ -409,6 +417,8 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
         return manage.setChannelCategory({ channelIdHex: scopeHex, category: step.category, follow: false });
       case "public":
         return manage.publiciseChannel({ channelIdHex: scopeHex });
+      case "system":
+        return updateMetadata({ systemChannel: step.on ? scopeHex : null });
       case "rules":
         return ranked$.applyRules({
           scope: scopeHex,
@@ -520,6 +530,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     ranked,
     canManageChannels,
     canManageRoles,
+    canManageMetadata,
     canSync: maySyncTo(values.synced ? undefined : values.category),
     unkeyed,
     canDelete: canManageChannels && (scope.kind === "category" || channels.length > 1),
@@ -534,6 +545,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     setCategory,
     setSynced: (synced) => patch({ synced }),
     setPrivate: (isPrivate) => patch({ isPrivate }),
+    setSystemMessages: (systemMessages) => patch({ systemMessages }),
     targets,
     setRule,
     removeTarget,

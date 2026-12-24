@@ -39,11 +39,25 @@ const base = (over: Partial<EditorBase> = {}): EditorBase => ({
   category: undefined,
   syncedTo: undefined,
   isPrivate: false,
+  systemMessages: false,
   rules: {},
   ...over,
 });
 const draft = (over: Partial<EditorDraft> = {}): EditorDraft => ({ ...EMPTY_DRAFT, ...over });
 const kinds = (b: EditorBase, d: EditorDraft) => pendingSteps(b, d).map((s) => s.kind);
+
+describe("system messages", () => {
+  it("moves them here on checking and points them nowhere on unchecking", () => {
+    expect(pendingSteps(base(), draft({ systemMessages: true }))).toEqual([{ kind: "system", on: true }]);
+    expect(pendingSteps(base({ systemMessages: true }), draft({ systemMessages: false }))).toEqual([{ kind: "system", on: false }]);
+    expect(kinds(base({ systemMessages: true }), draft({ systemMessages: true }))).toEqual([]);
+  });
+
+  it("are not offered to a Channel that isn't public chat", () => {
+    expect(kinds(base(), draft({ systemMessages: true, view: "voice" }))).toEqual(["view"]);
+    expect(kinds(base(), draft({ systemMessages: true, isPrivate: true }))).toEqual(["private"]);
+  });
+});
 
 describe("targets", () => {
   it("round-trips a target through its key", () => {
@@ -131,7 +145,7 @@ describe("rules", () => {
 describe("editorValues", () => {
   it("is the fold while nothing was touched", () => {
     const b = base({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, syncedTo: CATEGORY, isPrivate: true });
-    expect(editorValues(b, EMPTY_DRAFT)).toEqual({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, synced: true, isPrivate: true });
+    expect(editorValues(b, EMPTY_DRAFT)).toEqual({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, synced: true, isPrivate: true, systemMessages: false });
   });
 
   it("lays the draft over it", () => {

@@ -15,6 +15,7 @@ import { base64ToBytes, bytesToBase64 } from "@/lib/base64";
 import { adminRole, canActOnMember, canActOnPosition, emptyRoles, moderatorRole, Permissions, rolesMakeStaff, STAFF_MASK, type MemberGrant, type Role } from "@/concord/lib/roles";
 import type { CommunityMetadata, Community, ImagePointer } from "@/concord/lib/types";
 import { planMemberRoles, planRoleSave, planStockTier } from "@/concord/lib/rankedWrites";
+import { withSystemChannel } from "@/concord/lib/systemChannel";
 import { planTenure, tenureRefusal } from "@/concord/lib/tenure";
 import { t } from "@/i18n";
 
@@ -60,7 +61,7 @@ export function useMetadataActions(community: Community | undefined) {
   const updateMetadata = useMutation<
     void,
     Error,
-    { name?: string; description?: string; icon?: ImagePointer | null; banner?: ImagePointer | null; relays?: string[]; av_brokers?: string[]; voice_relays?: string[]; message_expiration?: number }
+    { name?: string; description?: string; icon?: ImagePointer | null; banner?: ImagePointer | null; relays?: string[]; av_brokers?: string[]; voice_relays?: string[]; message_expiration?: number; systemChannel?: string | null }
   >({
     mutationFn: async (patch) => {
       if (!user || !community) throw new Error(t({ id: "useRoles.notReady", defaultMessage: "Not ready." }));
@@ -92,6 +93,8 @@ export function useMetadataActions(community: Community | undefined) {
           else delete next.message_expiration;
         }
 
+        const metadata = patch.systemChannel !== undefined ? withSystemChannel(next, patch.systemChannel) : next;
+
         // Publish to old ∪ new relays so members still on the old ones see the move.
         const publishRelays =
           patch.relays !== undefined ? [...new Set([...community.relays, ...patch.relays])] : undefined;
@@ -101,7 +104,7 @@ export function useMetadataActions(community: Community | undefined) {
           nostr,
           community,
           user.signer,
-          buildMetadataEdition(community.id, next, {
+          buildMetadataEdition(community.id, metadata, {
             actorPubkey: user.pubkey,
             version: head ? head.version + 1n : 1n,
             prevHash: head?.hash,
