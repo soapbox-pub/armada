@@ -67,7 +67,7 @@ import { CalendarEventsBar } from "@/components/chat/CalendarEventsBar";
 import { PinnedBar } from "@/concord/components/PinnedBar";
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
 import { GitTimelineRow, TicketSidePanel } from "@/components/chat/GitTimeline";
-import { isGitTimelineEntry, mergeChannelTimeline, type ChannelTimelineEntry, type MemberJoinedTimelineEntry } from "@/components/chat/channelTimeline";
+import { isGitTimelineEntry, mergeChannelTimeline, unreadCandidates, type ChannelTimelineEntry, type MemberJoinedTimelineEntry } from "@/components/chat/channelTimeline";
 import { MemberJoinedNotice } from "@/concord/components/MemberJoinedNotice";
 import { announcementChannel, groupMemberJoins, joinAnnouncements } from "@/concord/lib/joinAnnouncements";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
@@ -1937,16 +1937,7 @@ function ConcordCommunityPage() {
     return merged.filter((entry) => entry.type === "chat" || (entry.createdAt >= from && entry.createdAt <= to));
   }, [baseTransport.messages, baseTransport.hasMore, timelineSpan, gitActivity.activities, timerEntries, bannedEntries, showBannedHidden, joinEntries]);
   // Memoized: rebuilding it allocates the full timeline.
-  const dividerEntries = useMemo(
-    () =>
-      // A placeholder for hidden posts is nothing new to read.
-      mixedEntries.flatMap((entry) => entry.type === "banned-hidden" || entry.type === "member-joined" || entry.type === "membership" ? [] : [{
-        id: entry.id,
-        createdAt: entry.createdAt,
-        author: entry.type === "chat" ? entry.message.pubkey : entry.type === "dm-timer" ? entry.author : entry.type === "git-ticket-opened" ? entry.activity.ticket.author : entry.type === "git-comment" ? entry.activity.comment.author : entry.type === "git-ci-run" ? entry.activity.run.author : entry.activity.status.author,
-      }]),
-    [mixedEntries],
-  );
+  const dividerEntries = useMemo(() => unreadCandidates(mixedEntries), [mixedEntries]);
   const newDividerId = useNewMessagesDivider(channel?.idHex ?? "", dividerEntries, user?.pubkey, baseTransport.hasMore);
   const openProjectItem = useCallback((item: ProjectWorkItem) => {
     const ticket = projects.ticketsById.get(item.id);

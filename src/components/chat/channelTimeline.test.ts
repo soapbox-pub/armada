@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isGitContinuation, mergeChannelTimeline } from "./channelTimeline";
+import { isGitContinuation, mergeChannelTimeline, unreadCandidates } from "./channelTimeline";
 import { parseCIRun } from "@/lib/ci";
 import type { ChatMsg } from "./transport";
 import type { GitStatusKind, GitTicket, GitTimelineActivity } from "@/lib/gitActivity";
@@ -64,5 +64,17 @@ describe("mixed channel timeline", () => {
     const mixed = mergeChannelTimeline([], [git("c", 50), status(1632, 51), ciRun("test", 52)]);
     expect(isGitContinuation(mixed[0], mixed[1])).toBe(false);
     expect(isGitContinuation(mixed[1], mixed[2])).toBe(false);
+  });
+});
+
+describe("unread candidates", () => {
+  it("names a chat row by its message id and other rows by their entry id, as the timeline does", () => {
+    const entries = mergeChannelTimeline([chat("m1", 10), chat("m2", 30)], [git("c".repeat(64), 20)]);
+    expect(unreadCandidates(entries)).toEqual([
+      { id: "m1", createdAt: 10, author: pk },
+      { id: entries[1].id, createdAt: 20, author: pk },
+      { id: "m2", createdAt: 30, author: pk },
+    ]);
+    expect(entries[1].type).toBe("git-comment");
   });
 });
