@@ -67,6 +67,17 @@ export function dropDeleted(buckets: Map<string, NostrRumor[]>, deletion: NostrR
 
 const NONE = () => false;
 
+/** Groups already re-read for a ring: a channel mounts this hook three times, and each invalidation restarts the read. */
+const rung = new WeakMap<ReadonlySet<string>, Set<string>>();
+
+function firstForRing(scopes: ReadonlySet<string>, key: string): boolean {
+  let keys = rung.get(scopes);
+  if (!keys) rung.set(scopes, (keys = new Set()));
+  if (keys.has(key)) return false;
+  keys.add(key);
+  return true;
+}
+
 /** The live {@link deletedBy} of one group: what someone else's client just removed goes from here too. */
 export function useGroupDeletes(relayUrl: string | undefined, groupId: string | undefined) {
   const eventStore = useEventStore();
@@ -87,7 +98,7 @@ export function useGroupDeletes(relayUrl: string | undefined, groupId: string | 
     staleTime: 10_000,
   });
   useWireScopes((scopes) => {
-    if (groupId && scopes.has(`nip29:${groupId}`)) void queryClient.invalidateQueries({ queryKey });
+    if (groupId && scopes.has(`nip29:${groupId}`) && firstForRing(scopes, `${relayUrl} ${groupId}`)) void queryClient.invalidateQueries({ queryKey });
   });
   return useMemo(() => (data && data.deletes.length > 0 ? deletedBy(data.deletes, new Set(data.admins)) : NONE), [data]);
 }

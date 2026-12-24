@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { memo, useCallback } from "react";
 
 import { ReplyContextLine, ReplyExcerpt, ReplyPreview, ReplyThumbnail } from "@/components/chat/ChatMessage";
 import { useMediaHeld, useMessageRevealed } from "@/components/chat/mediaHold";
@@ -17,7 +17,7 @@ import type { ChatMsg } from "@/components/chat/transport";
  * NIP-29 reply context. A parent already in the loaded window renders with its
  * row, so a fresh reply never paints first and gains its context a fetch later.
  */
-export function ReplyContext({
+export const ReplyContext = memo(function ReplyContext({
   eventId,
   parent,
   relayUrl,
@@ -33,7 +33,7 @@ export function ReplyContext({
 }) {
   if (parent) return <ReplyContextFor event={parent} excerpt={excerpt} onJump={onJump} />;
   return <FetchedReplyContext eventId={eventId} relayUrl={relayUrl} excerpt={excerpt} onJump={onJump} />;
-}
+});
 
 function FetchedReplyContext({ eventId, relayUrl, excerpt, onJump }: { eventId: string; relayUrl: string; excerpt?: string; onJump: (id: string) => void }) {
   const { data: event } = useEvent(eventId, [relayUrl]);
@@ -65,6 +65,12 @@ function ReplyContextFor({ event, excerpt, onJump }: { event: ChatMsg; excerpt?:
   );
 }
 
+/** Module-level, so each comment's memoized context keeps its props. */
+function jumpToComment(id: string) {
+  const row = document.querySelector<HTMLElement>(`[data-scroll-anchor="reply:${CSS.escape(id)}"]`);
+  if (row) flashRow(row, true);
+}
+
 /** NIP-22 comments nest; the flat thread panel says above each which one it answers. */
 export function useNip29CommentContext(
   rootId: string | undefined,
@@ -81,10 +87,7 @@ export function useNip29CommentContext(
           eventId={parentId}
           parent={siblings.find((r) => r.id === parentId)}
           relayUrl={relayUrl}
-          onJump={(id) => {
-            const row = document.querySelector<HTMLElement>(`[data-scroll-anchor="reply:${CSS.escape(id)}"]`);
-            if (row) flashRow(row, true);
-          }}
+          onJump={jumpToComment}
         />
       </div>
     );

@@ -4,10 +4,10 @@ import { useMemo } from "react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useMutes } from "@/hooks/useMutes";
-import { useReadState } from "@/hooks/useReadState";
+import { channelReadKey, useReadStampsSig, useReadStateGetter } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
 import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
-import { nip29ReadStamp } from "@/lib/nip29Read";
+import { nip29ReadStamp, nip29ThreadStampKey } from "@/lib/nip29Read";
 import { useWireScopes } from "@/wire/useWireScopes";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -46,7 +46,7 @@ export function useRelayUnread(
   groupIds: string[],
 ): RelayUnread {
   const { user } = useCurrentUser();
-  const { readState } = useReadState();
+  const readStateNow = useReadStateGetter();
   const { isChannelMuted } = useMutes();
   const eventStore = useEventStore();
   const queryClient = useQueryClient();
@@ -82,8 +82,19 @@ export function useRelayUnread(
     }
   });
 
+  // Only the stamps compared below, so reading another conversation re-renders nobody here.
+  const stampKeys = useMemo(() => {
+    if (!relayUrl) return [];
+    const keys = new Set(groupIds.map((id) => channelReadKey(relayUrl, id)));
+    for (const event of activity ?? []) keys.add(nip29ThreadStampKey(event));
+    return [...keys];
+  }, [relayUrl, groupIds, activity]);
+  const stamps = useReadStampsSig(stampKeys);
+
   return useMemo(() => {
     if (!relayUrl || !user) return EMPTY;
+    void stamps; // recompute when one of them moves
+    const readState = readStateNow();
     const byGroup: Record<string, GroupUnread> = {};
 
     for (const event of activity ?? []) {
@@ -107,5 +118,5 @@ export function useRelayUnread(
       anyUnread: groups.some(([id]) => !isChannelMuted(relayUrl, id)),
       anyMention: groups.some(([, g]) => g.mention),
     };
-  }, [relayUrl, user, activity, readState, groupIds, isChannelMuted]);
+  }, [relayUrl, user, activity, stamps, readStateNow, groupIds, isChannelMuted]);
 }

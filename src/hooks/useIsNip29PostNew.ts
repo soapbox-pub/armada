@@ -1,19 +1,28 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useReadState } from "@/hooks/useReadState";
-import { nip29ReadStamp } from "@/lib/nip29Read";
+import { channelReadKey, useReadStampsSig, useReadStateGetter } from "@/hooks/useReadState";
+import { nip29ReadStamp, nip29ThreadStampKey } from "@/lib/nip29Read";
 
 import type { ForumPost } from "@/concord/lib/forum";
 
-/** Whether a thread in a NIP-29 threads list holds something unread. */
-export function useIsNip29PostNew(relayUrl: string | undefined): (post: ForumPost) => boolean {
+const groupIdOf = (post: ForumPost) => post.root.tags.find(([n, v]) => n === "h" && v)?.[1] ?? "";
+
+/** Whether one of `posts`, a NIP-29 threads list, holds something unread. Changes only when a stamp of theirs moves. */
+export function useIsNip29PostNew(relayUrl: string | undefined, posts: readonly ForumPost[]): (post: ForumPost) => boolean {
   const { user } = useCurrentUser();
-  const { readState } = useReadState();
+  const readStateNow = useReadStateGetter();
   const self = user?.pubkey;
+  const stampKeys = useMemo(
+    () => (relayUrl
+      ? [...new Set(posts.flatMap((post) => [channelReadKey(relayUrl, groupIdOf(post)), nip29ThreadStampKey(post.root)]))]
+      : []),
+    [relayUrl, posts],
+  );
+  const stamps = useReadStampsSig(stampKeys);
   return useCallback((post) => {
+    void stamps; // a new identity when one of them moves
     if (!relayUrl || !self || post.lastActivityBy === self) return false;
-    const groupId = post.root.tags.find(([n, v]) => n === "h" && v)?.[1] ?? "";
-    return post.lastActivityAt > nip29ReadStamp(readState, relayUrl, groupId, post.root);
-  }, [relayUrl, self, readState]);
+    return post.lastActivityAt > nip29ReadStamp(readStateNow(), relayUrl, groupIdOf(post), post.root);
+  }, [relayUrl, self, readStateNow, stamps]);
 }

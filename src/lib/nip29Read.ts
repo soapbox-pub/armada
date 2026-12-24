@@ -7,6 +7,11 @@ interface ReadableEvent {
   tags: string[][];
 }
 
+/** The stamp of the thread an event is in; by its own id as well, since a chat message opened from the inbox is read as a thread. */
+export function nip29ThreadStampKey(event: ReadableEvent): string {
+  return nip29ThreadReadKey(nip29ThreadIdOf(event) ?? event.id);
+}
+
 /**
  * How far an event's surroundings are read. A channel's stamp covers its threads too, and
  * a thread's covers only itself, so reading one leaves the channel's chat unread.
@@ -14,8 +19,7 @@ interface ReadableEvent {
 export function nip29ReadStamp(readState: ReadStateMap, relayUrl: string, groupId: string, event: ReadableEvent): number {
   return Math.max(
     readState[channelReadKey(relayUrl, groupId)] ?? 0,
-    // By its own id as well: a chat message opened from the inbox is read as a thread.
-    readState[nip29ThreadReadKey(nip29ThreadIdOf(event) ?? event.id)] ?? 0,
+    readState[nip29ThreadStampKey(event)] ?? 0,
   );
 }
 

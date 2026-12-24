@@ -127,7 +127,7 @@ export function ServerThreadsPage() {
     () => forumPosts(threads, repliesFor, { sort, titleOf: nip29ThreadTitle }),
     [threads, repliesFor, sort],
   );
-  const isNew = useIsNip29PostNew(relayUrl);
+  const isNew = useIsNip29PostNew(relayUrl, posts);
   const general = intl.formatMessage({ id: "serverThreads.general", defaultMessage: "General" });
   const labelOf = useCallback((post: ForumPost) => {
     const id = groupIdOf(post.root);

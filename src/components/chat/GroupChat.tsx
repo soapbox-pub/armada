@@ -343,7 +343,6 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
   } = useThreadPanel({ room, messages: threadRoots });
 
   useMarkNip29ThreadRead(threadRoot, threadRoot ? threadRepliesFor(threadRoot.id) : EMPTY_MESSAGES);
-  const isPostNew = useIsNip29PostNew(relayUrl);
 
   // Memoized: an inline object would defeat the thread rows' memo.
   const threadPermalink = useMemo(
@@ -358,6 +357,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     () => forumPosts(forumThreads, threadRepliesFor, { sort: forumSort, isPinned, titleOf: nip29ThreadTitle }),
     [forumThreads, threadRepliesFor, forumSort, isPinned],
   );
+  const isPostNew = useIsNip29PostNew(relayUrl, forumPostList);
   const openForumPost = useCallback((post: ForumPost) => openThread(post.root), [openThread]);
 
   const createThread = useCreateNip29Thread(relayUrl, groupId);

@@ -56,7 +56,9 @@ vi.mock("@/hooks/useMutes", () => ({
   useMutes: () => ({ isChannelMuted: () => false }),
 }));
 vi.mock("@/hooks/useReadState", () => ({
-  useReadState: () => ({ readState: h.readState }),
+  channelReadKey: (relayUrl: string, groupId: string) => `${relayUrl}::${groupId}`,
+  useReadStateGetter: () => () => h.readState,
+  useReadStampsSig: (keys: string[]) => keys.map((key) => h.readState[key] ?? 0).join(","),
 }));
 
 afterEach(() => resetWireBus());
