@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const {
   acquireSingleInstanceLock,
+  appImageRelaunch,
   configureAutoUpdater,
   hasDeveloperIdUpdateSignature,
-  relaunchOptions,
   supportsSelfUpdate,
 } = require("./updateSupport.js");
 
@@ -133,15 +133,51 @@ describe("single-instance lock after an AppImage update", () => {
   });
 });
 
-describe("relaunch target", () => {
-  it("relaunches the AppImage file, not its unmounted executable", () => {
-    expect(relaunchOptions({ platform: "linux", env: { APPIMAGE: "/home/u/Armada.AppImage" } })).toEqual({
-      execPath: "/home/u/Armada.AppImage",
+describe("AppImage relaunch", () => {
+  const mounted = {
+    APPIMAGE: "/home/u/Armada.AppImage",
+    APPDIR: "/tmp/.mount_ArmadaAbc123",
+    PATH: "/tmp/.mount_ArmadaAbc123:/tmp/.mount_ArmadaAbc123/usr/sbin:/usr/local/bin:/usr/bin",
+    LD_LIBRARY_PATH: "/tmp/.mount_ArmadaAbc123/usr/lib",
+    HOME: "/home/u",
+  };
+
+  it("spawns the AppImage file itself with this instance's arguments", () => {
+    const plan = appImageRelaunch({
+      platform: "linux",
+      env: mounted,
+      argv: ["/tmp/.mount_ArmadaAbc123/armada", "--no-sandbox"],
     });
+    expect(plan.file).toBe("/home/u/Armada.AppImage");
+    expect(plan.args).toEqual(["--no-sandbox"]);
   });
 
-  it("relaunches the running executable everywhere else", () => {
-    expect(relaunchOptions({ platform: "linux", env: {} })).toBeUndefined();
-    expect(relaunchOptions({ platform: "win32", env: { APPIMAGE: "/x" } })).toBeUndefined();
+  it("drops the old mount from the search paths and marks the launch to wait for the lock", () => {
+    const { env } = appImageRelaunch({ platform: "linux", env: { ...mounted, APPIMAGE_SILENT_INSTALL: "true" } });
+    expect(env.PATH).toBe("/usr/local/bin:/usr/bin");
+    expect(env.LD_LIBRARY_PATH).toBeUndefined();
+    expect(env.HOME).toBe("/home/u");
+    expect(env.APPIMAGE_SILENT_INSTALL).toBeUndefined();
+    expect(env.ARMADA_APPIMAGE_RELAUNCH).toBe("1");
+  });
+
+  it("keeps a sibling directory that only shares the mount's prefix", () => {
+    const env = { ...mounted, PATH: "/tmp/.mount_ArmadaAbc1234/bin:/usr/bin" };
+    expect(appImageRelaunch({ platform: "linux", env }).env.PATH).toBe("/tmp/.mount_ArmadaAbc1234/bin:/usr/bin");
+  });
+
+  it("leaves everything but an AppImage to app.relaunch()", () => {
+    expect(appImageRelaunch({ platform: "linux", env: {} })).toBeNull();
+    expect(appImageRelaunch({ platform: "linux", env: { APPIMAGE: "Armada.AppImage" } })).toBeNull();
+    expect(appImageRelaunch({ platform: "linux", env: { ...mounted, FLATPAK_ID: "buzz.armada.app" } })).toBeNull();
+    expect(appImageRelaunch({ platform: "win32", env: mounted })).toBeNull();
+  });
+
+  it("waits for the quitting instance's lock when relaunched", async () => {
+    let calls = 0;
+    const requestLock = () => ++calls > 2;
+    const env = { ARMADA_APPIMAGE_RELAUNCH: "1" };
+    await expect(acquireSingleInstanceLock({ requestLock, env, sleep: () => Promise.resolve() })).resolves.toBe(true);
+    expect(calls).toBe(3);
   });
 });

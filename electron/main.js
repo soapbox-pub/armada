@@ -86,10 +86,11 @@ const {
   internalAppLinkPath,
 } = require("./appOrigin");
 const {
+  RELAUNCH_ENV,
   acquireSingleInstanceLock,
+  appImageRelaunch,
   configureAutoUpdater,
   hasDeveloperIdUpdateSignature,
-  relaunchOptions,
   supportsSelfUpdate,
 } = require("./updateSupport");
 const { integrateAppImage } = require("./desktopIntegration");
@@ -120,7 +121,7 @@ const {
   stageSite,
 } = require("./webSite");
 const { readWebUpdateChannel, writeWebUpdateChannel } = require("./webUpdateChannel");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const {
   DEFAULT_LINUX_VIDEO_ENCODER_MODE,
   configureLinuxVideoEncoding,
@@ -240,11 +241,26 @@ function watchBundleBoot() {
 }
 
 // A quit rather than app.exit(), so will-quit closes the database before the
-// relauncher, which waits for this process to exit, starts the next one.
+// next instance starts: Electron's relauncher waits for this process to exit,
+// and a relaunched AppImage waits for its single-instance lock.
 function relaunchApp() {
   isQuitting = true;
-  app.relaunch(relaunchOptions({ platform: process.platform, env: process.env }));
-  app.quit();
+  const appImage = appImageRelaunch({ platform: process.platform, env: process.env, argv: process.argv });
+  if (!appImage) {
+    app.relaunch();
+    app.quit();
+    return;
+  }
+  const child = spawn(appImage.file, appImage.args, { detached: true, stdio: "ignore", env: appImage.env });
+  child.once("spawn", () => {
+    child.unref();
+    app.quit();
+  });
+  child.once("error", (error) => {
+    console.warn("[relaunch] could not start the AppImage", error);
+    app.relaunch({ execPath: appImage.file });
+    app.quit();
+  });
 }
 
 function installBundleIpc() {
@@ -2307,6 +2323,7 @@ void acquireSingleInstanceLock({
   }
   // Not inherited by anything this instance launches or relaunches.
   delete process.env.APPIMAGE_SILENT_INSTALL;
+  delete process.env[RELAUNCH_ENV];
   // A quitting instance must not reopen its window for an updated one waiting on the lock.
   app.on("second-instance", () => {
     if (!isQuitting) showWindow();
