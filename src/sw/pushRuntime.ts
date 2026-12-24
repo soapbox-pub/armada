@@ -620,6 +620,8 @@ async function prepareConcord(
   // Reactions only notify when pointing at YOUR message (`p` on the encrypted rumor), and
   // never one no row could render (Vector `is_renderable_reaction`).
   if (reaction && (!mention || !isRenderableReaction(opened.content))) return DROP;
+  // The Reactions switch (`PushPrefs.reactions`); NIP-29 drops kind 7 from its filters instead.
+  if (reaction && cfg?.reactions === false) return DROP;
 
   // Mentions-only can only be enforced here, after decryption.
   if (stream.mentionOnly && !mention) return DROP;
