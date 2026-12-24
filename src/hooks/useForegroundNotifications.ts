@@ -28,6 +28,9 @@ import { isRoomActive } from "@/lib/activeRooms";
 import { desktop, isDesktop, requestDesktopAttention, showDesktopWindow } from "@/lib/desktop";
 import { desktopNotificationTag } from "@/lib/desktopNotificationTag";
 import { getDisplayName } from "@/lib/getDisplayName";
+import { KIND_THREAD } from "@/lib/nip29";
+import { threadTimesRead } from "@/lib/nip29Read";
+import { withThreadTime, type ThreadTimes } from "@/lib/nip29Threads";
 import { mediaSrc } from "@/lib/mediaPolicy";
 import { screenUnlocked, watchScreenLock } from "@/lib/screenLock";
 import { backgroundPushActive } from "@/lib/nappPush";
@@ -291,12 +294,14 @@ export function retireSeenRoomLines(
   lastNotified: Map<string, number>,
   alertTimes: Map<string, number[]>,
   readState: Record<string, number>,
+  roomThreads?: ReadonlyMap<string, ThreadTimes>,
 ): void {
   for (const [roomKey, lines] of roomLines) {
     if (lines.length === 0) continue;
     const readKey = roomReadKeys.get(roomKey);
     const lastAt = lastNotified.get(roomKey) ?? 0;
-    if (readKey && lastAt > 0 && (readState[readKey] ?? 0) >= lastAt) {
+    const threads = roomThreads?.get(roomKey);
+    if (readKey && lastAt > 0 && ((readState[readKey] ?? 0) >= lastAt || (threads && threadTimesRead(threads, readKey, readState)))) {
       roomLines.delete(roomKey);
       alertTimes.delete(roomKey);
     }
@@ -468,6 +473,8 @@ export function useForegroundNotifications(): void {
   const alertTimes = useRef(new Map<string, number[]>());
   const roomLines = useRef(new Map<string, string[]>());
   const roomReadKeys = useRef(new Map<string, string>());
+  // Which of a NIP-29 room's threads its lines came from, each with a stamp of its own.
+  const roomThreads = useRef(new Map<string, ThreadTimes>());
 
   // Room keys (not flattened participants) are load-bearing for group privacy.
   const mineConversationKeys = useRef(new Set<string>());
@@ -482,7 +489,11 @@ export function useForegroundNotifications(): void {
       lastNotified.current,
       alertTimes.current,
       readState,
+      roomThreads.current,
     );
+    for (const roomKey of roomThreads.current.keys()) {
+      if (!roomLines.current.has(roomKey)) roomThreads.current.delete(roomKey);
+    }
   }, [readState]);
 
   useEffect(() => {
@@ -878,6 +889,7 @@ export function useForegroundNotifications(): void {
 
         let roomKey = initialRoomKey;
         let readKey = cand.readKey;
+        let threadId: string | undefined;
         let path = cand.path;
         let level: NotifLevel;
         let relayUrl: string | undefined;
@@ -894,6 +906,7 @@ export function useForegroundNotifications(): void {
           relayUrl = relay;
           roomKey = `h:${relay}|${cand.groupId}`;
           readKey = channelReadKey(relay, cand.groupId);
+          threadId = cand.threadRoot ?? (cand.kind === KIND_THREAD ? cand.eventId : undefined);
           path = chatRoute({
             kind: "nip29",
             relayUrl: relay,
@@ -975,7 +988,7 @@ export function useForegroundNotifications(): void {
           continue;
         }
 
-        if (readKey && (c.readState[readKey] ?? 0) >= cand.createdAt) {
+        if (readKey && threadTimesRead(withThreadTime(undefined, threadId, cand.createdAt), readKey, c.readState)) {
           suppress(roomKey);
           continue;
         }
@@ -1098,6 +1111,9 @@ export function useForegroundNotifications(): void {
             // Accumulate lines so a busy room reads as a thread (like native MessagingStyle).
             if (message) {
               notificationLines = appendRoomLine(roomKey, attributedLine(message));
+              if (cand.plane === "nip29") {
+                roomThreads.current.set(roomKey, withThreadTime(roomThreads.current.get(roomKey), threadId, cand.createdAt));
+              }
               presented = presentNotification(
                 message,
                 notificationLines,

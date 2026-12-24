@@ -24,6 +24,7 @@ import type { NostrEvent } from "@nostrify/nostrify";
 
 import { t } from "@/i18n/intl";
 import { dmWrapRoute } from "@/lib/dmWrapRoute";
+import { withThreadTime, type ThreadTimes } from "@/lib/nip29Threads";
 import { notificationMessages } from "@/lib/notificationPreview";
 import { deletePushState, readPushState, trimPushState, writePushState } from "@/lib/pushState";
 import { readScreenStateReport, reportSaysUnlocked } from "@/lib/screenLock";
@@ -561,6 +562,9 @@ async function showPreparedNotification(
       ? (await existingRoomLines(displayTag)) ?? [prepared.line]
       : await appendRoomLine(displayTag, prepared.line)
     : [prepared.line];
+  const threads = prepared.threadId || prepared.roomKey?.startsWith("h:")
+    ? withThreadTime(await existingThreadTimes(displayTag), prepared.threadId, Math.floor(prepared.timestamp / 1000))
+    : undefined;
   const quiet = options.silent === true || prepared.quiet === true;
 
   await self.registration.showNotification(prepared.title, {
@@ -580,6 +584,7 @@ async function showPreparedNotification(
       // Read by the page's `dismissReadWebNotifications`.
       roomKey: prepared.roomKey,
       newestMs: prepared.timestamp,
+      threads,
     },
   } as ArmadaNotificationOptions);
 }
@@ -607,6 +612,16 @@ async function appendRoomLine(tag: string, line: string): Promise<string[]> {
   const lines = ((await existingRoomLines(tag)) ?? []).slice(-4);
   lines.push(line);
   return lines;
+}
+
+/** Per thread, the newest message already in the notification under this tag. */
+async function existingThreadTimes(tag: string): Promise<ThreadTimes | undefined> {
+  try {
+    const [prior] = await self.registration.getNotifications({ tag });
+    return prior?.data?.threads;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Lines already carried by the notification under this exact room tag. */

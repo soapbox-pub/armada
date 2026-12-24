@@ -29,6 +29,8 @@ export interface GroupMetadataPatch {
   isHidden?: boolean;
   /** The group to nest under; null makes it a root. */
   parent?: string | null;
+  /** The subgroups' ids in their new order. Only reorders the ones the group has: a relay refuses any other set. */
+  childOrder?: string[];
 }
 
 /** Flag tags and the antonyms relay29 reads to clear them. */
@@ -62,6 +64,15 @@ export function metadataTags(patch: GroupMetadataPatch, current?: NostrRumor): s
     seen.add(key);
     return true;
   });
+
+  if (patch.childOrder) {
+    const at = new Map(patch.childOrder.map((id, i) => [id, i]));
+    const place = (tag: string[]) => at.get(tag[1]) ?? Infinity;
+    const ordered = tags.filter(([n]) => n === "child").sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+    tags.forEach(([n], i) => {
+      if (n === "child") tags[i] = ordered.shift()!;
+    });
+  }
 
   if (patch.name !== undefined) tags.push(["name", patch.name]);
   if (patch.about !== undefined) tags.push(["about", patch.about]);

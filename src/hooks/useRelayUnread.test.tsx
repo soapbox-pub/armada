@@ -56,7 +56,6 @@ vi.mock("@/hooks/useMutes", () => ({
   useMutes: () => ({ isChannelMuted: () => false }),
 }));
 vi.mock("@/hooks/useReadState", () => ({
-  channelReadKey: (relayUrl: string, groupId: string) => `${relayUrl}::${groupId}`,
   useReadState: () => ({ readState: h.readState }),
 }));
 
@@ -145,6 +144,22 @@ describe("useRelayUnread", () => {
       expect(queryClient.getQueryState(["nip29", "unread", RELAY, "g1", USER])?.status).toBe("success"),
     );
     expect(result.current.anyUnread).toBe(false);
+  });
+
+  it("reads a thread by its own stamp, and leaves the channel's chat unread", async () => {
+    const { wrapper } = setup();
+    const root = "e".repeat(64);
+    const now = Math.floor(Date.now() / 1000);
+    const comment = msg("g1", { ptag: USER, created_at: now });
+    comment.kind = 1111;
+    comment.tags.push(["E", root]);
+    h.store.events.push(comment, msg("g1", { created_at: now - 10 }), { ...comment, id: "c".repeat(64), tags: [["h", "g2"], ["E", root]] });
+    h.readState[`n29t:${root}`] = now;
+
+    const { result } = renderHook(() => useRelayUnread(RELAY, ["g1", "g2"]), { wrapper });
+    await waitFor(() => expect(result.current.anyUnread).toBe(true));
+    expect(result.current.byGroup["g1"]).toEqual({ latest: now - 10, mention: false });
+    expect(result.current.byGroup["g2"]).toBeUndefined();
   });
 
   it("respects read-state: messages at or before last-read don't count", async () => {

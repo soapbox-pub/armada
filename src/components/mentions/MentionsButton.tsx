@@ -19,13 +19,14 @@ import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
-import { channelReadKey, concordMentionReadKey, useLastRead, useReadStateActions } from "@/hooks/useReadState";
+import { concordMentionReadKey, useLastRead, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox } from "@/hooks/useRelayInbox";
 import { useRelayInfo } from "@/hooks/useRelayInfo";
 import { useRelayUnread } from "@/hooks/useRelayUnread";
 import { FormattedMessage, defineMessages, useIntl } from "@/i18n";
 import { shortTimeAgo } from "@/lib/formatTime";
+import { nip29ReadKeyOf } from "@/lib/nip29Read";
 import { nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { chatRoute } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -123,7 +124,7 @@ function RelayMentionSource({ relayUrl, report }: { relayUrl: string; report: So
       id: `nip29:${event.id}`,
       createdAt: event.created_at,
       unread,
-      readKey: channelReadKey(relayUrl, groupId),
+      readKey: nip29ReadKeyOf(relayUrl, groupId, event),
       route: focusedRoute({ kind: "nip29", relayUrl, groupId }, event),
       author: event.pubkey,
       content: event.content,

@@ -18,7 +18,7 @@ import { type ForumPost, forumPosts, type ForumSort } from "@/concord/lib/forum"
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGroupMembership } from "@/hooks/useGroupMembership";
 import { useCreateNip29Thread } from "@/hooks/useNip29ForumThreads";
-import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { useIsNip29PostNew } from "@/hooks/useIsNip29PostNew";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { serverThreadsKey, useServerThreads } from "@/hooks/useServerThreads";
 import { useUserGroupList } from "@/hooks/useUserGroupList";
@@ -35,24 +35,15 @@ import type { NostrRumor } from "@/lib/nostrRumor";
 
 /** The Select's value for no channel; Radix refuses an empty one, and no group id has a space. */
 const GENERAL = "no channel";
-const NEVER_NEW = () => false;
 const groupIdOf = (thread: NostrRumor) => thread.tags.find(([n, v]) => n === "h" && v)?.[1] ?? "";
 
 /** A thread beside the list. Writing in a channel's needs membership; "General" is the relay's to refuse. */
-function ServerThreadDetail({ root, relayUrl, latest, onClose, onChanged }: {
+function ServerThreadDetail({ root, relayUrl, onClose, onChanged }: {
   root: NostrRumor;
   relayUrl: string;
-  /** When its newest comment was made. */
-  latest: number;
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { markRead } = useReadStateActions();
-  const inChannel = Boolean(groupIdOf(root));
-  // A channel's own page marks its threads read; "General" has no other.
-  useEffect(() => {
-    if (!inChannel) markRead(channelReadKey(relayUrl, ""), latest);
-  }, [inChannel, relayUrl, latest, markRead]);
   const { user } = useCurrentUser();
   const groupId = groupIdOf(root);
   const { data: membership } = useGroupMembership(relayUrl, groupId || undefined);
@@ -136,6 +127,7 @@ export function ServerThreadsPage() {
     () => forumPosts(threads, repliesFor, { sort, titleOf: nip29ThreadTitle }),
     [threads, repliesFor, sort],
   );
+  const isNew = useIsNip29PostNew(relayUrl);
   const general = intl.formatMessage({ id: "serverThreads.general", defaultMessage: "General" });
   const labelOf = useCallback((post: ForumPost) => {
     const id = groupIdOf(post.root);
@@ -243,7 +235,7 @@ export function ServerThreadsPage() {
                   onSortChange={setSort}
                   isLoading={isLoading}
                   onOpen={open}
-                  isNew={NEVER_NEW}
+                  isNew={isNew}
                   labelOf={labelOf}
                   onNewPost={user ? () => setWriting(true) : undefined}
                 />
@@ -255,7 +247,6 @@ export function ServerThreadsPage() {
                   key={selected.id}
                   root={selected}
                   relayUrl={relayUrl}
-                  latest={repliesFor(selected.id).at(-1)?.created_at ?? selected.created_at}
                   onClose={closeThread}
                   onChanged={refresh}
                 />

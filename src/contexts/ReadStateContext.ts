@@ -18,6 +18,11 @@ export function channelReadKey(relayUrl: string, groupId: string): string {
   return `${relayUrl}::${groupId}`;
 }
 
+/** Stable key for one NIP-29 thread's last-read stamp (by root event id). */
+export function nip29ThreadReadKey(rootId: string): string {
+  return `n29t:${rootId}`;
+}
+
 /** Stable conversation key for a direct-message thread. */
 export function dmReadKey(pubkey: string): string {
   return `dm:${pubkey}`;

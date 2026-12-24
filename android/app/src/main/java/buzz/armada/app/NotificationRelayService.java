@@ -1099,6 +1099,8 @@ public class NotificationRelayService extends Service {
         // group-vs-1:1 discriminator (null ⇒ 1:1).
         CommunityRef community;
         final List<MsgEntry> messages = new ArrayList<>();
+        /** A NIP-29 room's newest message per thread, "" being its chat ({@link #threadsRead}). */
+        final java.util.Map<String, Long> threadTimes = new HashMap<>();
         long lastTimestampMs;
         // Most recent sender avatar seen for this room, used as the collapsed
         // notification's large icon (MessagingStyle Person icons only render in
@@ -1542,7 +1544,9 @@ public class NotificationRelayService extends Service {
      * Cancel each posted room whose newest notified message is at/older than
      * the read timestamp the WebView reports for that conversation, and drop its
      * accumulated history so a later message starts fresh rather than
-     * resurrecting read lines. A room with a newer unread message is left up.
+     * resurrecting read lines. A room with a newer unread message is left up. A
+     * NIP-29 room also goes once every line in it is covered by its own thread's
+     * stamp, which reads that thread and none of the channel's chat.
      */
     private void cancelReadRooms(java.util.Map<String, Long> readByKey) {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -1553,14 +1557,58 @@ public class NotificationRelayService extends Service {
             String readKey = readKeyForRoom(r.roomKey);
             if (readKey == null) continue;
             Long readTsSec = readByKey.get(readKey);
-            if (readTsSec == null) continue;
-            if (readTsSec * 1000L >= r.lastTimestampMs) {
+            if ((readTsSec != null && readTsSec * 1000L >= r.lastTimestampMs)
+                    || threadsRead(r.threadTimes, readKey, lastReadByKey)) {
                 manager.cancel(r.notifId);
                 it.remove();
                 if (BuildConfig.DEBUG) Log.d(TAG, "DISMISS (read): " + r.roomKey);
             }
         }
     }
+
+    /** The read-state key of one NIP-29 thread (nip29ThreadReadKey in ReadStateContext.ts). */
+    static String threadReadKey(String rootId) {
+        return "n29t:" + rootId;
+    }
+
+    /**
+     * Whether every message counted in {@code threadTimes} (thread id, "" for chat, to
+     * its newest message in ms) is read, by the room's stamp or by its thread's.
+     */
+    static boolean threadsRead(java.util.Map<String, Long> threadTimes, String roomReadKey,
+            java.util.Map<String, Long> readByKey) {
+        if (threadTimes.isEmpty()) return false;
+        Long room = readByKey.get(roomReadKey);
+        for (Map.Entry<String, Long> e : threadTimes.entrySet()) {
+            if (room != null && room * 1000L >= e.getValue()) continue;
+            Long own = e.getKey().isEmpty() ? null : readByKey.get(threadReadKey(e.getKey()));
+            if (own == null || own * 1000L < e.getValue()) return false;
+        }
+        return true;
+    }
+
+    /**
+     * The thread a NIP-29 deep link is about: the one it opens ({@code …/t/<root>}), or
+     * the one it starts ({@code …/m/<id>} of a kind 11). "" for a channel's chat.
+     */
+    static String threadIdOfUrl(String url, java.util.Set<String> startedThreads) {
+        if (url == null) return "";
+        java.util.regex.Matcher m = FOCUS_SEGMENT.matcher(url);
+        if (!m.find()) return "";
+        return "t".equals(m.group(1)) || startedThreads.contains(m.group(2)) ? m.group(2) : "";
+    }
+
+    private static final java.util.regex.Pattern FOCUS_SEGMENT =
+            java.util.regex.Pattern.compile("/([tm])/([0-9a-f]{64})(?=/|$)");
+
+    /** Ids of the newest kind-11 threads notified, whose link names them as a message. */
+    private final java.util.Set<String> startedThreads = java.util.Collections.newSetFromMap(
+            new java.util.LinkedHashMap<String, Boolean>() {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+                    return size() > 64;
+                }
+            });
 
     /**
      * The WebView read-state key for a notification room, or null when the room
@@ -5929,6 +5977,7 @@ public class NotificationRelayService extends Service {
                     url = nip29GroupId != null
                             ? "/s/" + relayToRouteParam(relayUrl) + "/" + uriEncode(nip29GroupId)
                             : "/";
+                    if (kind == 11) startedThreads.add(id);
                     // Land on the message itself, inside its thread when it is a reply.
                     url = appendMessageSegment(appendThreadSegment(url, nip29ThreadRoot), id);
                     break;
@@ -6543,8 +6592,8 @@ public class NotificationRelayService extends Service {
         heldMessages.clear();
         for (HeldMessage m : due) {
             String readKey = readKeyForRoom(m.roomKey);
-            Long readSec = readKey != null ? lastReadByKey.get(readKey) : null;
-            if (readSec != null && readSec * 1000L >= m.timestampMs) {
+            if (readKey != null && threadsRead(java.util.Collections.singletonMap(
+                    m.roomKey.startsWith("h:") ? threadIdOfUrl(m.url, startedThreads) : "", m.timestampMs), readKey, lastReadByKey)) {
                 if (BuildConfig.DEBUG) Log.d(TAG, "HELD read elsewhere: " + m.roomKey);
                 continue;
             }
@@ -6648,6 +6697,7 @@ public class NotificationRelayService extends Service {
         // re-uses the just-added line.
         if (!avatarRefresh && !room.messages.isEmpty() && !isNotifActive(manager, room.notifId)) {
             room.messages.clear();
+            room.threadTimes.clear();
             room.lastTimestampMs = timestampMs;
         }
 
@@ -6676,6 +6726,9 @@ public class NotificationRelayService extends Service {
             }
             room.title = roomTitle;
             room.url = url;
+            if (roomKey.startsWith("h:")) {
+                room.threadTimes.merge(threadIdOfUrl(url, startedThreads), timestampMs, Math::max);
+            }
         }
         room.lastTimestampMs = Math.max(room.lastTimestampMs, timestampMs);
         if (avatar != null) {

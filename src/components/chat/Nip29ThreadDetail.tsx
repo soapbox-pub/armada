@@ -4,6 +4,7 @@ import { useNip29CommentContext } from "@/components/chat/Nip29ReplyContext";
 import { ThreadPanel } from "@/components/chat/ThreadPanel";
 import { ChatScopeContext } from "@/contexts/ChatScopeContext";
 import { useDeleteOwnMessage } from "@/hooks/useEditMessage";
+import { useMarkNip29ThreadRead } from "@/hooks/useMarkNip29ThreadRead";
 import { useGroupReactions } from "@/hooks/useReactions";
 import { useGroupThreads, useSendThreadReply } from "@/hooks/useThread";
 import { KIND_THREAD } from "@/lib/nip29";
@@ -28,6 +29,7 @@ export function Nip29ThreadDetail({ root, relayUrl, groupId, canWrite, onClose, 
 }) {
   const { threadRepliesFor } = useGroupThreads(relayUrl, groupId, [root.id]);
   const replies = threadRepliesFor(root.id);
+  useMarkNip29ThreadRead(root, replies);
   const replyIdsSig = replies.map((r) => r.id).join(",");
   const tallyIds = useMemo(
     () => [root.id, ...(replyIdsSig ? replyIdsSig.split(",") : [])],

@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Copy, Globe, Hash, EyeOff, Loader2, Lock, Mail, PenOff, TicketPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ChannelOrderList } from "@/components/dialogs/ChannelOrderList";
 import { PrivacyToggle } from "@/components/dialogs/CreateGroupDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +39,9 @@ function randomInviteCode(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** The subchannels the relay lists for a channel, in its order. */
+const uniqueChildIds = (group: Nip29Group): string[] => [...new Set(group.childIds ?? [])];
+
 /** The Select's value for no parent; Radix refuses an empty one, and no group id has a space. */
 const NO_PARENT = "no parent";
 
@@ -56,6 +60,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
   const { data: channels, relayInfo } = useRelayGroups(relayUrl);
   const nests = Boolean(relayInfo?.nip29?.subgroups || channels?.some((g) => g.parentId));
   const parents = channelTree(possibleParents(channels ?? [], group.id));
+  const [childOrder, setChildOrder] = useState<string[]>(() => uniqueChildIds(group));
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -70,6 +75,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
       setIsRestricted(group.isRestricted);
       setIsHidden(group.isHidden);
       setParentId(group.parentId);
+      setChildOrder(uniqueChildIds(group));
       setInviteCode(null);
       setCopied(false);
       setAdvancedOpen(false);
@@ -87,6 +93,7 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
           isClosed,
           isRestricted,
           isHidden,
+          ...(childOrder.join() !== uniqueChildIds(group).join() ? { childOrder } : {}),
           ...(parentId !== group.parentId ? { parent: parentId ?? null } : {}),
         },
         current: group.event,
@@ -180,6 +187,19 @@ export function GroupSettingsDialog({ relayUrl, group, open, onOpenChange }: Gro
                     : <><TicketPlus className="size-4 mr-2" /> <FormattedMessage id="groupSettingsDialog.createInviteCode" defaultMessage="Create invite code" /></>}
                 </Button>
               )}
+            </div>
+          )}
+
+          {childOrder.length > 1 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <FormattedMessage id="groupSettingsDialog.subchannelOrder" defaultMessage="Subchannel order" />
+              </h3>
+              <ChannelOrderList
+                ids={childOrder}
+                nameOf={(id) => channels?.find((g) => g.id === id)?.name ?? id}
+                onChange={setChildOrder}
+              />
             </div>
           )}
 

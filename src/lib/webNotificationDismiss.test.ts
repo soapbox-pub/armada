@@ -29,6 +29,17 @@ describe("closeReadNotifications", () => {
     expect(n.close).not.toHaveBeenCalled();
   });
 
+  it("closes a room whose every line is in a thread read by itself", () => {
+    const read = { "n29t:root": 1000 };
+    const thread = shown({ roomKey: "h:wss://r|g", newestMs: 1_000_000, threads: { root: 1000 } });
+    const withChat = shown({ roomKey: "h:wss://r|g", newestMs: 1_000_000, threads: { root: 1000, "": 900 } });
+    closeReadNotifications([thread, withChat], read);
+    expect(thread.close).toHaveBeenCalledOnce();
+    expect(withChat.close).not.toHaveBeenCalled();
+    closeReadNotifications([withChat], { ...read, "wss://r::g": 900 });
+    expect(withChat.close).toHaveBeenCalledOnce();
+  });
+
   it("keeps unattributable and unread rooms", () => {
     const unattributed = shown({ newestMs: 1 });
     const unread = shown({ roomKey: "h:wss://r|g", newestMs: 1 });

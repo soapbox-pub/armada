@@ -1,3 +1,6 @@
+import { threadTimesRead } from "@/lib/nip29Read";
+import type { ThreadTimes } from "@/lib/nip29Threads";
+
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
 
 /**
@@ -22,14 +25,19 @@ interface ShownNotification {
 }
 
 /**
- * Close each shown notification whose room is read up to its newest message.
+ * Close each shown notification whose room is read up to its newest message, or whose
+ * every line is in a thread read by itself.
  * A room with a newer unread message stays up.
  */
 export function closeReadNotifications(shown: readonly ShownNotification[], readState: ReadStateMap): void {
   for (const n of shown) {
-    const data = n.data && typeof n.data === "object" ? n.data as { roomKey?: unknown; newestMs?: unknown } : {};
+    const data = n.data && typeof n.data === "object" ? n.data as { roomKey?: unknown; newestMs?: unknown; threads?: unknown } : {};
     const key = readKeyForRoom(data.roomKey);
     if (!key || typeof data.newestMs !== "number") continue;
+    if (data.threads && typeof data.threads === "object") {
+      if (threadTimesRead(data.threads as ThreadTimes, key, readState)) n.close();
+      continue;
+    }
     const readSec = readState[key];
     if (typeof readSec === "number" && readSec * 1000 >= data.newestMs) n.close();
   }

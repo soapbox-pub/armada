@@ -6,9 +6,10 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
 import { withoutDeleted } from "@/hooks/useGroupDeletes";
 import { useMutedPubkeys } from "@/hooks/useMuteList";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { useReadState } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
 import { KIND_COMMENT, KIND_DELETE_EVENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29ReadStamp } from "@/lib/nip29Read";
 import { nip29AddressedTo, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { useWireScopes } from "@/wire/useWireScopes";
 
@@ -29,7 +30,7 @@ export interface InboxItem {
   event: NostrRumor;
   /** The group (`h` tag) the event belongs to; "" for a comment on a thread in none. */
   groupId: string;
-  /** Not yet read past in its channel. */
+  /** Not yet read past in its channel or its thread. */
   unread: boolean;
 }
 
@@ -120,8 +121,7 @@ export function useRelayInbox(
       if (h ? !groupSet.has(h) : !nip29ThreadRootOf(event)) continue;
       if (!nip29AddressedTo(event, user.pubkey)) continue;
 
-      const lastRead = readState[channelReadKey(relayUrl, h)] ?? 0;
-      const unread = event.created_at > lastRead;
+      const unread = event.created_at > nip29ReadStamp(readState, relayUrl, h, event);
       if (unread) unreadCount++;
       items.push({ event, groupId: h, unread });
     }

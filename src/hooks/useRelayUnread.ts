@@ -4,9 +4,10 @@ import { useMemo } from "react";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useMutes } from "@/hooks/useMutes";
-import { channelReadKey, useReadState } from "@/hooks/useReadState";
+import { useReadState } from "@/hooks/useReadState";
 import { BUZZ_UNREAD_KINDS } from "@/buzz/kinds";
 import { KIND_COMMENT, NIP29_TIMELINE_KINDS } from "@/lib/nip29";
+import { nip29ReadStamp } from "@/lib/nip29Read";
 import { useWireScopes } from "@/wire/useWireScopes";
 
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -90,9 +91,7 @@ export function useRelayUnread(
       const h = event.tags.find(([n]) => n === "h")?.[1];
       if (!h || !groupIds.includes(h)) continue;
 
-      const lastRead = readState[channelReadKey(relayUrl, h)] ?? 0;
-      const isUnread = event.created_at > lastRead;
-      if (!isUnread) continue;
+      if (event.created_at <= nip29ReadStamp(readState, relayUrl, h, event)) continue;
 
       const mentionsMe = event.tags.some(([n, v]) => n === "p" && v === user.pubkey);
       const cur = byGroup[h];

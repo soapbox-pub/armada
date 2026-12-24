@@ -54,6 +54,12 @@ describe("metadataTags (kind 9002)", () => {
     expect(tags).toContainEqual(["private"]);
   });
 
+  it("reorders the children it has, never adding or dropping one", () => {
+    const tags = metadataTags({ childOrder: ["c2", "gone", "c1"] }, current);
+    expect(tags.filter(([n]) => n === "child")).toEqual([["child", "c2"], ["child", "c1"]]);
+    expect(tags).toHaveLength(metadataTags({}, current).length);
+  });
+
   it("builds from the patch alone for a new group", () => {
     expect(metadataTags({ name: "Fresh", isClosed: false })).toEqual([["name", "Fresh"], ["open"]]);
   });

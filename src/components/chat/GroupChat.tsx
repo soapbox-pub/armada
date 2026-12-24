@@ -41,6 +41,8 @@ import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayUnread } from "@/hooks/useRelayUnread";
 import { usePageCovered } from "@/lib/settingsOverlay";
 import { isReadingNow, onReadingResumed } from "@/lib/activeRooms";
+import { useIsNip29PostNew } from "@/hooks/useIsNip29PostNew";
+import { useMarkNip29ThreadRead } from "@/hooks/useMarkNip29ThreadRead";
 import { useThreadPanel } from "@/hooks/useThreadPanel";
 import { useTimelineFocus } from "@/hooks/useTimelineFocus";
 import { toast } from "@/hooks/useToast";
@@ -64,7 +66,6 @@ import { useAppConfigField } from "@/hooks/useAppConfigField";
 
 const EMPTY_MESSAGES: NostrRumor[] = [];
 /** Reading is tracked per channel here, not per thread. */
-const NEVER_NEW = () => false;
 
 interface Nip29ChatMessageProps {
   event: ChatMsg;
@@ -338,6 +339,9 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
     openThread,
     closeThread,
   } = useThreadPanel({ room, messages: threadRoots });
+
+  useMarkNip29ThreadRead(threadRoot, threadRoot ? threadRepliesFor(threadRoot.id) : EMPTY_MESSAGES);
+  const isPostNew = useIsNip29PostNew(relayUrl);
 
   // Memoized: an inline object would defeat the thread rows' memo.
   const threadPermalink = useMemo(
@@ -691,7 +695,7 @@ export function GroupChat({ relayUrl, groupId, canWrite, membershipPending = fal
             isLoadingOlder={forum.isLoadingOlder}
             onLoadOlder={forum.loadOlder}
             onOpen={openForumPost}
-            isNew={NEVER_NEW}
+            isNew={isPostNew}
             onNewPost={user && canWrite && takesThreads ? () => setNewThreadOpen(true) : undefined}
             viewer={user?.pubkey}
             canModerate={canModerate}

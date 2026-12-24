@@ -1245,6 +1245,15 @@ describe("Web Push inline presentation", () => {
     expect(opts.data.lines).toEqual(["bob: you up?", "alex: shipped it"]);
   });
 
+  it("notes the newest message per NIP-29 thread, for the page to close it by", async () => {
+    const worker = withRuntime(prepared({ roomKey: "h:wss://r|g", tag: "h:g", threadId: "root", timestamp: 5_000_000 }), {
+      priorNotifications: [{ tag: "h:wss://r|g", data: { lines: ["bob: hi"], threads: { "": 4000, root: 4500 } } }],
+    });
+    await worker.push({ scope: "c2", event_id: "w", event: wrapEvent });
+    const [, opts] = worker.showNotification.mock.calls[0] as unknown as [string, { data: { threads: unknown } }];
+    expect(opts.data.threads).toEqual({ "": 4000, root: 5000 });
+  });
+
   it("never accumulates behind a content-blind request ping", async () => {
     // The whole point of the ping is that it reveals nothing the sender chose;
     // replaying the room's earlier lines beside it would undo that.

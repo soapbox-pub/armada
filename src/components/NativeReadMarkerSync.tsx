@@ -5,6 +5,7 @@ import { Capacitor } from "@capacitor/core";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { channelReadKey, concordReadKey, dmReadKey, useReadState, useReadStateActions } from "@/hooks/useReadState";
 import { ArmadaNotification } from "@/lib/nativeNotifications";
+import { nowSecs } from "@/lib/relayClock";
 import { dismissReadWebNotifications } from "@/lib/webNotificationDismiss";
 
 /**
@@ -72,12 +73,17 @@ export function NativeReadMarkerSync() {
   return null;
 }
 
+/** One stamp per thread ever opened: only recent ones cross the bridge. */
+const THREAD_STAMP_MAX_AGE_SECS = 7 * 24 * 60 * 60;
+
 /**
- * Read keys that can match a notification room: DMs, `c2:` channels, and
- * `<relayUrl>::<groupId>`. `c2m:`/`c2t:` sub-keys are excluded.
+ * Read keys that can match a notification room: DMs, `c2:` channels,
+ * `<relayUrl>::<groupId>`, and a NIP-29 thread's own stamp while it could still cover a
+ * notification in the tray. `c2m:`/`c2t:` sub-keys are excluded.
  */
-function dismissibleReadKey(key: string): boolean {
+function dismissibleReadKey(key: string, ts: number): boolean {
   return (
+    (key.startsWith("n29t:") && ts > nowSecs() - THREAD_STAMP_MAX_AGE_SECS) ||
     key.startsWith("dm:") ||
     key.startsWith("c2:") ||
     key.includes("::")
@@ -101,7 +107,7 @@ export function NativeReadDismiss() {
       return;
     }
     const markers = Object.entries(readStateRef.current)
-      .filter(([room]) => dismissibleReadKey(room))
+      .filter(([room, ts]) => dismissibleReadKey(room, ts))
       .map(([room, ts]) => ({ room, ts: Math.floor(ts) }))
       .filter((m) => Number.isFinite(m.ts) && m.ts > 0);
     if (markers.length === 0) return;

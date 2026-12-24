@@ -16,13 +16,14 @@ import { useAuthor } from "@/hooks/useAuthor";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEvent } from "@/hooks/useEvent";
 import { useGroupMembership } from "@/hooks/useGroupMembership";
-import { channelReadKey, useReadStateActions } from "@/hooks/useReadState";
+import { nip29ThreadReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox, type InboxItem } from "@/hooks/useRelayInbox";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
 import { listedAsMember } from "@/lib/nip29Channels";
-import { nip29SearchText, nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { nip29ReadKeyOf } from "@/lib/nip29Read";
+import { nip29SearchText, nip29ThreadIdOf, nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { routeParamToRelay } from "@/lib/platform";
 import { chatRoute } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -166,7 +167,8 @@ export function InboxPage() {
   }
 
   const selectItem = (item: InboxItem) => {
-    markRead(channelReadKey(relayUrl, item.groupId), item.event.created_at);
+    // Only this conversation: it opens here, not its channel.
+    markRead(nip29ThreadReadKey(nip29ThreadIdOf(item.event) ?? item.event.id), item.event.created_at);
     setSelectedId(item.event.id);
   };
 
@@ -176,16 +178,9 @@ export function InboxPage() {
   };
 
   const markAllRead = () => {
-    const latestByGroup = new Map<string, number>();
-    for (const item of items) {
-      if (!item.unread) continue;
-      latestByGroup.set(
-        item.groupId,
-        Math.max(latestByGroup.get(item.groupId) ?? 0, item.event.created_at),
-      );
-    }
-    for (const [groupId, ts] of latestByGroup) {
-      markRead(channelReadKey(relayUrl, groupId), ts);
+    // Stamps are monotonic, so the newest per key wins whatever the order.
+    for (const { event, groupId, unread } of items) {
+      if (unread) markRead(nip29ReadKeyOf(relayUrl, groupId, event), event.created_at);
     }
   };
 

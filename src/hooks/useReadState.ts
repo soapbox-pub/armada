@@ -10,6 +10,7 @@ import {
   concordMentionReadKey,
   concordReadKey,
   concordThreadReadKey,
+  nip29ThreadReadKey,
   dmReadKey,
 } from "@/contexts/ReadStateContext";
 
@@ -19,6 +20,7 @@ export {
   concordMentionReadKey,
   concordReadKey,
   concordThreadReadKey,
+  nip29ThreadReadKey,
   dmReadKey,
 };
 

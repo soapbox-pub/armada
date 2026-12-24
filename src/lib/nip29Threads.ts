@@ -27,6 +27,20 @@ export function nip29ThreadRootOf(event: TaggedEvent): string | undefined {
   return buzzThreadRef(event.tags).rootId || undefined;
 }
 
+/** The thread an event belongs to: the one it replies in, or the one it starts. */
+export function nip29ThreadIdOf(event: TaggedEvent & { id: string }): string | undefined {
+  return nip29ThreadRootOf(event) ?? (event.kind === KIND_THREAD ? event.id : undefined);
+}
+
+/** The newest message (unix s) a room's notification shows per thread id, "" being its chat. */
+export type ThreadTimes = Record<string, number>;
+
+/** Note one more message, keeping the newest per thread. */
+export function withThreadTime(times: ThreadTimes | undefined, thread: string | undefined, at: number): ThreadTimes {
+  const key = thread ?? "";
+  return { ...times, [key]: Math.max(times?.[key] ?? 0, at) };
+}
+
 /** Whether an event lives only in its thread, never as a timeline row. */
 export function isNip29ThreadOnly(event: TaggedEvent): boolean {
   if (event.kind === KIND_COMMENT) return true;
