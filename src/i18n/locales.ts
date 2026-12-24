@@ -10,6 +10,7 @@ export const LANGUAGE_OPTIONS = [
   { code: "nl", nativeName: "Nederlands" },
   { code: "pt", nativeName: "Português (Brasil)" },
   { code: "ja", nativeName: "日本語" },
+  { code: "zh", nativeName: "简体中文" },
 ] as const;
 
 export type LocaleCode = (typeof LANGUAGE_OPTIONS)[number]["code"];
@@ -30,6 +31,7 @@ const CATALOGS: Record<string, () => Promise<{ default: Catalog }>> = {
   nl: () => import("./locales/nl.json"),
   pt: () => import("./locales/pt.json"),
   ja: () => import("./locales/ja.json"),
+  zh: () => import("./locales/zh.json"),
 };
 
 const loaded = new Map<string, Catalog>();

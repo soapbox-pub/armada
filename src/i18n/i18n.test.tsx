@@ -27,13 +27,13 @@ afterEach(() => {
 
 describe("detectLocale", () => {
   it("takes the first supported base language", () => {
-    expect(detectLocale(["zh-TW", "de-AT", "fr"])).toBe("de");
+    expect(detectLocale(["zh-TW", "de-AT", "fr"])).toBe("zh");
     expect(detectLocale(["pt-BR"])).toBe("pt");
     expect(detectLocale(["ja-JP"])).toBe("ja");
   });
 
   it("falls back to English", () => {
-    expect(detectLocale(["ko-KR", "zh"])).toBe("en");
+    expect(detectLocale(["ko-KR", "ru"])).toBe("en");
     expect(detectLocale([])).toBe("en");
   });
 });
@@ -74,5 +74,8 @@ describe("I18nProvider", () => {
   it("keys notifier catalogs by language, not region", async () => {
     await loadCatalog("de");
     expect(notificationLocale("de-AT")?.locale).toBe("de");
+    await loadCatalog("zh");
+    expect(notificationLocale("zh-CN")?.locale).toBe("zh");
+    expect(notificationLocale("zh-CN")?.messages["notification.chat"]).toBe("聊天");
   });
 });

@@ -62,6 +62,7 @@
 		A2D8B0012C0100000000D014 /* it */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A2D8B0012C0100000000D015 /* nl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nl; path = nl.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		A2D8B0012C0100000000D016 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		A2D8B0012C0100000000D017 /* zh */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = zh; path = zh.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -244,6 +245,7 @@
 				it,
 				nl,
 				ja,
+				zh,
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
@@ -347,6 +349,7 @@
 				A2D8B0012C0100000000D014 /* it */,
 				A2D8B0012C0100000000D015 /* nl */,
 				A2D8B0012C0100000000D016 /* ja */,
+				A2D8B0012C0100000000D017 /* zh */,
 			);
 			name = InfoPlist.strings;
 			sourceTree = "<group>";

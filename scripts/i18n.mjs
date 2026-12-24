@@ -27,7 +27,7 @@ import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const localesDir = join(root, "src/i18n/locales");
-const TRANSLATED = ["de", "es", "fr", "it", "nl", "pt", "ja"];
+const TRANSLATED = ["de", "es", "fr", "it", "nl", "pt", "ja", "zh"];
 
 function extract() {
   const dir = mkdtempSync(join(tmpdir(), "armada-i18n-"));

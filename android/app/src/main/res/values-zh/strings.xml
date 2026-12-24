@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="notif_reacted">用 %1$s 回应了你的消息</string>
+    <string name="notif_replied_in_thread_with">在话题中回复：%1$s</string>
+    <string name="notif_replied_in_thread">在话题中回复</string>
+    <string name="notif_sent_gif">发送了 GIF</string>
+    <string name="notif_sent_image">发送了图片</string>
+    <string name="notif_sent_video">发送了视频</string>
+    <string name="notif_sent_voice">发送了语音消息</string>
+    <string name="notif_sent_game">发送了游戏</string>
+    <string name="notif_sent_file">发送了文件</string>
+    <string name="notif_sent_direct_message">给你发送了私信</string>
+    <string name="notif_sent_message">发送了消息</string>
+    <string name="notif_mentioned_you">\@你 %1$s</string>
+    <string name="notif_attributed">%1$s：%2$s</string>
+    <string name="notif_chat">聊天</string>
+    <string name="notif_anonymous">匿名</string>
+    <string name="notif_someone">某人</string>
+    <string name="notif_you">你</string>
+    <string name="notif_group">群组</string>
+    <string name="notif_community">社区</string>
+    <string name="notif_channel">频道</string>
+    <string name="notif_room_title">%1$s / #%2$s</string>
+    <string name="notif_name_joiner">、</string>
+    <string name="notif_names_more">%1$s 等 %2$d 人</string>
+    <string name="notif_new_message">新消息</string>
+    <string name="notif_new_direct_message">新私信</string>
+    <string name="notif_direct_messages">私信</string>
+    <string name="notif_git_activity">Git 动态</string>
+    <string name="notif_git_issue">%1$s 在 %2$s 中开启议题</string>
+    <string name="notif_git_pr">%1$s 在 %2$s 中创建拉取请求</string>
+    <string name="notif_git_comment">%1$s 在 %2$s 中评论工单</string>
+    <string name="notif_git_status">%1$s 在 %2$s 中更改工单状态</string>
+    <string name="notif_missed_call">未接来电</string>
+    <string name="notif_incoming_call">来电</string>
+    <string name="notif_reply">回复</string>
+    <string name="notif_mark_read">标为已读</string>
+    <string name="notif_not_sent">⚠️ 未发送：%1$s</string>
+    <string name="notif_connected">后台连接已启用</string>
+    <string name="notif_offline">离线，正在等待网络连接</string>
+
+    <string name="channel_service_name">后台连接</string>
+    <string name="channel_service_description">保持 Armada 连接，以便即时接收通知</string>
+    <string name="channel_messages_name">通知</string>
+    <string name="channel_messages_description">提及、回复、表情回应和私信</string>
+    <string name="channel_calls_name">来电</string>
+    <string name="channel_calls_description">语音通话铃声</string>
+    <string name="channel_ongoing_call_name">通话中</string>
+    <string name="channel_ongoing_call_description">语音通话期间显示常驻通知。</string>
+    <string name="channel_mesh_name">蓝牙 Mesh</string>
+    <string name="channel_mesh_description">保持附近蓝牙 Mesh 聊天连接。</string>
+
+    <string name="call_voice_call">语音通话</string>
+    <string name="call_mute">静音</string>
+    <string name="call_unmute">取消静音</string>
+    <string name="call_accept">接听</string>
+    <string name="call_decline">拒绝</string>
+    <string name="mesh_active_title">Mesh 聊天已启用</string>
+    <string name="mesh_active_text">已通过蓝牙连接到附近的设备</string>
+    <string name="fullscreen_exit_hint">按返回键退出全屏</string>
+</resources>
