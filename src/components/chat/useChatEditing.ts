@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { lastEditableOwnMessage, type ChatMsg } from "@/components/chat/transport";
 import { toast } from "@/hooks/useToast";
 import { t } from "@/i18n";
-import { attachmentImetas } from "@/lib/editedAttachments";
+import { attachmentEditTags } from "@/lib/editedAttachments";
 import { extractTextSpans, readTextSpans, sameTextSpans, textSpanTags, trimTextSpans } from "@/lib/textSpans/spans";
 
 /**
@@ -13,7 +13,7 @@ import { extractTextSpans, readTextSpans, sameTextSpans, textSpanTags, trimTextS
  * Concord doesn't).
  */
 export function useChatEditing(input: {
-  /** `tags`: the edited text's emoji tags from the edit box and the `imeta` of any replaced attachments, then its colour and time spans. */
+  /** `tags`: the edited text's emoji tags from the edit box and its attachment set when that changed, then its colour and time spans. */
   edit: (original: ChatMsg, content: string, tags: string[][]) => Promise<unknown> | void;
   messages: readonly ChatMsg[];
   /** Whether an id is a still-pending/failed optimistic send (not editable). */
@@ -33,8 +33,8 @@ export function useChatEditing(input: {
     setEditingId(undefined);
     let trimmed = content.trim();
     let tags = emoji;
-    // A replaced attachment is an edit even when the text is unchanged.
-    const attachmentsChanged = attachmentImetas(emoji).length > 0;
+    // A changed attachment set is an edit even when the text is unchanged.
+    const attachmentsChanged = attachmentEditTags(emoji).length > 0;
     if (latest.current.textEffects) {
       const { plain, spans } = trimTextSpans(extractTextSpans(trimmed));
       // Only the colour changed is still an edit.

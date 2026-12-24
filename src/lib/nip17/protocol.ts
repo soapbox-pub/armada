@@ -251,7 +251,7 @@ export function buildDmEditRumors(
   editedAt = nowSecs(),
   /** The edited text's colour and time spans: the original's count the old text's code points. */
   spanTags: readonly string[][] = [],
-  /** The attachments' `imeta`, when the edit replaced any: the whole set. */
+  /** The whole attachment set, when the edit changed it (`attachmentEditTags`). */
   attachmentTags: readonly string[][] = [],
 ): DmEditRumors {
   if (original.kind !== KIND_DM_CHAT) throw new Error("Only NIP-17 chat messages can be edited");

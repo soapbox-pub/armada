@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { emojiTags } from "@/concord/lib/emojiSet";
-import { attachmentImetas, withEditedAttachments } from "@/lib/editedAttachments";
+import { attachmentImetas, attachmentSetTags, withEditedAttachments } from "@/lib/editedAttachments";
 
 const photo = (name: string) => ["imeta", `url https://blossom.example/${name}.png`, "m image/png"];
 const wave = emojiTags({
@@ -20,6 +20,11 @@ describe("withEditedAttachments", () => {
   it("keeps the original's attachments under an edit naming none", () => {
     const original = [["p", "x"], photo("a")];
     expect(withEditedAttachments(original, [["e", "id"], ...wave])).toEqual(original);
+  });
+
+  it("drops every attachment, but no emoji, under an edit naming the empty set", () => {
+    const original = [["p", "x"], ...wave, photo("a")];
+    expect(withEditedAttachments(original, [["e", "id"], ...wave, ...attachmentSetTags([])])).toEqual([["p", "x"], ...wave]);
   });
 
   it("replaces the whole set with the edit's, leaving other tags and emoji alone", () => {

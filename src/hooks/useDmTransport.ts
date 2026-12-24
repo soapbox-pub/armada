@@ -16,7 +16,7 @@ import type { Dm17PinnedMessage } from "@/lib/nip17/dm17Store";
 import type { OpenedDm } from "@/lib/nip17/protocol";
 import { t } from "@/i18n";
 import { isTextSpanTag } from "@/lib/textSpans/tags";
-import { attachmentImetas } from "@/lib/editedAttachments";
+import { attachmentEditTags } from "@/lib/editedAttachments";
 
 const EMPTY_TALLIES: ReactionTally[] = [];
 
@@ -388,9 +388,9 @@ export function useDmTransport(
     if (!dm17IdsRef.current.has(original.id) || original.kind !== KIND_DM_CHAT) {
       throw new Error(t({ id: "useDmTransport.onlyNip17Editable", defaultMessage: "Only NIP-17 chat messages can be edited" }));
     }
-    // The edited text's colour and time spans and any replaced attachments; a NIP-17 edit
+    // The edited text's colour and time spans and its changed attachment set; a NIP-17 edit
     // carries no emoji tags of its own.
-    await dm17WritersRef.current.editMessage(original.id, content, tags.filter(isTextSpanTag), attachmentImetas(tags));
+    await dm17WritersRef.current.editMessage(original.id, content, tags.filter(isTextSpanTag), attachmentEditTags(tags));
   }, []);
 
   const pinnedIds = useMemo(() => new Set(dm17.pins.map((p) => p.rumorId)), [dm17.pins]);

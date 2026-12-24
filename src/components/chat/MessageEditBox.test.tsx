@@ -165,8 +165,40 @@ describe("MessageEditBox images", () => {
     expect(onSubmit).toHaveBeenCalledWith(`look\n${oldUrl}`, []);
   });
 
-  it("offers no replacement where an edit can't carry one", () => {
+  it("removes an image from the text and the edit's attachment set", () => {
+    const { field, onSubmit } = setup(undefined, { content: `look\n${oldUrl}`, tags: [oldImeta], scope: concord });
+    fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
+    expect(document.querySelector("img[data-url]")).toBeNull();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("look", [["imeta"]]);
+  });
+
+  it("won't save a message whose only image was removed", () => {
+    const { field, onSubmit } = setup(undefined, { content: oldUrl, tags: [oldImeta], scope: concord });
+    fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["beside the message's own", `look\n${oldUrl}`, [oldImeta]],
+    ["to a message that had none", "look", []],
+  ])("adds several images %s", async (_, content, tags) => {
+    const urls = ["3", "4"].map((n) => `https://blossom.example/${n.padStart(64, "0")}.bin`);
+    for (const url of urls) uploadAttachment.mockResolvedValueOnce({ url, tags: [["url", url], ["m", "image/png"]], isAudio: false });
+    const { field, onSubmit } = setup(undefined, { content, tags, scope: concord });
+    fireEvent.change(screen.getByTestId("edit-add-image-input"), {
+      target: { files: urls.map((_url, i) => new File(["png"], `${i}.png`, { type: "image/png" })) },
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith([content, ...urls].join("\n"), [...tags, ...urls.map((url) => ["imeta", `url ${url}`, "m image/png"])]);
+  });
+
+  it("offers no image changes where an edit can't carry them", () => {
     setup(undefined, { content: `look\n${oldUrl}`, tags: [oldImeta] });
+    expect(screen.queryByRole("button", { name: "Add images" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Replace image" })).toBeNull();
   });
 });

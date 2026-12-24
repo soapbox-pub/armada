@@ -17,6 +17,13 @@ describe("useChatEditing", () => {
     expect(edit).toHaveBeenCalledWith(original, original.content, [replaced]);
   });
 
+  it("publishes an edit whose only change is that its images are gone", async () => {
+    const edit = vi.fn();
+    const { result } = renderHook(() => useChatEditing({ edit, messages: [original], self: original.pubkey, textEffects: true }));
+    await act(() => result.current.handleEditSubmit(original, original.content, [["imeta"]]));
+    expect(edit).toHaveBeenCalledWith(original, original.content, [["imeta"]]);
+  });
+
   it("still drops an edit that changes nothing", async () => {
     const edit = vi.fn();
     const { result } = renderHook(() => useChatEditing({ edit, messages: [original], self: original.pubkey, textEffects: true }));

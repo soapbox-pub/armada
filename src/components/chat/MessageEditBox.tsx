@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { EditAttachments, type ReplacedImage } from "@/components/chat/EditAttachments";
+import { EditAttachments, type EditedImage } from "@/components/chat/EditAttachments";
 import { MentionAutocomplete } from "@/components/chat/MentionAutocomplete";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
 import { RichTextarea } from "@/components/chat/RichTextarea";
@@ -9,16 +9,41 @@ import { useRichText } from "@/components/chat/useRichText";
 import { useAutosizeTextarea } from "@/hooks/useAutosizeTextarea";
 import { useChatScope } from "@/hooks/useChatScope";
 import { useCustomEmojis } from "@/hooks/useCustomEmojis";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { FormattedMessage, common } from "@/i18n";
 import { collectEmojiTags, emojisCarriedBy } from "@/lib/customEmoji";
-import { attachmentImetas } from "@/lib/editedAttachments";
+import { attachmentImetas, attachmentSetTags } from "@/lib/editedAttachments";
 import { parseImetaMap } from "@/lib/imeta";
 import { mimeFromExt } from "@/lib/mediaUrls";
-import { readTextSpans, restoreTextSpans } from "@/lib/textSpans/spans";
+import { extractTextSpans, readTextSpans, restoreTextSpans } from "@/lib/textSpans/spans";
 import { isTextSpanTag } from "@/lib/textSpans/tags";
 
 /** The tallest a drag may make the field. */
 const maxChosenHeight = () => Math.max(160, Math.round(window.innerHeight * 0.7));
+
+interface EditedAttachment {
+  url: string;
+  imeta: string[];
+  /** Uploaded in this edit. */
+  uploaded?: boolean;
+  /** Uploaded beside the message's own, so the text doesn't name it yet. */
+  added?: boolean;
+}
+
+/** `text` without an attachment's URL, and without the line it had to itself. */
+function withoutUrl(text: string, url: string): string {
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== url)
+    .map((line) => line.split(url).join(""))
+    .join("\n");
+}
+
+function isImage(imeta: string[]): boolean {
+  const [entry] = parseImetaMap([imeta]).values();
+  if (!entry) return false;
+  return (entry.mime || mimeFromExt(entry.url.split(/[?#]/)[0].split(".").pop()?.toLowerCase() ?? "")).startsWith("image/");
+}
 
 interface MessageEditBoxProps {
   /** The message's canonical content. */
@@ -28,7 +53,7 @@ interface MessageEditBoxProps {
   sendOnEnter: boolean;
   /**
    * `emoji`: the NIP-30 tags, and a community emoji's `imeta`, for the text's emoji; then,
-   * when an image was replaced, every attachment's `imeta` (the edit names the whole set).
+   * when an image was added, replaced or removed, the whole attachment set (`attachmentSetTags`).
    */
   onSubmit: (text: string, emoji: string[][]) => void;
   onCancel: () => void;
@@ -56,43 +81,60 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
   const scope = useChatScope();
   // As the surfaces that send it: a Concord channel or a NIP-17 conversation, or text already coloured.
   const textEffects = scope?.kind === "concord" || scope?.kind === "dm" || spanKey !== "[]";
-  // The message's own emoji win over the palette's, as they do on screen; a community
-  // emoji's keys ride only inside its Community's encryption (CORD-04 §11).
-  // Images can be replaced where the edit carries their `imeta`: Concord's fold and a NIP-17 replacement.
-  const replaceable = scope?.kind === "concord" || scope?.kind === "dm";
-  const images = useMemo(
-    () =>
-      replaceable
-        ? [...parseImetaMap(attachmentImetas(tags)).values()].filter((entry) =>
-          (entry.mime || mimeFromExt(entry.url.split(/[?#]/)[0].split(".").pop()?.toLowerCase() ?? "")).startsWith("image/"))
-        : [],
-    [replaceable, tags],
+  // Images can be changed where the edit carries their `imeta`: Concord's fold and a NIP-17 replacement.
+  const canEditImages = scope?.kind === "concord" || scope?.kind === "dm";
+  const original = useMemo(
+    () => [...parseImetaMap(attachmentImetas(tags)).keys()].map((url): EditedAttachment => ({
+      url,
+      imeta: tags.findLast((tag) => tag[0] === "imeta" && tag.includes(`url ${url}`)) ?? ["imeta", `url ${url}`],
+    })),
+    [tags],
   );
-  const [replaced, setReplaced] = useState<ReadonlyMap<string, ReplacedImage>>(() => new Map());
+  const [edited, setEdited] = useState<EditedAttachment[] | undefined>(undefined);
+  const attachments = edited ?? original;
+  const attachmentsChanged = edited !== undefined && edited.map((a) => a.url).join("\n") !== original.map((a) => a.url).join("\n");
+  const images = useMemo(
+    () => attachments
+      // One uploaded here may have become a file (a RAW photo), and still needs its buttons.
+      .filter((a) => a.uploaded || isImage(a.imeta))
+      .flatMap((a) => [...parseImetaMap([a.imeta]).values()]),
+    [attachments],
+  );
   const [uploading, setUploading] = useState(false);
+  const onAdd = useStableCallback((image: EditedImage) => {
+    setEdited((prev = original) => [...prev.filter((a) => a.url !== image.url), { ...image, uploaded: true, added: true }]);
+  });
   // The text names an attachment by its URL where it shows one; the new image takes its place.
-  const replacedRef = useRef(replaced);
-  replacedRef.current = replaced;
-  const onReplace = useCallback((originalUrl: string, image: ReplacedImage) => {
-    const shown = replacedRef.current.get(originalUrl)?.url ?? originalUrl;
-    setText((current) => current.split(shown).join(image.url));
-    setReplaced((prev) => new Map(prev).set(originalUrl, image));
-  }, []);
+  const onReplace = useStableCallback((url: string, image: EditedImage) => {
+    setText((current) => current.split(url).join(image.url));
+    setEdited((prev = original) => prev.map((a) => (a.url === url ? { ...image, uploaded: true, added: a.added } : a)));
+  });
+  const onRemove = useStableCallback((url: string) => {
+    setText((current) => withoutUrl(current, url));
+    setEdited((prev = original) => prev.filter((a) => a.url !== url));
+  });
   const expiresAt = useMemo(() => {
     const value = Number(tags.find(([name]) => name === "expiration")?.[1]);
     return Number.isFinite(value) && value > 0 ? value : undefined;
   }, [tags]);
 
+  // With its last image gone and no text, nothing is left to save.
+  const emptied = attachmentsChanged && attachments.length === 0 && !text.trim();
+
   const submit = () => {
-    if (uploading) return;
+    if (uploading || emptied) return;
+    // The message's own emoji win over the palette's, as they do on screen; a community
+    // emoji's keys ride only inside its Community's encryption (CORD-04 §11).
     const emojiTags = collectEmojiTags(text, [...emojis, ...emojisCarriedBy(tags)], { sealed: scope?.kind === "concord" });
-    const attachments = replaced.size === 0
-      ? []
-      : attachmentImetas(tags).map((tag) => {
-        const url = tag.find((field) => field.startsWith("url "))?.slice(4);
-        return (url && replaced.get(url)?.imeta) || tag;
-      });
-    onSubmit(text, [...emojiTags, ...attachments]);
+    let body = text;
+    if (canEditImages && !text.trim()) {
+      body = attachments.map((a) => a.url).join("\n");
+    } else if (!textEffects || extractTextSpans(text).spans.length === 0) {
+      // As the composer sends them: after the text, but only in `imeta` beside coloured text.
+      const added = attachments.filter((a) => a.added && !text.includes(a.url)).map((a) => a.url);
+      if (added.length > 0) body = [text.trimEnd(), ...added].join("\n");
+    }
+    onSubmit(body, [...emojiTags, ...(attachmentsChanged ? attachmentSetTags(attachments.map((a) => a.imeta)) : [])]);
   };
   const { replaceRange } = rich.handle;
   const insertMention = useCallback(
@@ -163,13 +205,14 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
           restrictToPubkeys={mentionRoster}
         />
       )}
-      {images.length > 0 && (
+      {canEditImages && (
         <EditAttachments
           images={images}
           encrypt
           expiresAt={expiresAt}
-          replaced={replaced}
+          onAdd={onAdd}
           onReplace={onReplace}
+          onRemove={onRemove}
           onBusyChange={setUploading}
         />
       )}
@@ -177,7 +220,7 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
         <button
           type="button"
           className="font-semibold text-primary hover:underline disabled:opacity-50 disabled:no-underline touch:py-2"
-          disabled={uploading}
+          disabled={uploading || emptied}
           onClick={submit}
         >
           <FormattedMessage {...common.save} />
@@ -185,11 +228,17 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
         <button type="button" className="hover:text-foreground touch:py-2" onClick={onCancel}>
           <FormattedMessage {...common.cancel} />
         </button>
-        <span className="opacity-70 touch:hidden">
-          {sendOnEnter
-            ? <FormattedMessage id="messageEditBox.hint" defaultMessage="escape to cancel · enter to save" />
-            : <FormattedMessage id="messageEditBox.hintModifier" defaultMessage="escape to cancel · ctrl+enter to save" />}
-        </span>
+        {emptied ? (
+          <span role="status">
+            <FormattedMessage id="messageEditBox.empty" defaultMessage="Nothing is left to save. Delete the message instead." />
+          </span>
+        ) : (
+          <span className="opacity-70 touch:hidden">
+            {sendOnEnter
+              ? <FormattedMessage id="messageEditBox.hint" defaultMessage="escape to cancel · enter to save" />
+              : <FormattedMessage id="messageEditBox.hintModifier" defaultMessage="escape to cancel · ctrl+enter to save" />}
+          </span>
+        )}
       </div>
     </div>
   );
