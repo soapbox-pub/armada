@@ -20,13 +20,21 @@ function comparable(text: string): string {
   return normalizeExcerpt(text.replace(LINE_MARKERS, "").replace(INLINE_MARKERS, ""));
 }
 
+/** `content` before its first `||` and after its last: where no spoiler can be, as in `maybeInSpoiler`. */
+function outsideSpoilers(content: string): string[] {
+  const first = content.indexOf("||");
+  const last = content.lastIndexOf("||");
+  return first < last ? [content.slice(0, first), content.slice(last + 2)] : [content];
+}
+
 /**
- * Whether `excerpt` is text of `content`. A reply line names the parent's author
- * beside its excerpt, so one the parent doesn't say (forged, or edited away) isn't shown.
+ * Whether `excerpt` is text of `content` that no spoiler may hide. A reply line names the
+ * parent's author beside its excerpt, so one the parent doesn't say (forged, or edited
+ * away) isn't shown, nor one that would uncover a spoiler for everyone reading the reply.
  */
 export function excerptIn(content: string, excerpt: string): boolean {
   const needle = comparable(excerpt);
-  return needle.length > 0 && comparable(content).includes(needle);
+  return needle.length > 0 && outsideSpoilers(content).some((part) => comparable(part).includes(needle));
 }
 
 /** The excerpt a reply carries, if well-formed. */

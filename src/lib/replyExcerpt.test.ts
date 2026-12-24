@@ -16,6 +16,19 @@ describe("reply excerpts", () => {
     expect(excerptIn("We ship on Friday", "   ")).toBe(false);
   });
 
+  it("never quotes what a spoiler hides, sent or shown", () => {
+    const content = "The killer is ||the **butler**, really|| so there";
+    for (const hidden of ["the butler", "butler, really so", "is the butler"]) {
+      expect(excerptToSend(content, hidden)).toBeUndefined();
+      expect(shownExcerpt({ tags: [["excerpt", hidden]] }, content)).toBeUndefined();
+    }
+    expect(excerptToSend(content, "The killer")).toBe("The killer");
+    expect(excerptToSend(content, "so there")).toBe("so there");
+    // Text between two spoilers is held back too; a lone `||` hides nothing.
+    expect(excerptIn("||a|| middle ||b||", "middle")).toBe(false);
+    expect(excerptIn("either || or", "either or")).toBe(true);
+  });
+
   it("reads the tag, ignoring an empty or oversized one", () => {
     expect(replyExcerptOf({ tags: [["q", "x"], ["excerpt", "  on\nFriday "]] })).toBe("on Friday");
     expect(replyExcerptOf({ tags: [["excerpt", ""]] })).toBeUndefined();
