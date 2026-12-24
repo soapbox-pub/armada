@@ -36,7 +36,6 @@ import { MentionAutocomplete, type MentionRole } from "@/components/chat/Mention
 import { useMentionRoster } from "@/components/chat/mentionRoster";
 import { roleMentionTags } from "@/concord/lib/roleMentions";
 import { RichTextarea } from "@/components/chat/RichTextarea";
-import { TextareaResizeHandle } from "@/components/chat/TextareaResizeHandle";
 import { useRichText, type RichTextHandle } from "@/components/chat/useRichText";
 import { SlashCommandAutocomplete } from "@/components/chat/SlashCommandAutocomplete";
 import { StickerPicker } from "@/components/chat/StickerPicker";
@@ -137,12 +136,6 @@ const MD_BREAKPOINT_PX = 768;
 
 /** Empty-composer height per layout / font step (see auto-resize). */
 const emptyHeights = new Map<string, number>();
-
-/** The field height a drag chose, per layout: kept across the composer's remount on a channel switch. */
-const chosenHeights: { bar: number | null; document: number | null } = { bar: null, document: null };
-
-/** The tallest a drag may make the field. */
-const maxChosenHeight = () => Math.max(160, Math.round(window.innerHeight * 0.6));
 
 /** Concurrent attachment processing/uploads, bounding memory for large batches. */
 const UPLOAD_CONCURRENCY = 3;
@@ -621,12 +614,6 @@ const ComposerField = memo(function ComposerField({
     };
   }, [handleRef, rich.handle]);
 
-  const [chosenHeight, setChosenHeight] = useState(() => chosenHeights[layout]);
-  const chooseHeight = useStableCallback((height: number | null) => {
-    chosenHeights[layout] = height;
-    setChosenHeight(height);
-  });
-
   // Auto-resize, also on viewport resize (the font shrinks at `md:`). The
   // `height: auto` probe re-lays-out the whole pane, so skip it for an empty
   // field (cached per layout) and for append-only edits (compare `scrollHeight`).
@@ -637,12 +624,10 @@ const ComposerField = memo(function ComposerField({
     if (!el) return;
     const previous = measuredContentRef.current;
     measuredContentRef.current = shown;
-    // A height chosen by dragging is the floor, and the ceiling when above it.
-    const bounds = () => {
-      const max = layout === "document" ? Math.max(240, Math.round(window.innerHeight * 0.5)) : 160;
-      const min = layout === "document" ? 120 : 0;
-      return chosenHeight === null ? { max, min } : { max: Math.max(max, chosenHeight), min: Math.max(min, chosenHeight) };
-    };
+    const bounds = () => ({
+      max: layout === "document" ? Math.max(240, Math.round(window.innerHeight * 0.5)) : 160,
+      min: layout === "document" ? 120 : 0,
+    });
     // The wrapper is held at its height during the probe: a collapsed composer
     // would grow the timeline for the forced layout and clamp its scrollTop.
     const measure = () => {
@@ -661,7 +646,7 @@ const ComposerField = memo(function ComposerField({
     // The query, not `innerWidth`: that forces the layout this cache exists to skip.
     const emptyKey = `${layout}:${window.matchMedia(`(min-width: ${MD_BREAKPOINT_PX}px)`).matches}`;
     const set = parseFloat(el.style.height);
-    if (shown === "" && chosenHeight === null) {
+    if (shown === "") {
       const known = emptyHeights.get(emptyKey);
       if (known !== undefined) el.style.height = `${known}px`;
       else emptyHeights.set(emptyKey, measure());
@@ -677,7 +662,7 @@ const ComposerField = memo(function ComposerField({
     };
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [shown, layout, textareaRef, remeasureRef, chosenHeight]);
+  }, [shown, layout, textareaRef, remeasureRef]);
 
   return (
     <>
@@ -695,13 +680,6 @@ const ComposerField = memo(function ComposerField({
           {placeholder}
         </div>
       )}
-      <TextareaResizeHandle
-        edge="top"
-        targetRef={textareaRef}
-        maxHeight={maxChosenHeight}
-        onResize={chooseHeight}
-        className="-top-2"
-      />
       <RichTextarea
         rich={rich}
         dir="auto"
@@ -713,7 +691,6 @@ const ComposerField = memo(function ComposerField({
         onPaste={onPaste}
         aria-label={placeholder}
         rows={isDocument ? 5 : 1}
-        style={chosenHeight === null ? undefined : { maxHeight: "none" }}
         className={cn(
           "block w-full resize-none bg-transparent border-0 outline-none pl-2 pr-3 touch:pl-0.5 touch:pr-2 pt-[5px] pb-[7px] touch:pt-[13px] touch:pb-[11px] disabled:opacity-50 overflow-y-auto align-middle",
           isDocument
