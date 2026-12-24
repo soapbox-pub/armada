@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cutSpoilers, linkLabelSpoofs, orderedListIndent, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "./markdown";
+import { cutSpoilers, linkLabelSpoofs, maybeInSpoiler, orderedListIndent, parseInline, parseInlineRun, splitInlineCode, splitMarkdownBlocks, splitMarkdownLinks, withoutCode } from "./markdown";
 
 describe("splitMarkdownBlocks", () => {
   it("passes plain text through as one block", () => {
@@ -597,6 +597,14 @@ describe("linkLabelSpoofs", () => {
     expect(linkLabelSpoofs("armada.buzz and nyan.cat", "https://nyan.cat/")).toBe(true);
   });
 
+  it("reads a label as it looks, without the characters that show nothing", () => {
+    for (const unseen of ["\u200b", "\u200d", "\u2060", "\u00ad", "\ufeff", "\u202a", "\ufe0f", "\u{e0061}"]) {
+      expect(linkLabelSpoofs(`git${unseen}hub.com`, "https://evil.example/x")).toBe(true);
+      expect(linkLabelSpoofs(`github.${unseen}com`, "https://evil.example/x")).toBe(true);
+      expect(linkLabelSpoofs(`git${unseen}hub.com`, "https://github.com/x")).toBe(false);
+    }
+  });
+
   it("reads a name as a domain only under a real ICANN suffix", () => {
     expect(linkLabelSpoofs("package.json", "https://github.com/x/package.json")).toBe(false);
     expect(linkLabelSpoofs("edit index.html and app.ts", "https://evil.example/")).toBe(false);
@@ -643,5 +651,16 @@ describe("orderedListIndent", () => {
     expect(orderedListIndent({ start: 9, items: ["a", "b"] })).toEqual({ paddingInlineStart: "calc(4ch + 0.25em)" });
     expect(orderedListIndent({ start: 100, items: ["a"] })).toEqual({ paddingInlineStart: "calc(5ch + 0.25em)" });
     expect(orderedListIndent({ start: 3, items: [] })).toEqual({ paddingInlineStart: "calc(3ch + 0.25em)" });
+  });
+});
+
+describe("maybeInSpoiler", () => {
+  it("tells of a part that is anywhere between the marks", () => {
+    const url = "https://x.example/a.png";
+    expect(maybeInSpoiler(`||${url}||`, url)).toBe(true);
+    expect(maybeInSpoiler(`||a|| ${url} ||b||`, url)).toBe(true);
+    // The start of another link, before it.
+    expect(maybeInSpoiler(`${url}?b ||${url}||`, url)).toBe(true);
+    for (const text of [url, `${url} ||a||`, `||a|| ${url}`, `||${url}`, `${url}||`]) expect(maybeInSpoiler(text, url), text).toBe(false);
   });
 });

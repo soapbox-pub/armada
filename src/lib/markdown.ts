@@ -445,9 +445,11 @@ function hostOf(url: string): string | undefined {
  * Whether a link label names a host other than the link's own, so masking it
  * would show one destination and open another.
  */
-export function linkLabelSpoofs(text: string, url: string): boolean {
+export function linkLabelSpoofs(label: string, url: string): boolean {
   const real = hostOf(url);
   if (!real) return true;
+  // What isn't seen in a name doesn't make it another.
+  const text = label.replace(/\p{Default_Ignorable_Code_Point}/gu, "");
   let last = 0;
   for (const run of text.matchAll(DOMAIN_CHARS_RE)) {
     let at = run.index;
@@ -721,14 +723,13 @@ export function cutSpoilers<A>(parts: ReadonlyArray<string | InlineAtom<A>>): Sp
 }
 
 /**
- * Whether `part` of a message is between its first `||` and its last, so that one of its
- * spoilers may hide it, for what shows it apart from the rest. Tells of more than is hidden,
- * never of less.
+ * Whether `part` of a message is anywhere between its first `||` and its last, so that one of
+ * its spoilers may hide it, for what shows it apart from the rest. Tells of more than is
+ * hidden, never of less.
  */
 export function maybeInSpoiler(content: string, part: string): boolean {
   const first = content.indexOf("||");
-  const at = content.indexOf(part);
-  return first >= 0 && at > first && at < content.lastIndexOf("||");
+  return first >= 0 && content.slice(first, content.lastIndexOf("||")).includes(part);
 }
 
 /** Parse inline formatting into an AST; degenerate delimiters stay literal. */

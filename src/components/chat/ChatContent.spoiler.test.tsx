@@ -112,6 +112,11 @@ describe("ChatContent text spoiler", () => {
     expect(spoilers[0].querySelector("a")?.getAttribute("href")).toBe("https://example.com/page");
   });
 
+  it("covers one after a style that a picture is in", () => {
+    renderText("**a https://x.example/cat.png b** ||**secret** secret|| c");
+    expect(covers().map((s) => s.textContent)).toEqual(["secret secret"]);
+  });
+
   it("reveals on the first click instead of following a link inside", () => {
     renderText("||https://example.com/page||");
     const link = screen.getByRole("link");

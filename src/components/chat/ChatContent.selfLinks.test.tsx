@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { nip19 } from "nostr-tools";
 import { MemoryRouter } from "react-router-dom";
@@ -210,6 +210,20 @@ describe("ChatContent NIP-29 group references", () => {
     const { container } = renderContent(`nostr:${GROUP_NADDR}?invite=abc123.`);
     expect(container.textContent).toContain("You've been invited to join a channel");
     expect(container.textContent).not.toContain("?invite=");
+  });
+
+  it.each([["**", "**"], ["(", ")."], ["<", ">"], ['"', '"'], ["", " and"]])("ends the ?invite= suffix at what closes around it: %s…%s", (open, close) => {
+    const { container } = renderContent(`${open}nostr:${GROUP_NADDR}?invite=abc123${close}`);
+    expect(container.textContent).toContain("You've been invited to join a channel");
+    expect(container.textContent?.endsWith(`Join${close.trim()}`)).toBe(true);
+  });
+
+  it("hides a card with an ?invite= suffix that a spoiler is around", () => {
+    const { container, getByRole } = renderContent(`||nostr:${GROUP_NADDR}?invite=abc123|| z`);
+    expect(container.textContent).toMatch(/^[^|]*z$/);
+    expect(container.textContent).not.toContain("pizza");
+    fireEvent.click(getByRole("button", { name: "Reveal spoiler" }));
+    expect(container.textContent).toContain("pizza");
   });
 
   it("offers Open for a group already in the user's list", () => {

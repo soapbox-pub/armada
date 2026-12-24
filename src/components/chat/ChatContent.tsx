@@ -477,13 +477,14 @@ function liftSpoilers(tokens: ContentToken[]): ContentToken[] {
     let run: Array<string | { atom: ContentToken }> = [];
     const tokenOf = (part: (typeof run)[number]): ContentToken => (typeof part === "string" ? { type: "text", value: part } : part.atom);
     const endRun = () => {
+      // Around such a token the inline styles are read apart, and could pair a mark of a spoiler's.
+      const apart = !run.every((part) => typeof part === "string" || isSpannable(part.atom));
       for (const part of cutSpoilers(run)) {
         if (typeof part === "string" || "atom" in part) {
           out.push(tokenOf(part));
         } else if ("hidden" in part) {
-          const hidden = part.hidden.map(tokenOf);
-          lifted ||= !hidden.every(isSpannable);
-          out.push(spoiler(hidden, groups++));
+          lifted ||= apart;
+          out.push(spoiler(part.hidden.map(tokenOf), groups++));
         } else {
           out.push(BARS);
         }
@@ -1031,15 +1032,17 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
                 : undefined;
               if (relay) {
                 // NIP-29's `?invite=` suffix sits outside the bech32 match.
-                const suffix = segment.substring(index + fullMatch.length).match(/^\?invite=([^\s]*?)[.,;:!?)\]]*(?=\s|$)/);
+                const suffix = segment.substring(index + fullMatch.length).match(/^\?invite=[^\s<>|"]*/);
                 let inviteCode: string | undefined;
                 if (suffix) {
+                  const start = fullMatch.length + "?invite=".length;
+                  fullMatch = linkAddress(fullMatch + suffix[0], styles);
+                  const code = fullMatch.slice(start);
                   try {
-                    inviteCode = decodeURIComponent(suffix[1]) || undefined;
+                    inviteCode = decodeURIComponent(code) || undefined;
                   } catch {
-                    inviteCode = suffix[1];
+                    inviteCode = code;
                   }
-                  fullMatch += suffix[0].slice(0, "?invite=".length + suffix[1].length);
                   regex.lastIndex = index + fullMatch.length;
                 }
                 const group = { relay, groupId: decoded.data.identifier, inviteCode };
