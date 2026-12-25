@@ -46,7 +46,9 @@ export function AccessReviewDialog(props: Omit<AccessReviewProps, "variant">) {
     <Dialog open onOpenChange={(open) => !open && leave()}>
       <ChromeDialogContent
         title={title}
-        className="sm:max-w-md focus:outline-none"
+        // The popup layer, as the sheet: a menu row opens it over that menu and its card.
+        className="z-[260] sm:max-w-md focus:outline-none"
+        overlayClassName="z-[260]"
         contentClassName="flex max-h-[85dvh] flex-col"
         hideClose
         aria-describedby={undefined}
