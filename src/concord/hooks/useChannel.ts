@@ -658,6 +658,9 @@ export function useChannelTimeline(
     let controller: AbortController | undefined;
     try {
       // One bounded store read below the cursor; relays only when the store runs short.
+      // How far the store is whole, read BEFORE its page: a round landing between the two
+      // would otherwise say everything is read over a page taken without its rows.
+      const saved = await readStreamCursor(cursorKeyId);
       const cached = queryClient.getQueryData<OpenedChat[]>(queryKey) ?? [];
       const held = pageCursors.get(cursorKeyId);
       const cursor = cursorHolds(held, cached) ? held : undefined;
@@ -682,7 +685,6 @@ export function useChannelTimeline(
 
       let exhausted = false;
       if (!localFull) {
-        const saved = await readStreamCursor(cursorKeyId);
         exhausted = !!saved?.exhausted;
         // `oldest` is 0 until a round's older pass records one. Inside the synced region
         // relays are read on from it; otherwise from the timeline's floor, or the top.
@@ -786,6 +788,8 @@ export function useChannelTimeline(
       if (runRef.current?.id === r.id) setRun({ ...runRef.current, bottom: copyCursor(bottom)! });
     };
     try {
+      // Before the page, as in `loadOlderPage`.
+      const saved = await readStreamCursor(cursorKeyId);
       const page = await queryChannelPageBefore(community!.idHex, channelIdHex!, {
         until: bottom.until,
         skip: bottom.ids,
@@ -795,7 +799,6 @@ export function useChannelTimeline(
       lower(added);
       let exhausted = false;
       if (!page.full) {
-        const saved = await readStreamCursor(cursorKeyId);
         // Inside the synced region the store is whole down to `oldest`; below it only relays know.
         const inSynced = Boolean(saved?.oldest && bottom.until >= saved.oldest);
         if (inSynced && saved!.exhausted) exhausted = true;
