@@ -104,6 +104,9 @@ const QUIETEST = CONVERSATIONS[13];
 /** Rumors per thread page, as `useDm17Thread` reads them. */
 const PAGE = 50;
 
+/** Rows one `getAll` of a chunked scan takes (`chunkedScans.ts`): the most a page of this size over-reads. */
+const SCAN_CHUNK = 256;
+
 /** Rumors written per burst — one sync page, as `writeDm17Rumors` writes it. */
 const BURST = 200;
 
@@ -387,11 +390,12 @@ describe.each(backends)("$name — NIP-17 read paths", ({ name, create }) => {
         `middling thread (${MIDDLING.messages} msgs) ${show(middling)}`,
     );
 
-    // Both pages are the same size, so both must cost the same work. A read
-    // whose cost tracks the conversation's LENGTH is a scan wearing an index's
-    // name — which is what it is when the whole thread is deserialized and
-    // sliced to a page in JavaScript.
-    expect(busiest.work.rows).toBeLessThan(PAGE * 4);
+    // Both pages are the same size, so neither may cost more than one chunk. A
+    // read whose cost tracks the conversation's LENGTH is a scan wearing an
+    // index's name — which is what it is when the whole thread is deserialized
+    // and sliced to a page in JavaScript.
+    expect(BUSIEST.messages).toBeGreaterThan(SCAN_CHUNK);
+    expect(busiest.work.rows).toBeLessThanOrEqual(SCAN_CHUNK);
     expect(busiest.work.rows).toBeLessThan(middling.work.rows * 3 + PAGE);
   });
 

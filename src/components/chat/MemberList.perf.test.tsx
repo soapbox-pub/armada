@@ -28,7 +28,8 @@ const spies = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuthor", () => ({
   useAuthor: (pubkey?: string) => {
-    spies.useAuthor(pubkey);
+    // Asked without a pubkey (an avatar handed its profile) it is disabled: no read, no demand.
+    if (pubkey) spies.useAuthor(pubkey);
     return { data: undefined };
   },
 }));

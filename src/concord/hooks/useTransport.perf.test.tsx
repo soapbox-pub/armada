@@ -62,6 +62,12 @@ vi.mock("@/hooks/useCurrentUser", () => ({
   useCurrentUser: () => ({ user: undefined }),
 }));
 
+// Verification reaches for the relay pool; this tree has none.
+vi.mock("@/hooks/useVerifiedZapTallies", () => {
+  const none = new Map();
+  return { useVerifiedZapTallies: () => none };
+});
+
 const CHANNEL_ID = "aa".repeat(32);
 const community = { idHex: "cc".repeat(32), relays: [] } as unknown as Community;
 const channel = { idHex: CHANNEL_ID } as unknown as Channel;
