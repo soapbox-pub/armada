@@ -4,6 +4,46 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.70.4] - 2026-12-24
+
+Relay-based servers get threads, subchannels, join requests and a server-wide
+Threads page. Everywhere, you can reply with a quote of just part of a message,
+change the images in a message you already sent, and hide anything behind a
+spoiler. Calls gain one-click mute and screen shares in their own window.
+Armada now speaks Simplified Chinese, and minimized or restarted Linux windows
+come back.
+
+### Added
+- Threads in relay-based servers: list, read, start and answer them, with their own unread marks and a Threads page for the whole server
+- Subchannels, join requests and join/leave notices in relay-based servers, and admins can reorder subchannels
+- Reply with a quote of just the part of a message you highlighted, and jump back to it in the original
+- Add, swap or remove images when editing a message in communities and direct messages
+- A setting to edit your own message with a double-tap or double-click
+- Drag an edge of the message box or edit box to resize it, and double-click to reset
+- One-click mute buttons on call tiles and in the people list, which now also shows in fullscreen
+- Open a call's screen share in its own window
+- A switch and volume for call join and leave sounds
+- Communities can choose which channel gets join messages, or turn them off
+- Simplified Chinese
+
+### Changed
+- Spoilers hide whatever is in them until you click: pictures, cards, code, lists and tables
+- Tap a community's member count on a phone to open the member list, and a channel's topic to read all of it
+- Android remembers whether you last used the speaker or earpiece in a call
+- Opening a Buzz invite link no longer joins the server until you press Join
+- Invites, leaving and refused messages work with more kinds of relay-based servers
+
+### Fixed
+- Messages deleted by a moderator or their author disappear right away in relay-based servers
+- The Reactions notification switch is respected on desktop and in communities
+- Zaps in relay-based servers count only when they pay the message's author
+- The Linux AppImage starts again after restarting for an update, and a minimized window comes back from the tray or a notification
+- The login screen says when a saved login can't be unlocked, and Windows keeps logins it can't open yet instead of losing them
+- Scrolling up in a community channel no longer sometimes stops early with older messages missing
+- Very long or oddly formatted messages no longer slow the app down, and one that can't be shown no longer takes others with it
+- Links next to bold, spoiler or quote marks no longer swallow them
+- Deleting chat messages can no longer remove a community's settings or member history on your device
+
 ## [0.70.3] - 2026-12-22
 
 A security update, so please update. Zap totals now count only zaps that
