@@ -247,6 +247,10 @@ export function useTransport(
     (rootId: string): ChatMsg[] => repliesByRoot.get(rootId) ?? EMPTY_REPLIES,
     [repliesByRoot],
   );
+  // Replies are the channel's own rows, so a thread is read when the channel is. A
+  // `/t/<root>/m/<reply>` lookup can land the root and target first; held to this,
+  // the panel scrolls to the reply once its siblings are in rather than following them down.
+  const threadLoading = useCallback(() => isLoading, [isLoading]);
   const sendThreadReply = useCallback(
     async (root: ChatMsg, content: string, tags: string[][]) => {
       // Sealed as NIP-22 kind-1111; `send` derives thread pointers from `root`. Drop
@@ -672,10 +676,11 @@ export function useTransport(
       sendPoll,
       calendarFor,
       threadRepliesFor,
+      threadLoading,
       sendThreadReply,
       canSend,
     }),
-    [timeline, isLoading, canWrite, canModerate, canReact, canMentionEveryone, mentionRoles, mentionsEveryone, rotationDividerIds, quarantinedIds, pausedIds, ruledIds, loadOlder, hasMore, isLoadingOlder, hasNewer, loadNewer, isLoadingNewer, returnToPresent, sendStatusFor, retryEvent, discard, deleteEvent, editMessage, replyCountFor, reactionsFor, zapsFor, sendZap, sendOnchainZap, pollFor, sendPoll, calendarFor, threadRepliesFor, sendThreadReply, canSend],
+    [timeline, isLoading, canWrite, canModerate, canReact, canMentionEveryone, mentionRoles, mentionsEveryone, rotationDividerIds, quarantinedIds, pausedIds, ruledIds, loadOlder, hasMore, isLoadingOlder, hasNewer, loadNewer, isLoadingNewer, returnToPresent, sendStatusFor, retryEvent, discard, deleteEvent, editMessage, replyCountFor, reactionsFor, zapsFor, sendZap, sendOnchainZap, pollFor, sendPoll, calendarFor, threadRepliesFor, threadLoading, sendThreadReply, canSend],
   );
 
   // From RAW rows: pinning needs the original seal, and edit proofs the consumed Edit rumor.
