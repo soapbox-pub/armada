@@ -195,7 +195,7 @@ export function ThemeDiscoverCard({ event, privateCopy = false, className }: The
           </button>
         </ProfilePreviewCard>
 
-        <div className="mt-auto flex items-center gap-2">
+        <div className="mt-auto flex flex-wrap items-center gap-2">
           {isActive ? (
             <Button variant="secondary" className="flex-1 clip-corner-lg" disabled>
               <Check className="size-4" />
@@ -207,56 +207,59 @@ export function ThemeDiscoverCard({ event, privateCopy = false, className }: The
               <FormattedMessage id="themeDiscoverCard.tryTheme" defaultMessage="Try this theme" />
             </Button>
           )}
-          {privateCopy ? null : isOwn ? (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={() => setEditOpen(true)}
-              aria-label={intl.formatMessage({ id: "themeDiscoverCard.editTheme", defaultMessage: "Edit theme" })}
-              title={intl.formatMessage({ id: "themeDiscoverCard.editTheme", defaultMessage: "Edit theme" })}
-            >
-              <Pencil className="size-4" />
-            </Button>
-          ) : user && (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={onSave}
-              disabled={saving || saved}
-              aria-label={saved ? intl.formatMessage({ id: "themeDiscoverCard.inYourThemes", defaultMessage: "In your themes" }) : intl.formatMessage({ id: "themeDiscoverCard.saveToMyThemes", defaultMessage: "Save to my themes" })}
-              title={saved ? intl.formatMessage({ id: "themeDiscoverCard.inYourThemes", defaultMessage: "In your themes" }) : intl.formatMessage({ id: "themeDiscoverCard.saveToMyThemes", defaultMessage: "Save to my themes" })}
-            >
-              {saving ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : saved ? (
-                <Check className="size-4" />
-              ) : (
-                <BookmarkPlus className="size-4" />
-              )}
-            </Button>
-          )}
-          {naddr && (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={copy}
-              aria-label={intl.formatMessage({ id: "themeDiscoverCard.copyThemeLink", defaultMessage: "Copy theme link" })}
-              title={intl.formatMessage({ id: "themeDiscoverCard.copyThemeLink", defaultMessage: "Copy theme link" })}
-            >
-              {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
-            </Button>
-          )}
-          {!privateCopy && canSendPrivately && (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={() => sendPrivately(event)}
-              aria-label={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
-              title={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
-            >
-              <Lock className="size-4" />
-            </Button>
-          )}
+          {/* The icons wrap below the main button together when the row runs out of room. */}
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            {privateCopy ? null : isOwn ? (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={() => setEditOpen(true)}
+                aria-label={intl.formatMessage({ id: "themeDiscoverCard.editTheme", defaultMessage: "Edit theme" })}
+                title={intl.formatMessage({ id: "themeDiscoverCard.editTheme", defaultMessage: "Edit theme" })}
+              >
+                <Pencil className="size-4" />
+              </Button>
+            ) : user && (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={onSave}
+                disabled={saving || saved}
+                aria-label={saved ? intl.formatMessage({ id: "themeDiscoverCard.inYourThemes", defaultMessage: "In your themes" }) : intl.formatMessage({ id: "themeDiscoverCard.saveToMyThemes", defaultMessage: "Save to my themes" })}
+                title={saved ? intl.formatMessage({ id: "themeDiscoverCard.inYourThemes", defaultMessage: "In your themes" }) : intl.formatMessage({ id: "themeDiscoverCard.saveToMyThemes", defaultMessage: "Save to my themes" })}
+              >
+                {saving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : saved ? (
+                  <Check className="size-4" />
+                ) : (
+                  <BookmarkPlus className="size-4" />
+                )}
+              </Button>
+            )}
+            {naddr && (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={copy}
+                aria-label={intl.formatMessage({ id: "themeDiscoverCard.copyThemeLink", defaultMessage: "Copy theme link" })}
+                title={intl.formatMessage({ id: "themeDiscoverCard.copyThemeLink", defaultMessage: "Copy theme link" })}
+              >
+                {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
+              </Button>
+            )}
+            {!privateCopy && canSendPrivately && (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={() => sendPrivately(event)}
+                aria-label={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
+                title={intl.formatMessage({ id: "themeDiscoverCard.sendPrivately", defaultMessage: "Send privately" })}
+              >
+                <Lock className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 

@@ -233,7 +233,7 @@ export function EmojiPackCard({ event, expanded = false, privateCopy = false, cl
         )}
 
         {/* Pinned to the bottom so grid cards align. */}
-        <div className="mt-auto flex items-center gap-2">
+        <div className="mt-auto flex flex-wrap items-center gap-2">
           {isAdded ? (
             <Button
               variant="ghost"
@@ -280,39 +280,42 @@ export function EmojiPackCard({ event, expanded = false, privateCopy = false, cl
               )}
             </Button>
           )}
-          {isOwn && identifier && !privateCopy && (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={() => setEditing(true)}
-              aria-label={intl.formatMessage({ id: "emojiPackCard.edit", defaultMessage: "Edit emoji pack" })}
-              title={intl.formatMessage({ id: "emojiPackCard.edit", defaultMessage: "Edit emoji pack" })}
-            >
-              <Pencil className="size-4" />
-            </Button>
-          )}
-          {naddr && (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={copy}
-              aria-label={intl.formatMessage({ id: "emojiPackCard.copyLink", defaultMessage: "Copy emoji pack link" })}
-              title={intl.formatMessage({ id: "emojiPackCard.copyLink", defaultMessage: "Copy emoji pack link" })}
-            >
-              {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
-            </Button>
-          )}
-          {!privateCopy && canSendPrivately && entries.length > 0 && (
-            <Button
-              variant="secondary"
-              className="shrink-0 clip-corner-lg"
-              onClick={() => sendPrivately(event)}
-              aria-label={intl.formatMessage({ id: "emojiPackCard.sendPrivately", defaultMessage: "Send privately" })}
-              title={intl.formatMessage({ id: "emojiPackCard.sendPrivately", defaultMessage: "Send privately" })}
-            >
-              <Lock className="size-4" />
-            </Button>
-          )}
+          {/* The icons wrap below the main button together when the row runs out of room. */}
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            {isOwn && identifier && !privateCopy && (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={() => setEditing(true)}
+                aria-label={intl.formatMessage({ id: "emojiPackCard.edit", defaultMessage: "Edit emoji pack" })}
+                title={intl.formatMessage({ id: "emojiPackCard.edit", defaultMessage: "Edit emoji pack" })}
+              >
+                <Pencil className="size-4" />
+              </Button>
+            )}
+            {naddr && (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={copy}
+                aria-label={intl.formatMessage({ id: "emojiPackCard.copyLink", defaultMessage: "Copy emoji pack link" })}
+                title={intl.formatMessage({ id: "emojiPackCard.copyLink", defaultMessage: "Copy emoji pack link" })}
+              >
+                {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
+              </Button>
+            )}
+            {!privateCopy && canSendPrivately && entries.length > 0 && (
+              <Button
+                variant="secondary"
+                className="shrink-0 clip-corner-lg"
+                onClick={() => sendPrivately(event)}
+                aria-label={intl.formatMessage({ id: "emojiPackCard.sendPrivately", defaultMessage: "Send privately" })}
+                title={intl.formatMessage({ id: "emojiPackCard.sendPrivately", defaultMessage: "Send privately" })}
+              >
+                <Lock className="size-4" />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
