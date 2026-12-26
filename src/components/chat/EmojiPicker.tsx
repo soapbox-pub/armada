@@ -1,4 +1,3 @@
-import data, { type EmojiMartData } from "@emoji-mart/data";
 import { Picker } from "emoji-mart";
 import { Compass } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -10,6 +9,7 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { useStableNavigate } from "@/hooks/useStableNavigate";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { recordReaction } from "@/hooks/useFrequentReactions";
+import data from "@/lib/emojiDataset";
 import { customCategoryId, pruneFrequentlyUsed, syncEmojiMartCategories } from "@/lib/emojiMartCategories";
 import { onReducedMotionChange, reducedBlur } from "@/lib/reducedMotion";
 import { FormattedMessage, useIntl } from "@/i18n";
@@ -155,7 +155,7 @@ export function EmojiPicker({ onSelect, customEmojis, onBrowsePacks, packsLinkIn
 
     // Before the constructor: reconciles emoji-mart's global tables (see
     // syncEmojiMartCategories), including with no custom emoji left at all.
-    pruneFrequentlyUsed((data as unknown as EmojiMartData).emojis);
+    pruneFrequentlyUsed(data.emojis);
     syncEmojiMartCategories(customCategories ?? []);
     if (customCategories) {
       pickerOptions.custom = customCategories;
@@ -168,6 +168,7 @@ export function EmojiPicker({ onSelect, customEmojis, onBrowsePacks, packsLinkIn
         "activity",
         "places",
         "objects",
+        "symbols",
         "flags",
       ];
     }

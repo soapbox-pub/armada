@@ -24,7 +24,7 @@ vi.mock("emoji-mart", () => ({
   },
   Data: undefined,
 }));
-vi.mock("@emoji-mart/data", () => ({ default: {} }));
+vi.mock("@/lib/emojiDataset", () => ({ default: { emojis: {} } }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: undefined }) }));
 
 const custom = [{ shortcode: "wave", url: "https://cdn.example/wave.png" }] as CustomEmoji[];

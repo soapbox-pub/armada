@@ -19,7 +19,7 @@ export function emojiData(): EmojiMartData | undefined {
 }
 
 export function loadEmojiData(): Promise<EmojiMartData> {
-  loading ??= import("@emoji-mart/data").then((m) => {
+  loading ??= import("@/lib/emojiDataset").then((m) => {
     loaded = m.default as unknown as EmojiMartData;
     return loaded;
   });
