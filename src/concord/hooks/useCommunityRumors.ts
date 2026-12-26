@@ -26,6 +26,8 @@ export function useCommunityRumors(
 ): {
   byChannel: Map<string, OpenedChat[]>;
   isLoading: boolean;
+  /** The store has been read: until then `byChannel` is empty, not "no rumors". */
+  loaded: boolean;
 } {
   const queryClient = useQueryClient();
   const bootGateOpen = useBootGateOpen();
@@ -64,7 +66,7 @@ export function useCommunityRumors(
     scheduleDelta(queryClient, queryKey, communityIdHex, changed);
   });
 
-  return { byChannel: data ?? EMPTY, isLoading };
+  return { byChannel: data ?? EMPTY, isLoading, loaded: data !== undefined };
 }
 
 const EMPTY: Map<string, OpenedChat[]> = new Map();
