@@ -215,7 +215,8 @@ export function setPeerToPeerCalls(on: boolean): void {
 /**
  * How DM calls travel (`DmCallProvider`). `auto` is what a voice Channel does: the voice
  * server where both sides reach one, else peer to peer, which is how Vector is reached.
- * `p2p` prefers the direct link; `server` never uses iroh, so Vector can't be called or ring.
+ * The other two are strict, calling and being called: `p2p` never uses a voice server, `server`
+ * never uses iroh, so Vector can't be called or ring.
  */
 export type DmCallTransport = "auto" | "p2p" | "server";
 

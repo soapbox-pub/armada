@@ -331,7 +331,7 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
   const nsecMemoryOnly = useNsecMemoryOnly();
   const signerCfg = useMemo(() => nativeSignerConfig(login, nsecMemoryOnly), [login, nsecMemoryOnly]);
 
-  // A device on voice servers only can't take a Vector call, so it doesn't ring for one.
+  // What the DM call setting rules out doesn't ring.
   const dmTransport = useSyncExternalStore(subscribeDmCallTransport, getDmCallTransport);
   const prefsRecord = useMemo<Record<string, boolean>>(
     () => ({
@@ -341,6 +341,7 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
       directMessages: prefs.directMessages,
       allGroupMessages: prefs.allGroupMessages,
       vectorCalls: dmTransport !== "server",
+      serverCalls: dmTransport !== "p2p",
     }),
     [prefs, dmTransport],
   );

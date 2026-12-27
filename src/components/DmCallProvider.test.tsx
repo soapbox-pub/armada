@@ -6,6 +6,7 @@ import { DmCallProvider } from "./DmCallProvider";
 import { useDmCall, type DmCallState } from "@/contexts/DmCallContext";
 import {
   _resetDmCallBusForTests,
+  dmCallCollisionWinner,
   DM_CALL_COLLISION_FALLBACK_MS,
   DM_CALL_RING_MS,
   deliverDmCallRumors,
@@ -580,15 +581,61 @@ describe("DmCallProvider signaling", () => {
       expect(lastJoin().p2p).toBeUndefined();
     });
 
-    it("rings Vector as well, and dials the one that answers", async () => {
+    it("on peer to peer only, asks no voice server and offers Vector's way alone", async () => {
       const view = render(tree());
       const callId = await placeCall(view, realPeer);
+      expect(probe.fn).not.toHaveBeenCalled();
+      expect(sent().filter((s) => s.phase === "offer")).toEqual([]);
       expect(sentVector()).toEqual([{ to: realPeer, phase: "offer", id: vectorCallId(callId) }]);
-      expect(sent()).toContainEqual({ phase: "offer", to: realPeer, callId });
+      expect(lastJoin()).toMatchObject({ broker: "", secretHex: "" });
       act(() => deliverDmCallRumors([vector(realPeer, "answer", callId, { nodeAddr: "THEIRS", decodes: ["h264"] })]));
       expect(lastJoin().p2p!.dial).toHaveBeenCalledWith("THEIRS", vectorCallId(callId), ["h264"]);
       await flush();
       expect(sentVector().at(-1)?.phase).toBe("taken");
+      act(() => lastJoin().p2p!.onEnd!("failed"));
+      expect(leaveCall).toHaveBeenCalled();
+      expect(lastJoin().p2p).toBeDefined();
+    });
+
+    it("on peer to peer only, doesn't start a call iroh can't carry", async () => {
+      iroh.FakeP2p.binds = false;
+      render(tree());
+      await act(() => ctx.current!.startCall(realPeer));
+      await flush();
+      expect(joinDmCall).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalled();
+    });
+
+    it("on peer to peer only, takes an Armada's call over iroh with no way back, and misses a voice server's", async () => {
+      const call = mintDmCall();
+      const base = { secretHex: call.secretHex, broker };
+      render(tree());
+      act(() => deliverDmCallRumors([rumor(realPeer, "offer", dmCallTags(self, call.callId, base))]));
+      expect(ctx.current!.incoming).toBeNull();
+      expect(toastMock).toHaveBeenCalledTimes(1);
+      const other = mintDmCall();
+      act(() => deliverDmCallRumors([rumor(realPeer, "offer", dmCallTags(self, other.callId, { secretHex: other.secretHex, broker, nodeAddr: "THEIRS" }))]));
+      act(() => ctx.current!.acceptCall());
+      await flush();
+      expect(lastJoin()).toMatchObject({ callId: other.callId, broker: "", secretHex: "" });
+      expect(lastJoin().p2p!.expect).toHaveBeenCalled();
+      const answers = publish.mock.calls.map(([w]) => w as { rumor: OpenedDm }).filter((w) => w.rumor.kind === KIND_DM_PEER_SIGNAL);
+      expect(answers[0].rumor.tags.some(([n]) => n === "call")).toBe(false);
+    });
+
+    it("keeps one call when two Armadas on peer to peer only dial each other", async () => {
+      const theirs = (author: string) => vector(author, "offer", "d1", { nodeAddr: "THEIRS", armada: true });
+      for (const peer of [realPeer, lowPeer]) {
+        known.peers = [realPeer, lowPeer];
+        activeCall.current = null;
+        const view = render(tree());
+        const callId = await placeCall(view, peer);
+        act(() => deliverDmCallRumors([theirs(peer)]));
+        await flush();
+        expect(lastJoin().callId).toBe(dmCallCollisionWinner(self, peer) === "ours" ? callId : "d1");
+        view.unmount();
+      }
     });
 
     it("ignores an answer from anyone but the peer", async () => {
@@ -598,20 +645,18 @@ describe("DmCallProvider signaling", () => {
       expect(lastJoin().p2p!.dial).not.toHaveBeenCalled();
     });
 
-    it("moves to LiveKit when an Armada answers there", async () => {
-      const view = render(tree());
-      const callId = await placeCall(view, realPeer);
-      const { p2p } = lastJoin();
-      act(() => deliverDmCallRumors([rumor(realPeer, "answer", dmCallTags(self, callId))]));
-      expect(lastJoin()).toMatchObject({ callId, broker });
-      expect(lastJoin().p2p).toBeUndefined();
-      expect(p2p!.close).toHaveBeenCalled();
-    });
+    /** The room the provider last asked for, as CallProvider would now hold it. */
+    const settleRoom = (view: ReturnType<typeof render>) => {
+      activeCall.current = { relayUrl: "iroh", groupId: lastJoin().callId, dm: lastJoin() };
+      view.rerender(tree());
+    };
 
     it("goes on over LiveKit when iroh fails between two Armadas, and ends with Vector", async () => {
+      iroh.transport = "auto";
       const view = render(tree());
       const callId = await placeCall(view, realPeer);
       act(() => deliverDmCallRumors([vector(realPeer, "answer", callId, { nodeAddr: "THEIRS", armadaCall: callId })]));
+      settleRoom(view);
       act(() => lastJoin().p2p!.onEnd!("failed"));
       expect(lastJoin().p2p).toBeUndefined();
       expect(leaveCall).not.toHaveBeenCalled();
@@ -621,11 +666,13 @@ describe("DmCallProvider signaling", () => {
       const again = render(tree());
       const second = await placeCall(again, realPeer);
       act(() => deliverDmCallRumors([vector(realPeer, "answer", second, { nodeAddr: "THEIRS" })]));
+      settleRoom(again);
       act(() => lastJoin().p2p!.onEnd!("failed"));
       expect(leaveCall).toHaveBeenCalled();
     });
 
     it("calls over LiveKit alone where iroh can't start, and over iroh alone with no voice server", async () => {
+      iroh.transport = "auto";
       iroh.FakeP2p.binds = false;
       const view = render(tree());
       await placeCall(view, realPeer);
@@ -674,9 +721,9 @@ describe("DmCallProvider signaling", () => {
 
     describe("automatic", () => {
       beforeEach(() => void (iroh.transport = "auto"));
-      const armadaOffer = (extra: { prefersP2p?: boolean } = {}) => {
+      const armadaOffer = () => {
         const call = mintDmCall();
-        return { callId: call.callId, rumor: rumor(realPeer, "offer", dmCallTags(self, call.callId, { secretHex: call.secretHex, broker, nodeAddr: "THEIRS", ...extra })) };
+        return { callId: call.callId, rumor: rumor(realPeer, "offer", dmCallTags(self, call.callId, { secretHex: call.secretHex, broker, nodeAddr: "THEIRS" })) };
       };
       const answer = async (offer: { rumor: OpenedDm }) => {
         const view = render(tree());
@@ -726,12 +773,7 @@ describe("DmCallProvider signaling", () => {
         expect(sent()).toContainEqual({ phase: "answer", to: realPeer, callId: offer.callId });
       });
 
-      it("answers over iroh when the caller prefers it, or its server is out of reach here", async () => {
-        const view = await answer(armadaOffer({ prefersP2p: true }));
-        expect(lastJoin().p2p!.expect).toHaveBeenCalled();
-        view.unmount();
-        iroh.FakeP2p.made = [];
-        activeCall.current = null;
+      it("answers over iroh when the server is out of reach here", async () => {
         probe.fn.mockImplementation(async () => false);
         await answer(armadaOffer());
         await flush();
@@ -740,11 +782,11 @@ describe("DmCallProvider signaling", () => {
       });
     });
 
-    it("answers an Armada that prefers iroh over the voice server on voice servers only", async () => {
+    it("answers an Armada over the voice server on voice servers only", async () => {
       iroh.transport = "server";
       const call = mintDmCall();
       render(tree());
-      act(() => deliverDmCallRumors([rumor(realPeer, "offer", dmCallTags(self, call.callId, { secretHex: call.secretHex, broker, nodeAddr: "THEIRS", prefersP2p: true }))]));
+      act(() => deliverDmCallRumors([rumor(realPeer, "offer", dmCallTags(self, call.callId, { secretHex: call.secretHex, broker, nodeAddr: "THEIRS" }))]));
       act(() => ctx.current!.acceptCall());
       await flush();
       expect(iroh.FakeP2p.made).toEqual([]);

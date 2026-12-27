@@ -440,9 +440,10 @@ A DM call can run over iroh too, on Vector's own 1:1 protocol (ALPN
 `vector/call/1`, `call.rs`; `src/lib/irohVoice/dmCall.ts` drives the same audio
 and video engines). `getDmCallTransport()` (Settings) is `auto` by default, which
 behaves as a voice Channel does: LiveKit where both sides reach the broker, iroh
-where they don't or the other side is Vector. `p2p` prefers iroh, `server` never
-uses it and doesn't ring for Vector. Unless it is `server`, a call is offered
-twice, as our ephemeral kind 23314 with a `call-node-addr` and as
+where they don't or the other side is Vector. `p2p` and `server` are strict, calling
+and called: `p2p` sends and answers no LiveKit offer (one naming no iroh address is
+a missed call), `server` never uses iroh and doesn't ring for Vector. On `auto` a
+call is offered twice, as our ephemeral kind 23314 with a `call-node-addr` and as
 Vector's kind 30078 in a stored 1059 wrap (`src/lib/vectorCall.ts`), and the
 answer's kind picks the transport. Our signals in Vector's shape add a `call`
 tag naming the full call id, which Vector ignores: it keeps an Armada from

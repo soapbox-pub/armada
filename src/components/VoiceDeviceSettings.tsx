@@ -767,7 +767,7 @@ function PeerToPeerRelays() {
             <FormattedMessage id="voiceDeviceSettings.dmCallsAuto" defaultMessage="Automatic" />
           </SelectItem>
           <SelectItem value="p2p">
-            <FormattedMessage id="voiceDeviceSettings.dmCallsP2p" defaultMessage="Prefer peer to peer" />
+            <FormattedMessage id="voiceDeviceSettings.dmCallsP2p" defaultMessage="Peer to peer only" />
           </SelectItem>
           <SelectItem value="server">
             <FormattedMessage id="voiceDeviceSettings.dmCallsServer" defaultMessage="Voice server only" />
@@ -778,7 +778,7 @@ function PeerToPeerRelays() {
         {dmTransport === "p2p" ? (
           <FormattedMessage
             id="voiceDeviceSettings.dmCallsP2pHelp"
-            defaultMessage="Calls in direct messages connect peer to peer through iroh relays, so the person you call doesn't see your IP address. If that can't connect, the call goes through a voice server when they also use Armada."
+            defaultMessage="Calls in direct messages always connect peer to peer through iroh relays, so the other person doesn't see your IP address. They never go through a voice server: if the connection fails, the call ends, and calls from people using voice servers only, or an older Armada, don't ring here."
           />
         ) : dmTransport === "server" ? (
           <FormattedMessage

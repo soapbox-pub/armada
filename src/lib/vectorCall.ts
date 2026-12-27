@@ -26,6 +26,11 @@ export interface VectorCallSignal {
    * Armada that can carry on over LiveKit when the peer-to-peer connection fails.
    */
   armadaCall?: string;
+  /**
+   * An offer from an Armada with no LiveKit room beside it (our tag too): it breaks a tie
+   * when both sides dial, where Vector just answers "busy".
+   */
+  armada?: boolean;
 }
 
 /**
@@ -49,13 +54,14 @@ export function vectorCallTags(
   peer: string,
   callId: string,
   phase: VectorCallPhase,
-  opts?: { nodeAddr?: string; decodes?: readonly VideoCodec[]; armadaCall?: string; expiresAt?: number },
+  opts?: { nodeAddr?: string; decodes?: readonly VideoCodec[]; armadaCall?: string; armada?: boolean; expiresAt?: number },
 ): string[][] {
   const tags = [["p", peer], ["d", "vector-call"], ["call-id", vectorCallId(callId)], ["call-signal", phase]];
   if (opts?.nodeAddr) tags.push(["call-node-addr", opts.nodeAddr]);
   if (phase === "offer") tags.push(["call-media", "audio"]);
   if (opts?.decodes?.length) tags.push(["call-video", opts.decodes.join(",")]);
   if (opts?.armadaCall) tags.push(["call", opts.armadaCall]);
+  if (opts?.armada) tags.push(["armada", "1"]);
   if (opts?.expiresAt) tags.push(["expiration", String(opts.expiresAt)]);
   return tags;
 }
@@ -78,5 +84,6 @@ export function parseVectorCall(tags: string[][]): VectorCallSignal | null {
     ...(nodeAddr ? { nodeAddr } : {}),
     decodes: decodesOf(tag("call-video")),
     ...(armadaCall && HEX64.test(armadaCall) && vectorCallId(armadaCall) === callId ? { armadaCall } : {}),
+    ...(tag("armada") === "1" ? { armada: true } : {}),
   };
 }

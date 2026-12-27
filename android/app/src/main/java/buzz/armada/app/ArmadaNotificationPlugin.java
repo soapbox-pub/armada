@@ -192,8 +192,7 @@ public class ArmadaNotificationPlugin extends Plugin {
      * only the Answer action's PendingIntent carries, or null on failure.
      */
     static String setCallAnswer(Context ctx, String callId, String peer, String secret,
-                                String broker, String nodeAddr, String decodes,
-                                boolean prefersP2p, long createdAtMs) {
+                                String broker, String nodeAddr, String decodes, long createdAtMs) {
         if (ctx == null || callId == null || peer == null) return null;
         // One way into the call at least: a LiveKit room or an iroh address.
         if ((secret == null || broker == null) && nodeAddr == null) return null;
@@ -209,7 +208,6 @@ public class ArmadaNotificationPlugin extends Plugin {
                 entry.put("broker", broker);
                 entry.put("nodeAddr", nodeAddr);
                 entry.put("decodes", decodes);
-                entry.put("prefersP2p", prefersP2p);
                 entry.put("createdAtMs", createdAtMs);
                 entry.put("token", token);
                 ctx.getSharedPreferences(CALL_ANSWER_PREFS, Context.MODE_PRIVATE)
@@ -464,7 +462,6 @@ public class ArmadaNotificationPlugin extends Plugin {
                         ret.put("broker", entry.optString("broker"));
                         ret.put("nodeAddr", entry.optString("nodeAddr"));
                         ret.put("decodes", entry.optString("decodes"));
-                        ret.put("prefersP2p", entry.optBoolean("prefersP2p"));
                         sp.edit().remove(CALL_ANSWER_KEY).apply();
                     }
                 } catch (Exception e) {
@@ -497,7 +494,6 @@ public class ArmadaNotificationPlugin extends Plugin {
                         ret.put("broker", entry.optString("broker"));
                         ret.put("nodeAddr", entry.optString("nodeAddr"));
                         ret.put("decodes", entry.optString("decodes"));
-                        ret.put("prefersP2p", entry.optBoolean("prefersP2p"));
                         ret.put("createdAtMs", entry.optLong("createdAtMs", 0));
                     }
                 } catch (Exception e) {
