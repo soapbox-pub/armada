@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { nip19 } from "nostr-tools";
+import { generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, useLocation } from "react-router-dom";
 
@@ -37,11 +37,15 @@ const fixture = vi.hoisted(() => {
     knownDmResult: { isKnown: () => true, isLoading: false, displayLoading: false },
     closedDmResult: { isClosed: () => false, reopen: vi.fn() },
     searchMessages: vi.fn(async (..._args: unknown[]) => []),
-    buildEntries: vi.fn(async () => ({
+    lastChannels: {} as Record<string, string>,
+    entries: undefined as unknown,
+    buildEntries: vi.fn(async () => fixture.entries ?? fixture.defaultEntries),
+    defaultEntries: {
       spaces: [],
       channels: [
         {
           key: "c2:community::town-square",
+          spaceKey: "c2:community",
           id: "town-square",
           name: "Town Square",
           spaceName: "Armada Test",
@@ -49,7 +53,7 @@ const fixture = vi.hoisted(() => {
           communityIdHex: "community",
         },
       ],
-    })),
+    },
     queryClient: {},
     eventStore: Promise.resolve({ query: vi.fn(async () => []) }),
   };
@@ -96,18 +100,28 @@ vi.mock("@/hooks/useClosedDms", () => ({
   useClosedDms: () => fixture.closedDmResult,
 }));
 
-vi.mock("@/hooks/useDmConversationName", () => ({
+vi.mock("@/hooks/useDmConversationName", async () => {
+  const { nip19: bech32 } = await import("nostr-tools");
+  return {
   useDmConversationName: (peers: readonly string[]) => {
     const isAlice = peers.includes(fixture.alice);
     const name = isAlice ? fixture.dmName : "Anonymous";
     return {
       name,
-      searchText: isAlice ? fixture.dmSearchText : name,
+      // Like dmConversationSearchText: every peer's hex key and npub ride along.
+      searchText: isAlice
+        ? fixture.dmSearchText
+        : [name, ...peers.flatMap((p) => [p, bech32.npubEncode(p)])].join(" "),
       names: [name],
       metadata: { name },
       emojiTags: [],
     };
   },
+  };
+});
+
+vi.mock("@/lib/lastChannel", () => ({
+  useLastChannels: () => fixture.lastChannels,
 }));
 
 vi.mock("@/hooks/useAuthor", () => ({
@@ -180,6 +194,8 @@ afterEach(() => {
   fixture.knownDmResult.displayLoading = false;
   fixture.dmName = "alice";
   fixture.dmSearchText = "alice";
+  fixture.entries = undefined;
+  fixture.lastChannels = {};
   vi.clearAllMocks();
 });
 
@@ -283,5 +299,77 @@ describe("QuickSwitcher direct-message destinations", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Channels" }));
     expect(screen.queryByRole("option", { name: /alice/i })).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Town Square/i })).toBeInTheDocument();
+  });
+});
+
+describe("QuickSwitcher ranking", () => {
+  const channel = (space: string, spaceName: string, id: string, name: string) => ({
+    key: `c2:${space}::${id}`,
+    spaceKey: `c2:${space}`,
+    id,
+    name,
+    spaceName,
+    route: `/c/${space}/${id}`,
+    communityIdHex: space,
+  });
+
+  function withManyDms() {
+    // Real keys: an npub's 58 characters hold most letters in some order.
+    fixture.dm17Result.conversations = Array.from({ length: 40 }, (_, i) => {
+      const peer = getPublicKey(generateSecretKey());
+      return {
+        key: peer,
+        peers: [peer],
+        latest: {
+          rumorId: `dm-${i}`,
+          author: peer,
+          createdAt: 1_800_000_000 - i,
+          kind: 14,
+          content: "hi",
+          tags: [],
+        },
+        mine: true,
+      };
+    });
+    fixture.entries = {
+      spaces: [
+        { key: "c2:soapbox", name: "Soapbox", route: "/c/soapbox" },
+        { key: "c2:other", name: "Other", route: "/c/other" },
+      ],
+      channels: [
+        channel("soapbox", "Soapbox", "general", "general"),
+        channel("soapbox", "Soapbox", "random", "random"),
+        channel("other", "Other", "lobby", "lobby"),
+        channel("other", "Other", "armada", "armada"),
+      ],
+    };
+  }
+
+  const optionNames = () => screen.getAllByRole("option").map((o) => o.textContent ?? "");
+
+  it("finds a channel in another community by name, ahead of every DM", async () => {
+    withManyDms();
+    renderSwitcher();
+    const input = openSwitcher();
+    await screen.findByRole("option", { name: /lobby/ });
+
+    fireEvent.change(input, { target: { value: "armada" } });
+
+    await waitFor(() => expect(optionNames()[0]).toMatch(/^armada/));
+    expect(screen.queryByRole("option", { name: /Anonymous/ })).not.toBeInTheDocument();
+  });
+
+  it("offers a server's most recently open channel first when its name is typed", async () => {
+    withManyDms();
+    fixture.lastChannels = { "c2:soapbox": "random" };
+    renderSwitcher();
+    const input = openSwitcher();
+    await screen.findByRole("option", { name: /lobby/ });
+
+    fireEvent.change(input, { target: { value: "soapbox" } });
+
+    await waitFor(() => expect(optionNames()[0]).toMatch(/^random/));
+    expect(optionNames()).toContain("Soapbox");
+    expect(optionNames().some((n) => /lobby|armada/.test(n))).toBe(false);
   });
 });

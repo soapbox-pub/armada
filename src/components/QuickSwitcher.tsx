@@ -30,6 +30,7 @@ import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
 import { useLiveCommunities } from "@/concord/hooks/useCommunityList";
 import { shortTimeAgo } from "@/lib/formatTime";
+import { useLastChannels } from "@/lib/lastChannel";
 import { flattenLayout, mergeLayout } from "@/lib/railLayout";
 import { SettingsOverlayContext } from "@/lib/settingsOverlay";
 import {
@@ -44,6 +45,7 @@ import {
   type SwitcherContext,
   type SwitcherEntries,
 } from "@/lib/switcher";
+import { switcherScore, switcherValue } from "@/lib/switcherMatch";
 
 const EMPTY_ENTRIES: SwitcherEntries = { spaces: [], channels: [] };
 /** Keep a blank launcher cheap; searching mounts every row so every name can match. */
@@ -80,7 +82,7 @@ function MessageResult({ message, onSelect }: { message: MessageEntry; onSelect:
   const author = useAuthor(message.authorPubkey);
   const name = useScopedDisplayName(message.authorPubkey, author.data?.metadata);
   return (
-    <CommandItem value={`${message.content} ${message.key}`} onSelect={onSelect}>
+    <CommandItem value={switcherValue("message", message.content, "", message.key)} onSelect={onSelect}>
       <UserAvatar
         pubkey={message.authorPubkey}
         metadata={author.data?.metadata}
@@ -129,7 +131,7 @@ function DmResult({
   const { name, searchText } = useDmConversationName(conversation.peers, self);
   return (
     <CommandItem
-      value={`${name} ${searchText} ${conversation.key}`}
+      value={switcherValue("dm", name, searchText, conversation.key)}
       onSelect={onSelect}
     >
       <DmAvatar
@@ -278,6 +280,7 @@ export function QuickSwitcher() {
     () => (config.dmsDisabled ? SCOPE_TABS.filter((t) => t.value !== "dms") : SCOPE_TABS),
     [config.dmsDisabled],
   );
+  const lastChannels = useLastChannels();
   const dmSectionActive = !config.dmsDisabled && (scope === "all" || scope === "dms");
 
   const go = (to: string) => {
@@ -312,7 +315,7 @@ export function QuickSwitcher() {
   }, [location.pathname, navigate]);
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
+    <CommandDialog open={open} onOpenChange={setOpen} filter={switcherScore}>
       <CommandInput placeholder={intl.formatMessage({ id: "quickSwitcher.placeholder", defaultMessage: "Where would you like to go?" })} onValueChange={setQuery} />
       {/* Prevent mousedown so the input keeps focus. */}
       <div
@@ -355,6 +358,37 @@ export function QuickSwitcher() {
             <FormattedMessage id="quickSwitcher.searchingMessages" defaultMessage="Searching messages…" />
           </div>
         )}
+        {/* Groups stay in this order; `switcherScore` orders the rows within each. */}
+        {(scope === "all" || scope === "channels") && entries.channels.length > 0 && (
+          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.channels", defaultMessage: "Channels" })}>
+            {entries.channels.map((c) => (
+              <CommandItem
+                key={c.key}
+                value={switcherValue(
+                  lastChannels[c.spaceKey] === c.id ? "recentChannel" : "channel",
+                  c.name,
+                  c.spaceName,
+                  c.key,
+                )}
+                onSelect={() => go(c.route)}
+              >
+                <Hash className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{c.name}</span>
+                <span className="ml-2 truncate text-xs text-muted-foreground">{c.spaceName}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {(scope === "all" || scope === "servers") && entries.spaces.length > 0 && (
+          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.servers", defaultMessage: "Servers" })}>
+            {entries.spaces.map((s) => (
+              <CommandItem key={s.key} value={switcherValue("space", s.name, "", s.key)} onSelect={() => go(s.route)}>
+                <Server className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{s.name}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
         {dmSectionActive && dmEntries.length > 0 && (
           <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.directMessages", defaultMessage: "Direct messages" })}>
             {dmEntries.map((conversation, index) => (
@@ -377,21 +411,6 @@ export function QuickSwitcher() {
             ))}
           </CommandGroup>
         )}
-        {(scope === "all" || scope === "channels") && entries.channels.length > 0 && (
-          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.channels", defaultMessage: "Channels" })}>
-            {entries.channels.map((c) => (
-              <CommandItem
-                key={c.key}
-                value={`${c.name} ${c.spaceName} ${c.id}`}
-                onSelect={() => go(c.route)}
-              >
-                <Hash className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{c.name}</span>
-                <span className="ml-2 truncate text-xs text-muted-foreground">{c.spaceName}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
         {messages.length > 0 && (
           <CommandGroup heading={
               scope === "dms"
@@ -410,25 +429,20 @@ export function QuickSwitcher() {
             ))}
           </CommandGroup>
         )}
-        {(scope === "all" || scope === "servers") && entries.spaces.length > 0 && (
-          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.servers", defaultMessage: "Servers" })}>
-            {entries.spaces.map((s) => (
-              <CommandItem key={s.key} value={`${s.name} ${s.key}`} onSelect={() => go(s.route)}>
-                <Server className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{s.name}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
         {scope === "all" && (
           <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.goTo", defaultMessage: "Go to" })}>
             {!config.dmsDisabled && (
-              <CommandItem value="direct messages dms" onSelect={() => go("/dm")}>
+              <CommandItem value={switcherValue(
+                  "goto",
+                  intl.formatMessage({ id: "quickSwitcher.goTo.directMessages", defaultMessage: "Direct messages" }),
+                  "direct messages dms",
+                  "goto:dm",
+                )} onSelect={() => go("/dm")}>
                 <MessageCircle className="mr-2 size-4 shrink-0 text-muted-foreground" />
                 <FormattedMessage id="quickSwitcher.goTo.directMessages" defaultMessage="Direct messages" />
               </CommandItem>
             )}
-            <CommandItem value="settings preferences" onSelect={openSettings}>
+            <CommandItem value={switcherValue("goto", intl.formatMessage(common.settings), "settings preferences", "goto:settings")} onSelect={openSettings}>
               <Settings className="mr-2 size-4 shrink-0 text-muted-foreground" />
               <FormattedMessage {...common.settings} />
             </CommandItem>

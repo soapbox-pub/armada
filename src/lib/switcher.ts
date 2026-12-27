@@ -37,6 +37,8 @@ export interface SpaceEntry {
 export interface ChannelEntry {
   /** Unique across the palette: `<spaceKey>::<channelId>`. */
   key: string;
+  /** The parent space's rail key (also its last-channel scope, `lastChannel.ts`). */
+  spaceKey: string;
   /** The channel's own id (NIP-29 group id / Concord `idHex`) — the route tail. */
   id: string;
   name: string;
@@ -137,6 +139,7 @@ const nip29Transport: Transport = {
     return Promise.resolve(
       cachedGroups(queryClient, key).map((g) => ({
         key: `${key}::${g.id}`,
+        spaceKey: key,
         id: g.id,
         name: g.name,
         spaceName,
@@ -177,6 +180,7 @@ const concordTransport: Transport = {
     // A Channel the viewer can't view isn't offered (CORD-04 §8).
     return visibleChannels(channelsView(community, folded), folded, self).map((c) => ({
       key: `${key}::${c.idHex}`,
+      spaceKey: key,
       id: c.idHex,
       name: c.name,
       spaceName: entry.current.name,
