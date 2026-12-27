@@ -109,7 +109,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setStageOpen(true);
     // A new call id changes the remount key (`${relayUrl}|${groupId}`), so the
     // room rebuilds against the new secret.
-    setActiveCall({ relayUrl: ctx.broker, groupId: ctx.callId, dmPeer: ctx.peer, dm: ctx });
+    // Falling back from peer to peer to LiveKit keeps the call id, so the transport is in the key too.
+    setActiveCall({ relayUrl: ctx.p2p ? "iroh" : ctx.broker, groupId: ctx.callId, dmPeer: ctx.peer, dm: ctx });
   }, []);
 
   const joinConcordCall = useCallback((ctx: ConcordVoiceContext) => {

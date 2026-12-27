@@ -45,6 +45,22 @@ public class NotificationRelayServiceDmCallTest {
         assertFalse(NotificationRelayService.isSiblingDialFresh(ALICE, null, at, at));
     }
 
+    @Test public void aVectorCallIdIsNeverOneOfOurs() {
+        assertTrue(NotificationRelayService.isVectorCallId("0f".repeat(16)));
+        assertFalse(NotificationRelayService.isVectorCallId(ALICE));
+        assertFalse(NotificationRelayService.isVectorCallId("a&answer=b"));
+        assertFalse(NotificationRelayService.isVectorCallId(""));
+        assertFalse(NotificationRelayService.isVectorCallId(null));
+    }
+
+    @Test public void onlyABase32AddressIsHandedOn() {
+        assertTrue(NotificationRelayService.isNodeAddr("PMRGSZBCHIRC"));
+        assertTrue(NotificationRelayService.isNodeAddr("pmrgszbchirc"));
+        assertFalse(NotificationRelayService.isNodeAddr("https://x.example"));
+        assertFalse(NotificationRelayService.isNodeAddr("A".repeat(2049)));
+        assertFalse(NotificationRelayService.isNodeAddr(null));
+    }
+
     @Test public void ringingReceiptOnlyWithALocalKey() {
         NativeSigner key = new NativeSigner.DirectKey(new byte[32]);
         try {

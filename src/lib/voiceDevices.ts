@@ -29,6 +29,7 @@ export const MAX_MIC_VOLUME = 2;
 
 const VOICE_SERVER_KEY = "armada:voice:preferredServer";
 const PEER_TO_PEER_KEY = "armada:voice:peerToPeer";
+const PEER_TO_PEER_DM_KEY = "armada:voice:peerToPeerDm";
 
 function read(key: string): string | undefined {
   try {
@@ -204,17 +205,37 @@ export function preferredVoiceServerOrigin(): string | undefined {
  * on a LiveKit server. Per-device: whether a direct link works depends on the network.
  */
 export function getPeerToPeerCalls(): boolean {
+  return readSwitch(PEER_TO_PEER_KEY);
+}
+
+export function setPeerToPeerCalls(on: boolean): void {
+  writeSwitch(PEER_TO_PEER_KEY, on);
+}
+
+/**
+ * Whether the DM calls this device starts go peer to peer over iroh, which also rings
+ * Vector (`DmCallProvider`). Per-device, like {@link getPeerToPeerCalls}.
+ */
+export function getPeerToPeerDmCalls(): boolean {
+  return readSwitch(PEER_TO_PEER_DM_KEY);
+}
+
+export function setPeerToPeerDmCalls(on: boolean): void {
+  writeSwitch(PEER_TO_PEER_DM_KEY, on);
+}
+
+function readSwitch(key: string): boolean {
   try {
-    return localStorage.getItem(PEER_TO_PEER_KEY) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 }
 
-export function setPeerToPeerCalls(on: boolean): void {
+function writeSwitch(key: string, on: boolean): void {
   try {
-    if (on) localStorage.setItem(PEER_TO_PEER_KEY, "1");
-    else localStorage.removeItem(PEER_TO_PEER_KEY);
+    if (on) localStorage.setItem(key, "1");
+    else localStorage.removeItem(key);
   } catch {
     // localStorage unavailable — ignore.
   }

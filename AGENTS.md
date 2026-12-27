@@ -436,6 +436,17 @@ member who asked for it. Linked members reach the call's UI through
 roster reporters add them beside LiveKit participants, and a call that is peer
 to peer alone gets `IrohCallStage`.
 
+A DM call can run over iroh too, on Vector's own 1:1 protocol (ALPN
+`vector/call/1`, `call.rs`; `src/lib/irohVoice/dmCall.ts` drives the same audio
+and video engines). `getPeerToPeerDmCalls()` (Settings, off by default) covers
+calls this device STARTS; a Vector call rings whatever it says. Such a call is
+offered twice, as our ephemeral kind 23314 with a `call-node-addr` and as
+Vector's kind 30078 in a stored 1059 wrap (`src/lib/vectorCall.ts`), and the
+answer's kind picks the transport. Our signals in Vector's shape add a `call`
+tag naming the full call id, which Vector ignores: it keeps an Armada from
+ringing twice, and says the other side can go on over LiveKit if iroh fails.
+Only relays we already use are dialled, never an address the peer names.
+
 ## How the client reaches backends (no build-time coupling)
 
 The client talks to relays and voice brokers over **runtime-configurable URLs**,

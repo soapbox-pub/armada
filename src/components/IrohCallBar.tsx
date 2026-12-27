@@ -65,19 +65,21 @@ export function IrohCallControls({ muted, canSpeak, onToggleMute, camera, screen
 }
 
 /**
- * The call bar of a voice Channel joined peer to peer only, because no LiveKit
- * server could be reached: who is linked, the microphone, video, and leaving.
+ * The call bar of a call that is peer to peer alone (a voice Channel or a DM): who is linked, the microphone, video, and leaving.
  */
 export function IrohCallBar({
   label,
   connecting,
   linked,
+  status,
   stacked = false,
   ...controls
 }: IrohCallControlsProps & {
   label: React.ReactNode;
   connecting: boolean;
   linked: number;
+  /** Said instead of who is linked: a DM call's state. */
+  status?: React.ReactNode;
   /** The desktop sidebar's narrow slot: the controls go under the text. */
   stacked?: boolean;
 }) {
@@ -91,7 +93,7 @@ export function IrohCallBar({
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           {connecting ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <HiveIcon className="size-3.5 text-success" aria-hidden />}
           <span className="truncate">
-            {connecting ? (
+            {status ?? (connecting ? (
               <FormattedMessage id="irohCallBar.connecting" defaultMessage="Connecting peer to peer…" />
             ) : (
               <FormattedMessage
@@ -99,7 +101,7 @@ export function IrohCallBar({
                 defaultMessage="{count, plural, =0 {Peer to peer, waiting for others} one {Peer to peer with # member} other {Peer to peer with # members}}"
                 values={{ count: linked }}
               />
-            )}
+            ))}
           </span>
         </div>
       </div>

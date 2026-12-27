@@ -97,6 +97,7 @@ import {
   getAudioProcessing,
   getMicVolume,
   getPreferredCameraId,
+  getPreferredSpeakerId,
   getScreenShareVolume,
   getUserVolume,
   liveDeviceSwitch,
@@ -113,6 +114,7 @@ import { useCallMicTrack } from "@/concord/hooks/useCallMicTrack";
 import { useLiveKitVideoTracks, useOwnVideoCapture } from "@/concord/hooks/useCallVideoTracks";
 import { joinPeerToPeer, peerToPeerAvailable, useIrohVoice } from "@/concord/hooks/useIrohVoice";
 import { communityVoiceRelays } from "@/concord/lib/irohVoice";
+import type { DmP2pCall } from "@/lib/irohVoice/dmCall";
 import type { CallAllowance } from "@/concord/lib/callGate";
 import { keepCallAwake } from "@/lib/callKeepAwake";
 import { guardSilenceProbe, keepCallAudioOutput, keepCallAudioRunning } from "@/lib/voiceAudioContext";
@@ -2146,6 +2148,132 @@ const DM_PEER_GONE_GRACE_MS = 60_000;
 /** Data topic a DM peer announces its hang-up on, so it isn't mistaken for a drop. */
 const DM_HANGUP_TOPIC = "armada.dm-call.hangup";
 
+/** A DM call's name for the rest of the app: the conversation it opens, its label and its notification. */
+function useDmCallChrome(peer: string): React.ReactNode {
+  const navigate = useNavigate();
+  const peerAuthor = useAuthor(peer);
+  const peerName = getDisplayName(peerAuthor.data?.metadata, peer);
+  const goToConversation = useCallback(() => {
+    navigate(`/dm/${nip19.npubEncode(peer)}`);
+  }, [navigate, peer]);
+
+  const { registerFocusActiveCall, registerCallSummary } = useCall();
+  useEffect(() => {
+    registerFocusActiveCall(goToConversation);
+    return () => registerFocusActiveCall(null);
+  }, [registerFocusActiveCall, goToConversation]);
+
+  const picture = peerAuthor.data?.metadata?.picture;
+  const avatarSrc = useMediaSrc(typeof picture === "string" && /^https:\/\//.test(picture) ? picture : undefined);
+  const icon = useCallNotificationIcon(avatarSrc, () => fetchNotificationIcon(avatarSrc));
+
+  useEffect(() => {
+    registerCallSummary({ title: peerName, icon });
+    return () => registerCallSummary(null);
+  }, [registerCallSummary, peerName, icon]);
+
+  return (
+    <button type="button" onClick={goToConversation} className="truncate hover:underline text-left">
+      <DisplayName pubkey={peer} name={peerName} />
+    </button>
+  );
+}
+
+/**
+ * A DM call over iroh (`src/lib/irohVoice/dmCall.ts`): the peer-to-peer stage and bar a voice
+ * Channel uses, over one connection. Who answers, and falling back to LiveKit, is DmCallProvider's.
+ */
+function DmP2pRoom({
+  ctx,
+  p2p,
+  onLeave,
+  placeBar,
+  placeStage,
+  stageOpen,
+}: {
+  ctx: DmVoiceContext;
+  p2p: DmP2pCall;
+  onLeave: () => void;
+  placeBar: PlaceBar;
+  placeStage: PlaceStage;
+  stageOpen: boolean;
+}) {
+  const { user } = useCurrentUser();
+  const me = user?.pubkey;
+  const label = useDmCallChrome(ctx.peer);
+  const state = useSyncExternalStore(p2p.subscribe, p2p.getState);
+  const [muted, setMuted] = useState(false);
+  const micTrack = useCallMicTrack(null, false, true);
+  const { sources, toggle } = useOwnVideoCapture(true);
+
+  useEffect(() => p2p.setMicTrack(micTrack), [p2p, micTrack]);
+  useEffect(() => p2p.setMuted(muted), [p2p, muted]);
+  useEffect(() => p2p.setSources(sources), [p2p, sources]);
+  useEffect(() => {
+    const apply = () => p2p.setVolume(getUserVolume(ctx.peer));
+    apply();
+    return subscribeUserVolumes(apply);
+  }, [p2p, ctx.peer]);
+  useEffect(() => {
+    const apply = () => p2p.setSpeaker(getPreferredSpeakerId());
+    apply();
+    return subscribeVoiceDevices((kind) => {
+      if (kind === "audiooutput") apply();
+    });
+  }, [p2p]);
+
+  const active = state.phase === "active";
+  const view = useMemo<P2pCallView>(
+    () => ({
+      peers: active
+        ? [{
+            pubkey: ctx.peer,
+            endpoint: ctx.peer,
+            speaking: state.peerSpeaking,
+            muted: state.peerMuted,
+            sending: state.peerSending,
+            ...(state.camera && state.peerSending.camera ? { camera: state.camera } : {}),
+            ...(state.screen && state.peerSending.screen ? { screen: state.screen } : {}),
+          }]
+        : [],
+      ...(me ? { self: { pubkey: me, speaking: state.selfSpeaking, muted, ...sources } } : {}),
+    }),
+    [active, ctx.peer, state, me, muted, sources],
+  );
+  const controls = {
+    muted,
+    canSpeak: true,
+    onToggleMute: () => setMuted((m) => !m),
+    onLeave,
+    // Offered only once the peer is known to take a picture.
+    ...(active && p2p.takesVideo
+      ? {
+          camera: Boolean(sources.camera),
+          screen: Boolean(sources.screen),
+          onToggleCamera: () => void toggle("camera"),
+          onToggleScreen: () => void toggle("screen"),
+        }
+      : {}),
+  };
+  const status =
+    state.phase === "ringing" ? (
+      <FormattedMessage id="callStage.calling" defaultMessage="Calling…" />
+    ) : active ? (
+      <FormattedMessage id="voicePresence.viaP2p" defaultMessage="Connected peer to peer" />
+    ) : undefined;
+  const bar = (stacked: boolean) => (
+    <IrohCallBar label={label} connecting={!active} linked={active ? 1 : 0} status={status} stacked={stacked} {...controls} />
+  );
+  return (
+    <IrohPeersContext.Provider value={view}>
+      <IrohCallReporter view={view} />
+      {placeStage(<IrohCallStage view={view} open={stageOpen} callLabel={label} controls={controls} />)}
+      <P2pStreamPopouts />
+      {placeBar(bar(false), bar(true))}
+    </IrohPeersContext.Provider>
+  );
+}
+
 /**
  * DM voice room (see src/lib/dmCall.ts): blind-broker token authorized by the
  * per-call room key, media E2EE under one shared key. Signaling lives in DmCallProvider.
@@ -2167,7 +2295,6 @@ function DmVoiceRoom({
   exiting: boolean;
 }) {
   const { user } = useCurrentUser();
-  const navigate = useNavigate();
   const keys = useMemo(() => dmCallKeys(ctx.secretHex), [ctx.secretHex]);
 
   // Fall through to our defaults if the call's broker fails to mint. Never
@@ -2186,9 +2313,6 @@ function DmVoiceRoom({
     refetchOnReconnect: false,
     retry: 1,
   });
-
-  const peerAuthor = useAuthor(ctx.peer);
-  const peerName = getDisplayName(peerAuthor.data?.metadata, ctx.peer);
 
   // DM media MUST be E2EE; a failed worker renders a leavable error.
   const e2ee = useMemo((): {
@@ -2287,24 +2411,7 @@ function DmVoiceRoom({
     [tokenData, user, ctx.peer],
   );
 
-  const goToConversation = useCallback(() => {
-    navigate(`/dm/${nip19.npubEncode(ctx.peer)}`);
-  }, [navigate, ctx.peer]);
-
-  const { registerFocusActiveCall, registerCallSummary } = useCall();
-  useEffect(() => {
-    registerFocusActiveCall(goToConversation);
-    return () => registerFocusActiveCall(null);
-  }, [registerFocusActiveCall, goToConversation]);
-
-  const picture = peerAuthor.data?.metadata?.picture;
-  const avatarSrc = useMediaSrc(typeof picture === "string" && /^https:\/\//.test(picture) ? picture : undefined);
-  const icon = useCallNotificationIcon(avatarSrc, () => fetchNotificationIcon(avatarSrc));
-
-  useEffect(() => {
-    registerCallSummary({ title: peerName, icon });
-    return () => registerCallSummary(null);
-  }, [registerCallSummary, peerName, icon]);
+  const label = useDmCallChrome(ctx.peer);
 
   const handleDisconnected = useCallback(
     (reason?: DisconnectReason) => {
@@ -2331,12 +2438,6 @@ function DmVoiceRoom({
           );
     return <>{<ErrorBar placeBar={placeBar} error={e2eeError} onLeave={onLeave} />}</>;
   }
-
-  const label = (
-    <button type="button" onClick={goToConversation} className="truncate hover:underline text-left">
-      <DisplayName pubkey={ctx.peer} name={peerName} />
-    </button>
-  );
 
   return (
     <VoiceIdentityContext.Provider value={resolveIdentity}>
@@ -2389,6 +2490,17 @@ export default function PersistentVoiceRoom({
     voiceRoom = (
       <ConcordVoiceRoom
         ctx={call.concord}
+        onLeave={onLeave}
+        placeBar={placeBar}
+        placeStage={placeStage}
+        stageOpen={stageOpen}
+      />
+    );
+  } else if (call.dm?.p2p) {
+    voiceRoom = (
+      <DmP2pRoom
+        ctx={call.dm}
+        p2p={call.dm.p2p}
         onLeave={onLeave}
         placeBar={placeBar}
         placeStage={placeStage}

@@ -172,7 +172,7 @@ public class ArmadaNotificationPlugin extends Plugin {
      * So the parameters go through a channel only this app can write: the
      * service records them here when it posts a ring it has ALREADY vetted
      * (fresh, from a followed peer, with a well-formed secret and an https
-     * broker — see NotificationRelayService#handleDmCallRumor), and the WebView
+     * broker, or an iroh address — see NotificationRelayService#handleDmCallRumor), and the WebView
      * exchanges the call id for them exactly once.
      *
      * App-private storage rather than a field, so an Answer tap still works if
@@ -192,8 +192,10 @@ public class ArmadaNotificationPlugin extends Plugin {
      * only the Answer action's PendingIntent carries, or null on failure.
      */
     static String setCallAnswer(Context ctx, String callId, String peer, String secret,
-                                String broker, long createdAtMs) {
-        if (ctx == null || callId == null || peer == null || secret == null || broker == null) return null;
+                                String broker, String nodeAddr, String decodes, long createdAtMs) {
+        if (ctx == null || callId == null || peer == null) return null;
+        // One way into the call at least: a LiveKit room or an iroh address.
+        if ((secret == null || broker == null) && nodeAddr == null) return null;
         byte[] raw = new byte[32];
         new java.security.SecureRandom().nextBytes(raw);
         String token = NostrCrypto.bytesToHex(raw);
@@ -204,6 +206,8 @@ public class ArmadaNotificationPlugin extends Plugin {
                 entry.put("peer", peer);
                 entry.put("secret", secret);
                 entry.put("broker", broker);
+                entry.put("nodeAddr", nodeAddr);
+                entry.put("decodes", decodes);
                 entry.put("createdAtMs", createdAtMs);
                 entry.put("token", token);
                 ctx.getSharedPreferences(CALL_ANSWER_PREFS, Context.MODE_PRIVATE)
@@ -456,6 +460,8 @@ public class ArmadaNotificationPlugin extends Plugin {
                         ret.put("peer", entry.optString("peer"));
                         ret.put("secret", entry.optString("secret"));
                         ret.put("broker", entry.optString("broker"));
+                        ret.put("nodeAddr", entry.optString("nodeAddr"));
+                        ret.put("decodes", entry.optString("decodes"));
                         sp.edit().remove(CALL_ANSWER_KEY).apply();
                     }
                 } catch (Exception e) {
@@ -486,6 +492,8 @@ public class ArmadaNotificationPlugin extends Plugin {
                         ret.put("peer", entry.optString("peer"));
                         ret.put("secret", entry.optString("secret"));
                         ret.put("broker", entry.optString("broker"));
+                        ret.put("nodeAddr", entry.optString("nodeAddr"));
+                        ret.put("decodes", entry.optString("decodes"));
                         ret.put("createdAtMs", entry.optLong("createdAtMs", 0));
                     }
                 } catch (Exception e) {

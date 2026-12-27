@@ -94,12 +94,16 @@ export interface ArmadaNotificationPlugin {
     peer?: string;
     secret?: string;
     broker?: string;
+    nodeAddr?: string;
+    decodes?: string;
   }>;
   /** The ring the service is posting for `callId`, or `{}`. Not consumed; permits ringing only. */
   peekCallRing(options: { callId: string }): Promise<{
     peer?: string;
     secret?: string;
     broker?: string;
+    nodeAddr?: string;
+    decodes?: string;
     createdAtMs?: number;
   }>;
   /**
@@ -314,8 +318,19 @@ export async function isIgnoringBatteryOptimizations(): Promise<boolean> {
 export interface NativeCallAnswer {
   /** The peer the SERVICE verified the offer came from — not the URL's. */
   peer: string;
+  /** The LiveKit room; both empty on a Vector call. */
   secretHex: string;
   broker: string;
+  /** The caller's iroh address, when it offered one, and its `call-video`. */
+  nodeAddr?: string;
+  decodes?: string;
+}
+
+/** A ticket naming a way into its call, or null. Older APKs send no `nodeAddr`. */
+function callTicket(raw: { peer?: string; secret?: string; broker?: string; nodeAddr?: string; decodes?: string }): NativeCallAnswer | null {
+  const { peer, secret = "", broker = "", nodeAddr, decodes } = raw;
+  if (!peer || (!(secret && broker) && !nodeAddr)) return null;
+  return { peer, secretHex: secret, broker, ...(nodeAddr ? { nodeAddr, decodes } : {}) };
 }
 
 /**
@@ -329,9 +344,7 @@ export async function consumeNativeCallAnswer(
   if (Capacitor.getPlatform() !== "android") return null;
   if (!Capacitor.isPluginAvailable("ArmadaNotification")) return null;
   try {
-    const { peer, secret, broker } = await ArmadaNotification.consumeCallAnswer({ callId, token });
-    if (!peer || !secret || !broker) return null;
-    return { peer, secretHex: secret, broker };
+    return callTicket(await ArmadaNotification.consumeCallAnswer({ callId, token }));
   } catch {
     return null;
   }
@@ -344,9 +357,9 @@ export async function peekNativeCallRing(
   if (Capacitor.getPlatform() !== "android") return null;
   if (!Capacitor.isPluginAvailable("ArmadaNotification")) return null;
   try {
-    const { peer, secret, broker, createdAtMs } = await ArmadaNotification.peekCallRing({ callId });
-    if (!peer || !secret || !broker || !createdAtMs) return null;
-    return { peer, secretHex: secret, broker, createdAtMs };
+    const { createdAtMs, ...raw } = await ArmadaNotification.peekCallRing({ callId });
+    const ticket = callTicket(raw);
+    return ticket && createdAtMs ? { ...ticket, createdAtMs } : null;
   } catch {
     return null;
   }

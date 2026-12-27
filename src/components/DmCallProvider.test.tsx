@@ -18,7 +18,8 @@ import {
   dismissNativeCallRing,
   peekNativeCallRing,
 } from "@/lib/nativeNotifications";
-import { KIND_DM_CALL, type OpenedDm } from "@/lib/nip17/protocol";
+import { KIND_DM_CALL, KIND_DM_PEER_SIGNAL, type OpenedDm } from "@/lib/nip17/protocol";
+import { vectorCallId, vectorCallTags, type VectorCallPhase } from "@/lib/vectorCall";
 
 /**
  * The Answer deep link is a NAME, not an authorization.
@@ -89,6 +90,7 @@ vi.mock("@/lib/nip17/protocol", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/nip17/protocol")>()),
   sealDmRumor: async (rumor: unknown, recipient: string) => ({ rumor, recipient }),
   wrapDmSealEphemeral: (seal: unknown) => seal,
+  wrapDmSeal: async (seal: unknown) => seal,
 }));
 vi.mock("@/hooks/useDmRelayList", () => ({ useDmRelayList: () => ({ relays: [] }) }));
 // The known-peer set the ring gate reads. Mutable so a test can make a caller
@@ -124,6 +126,31 @@ vi.mock("@/lib/platform", async (importOriginal) => ({
 vi.mock("@/hooks/useAuthor", () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock("@/components/DmAvatar", () => ({ DmAvatar: () => null }));
 vi.mock("@/components/DisplayName", () => ({ DisplayName: () => null }));
+
+// The iroh half: a test decides whether it binds, and ends calls by hand.
+const iroh = vi.hoisted(() => {
+  class FakeP2p {
+    static made: FakeP2p[] = [];
+    static binds = true;
+    onEnd?: (reason: string) => void;
+    phase = "ringing";
+    reached = false;
+    dial = vi.fn();
+    expect = vi.fn();
+    close = vi.fn(() => void (this.phase = "ended"));
+    getState = () => ({ phase: this.phase });
+    open = async () => (FakeP2p.binds ? { nodeAddr: "OURADDR", decodes: ["vp8"] } : null);
+    constructor() {
+      FakeP2p.made.push(this);
+    }
+  }
+  return { FakeP2p, setting: false, available: true };
+});
+vi.mock("@/lib/irohVoice/dmCall", () => ({ DmP2pCall: iroh.FakeP2p, dmP2pAvailable: async () => iroh.available }));
+vi.mock("@/lib/voiceDevices", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/voiceDevices")>()),
+  getPeerToPeerDmCalls: () => iroh.setting,
+}));
 
 const activeCall: { current: unknown } = { current: null };
 vi.mock("@/hooks/useCall", () => ({
@@ -179,8 +206,8 @@ describe("DmCallProvider Answer deep link", () => {
     expect(consume).toHaveBeenCalledWith(callId, token);
   });
 
-  it("ignores a call id that is not a room id", async () => {
-    renderAt(`/dm/${pathPeer}?call=not-hex&answer=${token}`);
+  it("ignores a call id neither we nor Vector could have minted", async () => {
+    renderAt(`/dm/${pathPeer}?call=not%20an%20id&answer=${token}`);
     await new Promise((r) => setTimeout(r, 0));
     expect(consume).not.toHaveBeenCalled();
     expect(joinDmCall).not.toHaveBeenCalled();
@@ -447,8 +474,8 @@ describe("DmCallProvider signaling", () => {
     return null;
   }
 
-  const tree = () => (
-    <MemoryRouter initialEntries={[`/dm/${realPeer}`]}>
+  const tree = (path = `/dm/${realPeer}`) => (
+    <MemoryRouter initialEntries={[path]}>
       <DmCallProvider>
         <Capture />
       </DmCallProvider>
@@ -521,6 +548,188 @@ describe("DmCallProvider signaling", () => {
   afterEach(() => {
     vi.useRealTimers();
     app.config = {};
+  });
+
+  describe("peer to peer", () => {
+    const vector = (author: string, phase: VectorCallPhase, id: string, opts: Parameters<typeof vectorCallTags>[3] = {}): OpenedDm => ({
+      ...rumor(author, "call", vectorCallTags(self, id, phase, opts)),
+      kind: KIND_DM_PEER_SIGNAL,
+    });
+    /** The Vector signals sent to a peer, each once however many relays took it. */
+    const sentVector = () =>
+      [...new Set(publish.mock.calls.map(([wrap]) => wrap as unknown))]
+        .map((wrap) => wrap as { rumor: { kind: number; tags: string[][] }; recipient: string })
+        .filter((w) => w.rumor.kind === KIND_DM_PEER_SIGNAL)
+        .map((w) => ({ to: w.recipient, phase: w.rumor.tags.find((t) => t[0] === "call-signal")?.[1], id: w.rumor.tags.find((t) => t[0] === "call-id")?.[1] }));
+    const flush = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+    const lastJoin = () => joinDmCall.mock.lastCall![0] as { callId: string; broker: string; p2p?: InstanceType<typeof iroh.FakeP2p> };
+
+    beforeEach(() => {
+      iroh.FakeP2p.made = [];
+      iroh.FakeP2p.binds = true;
+      iroh.setting = true;
+      iroh.available = true;
+    });
+    afterEach(() => void (iroh.setting = false));
+
+    it("offers only LiveKit with the setting off", async () => {
+      iroh.setting = false;
+      const view = render(tree());
+      await placeCall(view, realPeer);
+      expect(sentVector()).toEqual([]);
+      expect(lastJoin().p2p).toBeUndefined();
+    });
+
+    it("rings Vector as well, and dials the one that answers", async () => {
+      const view = render(tree());
+      const callId = await placeCall(view, realPeer);
+      expect(sentVector()).toEqual([{ to: realPeer, phase: "offer", id: vectorCallId(callId) }]);
+      expect(sent()).toContainEqual({ phase: "offer", to: realPeer, callId });
+      act(() => deliverDmCallRumors([vector(realPeer, "answer", callId, { nodeAddr: "THEIRS", decodes: ["h264"] })]));
+      expect(lastJoin().p2p!.dial).toHaveBeenCalledWith("THEIRS", vectorCallId(callId), ["h264"]);
+      await flush();
+      expect(sentVector().at(-1)?.phase).toBe("taken");
+    });
+
+    it("ignores an answer from anyone but the peer", async () => {
+      const view = render(tree());
+      const callId = await placeCall(view, realPeer);
+      act(() => deliverDmCallRumors([vector(lowPeer, "answer", callId, { nodeAddr: "THEIRS" })]));
+      expect(lastJoin().p2p!.dial).not.toHaveBeenCalled();
+    });
+
+    it("moves to LiveKit when an Armada answers there", async () => {
+      const view = render(tree());
+      const callId = await placeCall(view, realPeer);
+      const { p2p } = lastJoin();
+      act(() => deliverDmCallRumors([rumor(realPeer, "answer", dmCallTags(self, callId))]));
+      expect(lastJoin()).toMatchObject({ callId, broker });
+      expect(lastJoin().p2p).toBeUndefined();
+      expect(p2p!.close).toHaveBeenCalled();
+    });
+
+    it("goes on over LiveKit when iroh fails between two Armadas, and ends with Vector", async () => {
+      const view = render(tree());
+      const callId = await placeCall(view, realPeer);
+      act(() => deliverDmCallRumors([vector(realPeer, "answer", callId, { nodeAddr: "THEIRS", armadaCall: callId })]));
+      act(() => lastJoin().p2p!.onEnd!("failed"));
+      expect(lastJoin().p2p).toBeUndefined();
+      expect(leaveCall).not.toHaveBeenCalled();
+      view.unmount();
+
+      activeCall.current = null;
+      const again = render(tree());
+      const second = await placeCall(again, realPeer);
+      act(() => deliverDmCallRumors([vector(realPeer, "answer", second, { nodeAddr: "THEIRS" })]));
+      act(() => lastJoin().p2p!.onEnd!("failed"));
+      expect(leaveCall).toHaveBeenCalled();
+    });
+
+    it("calls over LiveKit alone where iroh can't start, and over iroh alone with no voice server", async () => {
+      iroh.FakeP2p.binds = false;
+      const view = render(tree());
+      await placeCall(view, realPeer);
+      expect(sentVector()).toEqual([]);
+      expect(lastJoin().p2p).toBeUndefined();
+      view.unmount();
+
+      activeCall.current = null;
+      publish.mockClear();
+      iroh.FakeP2p.binds = true;
+      probe.fn.mockImplementation(async () => false);
+      await placeCall(render(tree()), realPeer);
+      expect(sent().filter((s) => s.phase === "offer")).toEqual([]);
+      expect(sentVector()).toHaveLength(1);
+      expect(lastJoin()).toMatchObject({ broker: "", p2p: expect.anything() });
+    });
+
+    it("rings for a Vector call with the setting off, and answers as Vector expects", async () => {
+      iroh.setting = false;
+      const id = "0f".repeat(16);
+      render(tree());
+      act(() => deliverDmCallRumors([vector(realPeer, "offer", id, { nodeAddr: "THEIRS", decodes: ["vp8"] })]));
+      await flush();
+      expect(ring).toHaveBeenCalled();
+      act(() => ctx.current!.acceptCall());
+      await flush();
+      expect(lastJoin().p2p!.expect).toHaveBeenCalledWith(id, ["vp8"]);
+      expect(sentVector()).toEqual([{ to: realPeer, phase: "answer", id }]);
+    });
+
+    it("doesn't ring for a stranger, a call already withdrawn, one iroh can't take, or an Armada's second offer", async () => {
+      render(tree());
+      const offer = (author: string, id: string, extra = {}) => vector(author, "offer", id, { nodeAddr: "THEIRS", ...extra });
+      const { callId } = mintDmCall();
+      act(() => deliverDmCallRumors([offer("9".repeat(64), "a1"), vector(realPeer, "hangup", "a2"), offer(realPeer, "a2"), offer(realPeer, callId, { armadaCall: callId })]));
+      await flush();
+      iroh.available = false;
+      act(() => deliverDmCallRumors([offer(realPeer, "a3")]));
+      await flush();
+      expect(ctx.current!.incoming).toBeNull();
+    });
+
+    it("answers a Vector call the Android service rang for, and refuses a ticket with no address", async () => {
+      const token = "7".repeat(64);
+      const id = "0e".repeat(16);
+      consume.mockResolvedValue({ peer: realPeer, secretHex: "", broker: "", nodeAddr: "THEIRS", decodes: "vp8" });
+      const view = render(tree(`/dm/x?call=${id}&answer=${token}`));
+      await flush();
+      await flush();
+      expect(lastJoin()).toMatchObject({ peer: realPeer, callId: id, broker: "" });
+      expect(lastJoin().p2p!.expect).toHaveBeenCalledWith(id, ["vp8"]);
+      view.unmount();
+
+      joinDmCall.mockClear();
+      consume.mockResolvedValue({ peer: realPeer, secretHex: "", broker: "" });
+      render(tree(`/dm/x?call=${id}&answer=${token}`));
+      await flush();
+      expect(joinDmCall).not.toHaveBeenCalled();
+    });
+
+    it("stops ringing when another device takes the call, and rejects as Vector does", async () => {
+      render(tree());
+      act(() => deliverDmCallRumors([vector(realPeer, "offer", "b1", { nodeAddr: "THEIRS" })]));
+      await flush();
+      expect(ctx.current!.incoming?.callId).toBe("b1");
+      act(() => deliverDmCallRumors([vector(realPeer, "taken", "b1")]));
+      expect(ctx.current!.incoming).toBeNull();
+      expect(toastMock).not.toHaveBeenCalled();
+
+      act(() => deliverDmCallRumors([vector(realPeer, "offer", "b2", { nodeAddr: "THEIRS" })]));
+      await flush();
+      act(() => ctx.current!.declineCall());
+      await flush();
+      expect(sentVector()).toEqual([{ to: realPeer, phase: "reject", id: "b2" }]);
+    });
+
+    it("answers a Vector call from the peer it is dialing", async () => {
+      const view = render(tree());
+      await placeCall(view, realPeer);
+      act(() => deliverDmCallRumors([vector(realPeer, "offer", "c1", { nodeAddr: "THEIRS" })]));
+      await flush();
+      expect(lastJoin().callId).toBe("c1");
+    });
+
+    it("tells Vector it hung up before the call connected, and only then", async () => {
+      const view = render(tree());
+      const callId = await placeCall(view, realPeer);
+      activeCall.current = null;
+      view.rerender(tree());
+      await flush();
+      expect(sentVector().at(-1)).toEqual({ to: realPeer, phase: "hangup", id: vectorCallId(callId) });
+      view.unmount();
+
+      const again = render(tree());
+      await placeCall(again, realPeer);
+      const { p2p } = lastJoin();
+      p2p!.reached = true;
+      publish.mockClear();
+      activeCall.current = null;
+      again.rerender(tree());
+      await flush();
+      expect(p2p!.close).toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    });
   });
 
   describe("the callee's receipts", () => {

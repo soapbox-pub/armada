@@ -18,6 +18,12 @@
  * ride EPHEMERAL kind-21059 wraps (see `KIND_DM_CALL` in protocol.ts), so no
  * call is stored anywhere. The rumor's real `created_at` bounds ringing
  * ({@link DM_CALL_RING_MS}).
+ *
+ * A call can run peer to peer over iroh instead, on Vector's protocol. The offer then also
+ * carries the caller's iroh address and is sent a second time in Vector's shape
+ * (`vectorCall.ts`), under the head of the same call id. The callee's answer picks the
+ * transport: Vector's `answer` for iroh, this one for LiveKit. Vector's own signals come
+ * through the same bus, as {@link DmCallSignal}s marked `vector`.
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -31,8 +37,10 @@ import {
   type GroupKey,
 } from "@/concord/lib/derive";
 import { canonicalOrigin } from "@/concord/lib/voice";
-import { KIND_DM_CALL, type OpenedDm } from "@/lib/nip17/protocol";
+import type { VideoCodec } from "@/concord/lib/irohVideo";
+import { KIND_DM_CALL, KIND_DM_PEER_SIGNAL, type OpenedDm } from "@/lib/nip17/protocol";
 import { clockNowMs } from "@/lib/relayClock";
+import { decodesOf, nodeAddrOf, parseVectorCall, type VectorCallPhase } from "@/lib/vectorCall";
 
 /** How long an offer rings before it counts as missed (both sides). */
 export const DM_CALL_RING_MS = 45_000;
@@ -92,8 +100,9 @@ export function dmCallCollisionWinner(self: string, peer: string): "ours" | "the
 
 /** A verified, parsed call signal as opened from a DM gift wrap. */
 export interface DmCallSignal {
-  phase: DmCallPhase;
-  /** SFU room name (the call's stable id) — `dmCallKeys(secret).room.pk`. */
+  /** `taken`: another device of ours answered (Vector only). */
+  phase: DmCallPhase | "taken";
+  /** SFU room name (the call's stable id) — `dmCallKeys(secret).room.pk`; on a Vector signal, Vector's id. */
   callId: string;
   author: string;
   peer: string;
@@ -103,6 +112,14 @@ export interface DmCallSignal {
   secretHex?: string;
   /** Offer only: canonicalized https broker origin. */
   broker?: string;
+  /** The sender's iroh address: on an offer or answer that can run peer to peer. */
+  nodeAddr?: string;
+  /** The video codecs its sender decodes, beside `nodeAddr`. */
+  decodes?: VideoCodec[];
+  /** Came as a Vector signal, and is answered as one. */
+  vector?: boolean;
+  /** On a Vector signal an Armada sent: that call's own id. */
+  armadaCall?: string;
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -114,7 +131,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 export function dmCallTags(
   peer: string,
   callId: string,
-  opts?: { secretHex?: string; broker?: string },
+  opts?: { secretHex?: string; broker?: string; nodeAddr?: string; decodes?: readonly VideoCodec[] },
 ): string[][] {
   const tags: string[][] = [
     ["p", peer],
@@ -122,7 +139,39 @@ export function dmCallTags(
   ];
   if (opts?.secretHex) tags.push(["secret", opts.secretHex]);
   if (opts?.broker) tags.push(["broker", opts.broker]);
+  if (opts?.nodeAddr) {
+    tags.push(["call-node-addr", opts.nodeAddr]);
+    if (opts.decodes?.length) tags.push(["call-video", opts.decodes.join(",")]);
+  }
   return tags;
+}
+
+const PHASE_OF_VECTOR: Record<VectorCallPhase, DmCallSignal["phase"]> = {
+  offer: "offer",
+  answer: "answer",
+  reject: "decline",
+  hangup: "end",
+  busy: "busy",
+  taken: "taken",
+};
+
+/** A Vector call signal as one of ours, or null. */
+export function parseVectorDmCall(opened: OpenedDm): DmCallSignal | null {
+  if (opened.kind !== KIND_DM_PEER_SIGNAL || opened.peers.length !== 1 || !HEX64.test(opened.peers[0])) return null;
+  const signal = parseVectorCall(opened.tags);
+  if (!signal) return null;
+  return {
+    phase: PHASE_OF_VECTOR[signal.phase],
+    callId: signal.callId,
+    author: opened.author,
+    peer: opened.peers[0],
+    createdAtMs: opened.createdAt * 1000,
+    rumorId: opened.rumorId,
+    decodes: signal.decodes,
+    vector: true,
+    ...(signal.nodeAddr ? { nodeAddr: signal.nodeAddr } : {}),
+    ...(signal.armadaCall ? { armadaCall: signal.armadaCall } : {}),
+  };
 }
 
 /**
@@ -158,6 +207,7 @@ export function parseDmCall(opened: OpenedDm): DmCallSignal | null {
       : undefined;
     if (!broker) return null;
   }
+  const nodeAddr = phase === "offer" ? nodeAddrOf(tag("call-node-addr")) : undefined;
 
   return {
     phase,
@@ -168,6 +218,7 @@ export function parseDmCall(opened: OpenedDm): DmCallSignal | null {
     rumorId: opened.rumorId,
     secretHex,
     broker,
+    ...(nodeAddr ? { nodeAddr, decodes: decodesOf(tag("call-video")) } : {}),
   };
 }
 
@@ -205,7 +256,7 @@ export function deliverDmCallRumors(rumors: readonly OpenedDm[]): void {
         seenRumorIds.delete(id);
       }
     }
-    const signal = parseDmCall(rumor);
+    const signal = parseDmCall(rumor) ?? parseVectorDmCall(rumor);
     if (!signal) continue;
     for (const listener of [...listeners]) listener(signal);
   }

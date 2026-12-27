@@ -54,6 +54,20 @@ function h264Codec(width: number, height: number): string {
   return "avc1.42E033";
 }
 
+/** What this browser can decode, as a DM call's offer and answer declare it (Vector `call-video`). */
+export async function decodableCodecs(): Promise<VideoCodec[]> {
+  if (typeof VideoDecoder === "undefined") return [];
+  const found: VideoCodec[] = [];
+  for (const [codec, config] of [["h264", H264_DECODE], ["vp8", "vp8"]] as const) {
+    try {
+      if ((await VideoDecoder.isConfigSupported({ codec: config, optimizeForLatency: true })).supported) found.push(codec);
+    } catch {
+      /* not this one */
+    }
+  }
+  return found;
+}
+
 /** The size a captured frame is sent at: inside the rung, even, never upscaled. */
 export function targetSize(width: number, height: number, rung: Pick<Rung, "width" | "height">): [number, number] {
   const [maxW, maxH] = height > width ? [rung.height, rung.width] : [rung.width, rung.height];

@@ -30,6 +30,7 @@ import { isRelayUnreachable } from "@/lib/relayHealth";
 import { nativeDmCoverage } from "@/lib/nativeNotifications";
 import { mayBulkDecrypt, signerNeedsApproval } from "@/lib/bulkDecryptGate";
 import { getDecryptConsent } from "@/lib/decryptConsent";
+import { deliverDmCallRumors } from "@/lib/dmCall";
 import { isDmSynced, markDmSynced } from "@/lib/dmSynced";
 import { invalidateOnce } from "@/lib/invalidateOnce";
 import { STORE_READ } from "@/lib/storeQuery";
@@ -445,6 +446,8 @@ async function openAndStore(
   feedNotifyCandidates(dm17NotifyCandidates(opened, ctx.self));
   noteWrapsOpened(openedWrapIds);
   if (remember) persistSeenWraps(ctx.self, newlySeen);
+  // Vector's call signals share the kind.
+  deliverDmCallRumors(peerSignals);
   for (const signal of peerSignals) dispatchDmPeerSignal(signal);
 
   return true;

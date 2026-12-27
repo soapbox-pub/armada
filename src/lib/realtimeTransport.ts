@@ -43,10 +43,31 @@ export type VoiceNodeBinder = (
   onStream: (idHex: string, bytes: Uint8Array | undefined) => void,
 ) => Promise<VoiceTransport>;
 
+/** One DM call's iroh endpoint, on Vector's 1:1 protocol (`crates/webxdc-rt/src/call.rs`). */
+export interface CallTransport {
+  nodeAddrJson(): string;
+  expect(callId: string): void;
+  dial(addrJson: string, callId: string): Promise<void>;
+  send(datagram: Uint8Array): boolean;
+  sendStream(bytes: Uint8Array, priority: number, staleMs: number): Promise<boolean>;
+  sendControl(json: string): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+export type CallNodeBinder = (
+  relays: string[],
+  onOpen: () => void,
+  onControl: (json: string) => void,
+  onDatagram: (bytes: Uint8Array) => void,
+  onStream: (bytes: Uint8Array | undefined) => void,
+  onClosed: (reason: string) => void,
+) => Promise<CallTransport>;
+
 interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
   RealtimeNode: new () => Promise<RealtimeTransport>;
   VoiceNode: { bind: VoiceNodeBinder };
+  CallNode?: { bind: CallNodeBinder };
   defaultVoiceRelays?: () => string[];
 }
 
@@ -89,6 +110,12 @@ export async function voiceNodeBinder(): Promise<VoiceNodeBinder | undefined> {
   // An older build of the module, from before the voice half.
   if (!mod?.VoiceNode) return undefined;
   return (relays, onLink, onDatagram, onClosed, onStream) => mod.VoiceNode.bind(relays, onLink, onDatagram, onClosed, onStream);
+}
+
+/** Binds a DM call's endpoint; undefined without the module, or with one from before `CallNode`. */
+export async function callNodeBinder(): Promise<CallNodeBinder | undefined> {
+  const node = (await wasmModule())?.CallNode;
+  return node && ((...args) => node.bind(...args));
 }
 
 /**

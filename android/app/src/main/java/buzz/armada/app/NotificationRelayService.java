@@ -264,10 +264,14 @@ public class NotificationRelayService extends Service {
     // content is the phase "offer"/"answer"/"decline"/"end", tags carry the
     // `call` binding). Never stored (not a Dm17 kind); acted on here.
     private static final int KIND_DM_CALL = 23314;
+    /** Vector's call signals, beside Mini App peer signals (src/lib/vectorCall.ts). */
+    private static final int KIND_DM_PEER_SIGNAL = 30078;
     // Ring only while the offer is at most this old (the rumor's REAL
     // created_at); an older — but NIP-40-unexpired — offer surfaces as a
     // "Missed call" line in the conversation's notification instead.
     static final long CALL_RING_WINDOW_MS = 60_000;
+    /** VECTOR_OFFER_TTL_SECS in src/lib/vectorCall.ts. */
+    private static final long VECTOR_SIGNAL_TTL_SECS = 75;
     // Dedicated channel: IMPORTANCE_HIGH with the device RINGTONE, not the
     // message blip, so an incoming call sounds like a call.
     static final String CALL_CHANNEL_ID = "armada_calls";
@@ -1429,11 +1433,7 @@ public class NotificationRelayService extends Service {
         NotificationRelayService svc = instance;
         if (svc == null || !validHex(callId)) return;
         svc.handler.post(() -> {
-            svc.dismissedRingCallIds.remove(callId);
-            svc.dismissedRingCallIds.addLast(callId);
-            while (svc.dismissedRingCallIds.size() > DISMISSED_RING_MEMORY) {
-                svc.dismissedRingCallIds.removeFirst();
-            }
+            svc.rememberDismissedRing(callId);
             svc.cancelIncomingCall(callId, /*missed=*/false);
         });
     }
@@ -4735,6 +4735,10 @@ public class NotificationRelayService extends Service {
                         // and foreign rumor kinds (Concord invites) stay
                         // silent, matching the WebView's DM rumor kinds.
                         final int rumorKind = rumor.optInt("kind", -1);
+                        if (rumorKind == KIND_DM_PEER_SIGNAL) {
+                            handler.post(() -> handleVectorCallRumor(peer, rumor, relayUrl));
+                            return;
+                        }
                         if (rumorKind != 14 && rumorKind != 15) return;
                         // A NIP-17 conversation is its PARTICIPANT SET, not its
                         // sender (nip17/conversation.ts). Derive that identity
@@ -5012,7 +5016,10 @@ public class NotificationRelayService extends Service {
             // people dialing each other — which the WebView settles. Ringing
             // here would end in a false "Missed call" when it is withdrawn.
             if (callOwnedElsewhere(peer)) return;
-            postIncomingCall(peer, callId, secret, broker, relayUrl, tsMs);
+            // The caller also offers peer to peer; the WebView picks the transport.
+            final String nodeAddr = tagValue(rumor, "call-node-addr");
+            postIncomingCall(peer, callId, secret, broker,
+                    isNodeAddr(nodeAddr) ? nodeAddr : null, tagValue(rumor, "call-video"), relayUrl, tsMs);
         } else if ("answer".equals(phase) || "decline".equals(phase)) {
             cancelIncomingCall(callId, /*missed=*/false);
         } else if ("end".equals(phase)) {
@@ -5020,8 +5027,60 @@ public class NotificationRelayService extends Service {
         }
     }
 
-    /** Post the full-screen incoming-call notification for a fresh offer. */
+    /**
+     * Fold a Vector call signal (src/lib/vectorCall.ts) into the same ring, under the rules
+     * of {@link #handleDmCallRumor}. It has no LiveKit room: the ticket carries the caller's
+     * iroh address instead. Handler thread only.
+     */
+    private void handleVectorCallRumor(String peer, JSONObject rumor, String relayUrl) {
+        if (!"vector-call".equals(tagValue(rumor, "d"))) return;
+        if (userPubkey == null || !userPubkey.equals(tagValue(rumor, "p"))) return;
+        final String callId = tagValue(rumor, "call-id");
+        if (!isVectorCallId(callId)) return;
+        final String phase = tagValue(rumor, "call-signal");
+        if ("hangup".equals(phase) || "taken".equals(phase)) {
+            // Gift wraps arrive in any order: an offer landing after this must not ring.
+            rememberDismissedRing(callId);
+            cancelIncomingCall(callId, /*missed=*/"hangup".equals(phase));
+            return;
+        }
+        if (!"offer".equals(phase)) return;
+        // An Armada's second copy of an offer that rings by itself.
+        if (tagValue(rumor, "call") != null) return;
+        if (!dmNotificationEnabled(peer) || !dmCallAllowed(peer)) return;
+        final long tsMs = rumor.optLong("created_at", 0) * 1000L;
+        final long age = System.currentTimeMillis() - tsMs;
+        if (age > CALL_RING_WINDOW_MS || age < -CALL_RING_WINDOW_MS) return;
+        final String nodeAddr = tagValue(rumor, "call-node-addr");
+        if (!isNodeAddr(nodeAddr)) return;
+        if (freshActiveRoomKeys().contains("dm:" + peer)) return;
+        if (dismissedRingCallIds.contains(callId) || callId.equals(ringingCallId)) return;
+        if (callOwnedElsewhere(peer)) return;
+        postIncomingCall(peer, callId, null, null, nodeAddr, tagValue(rumor, "call-video"), relayUrl, tsMs);
+    }
+
+    /** Vector's call ids, always shorter than one of ours so the two can't be confused. */
+    static boolean isVectorCallId(String id) {
+        return id != null && id.matches("[A-Za-z0-9-]{1,63}");
+    }
+
+    /** An iroh address as {@code encodeNodeAddr} spells it (src/lib/webxdcRealtime.ts). */
+    static boolean isNodeAddr(String addr) {
+        return addr != null && addr.length() <= 2048 && addr.matches("[A-Za-z2-7]+=*");
+    }
+
+    private void rememberDismissedRing(String callId) {
+        dismissedRingCallIds.remove(callId);
+        dismissedRingCallIds.addLast(callId);
+        while (dismissedRingCallIds.size() > DISMISSED_RING_MEMORY) dismissedRingCallIds.removeFirst();
+    }
+
+    /**
+     * Post the full-screen incoming-call notification for a fresh offer: a LiveKit room
+     * (secret and broker), an iroh address, or both.
+     */
     private void postIncomingCall(String peer, String callId, String secret, String broker,
+                                  String nodeAddr, String decodes,
                                   String relayUrl, long tsMs) {
         ringingCallId = callId;
         ringingPeer = peer;
@@ -5032,7 +5091,8 @@ public class NotificationRelayService extends Service {
         // this an authorization already happened above — fresh, a known peer, with
         // a well-formed secret and an https broker.
         final String answerToken =
-                ArmadaNotificationPlugin.setCallAnswer(this, callId, peer, secret, broker, tsMs);
+                ArmadaNotificationPlugin.setCallAnswer(
+                        this, callId, peer, secret, broker, nodeAddr, decodes, tsMs);
         resolveAuthor(peer, relayUrl, profile -> {
             // Cancelled (or replaced) while the profile resolved.
             if (!callId.equals(ringingCallId)) return;
@@ -5116,7 +5176,8 @@ public class NotificationRelayService extends Service {
                     // timeout into "No answer" rather than "Couldn't reach".
                     // Only reached for a peer dmCallAllowed admitted, and
                     // only sent when it can be signed without a prompt.
-                    if (maySendCallReceipt(nativeSigner)
+                    // Vector has no such receipt.
+                    if (!isVectorCallId(callId) && maySendCallReceipt(nativeSigner)
                             && callReceiptGate.admit(peer, callId, System.currentTimeMillis())) {
                         publishCallSignal(peer, callId, "ringing", /*selfCopy=*/false);
                     }
@@ -5178,7 +5239,41 @@ public class NotificationRelayService extends Service {
         final String callId = intent.getStringExtra(EXTRA_CALL_ID);
         final String peer = intent.getStringExtra(EXTRA_CALL_PEER);
         if (callId != null) handler.post(() -> cancelIncomingCall(callId, /*missed=*/false));
-        publishCallSignal(peer, callId, "decline", /*selfCopy=*/true);
+        if (isVectorCallId(callId)) publishVectorReject(peer, callId);
+        else publishCallSignal(peer, callId, "decline", /*selfCopy=*/true);
+    }
+
+    /** Decline a Vector call: its own signal, in the stored wrap it subscribes to. */
+    private void publishVectorReject(String peer, String callId) {
+        final NativeSigner signer = nativeSigner;
+        if (signer == null || peer == null || peer.length() != 64 || userPubkey == null) return;
+        final long nowSecs = System.currentTimeMillis() / 1000;
+        final long expiresAt = nowSecs + VECTOR_SIGNAL_TTL_SECS;
+        final JSONObject rumor = new JSONObject();
+        try {
+            JSONArray tags = new JSONArray()
+                    .put(new JSONArray().put("p").put(peer))
+                    .put(new JSONArray().put("d").put("vector-call"))
+                    .put(new JSONArray().put("call-id").put(callId))
+                    .put(new JSONArray().put("call-signal").put("reject"))
+                    .put(new JSONArray().put("expiration").put(String.valueOf(expiresAt)));
+            rumor.put("id", NostrCrypto.eventId(userPubkey, nowSecs, KIND_DM_PEER_SIGNAL, tags, "call"));
+            rumor.put("pubkey", userPubkey);
+            rumor.put("created_at", nowSecs);
+            rumor.put("kind", KIND_DM_PEER_SIGNAL);
+            rumor.put("tags", tags);
+            rumor.put("content", "call");
+        } catch (JSONException e) {
+            return;
+        }
+        resolveDmInbox(peer, inboxRelays -> {
+            List<String> targets = new ArrayList<>(inboxRelays);
+            for (String r : dmRelays) if (!targets.contains(r)) targets.add(r);
+            if (targets.isEmpty()) return;
+            buildDmEnvelope(signer, rumor.toString(), peer, expiresAt, wrap -> {
+                if (wrap != null) publishEvent(wrap, targets, ok -> { });
+            });
+        });
     }
 
     /**

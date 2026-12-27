@@ -12,7 +12,8 @@
 //! boundary.
 //!
 //! `voice` is the second user of the same iroh: a Concord voice Channel's
-//! peer-to-peer call, interoperable with Vector's.
+//! peer-to-peer call, interoperable with Vector's. `call` is the third: a DM
+//! call on Vector's 1:1 protocol.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -25,6 +26,7 @@ use iroh_gossip::net::{Gossip, GOSSIP_ALPN};
 use iroh_gossip::proto::TopicId;
 use wasm_bindgen::prelude::*;
 
+mod call;
 mod voice;
 
 /// Vector's cap. A larger frame is dropped by the far side rather than

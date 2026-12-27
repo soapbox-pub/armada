@@ -39,12 +39,14 @@ import {
   getPreferredMicId,
   getPreferredSpeakerId,
   getPeerToPeerCalls,
+  getPeerToPeerDmCalls,
   getPreferredVoiceServer,
   preferredVoiceServerOrigin,
   audioDeviceLabel,
   platformRoutesCallAudio,
   rememberVoiceDevice,
   setPeerToPeerCalls,
+  setPeerToPeerDmCalls,
   setPreferredVoiceServer,
   supportsSpeakerSelection,
 } from "@/lib/voiceDevices";
@@ -716,6 +718,7 @@ function PeerToPeerRelays() {
     staleTime: Infinity,
   });
   const [peerToPeer, setPeerToPeer] = useState(getPeerToPeerCalls);
+  const [peerToPeerDm, setPeerToPeerDm] = useState(getPeerToPeerDmCalls);
   const p2pPossible = Boolean(relays && relays.length > 0);
   return (
     <div className="space-y-2.5">
@@ -739,6 +742,28 @@ function PeerToPeerRelays() {
         <FormattedMessage
           id="voiceDeviceSettings.p2pCallsHelp"
           defaultMessage="Join community voice channels peer to peer instead of through a voice server. Calls pass through iroh relays, so the members you call don't see your IP address. Everyone you call receives your voice and video separately, so it suits small calls: up to 15 people, fewer with cameras or screens on. Members still on a voice server hear you, and you them, through their own peer-to-peer link. Applies to calls you join next."
+        />
+      </p>
+      <div className="flex items-center gap-2">
+        <HiveIcon className="size-4 text-muted-foreground shrink-0" aria-hidden />
+        <label htmlFor="voice-p2p-dm-calls" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <FormattedMessage id="voiceDeviceSettings.p2pDmCalls" defaultMessage="Peer-to-peer direct calls" />
+        </label>
+        <Switch
+          id="voice-p2p-dm-calls"
+          className="ml-auto"
+          checked={peerToPeerDm && p2pPossible}
+          disabled={!p2pPossible}
+          onCheckedChange={(on) => {
+            setPeerToPeerDmCalls(on);
+            setPeerToPeerDm(on);
+          }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        <FormattedMessage
+          id="voiceDeviceSettings.p2pDmCallsHelp"
+          defaultMessage="Call people in direct messages peer to peer instead of through a voice server. This also rings people who use Vector. Calls pass through iroh relays, so the person you call doesn't see your IP address. If they can't take a peer-to-peer call, it goes through a voice server. Applies to calls you start; Vector calls you receive always work this way."
         />
       </p>
       <div className="flex items-center gap-2">

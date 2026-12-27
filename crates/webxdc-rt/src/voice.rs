@@ -41,7 +41,7 @@ pub fn default_voice_relays() -> Vec<String> {
     default_relays().iter().map(|u| browser_relay(u).to_string()).collect()
 }
 
-fn default_relays() -> Vec<RelayUrl> {
+pub(crate) fn default_relays() -> Vec<RelayUrl> {
     iroh::defaults::prod::default_relay_map().urls::<Vec<RelayUrl>>()
 }
 
@@ -197,19 +197,7 @@ impl VoiceNode {
         let Some(id) = parse_id(id_hex) else { return false };
         let conn = self.links.borrow().get(&id).cloned();
         let Some(conn) = conn else { return false };
-        let Some(Ok(mut s)) = futures_util::FutureExt::now_or_never(conn.open_uni()) else { return false };
-        let _ = s.set_priority(priority);
-        let outcome = {
-            let sent = async { s.write_chunk(bytes.into()).await.is_ok() && s.finish().is_ok() && s.stopped().await.is_ok() };
-            match futures_util::future::select(std::pin::pin!(sent), std::pin::pin!(wasm_sleep(stale_ms))).await {
-                futures_util::future::Either::Left((ok, _)) => Some(ok),
-                futures_util::future::Either::Right(_) => None,
-            }
-        };
-        outcome.unwrap_or_else(|| {
-            let _ = s.reset(VarInt::from_u32(1));
-            false
-        })
+        ship(&conn, bytes, priority, stale_ms).await
     }
 
     /// The selected path's round trip to a peer, in ms; 0 when not linked.
@@ -242,6 +230,23 @@ impl VoiceNode {
     fn callbacks(&self) -> Callbacks {
         Rc::new((self.on_link.clone(), self.on_datagram.clone(), self.on_closed.clone(), self.on_stream.clone()))
     }
+}
+
+/// One whole unidirectional stream, never waiting for credit and reset once stale.
+pub(crate) async fn ship(conn: &Connection, bytes: Vec<u8>, priority: i32, stale_ms: i32) -> bool {
+    let Some(Ok(mut s)) = futures_util::FutureExt::now_or_never(conn.open_uni()) else { return false };
+    let _ = s.set_priority(priority);
+    let outcome = {
+        let sent = async { s.write_chunk(bytes.into()).await.is_ok() && s.finish().is_ok() && s.stopped().await.is_ok() };
+        match futures_util::future::select(std::pin::pin!(sent), std::pin::pin!(wasm_sleep(stale_ms))).await {
+            futures_util::future::Either::Left((ok, _)) => Some(ok),
+            futures_util::future::Either::Right(_) => None,
+        }
+    };
+    outcome.unwrap_or_else(|| {
+        let _ = s.reset(VarInt::from_u32(1));
+        false
+    })
 }
 
 type Callbacks = Rc<(js_sys::Function, js_sys::Function, js_sys::Function, js_sys::Function)>;
@@ -303,7 +308,7 @@ fn adopt(links: &Links, cbs: &Callbacks, conn: Connection, inbound: bool) -> boo
 /// A relay as a browser can dial it: WebKit refuses a WebSocket to a fully
 /// qualified host, and iroh spells its relays with the trailing dot (Vector
 /// `browser_relay`).
-fn browser_relay(url: &RelayUrl) -> RelayUrl {
+pub(crate) fn browser_relay(url: &RelayUrl) -> RelayUrl {
     let mut u: url::Url = (**url).clone();
     if let Some(host) = u.host_str().and_then(|h| h.strip_suffix('.')).map(str::to_string) {
         let _ = u.set_host(Some(&host));

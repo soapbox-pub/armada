@@ -1,6 +1,7 @@
 import { createContext } from "react";
 
 import type { Channel, Community } from "@/concord/lib/types";
+import type { DmP2pCall } from "@/lib/irohVoice/dmCall";
 
 /**
  * A Concord (CORD-07) E2EE voice room: community + channel (whose keys derive the
@@ -18,12 +19,16 @@ export interface ConcordVoiceContext {
 /**
  * A 1:1 DM voice room (`src/lib/dmCall.ts`): peer, per-call secret, call id (SFU
  * room name) and broker origin. Same blind-broker token path as Concord.
+ *
+ * With `p2p` it runs over iroh instead, on Vector's protocol. `secretHex` and `broker` are
+ * then empty where there is no LiveKit room to fall back to (a call Vector placed).
  */
 export interface DmVoiceContext {
   peer: string;
   callId: string;
   secretHex: string;
   broker: string;
+  p2p?: DmP2pCall;
 }
 
 /** Identifies a single voice room (a NIP-29 group, a 1:1 DM call, or a Concord channel). */
