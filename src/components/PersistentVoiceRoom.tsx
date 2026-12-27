@@ -2202,12 +2202,16 @@ function DmP2pRoom({
   const me = user?.pubkey;
   const label = useDmCallChrome(ctx.peer);
   const state = useSyncExternalStore(p2p.subscribe, p2p.getState);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(ctx.mic?.muted ?? false);
   const micTrack = useCallMicTrack(null, false, true);
   const { sources, toggle } = useOwnVideoCapture(true);
 
   useEffect(() => p2p.setMicTrack(micTrack), [p2p, micTrack]);
-  useEffect(() => p2p.setMuted(muted), [p2p, muted]);
+  const { mic } = ctx;
+  useEffect(() => {
+    p2p.setMuted(muted);
+    if (mic) mic.muted = muted;
+  }, [p2p, mic, muted]);
   useEffect(() => p2p.setSources(sources), [p2p, sources]);
   useEffect(() => {
     const apply = () => p2p.setVolume(getUserVolume(ctx.peer));
@@ -2398,6 +2402,19 @@ function DmVoiceRoom({
     };
   }, [e2ee.room, onLeave]);
 
+  // A call answered peer to peer leaves this room, and a mute has to go with it.
+  const { mic } = ctx;
+  useEffect(() => {
+    const lp = e2ee.room?.localParticipant;
+    if (!lp || !mic) return;
+    const read = () => void (mic.muted = !lp.isMicrophoneEnabled);
+    const events = [ParticipantEvent.TrackMuted, ParticipantEvent.TrackUnmuted, ParticipantEvent.LocalTrackPublished] as const;
+    for (const e of events) lp.on(e, read);
+    return () => {
+      for (const e of events) lp.off(e, read);
+    };
+  }, [e2ee.room, mic]);
+
   // Anyone else in a 1:1 room is the peer; without the media key an intruder
   // produces only a silent tile.
   const resolveIdentity = useCallback<VoiceIdentityResolver>(
@@ -2451,7 +2468,7 @@ function DmVoiceRoom({
         placeStage={placeStage}
         stageOpen={stageOpen}
         label={label}
-        joinUnmuted
+        joinUnmuted={!ctx.mic?.muted}
       />
     </VoiceIdentityContext.Provider>
   );

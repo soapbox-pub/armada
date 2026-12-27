@@ -114,6 +114,8 @@ export interface DmCallSignal {
   broker?: string;
   /** The sender's iroh address: on an offer or answer that can run peer to peer. */
   nodeAddr?: string;
+  /** On an offer with a `nodeAddr`: its sender would rather not use the voice server. */
+  prefersP2p?: boolean;
   /** The video codecs its sender decodes, beside `nodeAddr`. */
   decodes?: VideoCodec[];
   /** Came as a Vector signal, and is answered as one. */
@@ -131,7 +133,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 export function dmCallTags(
   peer: string,
   callId: string,
-  opts?: { secretHex?: string; broker?: string; nodeAddr?: string; decodes?: readonly VideoCodec[] },
+  opts?: { secretHex?: string; broker?: string; nodeAddr?: string; decodes?: readonly VideoCodec[]; prefersP2p?: boolean },
 ): string[][] {
   const tags: string[][] = [
     ["p", peer],
@@ -141,6 +143,7 @@ export function dmCallTags(
   if (opts?.broker) tags.push(["broker", opts.broker]);
   if (opts?.nodeAddr) {
     tags.push(["call-node-addr", opts.nodeAddr]);
+    if (opts.prefersP2p) tags.push(["call-prefers", "p2p"]);
     if (opts.decodes?.length) tags.push(["call-video", opts.decodes.join(",")]);
   }
   return tags;
@@ -218,7 +221,7 @@ export function parseDmCall(opened: OpenedDm): DmCallSignal | null {
     rumorId: opened.rumorId,
     secretHex,
     broker,
-    ...(nodeAddr ? { nodeAddr, decodes: decodesOf(tag("call-video")) } : {}),
+    ...(nodeAddr ? { nodeAddr, decodes: decodesOf(tag("call-video")), ...(tag("call-prefers") === "p2p" ? { prefersP2p: true } : {}) } : {}),
   };
 }
 

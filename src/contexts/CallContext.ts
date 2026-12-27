@@ -29,6 +29,8 @@ export interface DmVoiceContext {
   secretHex: string;
   broker: string;
   p2p?: DmP2pCall;
+  /** The mute, kept across a change of transport mid-call. */
+  mic?: { muted: boolean };
 }
 
 /** Identifies a single voice room (a NIP-29 group, a 1:1 DM call, or a Concord channel). */

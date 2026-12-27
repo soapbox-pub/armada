@@ -1,5 +1,7 @@
 import { useNostrLogin } from "@nostrify/react/login";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+
+import { getDmCallTransport, subscribeDmCallTransport } from "@/lib/voiceDevices";
 import { useQuery } from "@tanstack/react-query";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -329,6 +331,8 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
   const nsecMemoryOnly = useNsecMemoryOnly();
   const signerCfg = useMemo(() => nativeSignerConfig(login, nsecMemoryOnly), [login, nsecMemoryOnly]);
 
+  // A device on voice servers only can't take a Vector call, so it doesn't ring for one.
+  const dmTransport = useSyncExternalStore(subscribeDmCallTransport, getDmCallTransport);
   const prefsRecord = useMemo<Record<string, boolean>>(
     () => ({
       mentions: prefs.mentions,
@@ -336,8 +340,9 @@ export function useNativeNotifications(): UseNativeNotificationsReturn {
       replies: prefs.replies,
       directMessages: prefs.directMessages,
       allGroupMessages: prefs.allGroupMessages,
+      vectorCalls: dmTransport !== "server",
     }),
-    [prefs],
+    [prefs, dmTransport],
   );
 
   // Concord kind-1059 streams + conversation keys (see useConcordSubs); same `nothing`/`mentions`

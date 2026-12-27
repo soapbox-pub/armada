@@ -96,6 +96,7 @@ export interface ArmadaNotificationPlugin {
     broker?: string;
     nodeAddr?: string;
     decodes?: string;
+    prefersP2p?: boolean;
   }>;
   /** The ring the service is posting for `callId`, or `{}`. Not consumed; permits ringing only. */
   peekCallRing(options: { callId: string }): Promise<{
@@ -104,6 +105,7 @@ export interface ArmadaNotificationPlugin {
     broker?: string;
     nodeAddr?: string;
     decodes?: string;
+    prefersP2p?: boolean;
     createdAtMs?: number;
   }>;
   /**
@@ -239,7 +241,7 @@ export interface NativeConfigurePayload {
      * service subscribes to and stores. Absent until this device holds the root.
      */
     selfDocs?: NativeSelfDoc[];
-    /** Per-type notification prefs (mentions/reactions/replies/directMessages/allGroupMessages). */
+    /** Per-type notification prefs (mentions/reactions/replies/directMessages/allGroupMessages), and `vectorCalls`. */
     prefs?: Record<string, boolean>;
     /**
      * Media policy, so the service fetches avatars/icons like the WebView would.
@@ -324,13 +326,14 @@ export interface NativeCallAnswer {
   /** The caller's iroh address, when it offered one, and its `call-video`. */
   nodeAddr?: string;
   decodes?: string;
+  prefersP2p?: boolean;
 }
 
 /** A ticket naming a way into its call, or null. Older APKs send no `nodeAddr`. */
-function callTicket(raw: { peer?: string; secret?: string; broker?: string; nodeAddr?: string; decodes?: string }): NativeCallAnswer | null {
-  const { peer, secret = "", broker = "", nodeAddr, decodes } = raw;
+function callTicket(raw: { peer?: string; secret?: string; broker?: string; nodeAddr?: string; decodes?: string; prefersP2p?: boolean }): NativeCallAnswer | null {
+  const { peer, secret = "", broker = "", nodeAddr, decodes, prefersP2p } = raw;
   if (!peer || (!(secret && broker) && !nodeAddr)) return null;
-  return { peer, secretHex: secret, broker, ...(nodeAddr ? { nodeAddr, decodes } : {}) };
+  return { peer, secretHex: secret, broker, ...(nodeAddr ? { nodeAddr, decodes, prefersP2p } : {}) };
 }
 
 /**

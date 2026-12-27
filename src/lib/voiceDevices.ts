@@ -29,7 +29,7 @@ export const MAX_MIC_VOLUME = 2;
 
 const VOICE_SERVER_KEY = "armada:voice:preferredServer";
 const PEER_TO_PEER_KEY = "armada:voice:peerToPeer";
-const PEER_TO_PEER_DM_KEY = "armada:voice:peerToPeerDm";
+const DM_TRANSPORT_KEY = "armada:voice:dmTransport";
 
 function read(key: string): string | undefined {
   try {
@@ -213,15 +213,28 @@ export function setPeerToPeerCalls(on: boolean): void {
 }
 
 /**
- * Whether the DM calls this device starts go peer to peer over iroh, which also rings
- * Vector (`DmCallProvider`). Per-device, like {@link getPeerToPeerCalls}.
+ * How DM calls travel (`DmCallProvider`). `auto` is what a voice Channel does: the voice
+ * server where both sides reach one, else peer to peer, which is how Vector is reached.
+ * `p2p` prefers the direct link; `server` never uses iroh, so Vector can't be called or ring.
  */
-export function getPeerToPeerDmCalls(): boolean {
-  return readSwitch(PEER_TO_PEER_DM_KEY);
+export type DmCallTransport = "auto" | "p2p" | "server";
+
+const dmTransportChanged = new EventTarget();
+
+/** Per-device, like {@link getPeerToPeerCalls}. */
+export function getDmCallTransport(): DmCallTransport {
+  const v = read(DM_TRANSPORT_KEY);
+  return v === "p2p" || v === "server" ? v : "auto";
 }
 
-export function setPeerToPeerDmCalls(on: boolean): void {
-  writeSwitch(PEER_TO_PEER_DM_KEY, on);
+export function setDmCallTransport(transport: DmCallTransport): void {
+  write(DM_TRANSPORT_KEY, transport === "auto" ? "" : transport);
+  dmTransportChanged.dispatchEvent(new Event("change"));
+}
+
+export function subscribeDmCallTransport(listener: () => void): () => void {
+  dmTransportChanged.addEventListener("change", listener);
+  return () => dmTransportChanged.removeEventListener("change", listener);
 }
 
 function readSwitch(key: string): boolean {

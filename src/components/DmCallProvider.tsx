@@ -52,7 +52,7 @@ import { getDisplayName } from "@/lib/getDisplayName";
 import type { VideoCodec } from "@/concord/lib/irohVideo";
 import { dmP2pAvailable, DmP2pCall } from "@/lib/irohVoice/dmCall";
 import { decodesOf, nodeAddrOf, VECTOR_OFFER_TTL_SECS, vectorCallId, vectorCallTags, type VectorCallPhase } from "@/lib/vectorCall";
-import { getPeerToPeerDmCalls } from "@/lib/voiceDevices";
+import { getDmCallTransport } from "@/lib/voiceDevices";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 import {
   buildDmRumor,
@@ -116,9 +116,10 @@ function rememberOwnCallId(ids: Set<string>, callId: string): void {
  *   answer/ringing arrives within {@link DM_CALL_COLLISION_FALLBACK_MS}.
  * - "end" is both cancel and hangup, so a 1:1 call ends when either leaves.
  *
- * - With the peer-to-peer setting on, a call is offered twice: ours with an iroh address, and
- *   Vector's. Whoever answers picks the transport, and a peer-to-peer connection that fails
- *   between two Armadas goes on over LiveKit. Vector's calls ring here whatever the setting.
+ * - Unless the device chose voice servers only, a call is offered twice: ours with an iroh
+ *   address, and Vector's. Whoever answers picks the transport: the voice server where both
+ *   reach it, iroh with Vector, without a server, or where either side prefers it. A
+ *   peer-to-peer connection that fails between two Armadas goes on over LiveKit.
  *
  * Must be mounted inside CallProvider and the router (Android's ring deep-links
  * `/dm/<peer>?call=<id>`; the URL names a call and authorizes nothing).
@@ -264,7 +265,7 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
       phase: DmCallPhase,
       peer: string,
       callId: string,
-      extras?: { secretHex?: string; broker?: string; nodeAddr?: string; decodes?: VideoCodec[]; selfOnly?: boolean },
+      extras?: { secretHex?: string; broker?: string; nodeAddr?: string; decodes?: VideoCodec[]; prefersP2p?: boolean; selfOnly?: boolean },
     ): Promise<boolean> => {
       const selfCopy = phase !== "ringing" && phase !== "busy";
       if (!user?.signer.nip44) return false;
@@ -350,6 +351,20 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
     [nostr, user],
   );
 
+  /** Our call was answered over LiveKit: their Vector devices stand down, and iroh goes. */
+  const settleOnServer = useCallback(
+    (out: NonNullable<(typeof outgoingRef)["current"]>) => {
+      const p2p = out.p2p;
+      if (!p2p) return;
+      out.p2p = undefined;
+      void sendVectorSignal("taken", out.peer, out.callId).catch(() => false);
+      const active = activeCallRef.current?.dm;
+      if (active?.p2p === p2p) joinDmCall({ ...active, p2p: undefined });
+      p2p.close();
+    },
+    [sendVectorSignal, joinDmCall],
+  );
+
   // Call rumors ride ephemeral wraps, so nothing arrives via inbox sync: hold a
   // standing 21059 subscription. Typing signals share the filter and are discarded,
   // opened once with the typing listener (`openDmEphemeral`).
@@ -403,7 +418,7 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
         if (reason === "failed") {
           toast({
             title: t({ id: "dmCallProvider.p2pFailed", defaultMessage: "Couldn't connect the call" }),
-            description: t({ id: "dmCallProvider.p2pFailedDescription", defaultMessage: "The peer-to-peer connection didn't come up. Try again, or turn off peer-to-peer direct calls in Settings." }),
+            description: t({ id: "dmCallProvider.p2pFailedDescription", defaultMessage: "The peer-to-peer connection didn't come up. Try again." }),
             variant: "destructive",
           });
         }
@@ -506,7 +521,8 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
       setDialingPeer(peer);
       // False once the peer's call won a collision while we were resolving/sending.
       const stillOurs = () => outgoingRef.current?.callId === callId;
-      const p2p = getPeerToPeerDmCalls() ? new DmP2pCall() : undefined;
+      const transport = getDmCallTransport();
+      const p2p = transport === "server" ? undefined : new DmP2pCall();
       if (p2p) {
         outgoingRef.current.p2p = p2p;
         p2pRef.current = p2p;
@@ -520,9 +536,15 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
           break;
         }
       }
-      const address = await opening;
+      // Where the voice server will do, a slow bind doesn't hold the ring back.
+      const bound =
+        transport === "auto" && broker
+          ? await Promise.race([opening, new Promise<"late">((r) => setTimeout(() => r("late"), DM_P2P_AUTO_WAIT_MS))])
+          : await opening;
       if (!stillOurs()) return;
-      if (!address) outgoingRef.current!.p2p = undefined;
+      const late = bound === "late";
+      const address = late ? undefined : bound;
+      if (!address && !late) outgoingRef.current!.p2p = undefined;
       if (!broker && !address) {
         if (yieldToCollided()) return;
         clearOutgoing();
@@ -533,13 +555,23 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
         });
         return;
       }
-      const ctx: Omit<DmVoiceContext, "p2p"> = { peer, callId, secretHex: broker ? secretHex : "", broker: broker ?? "" };
-      if (p2p && address) followP2p(p2p, ctx, () => outgoingRef.current?.callId === callId && fallbackRef.current === callId);
+      const ctx: Omit<DmVoiceContext, "p2p"> = { peer, callId, secretHex: broker ? secretHex : "", broker: broker ?? "", ...(p2p ? { mic: { muted: false } } : {}) };
+      if (p2p) followP2p(p2p, ctx, () => outgoingRef.current?.callId === callId && fallbackRef.current === callId);
+      const offerVector = (at: { nodeAddr: string; decodes: VideoCodec[] }) =>
+        sendVectorSignal("offer", peer, callId, { ...at, ...(broker ? { armadaCall: callId } : {}) }).catch(() => false);
+      if (late) {
+        void opening?.then((at) => {
+          const out = outgoingRef.current;
+          if (out?.callId !== callId || out.answered) return;
+          if (at) void offerVector(at);
+          else out.p2p = undefined;
+        });
+      }
       const delivered = await Promise.all([
-        broker ? sendSignal("offer", peer, callId, { secretHex, broker, ...address }).catch(() => false) : false,
-        address
-          ? sendVectorSignal("offer", peer, callId, { ...address, ...(broker ? { armadaCall: callId } : {}) }).catch(() => false)
+        broker
+          ? sendSignal("offer", peer, callId, { secretHex, broker, ...address, prefersP2p: transport === "p2p" }).catch(() => false)
           : false,
+        address ? offerVector(address) : false,
       ]);
       const sent = delivered.some(Boolean);
       if (!stillOurs()) {
@@ -561,8 +593,9 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
       outgoingRef.current!.sent = true;
       armCollisionFallback(callId);
       // Read now: an answer that beat our slowest relay may have settled the transport already.
-      const live = outgoingRef.current!.p2p;
-      joinDmCall(live ? { ...ctx, p2p: live } : ctx);
+      const { p2p: live, answered } = outgoingRef.current!;
+      // Waits in the voice server's room, as in a voice Channel, unless iroh is preferred or all there is.
+      joinDmCall(live && (transport === "p2p" || !broker || answered) ? { ...ctx, p2p: live } : ctx);
       // The answer can beat our own offer's slowest relay; nothing stops a ringback started after it.
       if (!outgoingRef.current!.answered) startRingback();
       ringTimeoutRef.current = setTimeout(() => {
@@ -590,39 +623,65 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
     [user, toast, sendSignal, sendVectorSignal, followP2p, joinDmCall, leaveCall, clearOutgoing, yieldToCollided, armCollisionFallback],
   );
 
+  /** The call we joined on the voice server and haven't answered yet; null once left. */
+  const answeringRef = useRef<string | null>(null);
   const joinOffer = useCallback(
     (offer: DmCallSignal) => {
       if (!canJoinOffer(offer)) return;
       const peer = offer.author;
-      const ctx = { peer, callId: offer.callId, secretHex: offer.secretHex ?? "", broker: offer.broker ?? "" };
+      const transport = getDmCallTransport();
+      // Off here, or nothing to connect to: the voice server, if there is one.
+      const direct = Boolean(offer.nodeAddr) && (transport !== "server" || !offer.broker);
+      const ctx: Omit<DmVoiceContext, "p2p"> = {
+        peer,
+        callId: offer.callId,
+        secretHex: offer.secretHex ?? "",
+        broker: offer.broker ?? "",
+        ...(direct ? { mic: { muted: false } } : {}),
+      };
       const answerLiveKit = () => void sendSignal("answer", peer, offer.callId).catch(() => undefined);
-      if (!offer.nodeAddr) {
+      const answerP2p = () => {
+        const p2p = new DmP2pCall();
+        followP2p(p2p, ctx, () => true);
+        joinDmCall({ ...ctx, p2p });
+        void p2p.open().then((address) => {
+          if (p2p.getState().phase === "ended") return;
+          if (!address) {
+            // Not possible here after all: LiveKit where the caller offered it, else decline.
+            if (ctx.broker) {
+              answerLiveKit();
+              joinDmCall(ctx);
+              p2p.close();
+            } else {
+              p2p.onEnd?.("failed");
+            }
+            return;
+          }
+          p2p.expect(vectorCallId(offer.callId), offer.decodes ?? []);
+          void sendVectorSignal("answer", peer, offer.callId, { ...address, ...(ctx.broker ? { armadaCall: offer.callId } : {}) })
+            .catch(() => false);
+          // Our other devices still ringing for the same offer.
+          if (ctx.broker) void sendSignal("answer", peer, offer.callId, { selfOnly: true }).catch(() => undefined);
+        });
+      };
+      if (!direct) {
         answerLiveKit();
         joinDmCall(ctx);
         return;
       }
-      const p2p = new DmP2pCall();
-      followP2p(p2p, ctx, () => true);
-      joinDmCall({ ...ctx, p2p });
-      void p2p.open().then((address) => {
-        if (p2p.getState().phase === "ended") return;
-        if (!address) {
-          // Not possible here after all: LiveKit where the caller offered it, else decline.
-          if (ctx.broker) {
-            answerLiveKit();
-            joinDmCall(ctx);
-            p2p.close();
-          } else {
-            p2p.onEnd?.("failed");
-          }
-          return;
-        }
-        p2p.expect(vectorCallId(offer.callId), offer.decodes ?? []);
-        void sendVectorSignal("answer", peer, offer.callId, { ...address, ...(ctx.broker ? { armadaCall: offer.callId } : {}) })
-          .catch(() => false);
-        // Our other devices still ringing for the same offer.
-        if (ctx.broker) void sendSignal("answer", peer, offer.callId, { selfOnly: true }).catch(() => undefined);
-      });
+      if (ctx.broker && transport === "auto" && !offer.prefersP2p) {
+        answeringRef.current = offer.callId;
+        joinDmCall(ctx);
+        // Answered once we know the server is there for us too; else iroh still is.
+        void probeAvBroker(ctx.broker).then((up) => {
+          if (answeringRef.current !== offer.callId) return;
+          answeringRef.current = null;
+          if (up) answerLiveKit();
+          else answerP2p();
+        });
+        return;
+      }
+      answerP2p();
     },
     [sendSignal, sendVectorSignal, followP2p, joinDmCall],
   );
@@ -801,21 +860,17 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
             cancelCollisionFallback();
             stopRingback();
             if (!p2p) return;
-            // Their Vector devices still ringing stand down.
-            void sendVectorSignalRef.current("taken", out.peer, out.callId, signal.nodeAddr ? { nodeAddr: signal.nodeAddr } : {})
-              .catch(() => false);
             if (signal.vector) {
+              // Their Vector devices still ringing stand down.
+              void sendVectorSignalRef.current("taken", out.peer, out.callId, { nodeAddr: signal.nodeAddr }).catch(() => false);
               fallbackRef.current = signal.armadaCall === out.callId ? out.callId : null;
+              const waiting = activeCallRef.current?.dm;
+              if (waiting?.callId === out.callId && waiting.p2p !== p2p) joinDmCall({ ...waiting, p2p });
               void p2p.dial(signal.nodeAddr!, vectorCallId(out.callId), signal.decodes ?? []);
               return;
             }
             // Answered over LiveKit: an older Armada, or one that can't run iroh.
-            out.p2p = undefined;
-            const active = activeCallRef.current?.dm;
-            if (active?.p2p === p2p) {
-              joinDmCall({ peer: active.peer, callId: active.callId, secretHex: active.secretHex, broker: active.broker });
-            }
-            p2p.close();
+            settleOnServer(out);
           }
           return;
         }
@@ -883,6 +938,7 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
       if (signal.phase === "offer") {
         // An Armada's own offer rings for it, and carries the same address.
         if (signal.armadaCall) return;
+        if (getDmCallTransport() === "server") return;
         // Only iroh can take it, so it doesn't ring where that can't run.
         void dmP2pAvailable().then((ok) => {
           if (ok && userRef.current?.pubkey === self) onSignal(signal);
@@ -906,6 +962,7 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
     clearOutgoing,
     leaveCall,
     joinDmCall,
+    settleOnServer,
     toast,
     sendReceipt,
     dismissOnSiblings,
@@ -920,8 +977,9 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
       out.answered = true;
       cancelCollisionFallback();
       stopRingback();
+      settleOnServer(out);
     }
-  }, [voiceRoomPubkeys, cancelCollisionFallback]);
+  }, [voiceRoomPubkeys, cancelCollisionFallback, settleOnServer]);
 
   // The Android service rings from its own sockets, so tell it which peer we're
   // dialing/talking to so it doesn't ring or post a missed call for them.
@@ -950,7 +1008,11 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
     const prev = prevDmRef.current;
     prevDmRef.current = dm;
     if (prev && (!dm || dm.callId !== prev.callId)) {
+      if (answeringRef.current === prev.callId) answeringRef.current = null;
+      const out = outgoingRef.current;
+      const vectorRings = !prev.p2p && out?.callId === prev.callId && out.p2p !== undefined && !out.answered;
       clearOutgoing();
+      if (vectorRings) void sendVectorSignal("hangup", prev.peer, prev.callId).catch(() => undefined);
       if (prev.p2p) {
         const reached = prev.p2p.reached;
         prev.p2p.close();
@@ -1036,6 +1098,9 @@ export function DmCallProvider({ children }: { children: React.ReactNode }) {
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
+/** How long an offer the voice server can carry waits for its iroh address. */
+const DM_P2P_AUTO_WAIT_MS = 2_500;
+
 /** Whether an offer names a way into its call: a LiveKit room, or an iroh address. */
 function canJoinOffer(offer: DmCallSignal): boolean {
   return Boolean((offer.secretHex && offer.broker) || offer.nodeAddr);
@@ -1058,7 +1123,7 @@ function ticketOffer(
     peer: self,
     createdAtMs,
     rumorId: "",
-    ...(nodeAddr ? { nodeAddr, decodes: decodesOf(ticket.decodes) } : {}),
+    ...(nodeAddr ? { nodeAddr, decodes: decodesOf(ticket.decodes), ...(ticket.prefersP2p ? { prefersP2p: true } : {}) } : {}),
   };
   // A Vector call: an iroh address and nothing else.
   if (!HEX64.test(callId)) return nodeAddr ? { ...base, vector: true } : null;

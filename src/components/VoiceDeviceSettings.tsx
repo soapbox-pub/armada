@@ -39,14 +39,15 @@ import {
   getPreferredMicId,
   getPreferredSpeakerId,
   getPeerToPeerCalls,
-  getPeerToPeerDmCalls,
+  getDmCallTransport,
   getPreferredVoiceServer,
   preferredVoiceServerOrigin,
   audioDeviceLabel,
   platformRoutesCallAudio,
   rememberVoiceDevice,
   setPeerToPeerCalls,
-  setPeerToPeerDmCalls,
+  setDmCallTransport,
+  type DmCallTransport,
   setPreferredVoiceServer,
   supportsSpeakerSelection,
 } from "@/lib/voiceDevices";
@@ -718,7 +719,7 @@ function PeerToPeerRelays() {
     staleTime: Infinity,
   });
   const [peerToPeer, setPeerToPeer] = useState(getPeerToPeerCalls);
-  const [peerToPeerDm, setPeerToPeerDm] = useState(getPeerToPeerDmCalls);
+  const [dmTransport, setDmTransport] = useState(getDmCallTransport);
   const p2pPossible = Boolean(relays && relays.length > 0);
   return (
     <div className="space-y-2.5">
@@ -746,25 +747,50 @@ function PeerToPeerRelays() {
       </p>
       <div className="flex items-center gap-2">
         <HiveIcon className="size-4 text-muted-foreground shrink-0" aria-hidden />
-        <label htmlFor="voice-p2p-dm-calls" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          <FormattedMessage id="voiceDeviceSettings.p2pDmCalls" defaultMessage="Peer-to-peer direct calls" />
+        <label htmlFor="voice-dm-calls" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <FormattedMessage id="voiceDeviceSettings.dmCalls" defaultMessage="Direct calls" />
         </label>
-        <Switch
-          id="voice-p2p-dm-calls"
-          className="ml-auto"
-          checked={peerToPeerDm && p2pPossible}
-          disabled={!p2pPossible}
-          onCheckedChange={(on) => {
-            setPeerToPeerDmCalls(on);
-            setPeerToPeerDm(on);
-          }}
-        />
       </div>
+      <Select
+        value={p2pPossible ? dmTransport : "server"}
+        disabled={!p2pPossible}
+        onValueChange={(v) => {
+          setDmCallTransport(v as DmCallTransport);
+          setDmTransport(v as DmCallTransport);
+        }}
+      >
+        <SelectTrigger id="voice-dm-calls">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="auto">
+            <FormattedMessage id="voiceDeviceSettings.dmCallsAuto" defaultMessage="Automatic" />
+          </SelectItem>
+          <SelectItem value="p2p">
+            <FormattedMessage id="voiceDeviceSettings.dmCallsP2p" defaultMessage="Prefer peer to peer" />
+          </SelectItem>
+          <SelectItem value="server">
+            <FormattedMessage id="voiceDeviceSettings.dmCallsServer" defaultMessage="Voice server only" />
+          </SelectItem>
+        </SelectContent>
+      </Select>
       <p className="text-xs text-muted-foreground">
-        <FormattedMessage
-          id="voiceDeviceSettings.p2pDmCallsHelp"
-          defaultMessage="Call people in direct messages peer to peer instead of through a voice server. This also rings people who use Vector. Calls pass through iroh relays, so the person you call doesn't see your IP address. If they can't take a peer-to-peer call, it goes through a voice server. Applies to calls you start; Vector calls you receive always work this way."
-        />
+        {dmTransport === "p2p" ? (
+          <FormattedMessage
+            id="voiceDeviceSettings.dmCallsP2pHelp"
+            defaultMessage="Calls in direct messages connect peer to peer through iroh relays, so the person you call doesn't see your IP address. If that can't connect, the call goes through a voice server when they also use Armada."
+          />
+        ) : dmTransport === "server" ? (
+          <FormattedMessage
+            id="voiceDeviceSettings.dmCallsServerHelp"
+            defaultMessage="Calls in direct messages always go through a voice server. You can't call people who use Vector, and their calls don't ring here."
+          />
+        ) : (
+          <FormattedMessage
+            id="voiceDeviceSettings.dmCallsAutoHelp"
+            defaultMessage="Calls in direct messages go through a voice server when you both can reach it, and peer to peer when you can't or when the other person uses Vector. Peer-to-peer calls pass through iroh relays, so the other person doesn't see your IP address."
+          />
+        )}
       </p>
       <div className="flex items-center gap-2">
         <HiveIcon className="size-4 text-muted-foreground shrink-0" aria-hidden />

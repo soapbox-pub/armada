@@ -5019,7 +5019,8 @@ public class NotificationRelayService extends Service {
             // The caller also offers peer to peer; the WebView picks the transport.
             final String nodeAddr = tagValue(rumor, "call-node-addr");
             postIncomingCall(peer, callId, secret, broker,
-                    isNodeAddr(nodeAddr) ? nodeAddr : null, tagValue(rumor, "call-video"), relayUrl, tsMs);
+                    isNodeAddr(nodeAddr) ? nodeAddr : null, tagValue(rumor, "call-video"),
+                    "p2p".equals(tagValue(rumor, "call-prefers")), relayUrl, tsMs);
         } else if ("answer".equals(phase) || "decline".equals(phase)) {
             cancelIncomingCall(callId, /*missed=*/false);
         } else if ("end".equals(phase)) {
@@ -5047,6 +5048,8 @@ public class NotificationRelayService extends Service {
         if (!"offer".equals(phase)) return;
         // An Armada's second copy of an offer that rings by itself.
         if (tagValue(rumor, "call") != null) return;
+        // Off where the device takes calls through voice servers only.
+        if (!prefBool("vectorCalls", true)) return;
         if (!dmNotificationEnabled(peer) || !dmCallAllowed(peer)) return;
         final long tsMs = rumor.optLong("created_at", 0) * 1000L;
         final long age = System.currentTimeMillis() - tsMs;
@@ -5056,7 +5059,8 @@ public class NotificationRelayService extends Service {
         if (freshActiveRoomKeys().contains("dm:" + peer)) return;
         if (dismissedRingCallIds.contains(callId) || callId.equals(ringingCallId)) return;
         if (callOwnedElsewhere(peer)) return;
-        postIncomingCall(peer, callId, null, null, nodeAddr, tagValue(rumor, "call-video"), relayUrl, tsMs);
+        postIncomingCall(peer, callId, null, null, nodeAddr, tagValue(rumor, "call-video"),
+                /*prefersP2p=*/true, relayUrl, tsMs);
     }
 
     /** Vector's call ids, always shorter than one of ours so the two can't be confused. */
@@ -5080,7 +5084,7 @@ public class NotificationRelayService extends Service {
      * (secret and broker), an iroh address, or both.
      */
     private void postIncomingCall(String peer, String callId, String secret, String broker,
-                                  String nodeAddr, String decodes,
+                                  String nodeAddr, String decodes, boolean prefersP2p,
                                   String relayUrl, long tsMs) {
         ringingCallId = callId;
         ringingPeer = peer;
@@ -5092,7 +5096,7 @@ public class NotificationRelayService extends Service {
         // a well-formed secret and an https broker.
         final String answerToken =
                 ArmadaNotificationPlugin.setCallAnswer(
-                        this, callId, peer, secret, broker, nodeAddr, decodes, tsMs);
+                        this, callId, peer, secret, broker, nodeAddr, decodes, prefersP2p, tsMs);
         resolveAuthor(peer, relayUrl, profile -> {
             // Cancelled (or replaced) while the profile resolved.
             if (!callId.equals(ringingCallId)) return;

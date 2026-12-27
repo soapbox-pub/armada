@@ -144,12 +144,12 @@ const iroh = vi.hoisted(() => {
       FakeP2p.made.push(this);
     }
   }
-  return { FakeP2p, setting: false, available: true };
+  return { FakeP2p, transport: "server", available: true };
 });
 vi.mock("@/lib/irohVoice/dmCall", () => ({ DmP2pCall: iroh.FakeP2p, dmP2pAvailable: async () => iroh.available }));
 vi.mock("@/lib/voiceDevices", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/voiceDevices")>()),
-  getPeerToPeerDmCalls: () => iroh.setting,
+  getDmCallTransport: () => iroh.transport,
 }));
 
 const activeCall: { current: unknown } = { current: null };
@@ -567,13 +567,13 @@ describe("DmCallProvider signaling", () => {
     beforeEach(() => {
       iroh.FakeP2p.made = [];
       iroh.FakeP2p.binds = true;
-      iroh.setting = true;
+      iroh.transport = "p2p";
       iroh.available = true;
     });
-    afterEach(() => void (iroh.setting = false));
+    afterEach(() => void (iroh.transport = "server"));
 
-    it("offers only LiveKit with the setting off", async () => {
-      iroh.setting = false;
+    it("offers only LiveKit on voice servers only", async () => {
+      iroh.transport = "server";
       const view = render(tree());
       await placeCall(view, realPeer);
       expect(sentVector()).toEqual([]);
@@ -643,8 +643,8 @@ describe("DmCallProvider signaling", () => {
       expect(lastJoin()).toMatchObject({ broker: "", p2p: expect.anything() });
     });
 
-    it("rings for a Vector call with the setting off, and answers as Vector expects", async () => {
-      iroh.setting = false;
+    it("rings for a Vector call on automatic, and answers as Vector expects", async () => {
+      iroh.transport = "auto";
       const id = "0f".repeat(16);
       render(tree());
       act(() => deliverDmCallRumors([vector(realPeer, "offer", id, { nodeAddr: "THEIRS", decodes: ["vp8"] })]));
@@ -665,7 +665,90 @@ describe("DmCallProvider signaling", () => {
       iroh.available = false;
       act(() => deliverDmCallRumors([offer(realPeer, "a3")]));
       await flush();
+      iroh.available = true;
+      iroh.transport = "server";
+      act(() => deliverDmCallRumors([offer(realPeer, "a4")]));
+      await flush();
       expect(ctx.current!.incoming).toBeNull();
+    });
+
+    describe("automatic", () => {
+      beforeEach(() => void (iroh.transport = "auto"));
+      const armadaOffer = (extra: { prefersP2p?: boolean } = {}) => {
+        const call = mintDmCall();
+        return { callId: call.callId, rumor: rumor(realPeer, "offer", dmCallTags(self, call.callId, { secretHex: call.secretHex, broker, nodeAddr: "THEIRS", ...extra })) };
+      };
+      const answer = async (offer: { rumor: OpenedDm }) => {
+        const view = render(tree());
+        act(() => deliverDmCallRumors([offer.rumor]));
+        act(() => ctx.current!.acceptCall());
+        await flush();
+        return view;
+      };
+
+      it("waits on the voice server, and moves to iroh when Vector answers", async () => {
+        const view = render(tree());
+        const callId = await placeCall(view, realPeer);
+        expect(lastJoin()).toMatchObject({ callId, broker });
+        expect(lastJoin().p2p).toBeUndefined();
+        expect(sentVector()).toEqual([{ to: realPeer, phase: "offer", id: vectorCallId(callId) }]);
+        act(() => deliverDmCallRumors([vector(realPeer, "answer", callId, { nodeAddr: "THEIRS" })]));
+        expect(lastJoin().callId).toBe(callId);
+        expect(lastJoin().p2p!.dial).toHaveBeenCalledWith("THEIRS", vectorCallId(callId), []);
+      });
+
+      it("stays on the voice server when an Armada answers there, and stops their Vector ringing", async () => {
+        const view = render(tree());
+        const callId = await placeCall(view, realPeer);
+        const joins = joinDmCall.mock.calls.length;
+        act(() => deliverDmCallRumors([rumor(realPeer, "answer", dmCallTags(self, callId))]));
+        await flush();
+        expect(joinDmCall.mock.calls).toHaveLength(joins);
+        expect(iroh.FakeP2p.made[0].close).toHaveBeenCalled();
+        expect(sentVector().at(-1)?.phase).toBe("taken");
+      });
+
+      it("withdraws both offers when we give up", async () => {
+        const view = render(tree());
+        const callId = await placeCall(view, realPeer);
+        activeCall.current = null;
+        view.rerender(tree());
+        await flush();
+        expect(sentVector().at(-1)?.phase).toBe("hangup");
+        expect(sent()).toContainEqual({ phase: "end", to: realPeer, callId });
+        expect(iroh.FakeP2p.made[0].close).toHaveBeenCalled();
+      });
+
+      it("answers an Armada on the voice server", async () => {
+        const offer = armadaOffer();
+        await answer(offer);
+        expect(iroh.FakeP2p.made).toEqual([]);
+        expect(sent()).toContainEqual({ phase: "answer", to: realPeer, callId: offer.callId });
+      });
+
+      it("answers over iroh when the caller prefers it, or its server is out of reach here", async () => {
+        const view = await answer(armadaOffer({ prefersP2p: true }));
+        expect(lastJoin().p2p!.expect).toHaveBeenCalled();
+        view.unmount();
+        iroh.FakeP2p.made = [];
+        activeCall.current = null;
+        probe.fn.mockImplementation(async () => false);
+        await answer(armadaOffer());
+        await flush();
+        expect(iroh.FakeP2p.made).toHaveLength(1);
+        expect(lastJoin().p2p!.expect).toHaveBeenCalled();
+      });
+    });
+
+    it("answers an Armada that prefers iroh over the voice server on voice servers only", async () => {
+      iroh.transport = "server";
+      const call = mintDmCall();
+      render(tree());
+      act(() => deliverDmCallRumors([rumor(realPeer, "offer", dmCallTags(self, call.callId, { secretHex: call.secretHex, broker, nodeAddr: "THEIRS", prefersP2p: true }))]));
+      act(() => ctx.current!.acceptCall());
+      await flush();
+      expect(iroh.FakeP2p.made).toEqual([]);
+      expect(sent()).toContainEqual({ phase: "answer", to: realPeer, callId: call.callId });
     });
 
     it("answers a Vector call the Android service rang for, and refuses a ticket with no address", async () => {
