@@ -13,7 +13,7 @@ import { searchRumors } from "@/concord/lib/rumorStore";
 import { readControlFold } from "@/concord/lib/control";
 import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { nip29SearchText } from "@/lib/nip29Threads";
-import { dmRouteParam } from "@/lib/dmConversation";
+import { dmRouteParam, parseDmRouteParam } from "@/lib/dmConversation";
 import { searchDm17Rumors } from "@/lib/nip17/dm17Store";
 import { dmConvKey, dmConvPeers } from "@/lib/nip17/conversation";
 import { dmAt } from "@/lib/nip17/protocol";
@@ -329,6 +329,24 @@ export function buildDmSwitcherEntries(
     const pinOrder = Number(pinned.has(b.key)) - Number(pinned.has(a.key));
     return pinOrder || b.createdAt - a.createdAt || a.key.localeCompare(b.key);
   });
+}
+
+/**
+ * The switcher keys a route opens, for its recency bias: the space and the
+ * channel's {@link ChannelEntry.key}, or the DM conversation key.
+ */
+export function switcherVisitKeys(pathname: string): string[] {
+  const dm = matchPath("/dm/:peer/*", pathname) ?? matchPath("/dm/:peer", pathname);
+  if (dm) {
+    const key = parseDmRouteParam(dm.params.peer);
+    return key ? [key] : [];
+  }
+  for (const transport of TRANSPORTS) {
+    const m = transport.match(pathname);
+    if (!m) continue;
+    return m.channelId ? [m.key, `${m.key}::${m.channelId}`] : [m.key];
+  }
+  return [];
 }
 
 /** Route for the previous/next channel (wrapping) in the current space, or null. */

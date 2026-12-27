@@ -149,6 +149,8 @@ vi.mock("@/lib/switcher", async (importOriginal) => ({
   switcherLiveKeys: () => [],
 }));
 
+import { _resetSwitcherVisitsForTests, getSwitcherVisits, recordSwitcherVisit } from "@/lib/switcherVisits";
+
 import { QuickSwitcher } from "./QuickSwitcher";
 
 function LocationProbe() {
@@ -196,6 +198,8 @@ afterEach(() => {
   fixture.dmSearchText = "alice";
   fixture.entries = undefined;
   fixture.lastChannels = {};
+  localStorage.clear();
+  _resetSwitcherVisitsForTests();
   vi.clearAllMocks();
 });
 
@@ -315,7 +319,7 @@ describe("QuickSwitcher ranking", () => {
 
   function withManyDms() {
     // Real keys: an npub's 58 characters hold most letters in some order.
-    fixture.dm17Result.conversations = Array.from({ length: 40 }, (_, i) => {
+    fixture.dm17Result.conversations = [fixture.aliceConversation, ...Array.from({ length: 40 }, (_, i) => {
       const peer = getPublicKey(generateSecretKey());
       return {
         key: peer,
@@ -330,7 +334,7 @@ describe("QuickSwitcher ranking", () => {
         },
         mine: true,
       };
-    });
+    })];
     fixture.entries = {
       spaces: [
         { key: "c2:soapbox", name: "Soapbox", route: "/c/soapbox" },
@@ -371,5 +375,42 @@ describe("QuickSwitcher ranking", () => {
     await waitFor(() => expect(optionNames()[0]).toMatch(/^random/));
     expect(optionNames()).toContain("Soapbox");
     expect(optionNames().some((n) => /lobby|armada/.test(n))).toBe(false);
+  });
+
+  it("finds a DM by its person's name, ahead of a channel the name only starts", async () => {
+    withManyDms();
+    (fixture.entries as { channels: unknown[] }).channels.push(channel("other", "Other", "aliceart", "alice-art"));
+    renderSwitcher();
+    const input = openSwitcher();
+    await screen.findByRole("option", { name: /lobby/ });
+
+    fireEvent.change(input, { target: { value: "alice" } });
+
+    await waitFor(() => expect(optionNames()[0]).toMatch(/^alice/));
+    expect(optionNames()[0]).toMatch(/Direct message/);
+    expect(optionNames()[1]).toMatch(/^alice-art/);
+  });
+
+  it("puts the recently visited one first among equally close matches", async () => {
+    withManyDms();
+    (fixture.entries as { channels: unknown[] }).channels.push(channel("other", "Other", "random", "random"));
+    recordSwitcherVisit(["c2:other::random"]);
+    renderSwitcher();
+    const input = openSwitcher();
+    await screen.findByRole("option", { name: /lobby/ });
+
+    fireEvent.change(input, { target: { value: "random" } });
+
+    await waitFor(() => expect(optionNames().slice(0, 2)).toEqual(["randomOther", "randomSoapbox"]));
+  });
+
+  it("records the pages it navigates through as visits", () => {
+    render(
+      <MemoryRouter initialEntries={["/c/comm/chan"]}>
+        <QuickSwitcher />
+      </MemoryRouter>,
+    );
+    _resetSwitcherVisitsForTests(); // read back from storage, not the memo
+    expect(Object.keys(getSwitcherVisits())).toEqual(["c2:comm", "c2:comm::chan"]);
   });
 });

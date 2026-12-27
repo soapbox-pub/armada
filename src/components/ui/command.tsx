@@ -24,15 +24,15 @@ Command.displayName = CommandPrimitive.displayName
 
 type CommandDialogProps = DialogProps & {
   title?: string
-  filter?: React.ComponentPropsWithoutRef<typeof CommandPrimitive>["filter"]
+  shouldFilter?: boolean
 }
 
-const CommandDialog = ({ children, title, filter, ...props }: CommandDialogProps) => {
+const CommandDialog = ({ children, title, shouldFilter, ...props }: CommandDialogProps) => {
   const intl = useIntl()
   return (
     <Dialog {...props}>
       <ChromeDialogContent title={title ?? intl.formatMessage({ id: "command.dialogTitle", defaultMessage: "Command menu" })} className="sm:max-w-lg overflow-hidden" contentClassName="p-0 sm:p-0">
-        <Command className="bg-transparent [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5" filter={filter}>
+        <Command className="bg-transparent [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5" shouldFilter={shouldFilter}>
           {children}
         </Command>
       </ChromeDialogContent>
