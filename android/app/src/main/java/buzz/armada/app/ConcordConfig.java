@@ -73,6 +73,8 @@ final class ConcordConfig {
         Set<String> sendDenied = NO_KEYS;
         Set<String> reactDenied;
         Set<String> reactors;
+        Set<String> commentDenied;
+        Set<String> commenters;
         final List<Stream> streams = new ArrayList<>();
 
         Channel(String communityId, String id) {
@@ -169,6 +171,8 @@ final class ConcordConfig {
             channel.sendDenied = setAt(sets, ch, "sendDenied", NO_KEYS);
             channel.reactDenied = setAt(sets, ch, "reactDenied", null);
             channel.reactors = setAt(sets, ch, "reactors", null);
+            channel.commentDenied = setAt(sets, ch, "commentDenied", null);
+            channel.commenters = setAt(sets, ch, "commenters", null);
             JSONArray streams = ch.optJSONArray("streams");
             if (streams != null) {
                 for (int j = 0; j < streams.length(); j++) {
@@ -330,6 +334,8 @@ final class ConcordConfig {
                 if (!channel.sendDenied.isEmpty()) ch.put("sendDenied", intern(channel.sendDenied, sets, setIndex, byContent));
                 if (channel.reactDenied != null) ch.put("reactDenied", intern(channel.reactDenied, sets, setIndex, byContent));
                 if (channel.reactors != null) ch.put("reactors", intern(channel.reactors, sets, setIndex, byContent));
+                if (channel.commentDenied != null) ch.put("commentDenied", intern(channel.commentDenied, sets, setIndex, byContent));
+                if (channel.commenters != null) ch.put("commenters", intern(channel.commenters, sets, setIndex, byContent));
                 JSONArray streams = new JSONArray();
                 for (Stream stream : channel.streams) {
                     JSONObject s = new JSONObject()

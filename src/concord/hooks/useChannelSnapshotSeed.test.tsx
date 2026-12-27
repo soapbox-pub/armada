@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
   /** What the snapshot seeds into the cache, and whether a seed is pending. */
   seed: [] as unknown[],
   seeded: false,
-  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), heads: new Map(), signals: new Map() },
+  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), channels: new Map(), heads: new Map(), signals: new Map() },
 }));
 
 // The Guestbook (Timeouts, the writer judge's history) isn't under test here.

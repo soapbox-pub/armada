@@ -1,4 +1,5 @@
 import { openChatBatch } from "@/concord/lib/chat";
+import { previewContent } from "@/concord/lib/postPoll";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
 import { clockNowMs } from "@/lib/relayClock";
 import { noteConcordArrivals } from "@/concord/lib/concordArrivals";
@@ -387,9 +388,14 @@ export function postSilenced(silence: ChannelSilence | undefined, author: string
   // A reaction readers don't count rings nobody either (CORD-04 §8).
   if (kind === KIND_REACTION) {
     if (silence.reactDenied?.has(author) || (silence.reactors && !silence.reactors.has(author))) return true;
-  } else if (silence.sendDenied?.has(author)) return true;
-  const posters = atWriter ? silence.writerAuthors : silence.postAuthors;
-  if (posters && kind !== KIND_REACTION && !posters.has(author)) return true;
+  } else {
+    const posters = atWriter ? silence.writerAuthors : silence.postAuthors;
+    // A comment takes its own permission, where the Channel says whose ring; a poster's rings at a writer address too.
+    if (kind === KIND_COMMENT && (silence.commentDenied || silence.commenters)) {
+      const may = silence.commentDenied ? !silence.commentDenied.has(author) : silence.commenters!.has(author);
+      if (!may && !(atWriter && posters?.has(author))) return true;
+    } else if (silence.sendDenied?.has(author) || (posters && !posters.has(author))) return true;
+  }
   return silence.timeouts?.some((t) => t.pk === author && t.until * 1000 > nowMs && ms >= t.fromSecs * 1000 && ms < t.until * 1000) ?? false;
 }
 
@@ -458,8 +464,8 @@ function concordCandidates(
       ms: r.ms,
       mention: pTagsMe || Boolean(roleMentions && rolePings(r.content, r.tags, roleMentions.held, roleMentions.authors.has(r.author))),
       kind: r.kind,
-      body: preview(r.content),
-      content: r.content,
+      body: preview(previewContent(r)),
+      content: previewContent(r),
       imetaMime: firstImetaMime(r.tags),
       threadReply: isThreadReply(r.kind, r.tags),
       roomKey: `c2:${channel.idHex}`,

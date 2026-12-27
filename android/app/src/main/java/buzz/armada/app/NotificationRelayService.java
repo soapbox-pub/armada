@@ -918,6 +918,10 @@ public class NotificationRelayService extends Service {
         // while anyone else can, or else the only ones who can (null where everyone may).
         final Set<String> reactDenied;
         final Set<String> reactors;
+        // Whose comments ring, judged apart from posts (commentGateIn in channelJudges.ts):
+        // all but the first list, or only the second; null for both where posting judges them.
+        final Set<String> commentDenied;
+        final Set<String> commenters;
         final Map<String, long[]> timeouts;
         // The Nicknames members go by in this Community (CORD-04 §10), which name the sender.
         final Map<String, String> nicknames;
@@ -934,7 +938,8 @@ public class NotificationRelayService extends Service {
                        boolean mentionOnly, Set<String> banned, Set<String> mentionEveryoneAuthors,
                        boolean mentionEveryoneAnyone, List<RoleMentions.Held> roleMentions, Set<String> roleMentionAuthors,
                        long clockOffsetMs, Set<String> sendDenied, Set<String> postAuthors,
-                       Set<String> reactDenied, Set<String> reactors, Map<String, long[]> timeouts,
+                       Set<String> reactDenied, Set<String> reactors,
+                       Set<String> commentDenied, Set<String> commenters, Map<String, long[]> timeouts,
                        Map<String, String> nicknames, Map<String, String> pictures, long joinedAtMs, String wepoch) {
             this.convKey = convKey;
             this.communityId = communityId;
@@ -955,6 +960,8 @@ public class NotificationRelayService extends Service {
             this.postAuthors = postAuthors;
             this.reactDenied = reactDenied;
             this.reactors = reactors;
+            this.commentDenied = commentDenied;
+            this.commenters = commenters;
             this.timeouts = timeouts;
             this.nicknames = nicknames;
             this.pictures = pictures;
@@ -966,6 +973,17 @@ public class NotificationRelayService extends Service {
     /** Whether readers don't count `author`'s reaction (CORD-04 §8), by the config's two lists; null is no list. */
     static boolean reactionUncounted(Set<String> reactDenied, Set<String> reactors, String author) {
         return (reactDenied != null && reactDenied.contains(author)) || (reactors != null && !reactors.contains(author));
+    }
+
+    /**
+     * Whether a comment by `author` rings by the config's own lists, or null where it carries
+     * neither and posting judges it. At a writer address (`atWriter`) a poster's rings too.
+     */
+    static Boolean commentRings(Set<String> commentDenied, Set<String> commenters, Set<String> postAuthors,
+                                boolean atWriter, String author) {
+        if (commentDenied == null && commenters == null) return null;
+        if (commentDenied != null ? !commentDenied.contains(author) : commenters.contains(author)) return true;
+        return atWriter && postAuthors != null && postAuthors.contains(author);
     }
 
     /** A JSON array of keys as a set, or null where the field is absent. */
@@ -2472,7 +2490,8 @@ public class NotificationRelayService extends Service {
                         convKey, c.id, ch.id, s.epoch, name, url, refs.get(c.id), c.timerSecs,
                         ch.mentionOnly, c.banned, ch.mentionEveryoneAuthors, c.mentionEveryoneAnyone,
                         roleMentionsBy.get(c.id), c.roleMentionAuthors, c.clockOffsetMs, ch.sendDenied,
-                        s.postAuthors, ch.reactDenied, ch.reactors, timeoutsBy.get(c.id), nicknamesBy.get(c.id),
+                        s.postAuthors, ch.reactDenied, ch.reactors, ch.commentDenied, ch.commenters,
+                        timeoutsBy.get(c.id), nicknamesBy.get(c.id),
                         picturesBy.get(c.id), c.joinedAtMs, s.wepoch));
             }
             Set<String> listed = communityRelays.computeIfAbsent(c.id, k -> new LinkedHashSet<>());
@@ -5900,11 +5919,15 @@ public class NotificationRelayService extends Service {
             }
             // A post its readers collapse rings nobody (CORD-04 §8): no SEND in this
             // open Channel, or inside a running Timeout's window.
-            if (rumorKind != 7 && st.sendDenied.contains(author2)) return;
+            // A comment takes its own permission, where the config says whose ring.
+            final Boolean comment2 = rumorKind == 1111
+                    ? commentRings(st.commentDenied, st.commenters, st.postAuthors, st.wepoch != null, author2) : null;
+            if (Boolean.FALSE.equals(comment2)) return;
+            if (comment2 == null && rumorKind != 7 && st.sendDenied.contains(author2)) return;
             // Nor a reaction they don't count: its author can't react here (CORD-04 §8).
             if (rumorKind == 7 && reactionUncounted(st.reactDenied, st.reactors, author2)) return;
             // In a restricted Channel a post rings only from the authors its address takes (CORD-03 §1).
-            if (st.postAuthors != null && rumorKind != 7 && !st.postAuthors.contains(author2)) return;
+            if (comment2 == null && st.postAuthors != null && rumorKind != 7 && !st.postAuthors.contains(author2)) return;
             long[] timeout = st.timeouts.get(author2);
             if (timeout != null) {
                 long nowMs = System.currentTimeMillis() + st.clockOffsetMs;
@@ -5976,7 +5999,7 @@ public class NotificationRelayService extends Service {
             if (!wantsResolvedGroupMessage(st.mentionOnly, mentionsMe2)) return;
             final ConcordStream fSt = st;
             final boolean fMention2 = mentionsMe2;
-            final String preview2 = messagePreview(rumor);
+            final String preview2 = messagePreview(withoutPollNote(rumor));
             final long rts = rumor.optLong("created_at", 0);
             // Its arrival where the sender's clock was off, as the app counts it unread.
             final long fTs2 = c2ArrivedAtSec != null && ServiceStore.concordArrivalCounts(rumor, c2ArrivedAtSec)
@@ -6242,6 +6265,24 @@ public class NotificationRelayService extends Service {
         if (!preview.isEmpty()) return preview;
         String sent = labels().sentMedia(NotificationContent.mediaKind(firstImetaMime(event), content));
         return sent != null ? sent : "";
+    }
+
+    /**
+     * A Concord poll post without the note its text ends in for apps that can't show the poll,
+     * saying its title, the poll's question, when it says nothing else (previewContent in postPoll.ts).
+     */
+    static JSONObject withoutPollNote(JSONObject rumor) {
+        String content = rumor.optString("content", "");
+        String note = tagValue(rumor, "poll_note");
+        String title = tagValue(rumor, "subject");
+        if (rumor.optInt("kind", -1) != 9 || note == null || note.isEmpty() || !content.endsWith(note)
+                || title == null || title.trim().isEmpty() || tagValue(rumor, "option") == null) return rumor;
+        String text = content.substring(0, content.length() - note.length()).trim();
+        try {
+            return new JSONObject(rumor.toString()).put("content", text.isEmpty() ? title.trim() : text);
+        } catch (JSONException e) {
+            return rumor;
+        }
     }
 
     /** The {@code m <mime>} field of the event's first imeta tag carrying one, or null. */

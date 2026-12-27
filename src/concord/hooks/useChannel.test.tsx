@@ -60,7 +60,7 @@ const CID = "cc".repeat(32);
 
 const h = vi.hoisted(() => ({
   pool: undefined as unknown,
-  folded: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), heads: new Map(), signals: new Map() } as unknown,
+  folded: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), channels: new Map(), heads: new Map(), signals: new Map() } as unknown,
   dissolved: null as number | null,
 }));
 
@@ -664,7 +664,7 @@ describe("useChannelTimeline — the Banlist gates the paint (CORD-04 §4)", () 
       expect(result.current.isLoading).toBe(true);
       expect(result.current.raw).toEqual([]);
 
-      h.folded = { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set([mallory.pubkey]), heads: new Map(), signals: new Map() };
+      h.folded = { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set([mallory.pubkey]), channels: new Map(), heads: new Map(), signals: new Map() };
       rerender();
       await waitFor(() => {
         expect(result.current.folded.messages.map((m) => m.content)).toEqual(["kept"]);
@@ -688,7 +688,7 @@ describe("useChatModeration — the tombstone seal (CORD-02 §9)", () => {
     h.dissolved = null;
     // The owner moderating: authorized, and cites nothing by construction, so
     // the tombstone is the only variable under test.
-    h.folded = { roster: { roles: [], grants: [] }, ownerHex: owner, banned: new Set<string>(), heads: new Map() };
+    h.folded = { roster: { roles: [], grants: [] }, ownerHex: owner, banned: new Set<string>(), channels: new Map(), heads: new Map() };
   });
 
   it("honors a moderation delete while the community lives", () => {

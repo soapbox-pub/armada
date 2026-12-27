@@ -16,6 +16,7 @@ import { heldRoleMentions, pingableRoles, rolePings } from "@/concord/lib/roleMe
 import { canScrub, scrubbedDeleteExpiry, scrubOwnWraps, sendWrapOwner } from "@/concord/lib/wrapScrub";
 import { useAccountSecret } from "@/hooks/useAccountSecret";
 import { channelRules, mayHideIn, postHolder, reactsIn } from "@/concord/lib/channelJudges";
+import { mayCommentIn } from "@/concord/lib/forumState";
 import { persistTimelineSnapshot, prewarmTimelineSnapshot, takeSnapshotSeed } from "@/concord/hooks/timelineSnapshot";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKeyedMemo } from "@/hooks/useKeyedMemo";
@@ -32,7 +33,7 @@ import {
   type OpenedChat,
 } from "@/concord/lib/chat";
 import { backfillStore, historyRelays, LOAD_OLDER_MAX_PAGES, setChannelSyncContext } from "@/concord/lib/channelSync";
-import { KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_POLL, KIND_REACTION, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
+import { KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_POLL, KIND_POLL_VOTE, KIND_POST_STATE, KIND_REACTION, KIND_SEAL_ENCRYPTED } from "@/concord/lib/kinds";
 import { clientTag } from "@/lib/clientTag";
 import {
   clearStreamExhausted,
@@ -81,7 +82,7 @@ import { citationSatisfied } from "@/concord/lib/control";
 import { whenAuthSettled } from "@/concord/lib/planeSync";
 import { useActivePause } from "@/concord/hooks/usePause";
 import { isAuthorized, isStaff, Permissions } from "@/concord/lib/roles";
-import { chatExpiresAt, messageExpirationOf } from "@/concord/lib/disappearing";
+import { chatExpiresAt, expirationOf, messageExpirationOf } from "@/concord/lib/disappearing";
 import { consumeSend, isRateLimitedKind, SendRateLimitError } from "@/concord/lib/sendRateLimit";
 import { buildRumor, channelBindingTags, FUTURE_HOLD_MS, sealRumor, wrapSeal } from "@/concord/lib/stream";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -1043,6 +1044,7 @@ export function useChannelTimeline(
       ...(pauseSince !== undefined ? { pauseSince } : {}),
       policy: floodPolicy,
       ...rules,
+      ...(span?.to !== undefined ? { asOfMs: span.to * 1000 } : {}),
     });
     // Past sessions' verdicts keep yesterday's wall folded after a refresh
     // (none under a policy the reader relaxed; see quarantineMemory.ts).
@@ -1063,7 +1065,7 @@ export function useChannelTimeline(
       return { ...merged, messages: merged.messages.filter((m) => !hidden.has(m.rumorId)) };
     }
     return merged;
-  }, [moderated, moderation, optimisticDeleted, readingUser?.pubkey, firstSeen, establishedSinceMs, pauseSince, rules, floodPolicy, community?.idHex, channelIdHex, memoryRev, revealTick]);
+  }, [moderated, moderation, optimisticDeleted, readingUser?.pubkey, firstSeen, establishedSinceMs, pauseSince, rules, floodPolicy, community?.idHex, channelIdHex, memoryRev, revealTick, span?.to]);
 
   // A removed message's media leaves this device too: a moderator deleting it
   // (abuse, CSAM) shouldn't leave its plaintext in the decrypt cache.
@@ -1276,8 +1278,8 @@ export function outgoingBroadcast(nostr: WrapPublisher & VerifyPool, rumorId: st
  * NIP-46), wrap under the CURRENT epoch key, broadcast fire-and-forget. A visible
  * rumor is tracked in `outgoing.ts` until a relay is seen to hold it.
  */
-/** What a running Timeout refuses: posts, reactions and edits, never a delete (Vector `refuse_while_timed_out`). */
-const TIMEOUT_REFUSED_KINDS: ReadonlySet<number> = new Set([KIND_MESSAGE, KIND_COMMENT, KIND_REACTION, KIND_EDIT, KIND_POLL]);
+/** What a running Timeout refuses: posts and their changes, reactions, votes and edits, never a delete (Vector `refuse_while_timed_out`). */
+const TIMEOUT_REFUSED_KINDS: ReadonlySet<number> = new Set([KIND_MESSAGE, KIND_COMMENT, KIND_REACTION, KIND_EDIT, KIND_POLL, KIND_POLL_VOTE, KIND_POST_STATE]);
 
 /** The Join a post owed, by `viewer:community`, so sends before the Guestbook reads it back owe no second one. */
 const owedJoins = new BoundedMap<string, number>({ name: "concord-owed-joins", max: 256 });
@@ -1383,19 +1385,27 @@ export function useSendMessage(community: Community | undefined, channel: Channe
       if (effectiveKind === KIND_REACTION && !reactsIn(folded, channel.idHex, user.pubkey)) {
         throw new Error(t({ id: "useTransport.reactDenied", defaultMessage: "You can't react in this channel" }));
       }
+      // A vote rides like a reaction (Vector `send_poll_vote`).
+      const voteDenied = () => new Error(t({ id: "useChannel.voteDenied", defaultMessage: "You can't vote in this channel." }));
+      if (effectiveKind === KIND_POLL_VOTE && !reactsIn(folded, channel.idHex, user.pubkey)) throw voteDenied();
       // Rate-limit before the optimistic insert/seal so a block leaves nothing to
       // reconcile; backstop for paths the composer doesn't check.
       if (!bypassRateLimit && isRateLimitedKind(effectiveKind)) {
         const waitMs = consumeSend(community.idHex);
         if (waitMs > 0) throw new SendRateLimitError(waitMs);
       }
-      // An honest client posts only where it holds Send Messages (CORD-04 §8).
-      if ((effectiveKind === KIND_MESSAGE || effectiveKind === KIND_COMMENT) && !sendsIn(folded, channel.idHex, user.pubkey)) {
+      // An honest client posts only where it holds Send Messages (CORD-04 §8), and comments only
+      // where it holds Send Messages in Threads or manages the posts.
+      const commentDenied = () => new Error(t({ id: "useChannel.cantComment", defaultMessage: "You can't comment in this channel." }));
+      if (effectiveKind === KIND_COMMENT && folded && !mayCommentIn(folded, user.pubkey, channel.idHex)) throw commentDenied();
+      if ((effectiveKind === KIND_MESSAGE || effectiveKind === KIND_POLL) && !sendsIn(folded, channel.idHex, user.pubkey)) {
         throw new Error(t({ id: "useChannel.cantSend", defaultMessage: "You can't send messages in this channel." }));
       }
       // In a restricted Channel a post lands at the live writer address, or not at all (Vector `send_group`).
       const at = sendTarget(channel.current.group, effectiveKind, folded, community.id, channel.idHex, user.pubkey, history);
       if (!at) {
+        if (effectiveKind === KIND_POLL_VOTE) throw voteDenied();
+        if (effectiveKind === KIND_COMMENT) throw commentDenied();
         throw new Error(effectiveKind === KIND_REACTION
           ? t({ id: "useTransport.reactDenied", defaultMessage: "You can't react in this channel" })
           : t({ id: "useChannel.writersOnly", defaultMessage: "Only this channel's writers can post here." }));
@@ -1410,15 +1420,17 @@ export function useSendMessage(community: Community | undefined, channel: Channe
       // NIP-25 `p` on the encrypted rumor, never the wrap.
       if (kind === KIND_REACTION && targetPubkey) tags.push(["p", targetPubkey]);
       // NIP-09/NIP-25 `k`: the target's kind (CORD-03), `1111` for a thread reply.
-      if ((kind === KIND_DELETE || kind === KIND_REACTION) && target) tags.push(["k", String(targetKind ?? KIND_MESSAGE)]);
+      if ((kind === KIND_DELETE || kind === KIND_REACTION || kind === KIND_POST_STATE) && target) tags.push(["k", String(targetKind ?? KIND_MESSAGE)]);
       if (extraTags) tags.push(...extraTags.filter(([name]) => name !== "client"));
       // NIP-89, inside the encryption; recorded with the rest so a retry rebuilds the same rumor.
       const client = clientTag();
       if (client) tags.push([...client]);
       // CORD-08 §2: durable chat rumors (not deletes/notices) sign a NIP-40
       // deadline; the wrap repeats it so relays purge ciphertext. Override wins.
-      const expiresAt =
-        expiration !== undefined ? (expiration ?? undefined) : chatExpiresAt(effectiveKind, effectiveMs, timerSecs);
+      const timed = expiration !== undefined ? (expiration ?? undefined) : chatExpiresAt(effectiveKind, effectiveMs, timerSecs);
+      // A comment never outlives what it answers (Vector `comment_expiry`).
+      const parentExpiry = replyTo && expirationOf(replyTo.tags);
+      const expiresAt = parentExpiry === undefined ? timed : Math.min(parentExpiry, timed ?? parentExpiry);
       if (expiresAt !== undefined) tags.push(["expiration", String(expiresAt)]);
       tags.push(...at.tags);
 

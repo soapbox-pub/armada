@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { withForumSettings, type ForumSettings } from "@/concord/lib/forumState";
 import { isRootKeyed } from "@/concord/lib/directInvite";
 import { useNostr } from "@nostrify/react";
 import { clockNowMs, nowSecs } from "@/lib/relayClock";
@@ -1819,6 +1820,21 @@ export function useCommunityManagement(community: Community | undefined) {
     },
   });
 
+  /** Set a Forum's tags, defaults and auto-lock (a Vector extension of the channel metadata). */
+  const setForumSettings = useMutation<void, Error, { channelIdHex: string; settings: ForumSettings }>({
+    mutationFn: async ({ channelIdHex, settings }) => {
+      if (!user || !community) throw new Error(t({ id: "useCommunityActions.notReady", defaultMessage: "Not ready." }));
+      if (!folded || !isAuthorized(folded.roster, user.pubkey, folded.ownerHex, Permissions.MANAGE_CHANNELS)) {
+        throw new Error(t({ id: "useCommunityActions.noManageChannelsPermission", defaultMessage: "You don't have permission to manage channels." }));
+      }
+      const def = folded.channels.get(channelIdHex);
+      if (!def) throw new Error(t({ id: "useCommunityActions.channelNotInFold", defaultMessage: "Channel not found in the control fold yet; try again shortly." }));
+      if (def.deleted) throw new Error(t({ id: "useCommunityActions.channelDeleted", defaultMessage: "This channel was deleted." }));
+      await writeChannel(channelIdHex, (meta) => withForumSettings(meta, settings));
+      invalidateControl(queryClient, community.idHex);
+    },
+  });
+
   const deleteChannel = useMutation<void, Error, { channelIdHex: string }>({
     mutationFn: async ({ channelIdHex }) => {
       if (!user || !community) throw new Error(t({ id: "useCommunityActions.notReady", defaultMessage: "Not ready." }));
@@ -1884,6 +1900,7 @@ export function useCommunityManagement(community: Community | undefined) {
     isFiling: setChannelCategory.isPending,
     nameCategory: nameCategory.mutateAsync,
     setChannelView: setChannelView.mutateAsync,
+    setForumSettings: setForumSettings.mutateAsync,
     isSettingView: setChannelView.isPending,
     moveChannel: moveChannel.mutateAsync,
     isMovingChannel: moveChannel.isPending,

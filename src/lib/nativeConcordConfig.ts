@@ -46,6 +46,8 @@ export interface NativeConcordChannel {
   sendDenied?: number;
   reactDenied?: number;
   reactors?: number;
+  commentDenied?: number;
+  commenters?: number;
   streams: NativeConcordStream[];
 }
 
@@ -134,6 +136,8 @@ export function encodeNativeConcordConfig(subs: readonly ResolvedConcordSub[]): 
       ...(sub.sendDenied && { sendDenied: intern(sub.sendDenied) }),
       ...(sub.reactDenied && { reactDenied: intern(sub.reactDenied) }),
       ...(sub.reactors && { reactors: intern(sub.reactors) }),
+      ...(sub.commentDenied && { commentDenied: intern(sub.commentDenied) }),
+      ...(sub.commenters && { commenters: intern(sub.commenters) }),
       streams,
     };
     channelIndex.set(key, channel);

@@ -35,6 +35,7 @@ enum Concord {
 
     static let kindMessage = 9
     static let kindReaction = 7
+    static let kindComment = 1111
 
     /// How far ahead of the local clock a chat rumor may be dated before it is
     /// HELD — stored, but not announced — until its time passes. Mirrors the
@@ -103,8 +104,10 @@ enum Concord {
 
     /// What a wrap held: a chat rumor, or one that opened but is malformed (a bad `ms`,
     /// CORD-02 §5), which is dropped rather than announced as a wrap that wouldn't open.
+    /// A verified rumor of any other kind (a vote, an edit, a post state) is no news either.
     enum Read {
         case chat(OpenedChat)
+        case silent
         case malformed
     }
 
@@ -150,7 +153,7 @@ enum Concord {
         // address is forged (CORD-03 §3): stored, the timeline would stand it as a writer's post.
         guard writerBound(rumor.tags, wepoch: stream.wepoch) else { return nil }
 
-        guard rumor.kind == kindMessage || rumor.kind == kindReaction else { return nil }
+        guard [kindMessage, kindReaction, kindComment].contains(rumor.kind) else { return .silent }
         guard let ms = resolvedMs(createdAt: rumor.createdAt, tags: rumor.tags) else { return .malformed }
 
         return .chat(OpenedChat(

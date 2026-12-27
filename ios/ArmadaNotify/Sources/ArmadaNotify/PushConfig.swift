@@ -39,6 +39,10 @@ struct ConcordStream {
     /// while anyone else can, or else the only ones who can (nil where everyone may).
     let reactDenied: Set<String>?
     let reactors: Set<String>?
+    /// Whose comments ring, judged apart from posts (`commentGateIn`, channelJudges.ts):
+    /// all but the first list, or only the second; nil for both where posting judges them.
+    let commentDenied: Set<String>?
+    let commenters: Set<String>?
     let timeouts: [String: (from: Int, until: Int)]
     /// The Nicknames members go by in this Community (CORD-04 §10), which name the sender.
     let nicknames: [String: String]
@@ -73,6 +77,8 @@ struct ConcordStream {
         postAuthors: Set<String>? = nil,
         reactDenied: Set<String>? = nil,
         reactors: Set<String>? = nil,
+        commentDenied: Set<String>? = nil,
+        commenters: Set<String>? = nil,
         timeouts: [String: (from: Int, until: Int)] = [:],
         nicknames: [String: String] = [:],
         mentionOnly: Bool = false,
@@ -95,11 +101,21 @@ struct ConcordStream {
         self.postAuthors = postAuthors
         self.reactDenied = reactDenied
         self.reactors = reactors
+        self.commentDenied = commentDenied
+        self.commenters = commenters
         self.timeouts = timeouts
         self.nicknames = nicknames
         self.mentionOnly = mentionOnly
         self.muted = muted
         self.joinedAtMs = joinedAtMs
+    }
+
+    /// Whether a comment by `author` rings by the config's own lists, or nil where it carries
+    /// neither and posting judges it. At a writer address a poster's rings too.
+    func commentRings(_ author: String) -> Bool? {
+        if commentDenied == nil && commenters == nil { return nil }
+        if commentDenied.map({ !$0.contains(author) }) ?? (commenters?.contains(author) == true) { return true }
+        return wepoch != nil && postAuthors?.contains(author) == true
     }
 }
 
@@ -306,6 +322,8 @@ struct PushConfig {
                 postAuthors: (entry["postAuthors"] as? [String]).map(Set.init),
                 reactDenied: (entry["reactDenied"] as? [String]).map(Set.init),
                 reactors: (entry["reactors"] as? [String]).map(Set.init),
+                commentDenied: (entry["commentDenied"] as? [String]).map(Set.init),
+                commenters: (entry["commenters"] as? [String]).map(Set.init),
                 timeouts: Dictionary(
                     ((entry["timeouts"] as? [[String: Any]]) ?? []).compactMap { t -> (String, (from: Int, until: Int))? in
                         guard let pk = t["pk"] as? String,

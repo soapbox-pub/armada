@@ -10,7 +10,7 @@ const CHANNEL_ID = "aa".repeat(32);
 const h = vi.hoisted(() => ({
   hang: false,
   olderSignal: undefined as AbortSignal | undefined,
-  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), heads: new Map(), signals: new Map() },
+  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), channels: new Map(), heads: new Map(), signals: new Map() },
 }));
 
 // The Guestbook (Timeouts, the writer judge's history) isn't under test here.

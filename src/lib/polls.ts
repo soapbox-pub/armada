@@ -45,15 +45,18 @@ export interface PollTally {
   myVote: Set<string> | undefined;
 }
 
-/** Parse a kind-1068 poll into its options and settings. */
+/** Options past these are ignored: Vector holds a vote as a 32-bit mask over them. */
+const MAX_HELD_OPTIONS = 32;
+
+/** Parse a poll's tags: blank labels and repeated ids are dropped. */
 export function parsePoll(event: { tags: string[][] }): ParsedPoll {
   const options: PollOption[] = [];
   let pollType: PollType = "singlechoice";
   let endsAt: number | undefined;
 
   for (const tag of event.tags) {
-    if (tag[0] === "option" && tag[1] && tag[2]) {
-      options.push({ id: tag[1], label: tag[2] });
+    if (tag[0] === "option" && tag[1] && tag[2]?.trim()) {
+      if (options.length < MAX_HELD_OPTIONS && !options.some((o) => o.id === tag[1])) options.push({ id: tag[1], label: tag[2].trim() });
     } else if (tag[0] === "polltype" && tag[1] === "multiplechoice") {
       pollType = "multiplechoice";
     } else if (tag[0] === "endsAt" && tag[1]) {
@@ -66,8 +69,8 @@ export function parsePoll(event: { tags: string[][] }): ParsedPoll {
 }
 
 /**
- * Deterministic tally: latest vote per pubkey wins, votes after `endsAt` and
- * undeclared options are dropped.
+ * Deterministic tally: latest vote per pubkey wins. A vote after `endsAt`, or naming no
+ * declared option, is no vote: it neither counts nor replaces an earlier one.
  */
 export function tallyPollVotes(
   votes: PollVote[],
@@ -75,26 +78,22 @@ export function tallyPollVotes(
   endsAt: number | undefined,
   selfPubkey: string | undefined,
 ): PollTally {
-  const latest = new Map<string, PollVote>();
+  const validIds = new Set(options.map((o) => o.id));
+  const latest = new Map<string, { ms: number; picks: Set<string> }>();
   for (const vote of votes) {
-    if (endsAt !== undefined && vote.ms / 1000 > endsAt) continue;
+    if (endsAt !== undefined && Math.floor(vote.ms / 1000) > endsAt) continue;
+    const picks = new Set(vote.optionIds.filter((id) => validIds.has(id)));
+    if (picks.size === 0) continue;
     const existing = latest.get(vote.pubkey);
-    if (!existing || vote.ms > existing.ms) latest.set(vote.pubkey, vote);
+    if (!existing || vote.ms > existing.ms) latest.set(vote.pubkey, { ms: vote.ms, picks });
   }
 
   const counts = new Map<string, number>();
-  const validIds = new Set(options.map((o) => o.id));
-  for (const vote of latest.values()) {
-    const responses = new Set(vote.optionIds.filter((id) => validIds.has(id)));
-    for (const optionId of responses) {
-      counts.set(optionId, (counts.get(optionId) ?? 0) + 1);
-    }
+  for (const { picks } of latest.values()) {
+    for (const optionId of picks) counts.set(optionId, (counts.get(optionId) ?? 0) + 1);
   }
 
-  const mine = selfPubkey ? latest.get(selfPubkey) : undefined;
-  const myVote = mine ? new Set(mine.optionIds) : undefined;
-
-  return { counts, totalVoters: latest.size, myVote };
+  return { counts, totalVoters: latest.size, myVote: selfPubkey ? latest.get(selfPubkey)?.picks : undefined };
 }
 
 /** Descriptive poll tags shared by both transports; each prepends its own channel binding. */

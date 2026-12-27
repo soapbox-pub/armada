@@ -10,7 +10,7 @@ import { schnorr } from "@noble/curves/secp256k1.js";
 import { getEventHash } from "nostr-tools/pure";
 
 import { bytesToHex, hex32 } from "@/concord/lib/derive";
-import { KIND_DELETE, KIND_REACTION, KIND_VOICE_DIRECTIVE, KIND_VOICE_PRESENCE } from "@/concord/lib/kinds";
+import { KIND_COMMENT, KIND_DELETE, KIND_POLL_VOTE, KIND_POST_STATE, KIND_REACTION, KIND_VOICE_DIRECTIVE, KIND_VOICE_PRESENCE } from "@/concord/lib/kinds";
 import { Permissions } from "@/concord/lib/roles";
 import type { EcVerifyBatch, VerifyTriple } from "@/lib/verifyCache";
 
@@ -433,23 +433,27 @@ export function ledgerToJson(l: Ledger): string {
   return JSON.stringify(sortKeys(top));
 }
 
+/** The kinds a restricted Channel takes at its read address: it gates posting, not reacting, voting, moderating or calling. */
+const READ_ADDRESS_KINDS: ReadonlySet<number> = new Set([KIND_REACTION, KIND_POLL_VOTE, KIND_DELETE, KIND_POST_STATE, KIND_VOICE_PRESENCE, KIND_VOICE_DIRECTIVE]);
+
 /**
  * Whether a kind moves to the writer address with posting; the rest stay at the read
  * address, except in a Locked window, where everything moves (Vector `rides_writer_address`).
  */
 export function ridesWriterAddress(kind: number, locked = false): boolean {
-  return locked || (kind !== KIND_REACTION && kind !== KIND_DELETE && kind !== KIND_VOICE_PRESENCE && kind !== KIND_VOICE_DIRECTIVE);
+  return locked || !READ_ADDRESS_KINDS.has(kind);
 }
 
-/** The CORD-04 bit a write of `kind` needs at a writer address; undefined for a deletion, judged by its signer's authority. */
+/** The CORD-04 bit a write of `kind` needs at a writer address; undefined for a deletion or a post state, judged by its signer's authority. */
 export function writerBit(kind: number): bigint | undefined {
-  if (kind === KIND_REACTION) return Permissions.ADD_REACTIONS;
+  if (kind === KIND_REACTION || kind === KIND_POLL_VOTE) return Permissions.ADD_REACTIONS;
   if (kind === KIND_VOICE_PRESENCE || kind === KIND_VOICE_DIRECTIVE) return Permissions.CONNECT;
-  if (kind === KIND_DELETE) return undefined;
+  if (kind === KIND_COMMENT) return Permissions.SEND_IN_THREADS;
+  if (kind === KIND_DELETE || kind === KIND_POST_STATE) return undefined;
   return Permissions.SEND_MESSAGES;
 }
 
-/** The bits a scoped certificate may carry (CORD-03 §1). */
+/** The bits a scoped certificate may carry (CORD-03 §1); a Forum's also carries SEND_IN_THREADS (`rightsOf`). */
 export const SCOPED_BITS = Permissions.ADD_REACTIONS | Permissions.CONNECT;
 
 /** Whether a scoped certificate for `rights` covers a write of `kind`: never a post. */

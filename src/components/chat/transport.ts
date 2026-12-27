@@ -4,6 +4,7 @@
  * Optional capabilities: a control renders only when its callback exists.
  */
 
+import { isPollPost } from "@/concord/lib/postPoll";
 import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import type { ReactInput, ReactionTally } from "@/hooks/useReactions";
 import type { SendStatus } from "@/hooks/useSendStatusMap";
@@ -86,6 +87,8 @@ export interface MessageZaps {
 export interface MessagePoll {
   tally: PollTally;
   vote: (optionIds: string[]) => void;
+  /** `false` where the member may write but not vote. */
+  canVote?: boolean;
 }
 
 /** RSVP state + setter for a calendar (kind 31922/31923) message. */
@@ -277,7 +280,7 @@ export interface ChatTransport {
   sendOnchainZap?: (target: ChatMsg, announcement: OnchainZapAnnouncement) => Promise<void>;
 
   /**
-   * Poll tally + vote for a kind-1068 message (Concord's sealed fold). NIP-29 uses
+   * Poll tally + vote for a kind-1068 message, or a titled post carrying one (Concord's sealed fold). NIP-29 uses
    * {@link import("./PollCard").PollCard} instead.
    */
   pollFor?: (id: string) => MessagePoll | undefined;
@@ -327,7 +330,7 @@ export function threadSummary(replies: ChatMsg[]): {
 /**
  * The user's latest message an inline edit can reopen (ArrowUp in an empty
  * composer), using `ChatMessage`'s `canEdit` gate: own, plain text (kind 9 or
- * 14), and not a pending optimistic send. `isPending` flags pending/failed ids.
+ * 14), not a poll's post, and not a pending optimistic send. `isPending` flags pending/failed ids.
  */
 export function lastEditableOwnMessage(
   messages: readonly ChatMsg[],
@@ -339,6 +342,7 @@ export function lastEditableOwnMessage(
     const m = messages[i];
     if (m.pubkey !== userPubkey) continue;
     if (m.kind !== KIND_GROUP_CHAT && m.kind !== KIND_DM_CHAT) continue;
+    if (isPollPost(m)) continue;
     if (isPending?.(m.id)) continue;
     return m;
   }

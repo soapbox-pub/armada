@@ -1,5 +1,5 @@
 import { App as CapacitorApp } from "@capacitor/app";
-import { reactionGateIn, restrictedPostersIn, restrictedWritersIn, sendDeniedIn, postHolder } from "@/concord/lib/channelJudges";
+import { commentGateIn, reactionGateIn, restrictedPostersIn, restrictedWritersIn, sendDeniedIn, postHolder } from "@/concord/lib/channelJudges";
 import { storedGuestbookExtras, type GuestbookExtras } from "@/concord/lib/guestbookExtras";
 import { accountClockRelays, CLOCK_RESYNC_MS, nowSecs, syncClock } from "@/lib/relayClock";
 import { drainWrapScrubs, purgeDeletedChannel, queuedWrapScrubs } from "@/concord/lib/channelPurge";
@@ -361,7 +361,7 @@ export async function purgeDeletedChannels(
   }
 }
 
-type WireConcordChannel = { relays: string[]; channel: Channel; communityIdHex: string; banned: Set<string>; roleMentions?: HeldRoleMention[]; roleMentionAuthors?: Set<string>; sendDenied?: Set<string>; postAuthors?: Set<string>; reactDenied?: Set<string>; reactors?: Set<string>; timeouts?: { pk: string; fromSecs: number; until: number }[]; nicknames?: Record<string, string>; pictures?: Record<string, { url: string; key: string; nonce: string; hash: string }>; gitAttachments: ReturnType<typeof channelGitRepositoryAttachments> };
+type WireConcordChannel = { relays: string[]; channel: Channel; communityIdHex: string; banned: Set<string>; roleMentions?: HeldRoleMention[]; roleMentionAuthors?: Set<string>; sendDenied?: Set<string>; postAuthors?: Set<string>; reactDenied?: Set<string>; reactors?: Set<string>; commentDenied?: Set<string>; commenters?: Set<string>; timeouts?: { pk: string; fromSecs: number; until: number }[]; nicknames?: Record<string, string>; pictures?: Record<string, { url: string; key: string; nonce: string; hash: string }>; gitAttachments: ReturnType<typeof channelGitRepositoryAttachments> };
 
 function useWireConcordChannels(): WireConcordChannel[] {
   const { nostr } = useNostr();
@@ -520,6 +520,7 @@ function useWireConcordChannels(): WireConcordChannel[] {
           const posters = restrictedPostersIn(folded, channel.idHex);
           const writers = restrictedWritersIn(folded, channel.idHex);
           const { reactDenied, reactors } = reactionGateIn(folded, channel.idHex);
+          const { commentDenied, commenters } = commentGateIn(folded, channel.idHex);
           out.push({
             relays: community.relays,
             channel,
@@ -532,6 +533,8 @@ function useWireConcordChannels(): WireConcordChannel[] {
             ...(writers ? { writerAuthors: new Set(writers) } : {}),
             ...(reactDenied ? { reactDenied: new Set(reactDenied) } : {}),
             ...(reactors ? { reactors: new Set(reactors) } : {}),
+            ...(commentDenied ? { commentDenied: new Set(commentDenied) } : {}),
+            ...(commenters ? { commenters: new Set(commenters) } : {}),
             gitAttachments: channelGitRepositoryAttachments(folded?.channels.get(channel.idHex)?.metadata ?? { name: channel.name, private: channel.isPrivate }),
           });
           keys.push(...signingStreams(channel));

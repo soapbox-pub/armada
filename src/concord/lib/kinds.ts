@@ -29,6 +29,8 @@ export const KIND_REACTION = 7;
 export const KIND_DELETE = 5;
 /** Message edit (fields not yet pinned by the CORDs; `e` names the target). */
 export const KIND_EDIT = 3302;
+/** A forum post's title, tags or lock changed (a Vector extension, `forumState.ts`): JSON content, `e` names the post. */
+export const KIND_POST_STATE = 3340;
 /**
  * Disappearing-messages timer notice (CORD-08 §4): `["timer", "<seconds>"]` ("0" =
  * off), as NIP-17 clients use. Informational; shown only if the author holds

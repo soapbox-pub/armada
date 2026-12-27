@@ -1,4 +1,4 @@
-import { ArrowLeft, CornerDownRight, Loader2, MessagesSquare, Pin } from "lucide-react";
+import { ArrowLeft, CornerDownRight, Loader2, Lock, MessagesSquare, Pin } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ChatComposer } from "@/components/chat/ChatComposer";
@@ -8,8 +8,11 @@ import { ThreadMessage } from "@/components/chat/ThreadPanel";
 import { useChatEditing } from "@/components/chat/useChatEditing";
 import { DisplayName } from "@/components/DisplayName";
 import { ComposerBoundsProvider } from "@/contexts/ComposerBoundsContext";
+import { ForumPostMenu } from "@/concord/components/ForumPostMenu";
+import { ForumTagList } from "@/concord/components/ForumTagList";
 import { isTombstoneRoot } from "@/concord/hooks/useConcordThreads";
 import { buildCommentTree, flattenCommentTree, type CommentNode } from "@/concord/lib/commentTree";
+import type { PostView } from "@/concord/lib/forumState";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
 import { useAppContext } from "@/hooks/useAppContext";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -41,6 +44,7 @@ const TEXT_INSET = "pl-[3.75rem]";
 export function ForumPostPage({
   root,
   title,
+  view,
   pinned = false,
   transport,
   groupId,
@@ -50,12 +54,16 @@ export function ForumPostPage({
   conversationRelays,
   disappearingTimer,
   autoFocus = false,
+  onLock,
+  onEdit,
   onBack,
   className,
 }: {
   /** The post (a kind-9 root carrying a subject). */
   root: ChatMsg;
   title: string;
+  /** The post with its states folded in: its tags, and whether it is locked. */
+  view?: PostView;
   pinned?: boolean;
   transport: ChatTransport;
   groupId: string;
@@ -67,6 +75,10 @@ export function ForumPostPage({
   /** See ChatComposer's. */
   disappearingTimer?: () => Promise<number>;
   autoFocus?: boolean;
+  /** Set when the reader may lock the post. */
+  onLock?: (post: ChatMsg, locked: boolean) => void;
+  /** Set when the reader may change its title or tags. */
+  onEdit?: (post: ChatMsg) => void;
   onBack: () => void;
   className?: string;
 }) {
@@ -316,7 +328,24 @@ export function ForumPostPage({
                   <FormattedMessage id="forumPostPage.pinned" defaultMessage="Pinned" />
                 </div>
               )}
-              <h1 className={cn(TEXT_INSET, "mb-4 pr-2 text-2xl font-semibold leading-tight break-words")}>{title}</h1>
+              {view?.locked && (
+                <div className={cn(TEXT_INSET, "mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground")}>
+                  <Lock className="size-3" />
+                  <FormattedMessage id="forumFeed.locked" defaultMessage="Locked" />
+                </div>
+              )}
+              <div className={cn(TEXT_INSET, view && view.tags.length > 0 ? "mb-2" : "mb-4", "flex items-start gap-2 pr-2")}>
+                <h1 className="min-w-0 flex-1 text-2xl font-semibold leading-tight break-words">{title}</h1>
+                {!rootGone && (onLock || onEdit) && (
+                  <ForumPostMenu
+                    locked={view?.locked}
+                    onLock={onLock && ((locked) => onLock(root, locked))}
+                    onEdit={onEdit && (() => onEdit(root))}
+                    className="shrink-0"
+                  />
+                )}
+              </div>
+              {view && <ForumTagList tags={view.tags} className={cn(TEXT_INSET, "mb-4")} />}
               {rootGone ? (
                 <div className={cn(TEXT_INSET, "flex items-center gap-2 py-2 text-sm text-muted-foreground/70")}>
                   <MessagesSquare className="size-4 shrink-0" />
@@ -327,7 +356,7 @@ export function ForumPostPage({
                   </span>
                 </div>
               ) : (
-                <ThreadMessage presentation="post" {...rowProps(root)} />
+                <ThreadMessage presentation="post" {...rowProps(root)} poll={transport.pollFor?.(root.id)} />
               )}
             </article>
 

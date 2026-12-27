@@ -1,6 +1,6 @@
 import { bytesToHex } from "@noble/hashes/utils.js";
 
-import { reactionGateIn, restrictedPostersIn, restrictedWritersIn, sendDeniedIn } from "@/concord/lib/channelJudges";
+import { commentGateIn, reactionGateIn, restrictedPostersIn, restrictedWritersIn, sendDeniedIn } from "@/concord/lib/channelJudges";
 import { clockOffsetMs } from "@/lib/relayClock";
 import { heldRoleMentions, roleMentionAuthors, type HeldRoleMention } from "@/concord/lib/roleMentions";
 import { channelsView, liveWriterStreams, signingStreams, visibleChannels } from "@/concord/lib/community";
@@ -72,6 +72,10 @@ export interface ConcordSub {
   reactDenied?: string[];
   /** Where a member with no Grant or overwrite can't react, the only authors whose reactions ring. */
   reactors?: string[];
+  /** Comments take their own permission ({@link commentGateIn}): those who can't comment here, while anyone else can. */
+  commentDenied?: string[];
+  /** Where a member with no Grant or overwrite can't comment, the only authors whose comments ring. */
+  commenters?: string[];
   timeouts?: { pk: string; fromSecs: number; until: number }[];
   /** The Nicknames members go by here (CORD-04 §10), which a notification names its sender by. */
   nicknames?: Record<string, string>;
@@ -136,6 +140,7 @@ export function buildConcordSubs(
     const sendDenied = sendDeniedIn(folded, channel.idHex);
     const postAuthors = restrictedPostersIn(folded, channel.idHex);
     const { reactDenied, reactors } = reactionGateIn(folded, channel.idHex);
+    const { commentDenied, commenters } = commentGateIn(folded, channel.idHex);
     const mentionEveryoneAuthors = folded
       ? everyoneMentionAuthors(folded.roster, folded.ownerHex, [channel.idHex])
       : community.owner ? [community.owner] : [];
@@ -162,6 +167,8 @@ export function buildConcordSubs(
       ...(postAuthors && { postAuthors }),
       ...(reactDenied && { reactDenied }),
       ...(reactors && { reactors }),
+      ...(commentDenied && { commentDenied }),
+      ...(commenters && { commenters }),
       ...(timeouts.length > 0 && { timeouts }),
       ...(Object.keys(nicknames).length > 0 && { nicknames }),
       ...(Object.keys(pictures).length > 0 && { pictures }),

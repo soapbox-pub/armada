@@ -587,6 +587,8 @@ const ChatMessageInner = memo(function ChatMessageInner({
     !isFailed &&
     // A roll's numbers are its point; editing them would only fake one.
     !diceRoll &&
+    // A post with a poll stays as voted on.
+    !poll &&
     Boolean(onEdit);
   const editOnDoubleTap = doubleTapToEdit && canEdit && !isEditing;
   const replyOnDoubleTap = canWrite && Boolean(onReply) && !isEditing && (replyGestures === "doubleTap" || replyGestures === "both");
@@ -909,7 +911,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
           onSubmit={(text, emoji) => onEditSubmit?.(event, text, emoji)}
           onCancel={() => onEditCancel?.()}
         />
-      ) : event.kind === KIND_POLL ? (
+      ) : event.kind === KIND_POLL || poll ? (
         <>
           <ChatContent event={event} className="text-chat" highlight={highlight} everyoneMention={everyoneMention} />
           {pollContext ? (
@@ -920,7 +922,7 @@ const ChatMessageInner = memo(function ChatMessageInner({
               canVote={canWrite}
             />
           ) : poll ? (
-            <PollView event={event} tally={poll.tally} canVote={canWrite} onVote={poll.vote} />
+            <PollView event={event} tally={poll.tally} canVote={canWrite && poll.canVote !== false} onVote={poll.vote} />
           ) : null}
         </>
       ) : event.kind === KIND_CALENDAR_TIME || event.kind === KIND_CALENDAR_DATE ? (

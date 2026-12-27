@@ -3,6 +3,16 @@ import { describe, expect, it } from "vitest";
 import { buildPollTags, isPollEnded, parsePoll, tallyPollVotes, type PollVote } from "@/lib/polls";
 
 describe("polls", () => {
+  it("drops blank labels and repeated ids, and lets no void vote replace a good one", () => {
+    const { options } = parsePoll({ tags: [["option", "a", " A "], ["option", "a", "again"], ["option", "b", " "], ["option", "c", "C"]] });
+    expect(options).toEqual([{ id: "a", label: "A" }, { id: "c", label: "C" }]);
+    const vote = (ms: number, id: string): PollVote => ({ pubkey: "p", optionIds: [id], ms });
+    const tally = tallyPollVotes([vote(1000, "a"), vote(2000, "nope"), vote(10_000, "c")], options, 5, "p");
+    expect([...tally.counts]).toEqual([["a", 1]]);
+    expect(tally.totalVoters).toBe(1);
+    expect([...tally.myVote!]).toEqual(["a"]);
+  });
+
   it("parses options, type, and endsAt from a poll's tags", () => {
     const parsed = parsePoll({
       tags: [
@@ -42,8 +52,8 @@ describe("polls", () => {
     const tally = tallyPollVotes(votes, options, undefined, "carol");
     expect(tally.counts.get("a1")).toBe(1); // bob only
     expect(tally.counts.get("b2")).toBe(1); // carol's latest
-    // dave is still a distinct voter even though his choice was invalid.
-    expect(tally.totalVoters).toBe(3);
+    // dave chose nothing the poll offers, so he hasn't voted.
+    expect(tally.totalVoters).toBe(2);
     expect([...(tally.myVote ?? [])]).toEqual(["b2"]);
   });
 

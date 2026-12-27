@@ -16,7 +16,7 @@ import { _resetChatMemoForTests } from "@/concord/lib/chat";
 import { unseenPlaneWraps } from "@/concord/lib/planeSync";
 import { _resetVerifyCacheForTests } from "@/lib/verifyCache";
 import { bytesToHex, channelGroupKey, controlGroupKey, guestbookGroupKey, voiceGroupKey, voiceMediaKey, type GroupKey } from "@/concord/lib/derive";
-import { KIND_CONTROL, KIND_KICK, KIND_MESSAGE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
+import { KIND_COMMENT, KIND_CONTROL, KIND_KICK, KIND_MESSAGE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
 import { peekPendingWraps, queryPlane, queryChannelRumors } from "@/concord/lib/rumorStore";
 import { drainLiveDmWraps, resetLiveDmWraps } from "@/lib/nip17/dm17Store";
 import { drainLiveInviteWraps, resetLiveInviteWraps } from "@/concord/lib/inviteInbox";
@@ -650,6 +650,18 @@ describe("ingestWireEvents — foreground notify candidates", () => {
     expect(postSilenced({ reactors: new Set([b]) }, b, KIND_REACTION, 0, 0)).toBe(false);
     expect(postSilenced({ sendDenied: new Set([a]) }, a, KIND_REACTION, 0, 0)).toBe(false);
     expect(postSilenced({ sendDenied: new Set([a]) }, a, KIND_MESSAGE, 0, 0)).toBe(true);
+  });
+
+  it("rings a comment by its own permission, and a poster's at the writer address", () => {
+    const [a, b] = ["aa".repeat(32), "bb".repeat(32)];
+    const only = { sendDenied: new Set([b]), commenters: new Set([b]), postAuthors: new Set<string>(), writerAuthors: new Set([a]) };
+    expect(postSilenced(only, b, KIND_COMMENT, 0, 0)).toBe(false);
+    expect(postSilenced(only, b, KIND_MESSAGE, 0, 0)).toBe(true);
+    expect(postSilenced(only, a, KIND_COMMENT, 0, 0)).toBe(true);
+    expect(postSilenced(only, a, KIND_COMMENT, 0, 0, true)).toBe(false);
+    expect(postSilenced({ commentDenied: new Set([a]) }, a, KIND_COMMENT, 0, 0)).toBe(true);
+    expect(postSilenced({ commentDenied: new Set([a]) }, b, KIND_COMMENT, 0, 0)).toBe(false);
+    expect(postSilenced({ sendDenied: new Set([a]) }, a, KIND_COMMENT, 0, 0)).toBe(true);
   });
 
   it("rings nobody for a post readers collapse: no SEND here, or inside a running Timeout (CORD-04 §8)", async () => {

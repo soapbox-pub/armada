@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   window: [] as unknown[],
   pagesBefore: [] as Array<{ until: number; limit: number }>,
   relayReads: 0,
-  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), heads: new Map(), signals: new Map() },
+  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), channels: new Map(), heads: new Map(), signals: new Map() },
 }));
 
 // The Guestbook (Timeouts, the writer judge's history) isn't under test here.

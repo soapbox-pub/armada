@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   olderSignal: undefined as AbortSignal | undefined,
   fresh: undefined as ((rows: unknown[]) => void) | undefined,
   page: [] as unknown[],
-  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), heads: new Map(), signals: new Map() },
+  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), channels: new Map(), heads: new Map(), signals: new Map() },
 }));
 
 // The Guestbook (Timeouts, the writer judge's history) isn't under test here.

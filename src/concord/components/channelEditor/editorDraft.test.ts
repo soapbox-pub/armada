@@ -22,6 +22,7 @@ import {
   type EditorDraft,
   type EditorStep,
 } from "@/concord/components/channelEditor/editorDraft";
+import { forumSettings } from "@/concord/lib/forumState";
 import { OVERWRITABLE, Permissions, channelPermissions, type CommunityRoles, type Role } from "@/concord/lib/roles";
 
 const ROLE = "a".repeat(64);
@@ -36,6 +37,7 @@ const base = (over: Partial<EditorBase> = {}): EditorBase => ({
   name: "general",
   topic: "",
   view: "chat",
+  forum: forumSettings(undefined),
   category: undefined,
   syncedTo: undefined,
   isPrivate: false,
@@ -147,7 +149,7 @@ describe("rules", () => {
 describe("editorValues", () => {
   it("is the fold while nothing was touched", () => {
     const b = base({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, syncedTo: CATEGORY, isPrivate: true });
-    expect(editorValues(b, EMPTY_DRAFT)).toEqual({ name: "voice", topic: "hi", view: "voice", category: CATEGORY, synced: true, isPrivate: true, systemMessages: "auto" });
+    expect(editorValues(b, EMPTY_DRAFT)).toEqual({ name: "voice", topic: "hi", view: "voice", forum: forumSettings(undefined), category: CATEGORY, synced: true, isPrivate: true, systemMessages: "auto" });
   });
 
   it("lays the draft over it", () => {
@@ -165,6 +167,12 @@ describe("editorValues", () => {
 describe("pendingSteps", () => {
   it("writes nothing for an untouched draft", () => {
     expect(pendingSteps(base(), EMPTY_DRAFT)).toEqual([]);
+    // A Forum's settings are written for a Forum alone, and only when they changed.
+    const forum = { ...forumSettings(undefined), layout: "gallery" as const };
+    expect(kinds(base({ view: "forum" }), draft({ forum }))).toEqual(["forum"]);
+    expect(kinds(base({ view: "forum", forum }), draft({ forum: { ...forum } }))).toEqual([]);
+    expect(kinds(base(), draft({ forum }))).toEqual([]);
+    expect(kinds(base(), draft({ view: "forum", forum }))).toEqual(["view", "forum"]);
     expect(pendingSteps(base(), draft({ added: [MEMBER_KEY] }))).toEqual([]);
   });
 

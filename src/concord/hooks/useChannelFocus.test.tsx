@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   focus: [] as unknown[],
   /** Overrides the by-ids read, e.g. to hold it pending. */
   focusRead: undefined as (() => Promise<unknown[]>) | undefined,
-  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), heads: new Map(), signals: new Map() },
+  fold: { roster: { roles: [], grants: [] }, ownerHex: "", banned: new Set<string>(), channels: new Map(), heads: new Map(), signals: new Map() },
 }));
 
 // The Guestbook (Timeouts, the writer judge's history) isn't under test here.

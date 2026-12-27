@@ -281,6 +281,18 @@ enum NotificationPreview {
         return tags.contains { $0.count > 1 && $0[0] == "E" && !$0[1].isEmpty }
     }
 
+    /// A Concord poll post's text without the note it ends in for apps that can't show the
+    /// poll, or its title, the poll's question, when it says nothing else (`previewContent`, postPoll.ts).
+    static func withoutPollNote(_ content: String, kind: Int, tags: [[String]]) -> String {
+        func first(_ name: String) -> String? { tags.first { $0.count > 1 && $0[0] == name }?[1] }
+        guard kind == 9, let note = first("poll_note"), !note.isEmpty, content.hasSuffix(note),
+              let title = first("subject")?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
+              tags.contains(where: { $0.first == "option" })
+        else { return content }
+        let text = String(content.dropLast(note.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? title : text
+    }
+
     /// A kind-11 thread's `title`, else its `subject` (`nip29ThreadTitle`).
     static func threadTitle(kind: Int, tags: [[String]]) -> String? {
         guard kind == 11 else { return nil }

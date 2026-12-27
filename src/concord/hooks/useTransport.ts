@@ -15,15 +15,18 @@ import { customEmojiReactionTags } from "@/hooks/useReactions";
 import { emojiTags } from "@/concord/lib/emojiSet";
 import { isTextSpanTag } from "@/lib/textSpans/tags";
 import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
-import { KIND_CALENDAR_RSVP, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_REACTION, KIND_ZAP } from "@/concord/lib/kinds";
+import { KIND_CALENDAR_RSVP, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_POST_STATE, KIND_REACTION, KIND_ZAP } from "@/concord/lib/kinds";
 import { markReactionDeleted, type OpenedChat } from "@/concord/lib/chat";
+import type { PostStateChange, PostView } from "@/concord/lib/forumState";
+import { pollOf, withoutPollNote } from "@/concord/lib/postPoll";
+import { subjectOf } from "@/concord/lib/postTitle";
 import { expirationOf, timerNoticeSeconds } from "@/concord/lib/disappearing";
 import { sendRefusal } from "@/concord/lib/sendRateLimit";
 import { hasEveryoneMention } from "@/concord/lib/everyoneMention";
 import { channelKey, type TimelineSpan } from "@/concord/hooks/useChannel";
 import { mergeIntoOrdered, type BannedHiddenTimelineEntry, type DmTimerTimelineEntry } from "@/components/chat/channelTimeline";
 import { buildCalendarTags, type CalendarEvent, type CalendarEventInput, type CalendarTransport, parseCalendarEvents, type RsvpStatus, type RsvpTally, tallyRsvps } from "@/lib/calendar";
-import { buildPollTags, parsePoll, tallyPollVotes, type PollTally, type PollVote } from "@/lib/polls";
+import { buildPollTags, tallyPollVotes, type PollTally, type PollVote } from "@/lib/polls";
 import { zapRumorTags } from "@/lib/zaps";
 import { useVerifiedZapTallies } from "@/hooks/useVerifiedZapTallies";
 import type { Channel, Community } from "@/concord/lib/types";
@@ -50,10 +53,10 @@ function replyRootOf(m: ChatMsg): string | undefined {
   return m.kind === KIND_COMMENT ? m.tags.find((t) => t[0] === "E")?.[1] : undefined;
 }
 
-/** Adapt a decrypted Concord chat event to the shared `ChatMsg` shape. */
 /** Channels whose adapted rows are kept: the kept timelines' count, plus one. */
 const ADAPT_CACHE_CHANNELS = 4;
 
+/** Adapt a decrypted Concord chat event to the shared `ChatMsg` shape, less the note a poll post ends in. */
 export function openedToChatMsg(m: OpenedChat): ChatMsg {
   return toChatMsg({
     id: m.rumorId,
@@ -61,7 +64,7 @@ export function openedToChatMsg(m: OpenedChat): ChatMsg {
     created_at: Math.floor(m.ms / 1000),
     kind: m.kind,
     tags: m.tags,
-    content: m.content,
+    content: withoutPollNote(m),
   });
 }
 
@@ -163,6 +166,10 @@ export function useTransport(
   openedById: Map<string, OpenedChat>;
   /** The fold's earned-trust set (`FoldedTimeline.trusted`), for the media hold. */
   trustedAuthors: ReadonlySet<string>;
+  /** Titled posts with their states folded in, by rumor id. */
+  posts: ReadonlyMap<string, PostView>;
+  /** Change a titled post; readers apply only what its sender may change. */
+  changePost: (post: ChatMsg, change: PostStateChange) => Promise<void>;
 } {
   const { user } = useCurrentUser();
   const { mutedPubkeys } = useMutedPubkeys();
@@ -199,7 +206,8 @@ export function useTransport(
     const cache = caches.get(adaptKey) ?? new Map<string, { sig: string; msg: ChatMsg }>();
     const next = new Map<string, { sig: string; msg: ChatMsg }>();
     const out = folded.messages.map((m) => {
-      const sig = `${m.kind}\u0000${m.ms}\u0000${m.content}`;
+      // A post state can retitle a post whose text is unchanged.
+      const sig = `${m.kind}\u0000${m.ms}\u0000${subjectOf(m) ?? ""}\u0000${m.content}`;
       const hit = cache.get(m.rumorId);
       const entry = hit && hit.sig === sig ? hit : { sig, msg: openedToChatMsg(m) };
       next.set(m.rumorId, entry);
@@ -386,13 +394,17 @@ export function useTransport(
   const pollTalliesById = useMemo(() => {
     const out = new Map<string, PollTally>();
     for (const m of messages) {
-      if (m.kind !== KIND_POLL) continue;
-      const { options, endsAt } = parsePoll(m);
+      const poll = pollOf(m);
+      if (!poll) continue;
+      const { options, endsAt } = poll;
       const votes = folded.pollVotes.get(m.id) ?? EMPTY_VOTES;
       out.set(m.id, tallyPollVotes(votes, options, endsAt, user?.pubkey));
     }
     return out;
   }, [messages, folded.pollVotes, user]);
+
+  const targetTags = useRef<ReadonlyMap<string, string[][]>>(new Map());
+  targetTags.current = useMemo(() => new Map(messages.filter((m) => pollTalliesById.has(m.id)).map((m) => [m.id, m.tags])), [messages, pollTalliesById]);
 
   // A vote is a kind-1018 side event `e`-tagging the poll; latest per pubkey wins.
   const sendPollVote = useCallback(
@@ -401,8 +413,12 @@ export function useTransport(
         content: "",
         kind: KIND_POLL_VOTE,
         target: pollId,
+        // A vote lasts as long as its poll (Vector `build_poll_vote_rumor`).
+        expiration: expirationOf(targetTags.current.get(pollId) ?? []) ?? null,
         extraTags: optionIds.map((id) => ["response", id]),
-      }).catch(() => {});
+      }).catch((e) => {
+        toast({ title: t({ id: "useTransport.voteFailed", defaultMessage: "Your vote wasn't sent" }), description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      });
     },
     [send],
   );
@@ -420,11 +436,11 @@ export function useTransport(
       if (!tally) return undefined;
       const hit = objCache.get(id);
       if (hit && hit.tally === tally) return hit.value;
-      const value: MessagePoll = { tally, vote: voteFor(id) };
+      const value: MessagePoll = { tally, vote: voteFor(id), canVote: canWrite && canReact };
       objCache.set(id, { tally, value });
       return value;
     };
-  }, [pollTalliesById, sendPollVote]);
+  }, [pollTalliesById, sendPollVote, canWrite, canReact]);
 
   // A new poll is a kind-1068 message; no NIP-88 `relay` tag (votes ride the sealed plane).
   const sendPoll = useCallback(
@@ -581,6 +597,20 @@ export function useTransport(
     [send],
   );
 
+  // A post's title, tags or lock (Vector `set_post_state`), lasting as long as the post.
+  const changePost = useCallback(
+    async (post: ChatMsg, change: PostStateChange) => {
+      await send({
+        content: JSON.stringify(change),
+        kind: KIND_POST_STATE,
+        target: post.id,
+        targetKind: post.kind,
+        expiration: expirationOf(post.tags) ?? null,
+      });
+    },
+    [send],
+  );
+
   // Timer-change notices (CORD-08 §4), authority-gated by the fold.
   const timerEntries = useMemo<DmTimerTimelineEntry[]>(
     () =>
@@ -685,5 +715,5 @@ export function useTransport(
     return map;
   }, [raw]);
 
-  return { transport, span, reactionsFor, allMessages: messages, calendar, timerEntries, bannedEntries, openedById, trustedAuthors: folded.trusted };
+  return { transport, span, reactionsFor, allMessages: messages, calendar, timerEntries, bannedEntries, openedById, trustedAuthors: folded.trusted, posts: folded.posts, changePost };
 }

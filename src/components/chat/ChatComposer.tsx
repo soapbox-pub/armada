@@ -26,6 +26,7 @@ import { BotCommandComposer } from "@/components/chat/BotCommandComposer";
 import { BrowseEmojiPacksButton } from "@/components/chat/BrowseEmojiPacksButton";
 import { mayFocusOnSwitch, registerTypeToFocus } from "@/components/chat/typeToFocus";
 import { authorsByRecency } from "@/components/chat/transport";
+import { emptyPoll, filledOptions, PollFields, pollReady } from "@/components/chat/PollFields";
 import type { PollDraft } from "@/components/chat/transport";
 import { ReplyExcerpt, ReplyPreview } from "@/components/chat/ChatMessage";
 import { useMediaHeld, useMessageRevealed } from "@/components/chat/mediaHold";
@@ -169,10 +170,6 @@ function fallbackLabel(url: string, mime: string): string {
   const kind = mime.split("/")[0];
   const ext = extForMime(mime);
   return `${kind === "image" || kind === "video" || kind === "audio" ? kind : "file"}${ext}`;
-}
-
-function pollOptionId(): string {
-  return Math.random().toString(36).slice(2, 8);
 }
 
 interface Draft {
@@ -401,6 +398,8 @@ interface ChatComposerProps {
    * community). Concord (`relayUrl="dm"`) must supply these.
    */
   conversationRelays?: string[];
+  /** Send with nothing written: what goes with it says enough (a post's poll). `document` layout with `sendOverride` only. */
+  allowEmpty?: boolean;
   /** Offer NIP-88 polls (kind 1068). Buzz relays don't accept them. */
   pollsEnabled?: boolean;
   /**
@@ -750,7 +749,7 @@ function composerDraftKey({ relayUrl, groupId, draftScope }: Pick<ChatComposerPr
   return `${relayUrl}:${groupId}${draftScope ? `:${draftScope}` : ""}`;
 }
 
-function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, carriesPrivateItems = false, textEffects = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
+function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply, onJumpToReply, sealed = false, carriesPrivateItems = false, textEffects = false, onSent, shareLabel, shareIconUrl, shareSpaceName, sendOverride, canSend, mentionPubkeys, canMentionEveryone = false, mentionRoles, placeholder, draftScope, shareRoute, onOptimisticInsert, onOptimisticSent, onOptimisticFailed, canModerate = false, autoFocus = false, onTyping, onSlashAction, encryptAttachments = false, disappearingTimer, botCommands = false, botDmPeer, recentAuthors, conversationRelays, pollsEnabled = true, allowEmpty = false, onPollSubmit, messageKind = KIND_GROUP_CHAT, onEditLast, layout = "bar", documentEnterSends = false, submitLabel, onCancel }: ChatComposerProps) {
   const isDocument = layout === "document";
   // Forum posts and comments (the document layout) have no length cap.
   const maxChars = isDocument ? Infinity : MAX_CHARS;
@@ -893,12 +892,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
   const [mode, setMode] = useState<"post" | "poll">("post");
   const pollMode = mode === "poll";
   const { mounted: pollMounted, visible: pollVisible } = useMountedTransition(pollMode);
-  const [pollOptions, setPollOptions] = useState([
-    { id: pollOptionId(), label: "" },
-    { id: pollOptionId(), label: "" },
-  ]);
-  const [pollType, setPollType] = useState<"singlechoice" | "multiplechoice">("singlechoice");
-  const [pollDuration, setPollDuration] = useState<7 | 3 | 1 | 0>(7);
+  const [poll, setPoll] = useState(emptyPoll);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1275,9 +1269,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     forwardedContentTags.current = [];
     setLightboxUrl(null);
     setMode("post");
-    setPollOptions([{ id: pollOptionId(), label: "" }, { id: pollOptionId(), label: "" }]);
-    setPollType("singlechoice");
-    setPollDuration(7);
+    setPoll(emptyPoll());
     draftCache.delete(draftKey);
     onCancelReply?.();
     // Clicking send otherwise drops focus.
@@ -1640,7 +1632,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     const body = effects?.plain ?? typedText;
     const finalText = [body, ...(spans.length ? [] : attachmentUrls)].filter(Boolean).join("\n");
     const tagText = [body, ...attachmentUrls].filter(Boolean).join("\n");
-    if (!finalText || !user || finalText.length > maxChars) return;
+    if ((!finalText && !allowEmpty) || !user || finalText.length > maxChars) return;
     // Only the legacy publish path serializes on `isSending`; the others publish
     // in the background, serialized by the per-identity signer queue.
     if (!sendOverride && !onOptimisticInsert && isSending) return;
@@ -1914,8 +1906,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     await publishMessage(text, undefined, extraUrls);
   });
 
-  const pollFilledCount = pollOptions.filter((o) => o.label.trim()).length;
-  const isPollValid = hasText && pollFilledCount >= 2;
+  const isPollValid = hasText && pollReady(poll);
   const hasContent = hasText || attachments.length > 0;
   // Touch bar while there's something to send: the GIF button folds into the picker's tabs.
   const compact = isTouch && layout === "bar" && hasContent;
@@ -1932,10 +1923,9 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
 
   const handlePollSubmit = useStableCallback(async () => {
     const finalContent = canonicalizeLinks(draftText.get().trim());
-    const filledOptions = pollOptions
-      .filter((o) => o.label.trim())
-      .map((o) => ({ id: o.id, label: o.label.trim() }));
-    if (!finalContent || filledOptions.length < 2 || !user || isSending || isUploading) return;
+    const options = filledOptions(poll);
+    const { pollType, durationDays } = poll;
+    if (!finalContent || !pollReady(poll) || !user || isSending || isUploading) return;
 
     // Check here so the refusal names the wait.
     const refusal = canSend?.();
@@ -1947,10 +1937,10 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
     try {
       if (onPollSubmit) {
         // Concord seals the poll; no `relay` tag since votes ride the sealed plane.
-        await onPollSubmit({ question: finalContent, options: filledOptions, pollType, durationDays: pollDuration });
+        await onPollSubmit({ question: finalContent, options, pollType, durationDays });
       } else {
         const tags = buildMessageTags(finalContent);
-        tags.push(...buildPollTags(finalContent, filledOptions, pollType, pollDuration));
+        tags.push(...buildPollTags(finalContent, options, pollType, durationDays));
         // NIP-88: votes go to `relay`-tagged relays; the group host enforces membership.
         tags.push(["relay", relayUrl]);
         await createEvent({ kind: KIND_POLL, content: finalContent, tags, relay: relayUrl });
@@ -2458,7 +2448,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                     size="sm"
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={mode === "poll" ? handlePollSubmit : handleSend}
-                    disabled={isUploading || (mode === "poll" ? !isPollValid || isSending : !hasContent)}
+                    disabled={isUploading || (mode === "poll" ? !isPollValid || isSending : !hasContent && !allowEmpty)}
                     className={cn("h-8 px-4 font-semibold touch:h-11", !onCancel && "ml-auto")}
                   >
                     {isUploading || (mode === "poll" && isSending) ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -2527,100 +2517,7 @@ function ChatComposerBody({ relayUrl, groupId, messages, replyTo, onCancelReply,
                 )}
               >
                 <div className="overflow-hidden min-h-0">
-                <div className="space-y-2 pt-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      <FormattedMessage id="chatComposer.poll" defaultMessage="Poll" />
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={intl.formatMessage({ id: "chatComposer.closePoll", defaultMessage: "Close poll" })}
-                      onClick={() => setMode("post")}
-                      className="p-1 touch:p-2.5 clip-corner-lg text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    {pollOptions.map((opt, idx) => (
-                      <div key={opt.id} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={opt.label}
-                        onChange={(e) =>
-                          setPollOptions((prev) =>
-                            prev.map((o) => (o.id === opt.id ? { ...o, label: e.target.value } : o)),
-                          )}
-                        placeholder={intl.formatMessage({ id: "chatComposer.optionN", defaultMessage: "Option {number}" }, { number: idx + 1 })}
-                        maxLength={100}
-                        className="flex-1 bg-secondary/40 clip-corner-lg px-3 py-1.5 text-sm outline-none focus:bg-secondary/70 transition-colors placeholder:text-muted-foreground"
-                      />
-                      <button
-                        type="button"
-                        aria-label={intl.formatMessage({ id: "chatComposer.removeOption", defaultMessage: "Remove option" })}
-                        onClick={() => {
-                          if (pollOptions.length > 2) {
-                            setPollOptions((prev) => prev.filter((o) => o.id !== opt.id));
-                          }
-                        }}
-                        disabled={pollOptions.length <= 2}
-                        className="p-1 touch:p-2.5 clip-corner-lg text-muted-foreground hover:text-destructive transition-colors disabled:opacity-20"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </div>
-                  ))}
-
-                  {pollOptions.length < 8 && (
-                    <button
-                      type="button"
-                      onClick={() => setPollOptions((prev) => [...prev, { id: pollOptionId(), label: "" }])}
-                      className="flex items-center gap-1.5 text-xs touch:text-sm text-primary hover:text-primary/80 transition-colors pt-0.5 touch:py-2"
-                    >
-                      <Plus className="size-3" />
-                      <FormattedMessage id="chatComposer.addOption" defaultMessage="Add option" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {(["singlechoice", "multiplechoice"] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setPollType(t)}
-                      className={cn(
-                        "text-xs px-2.5 py-1 touch:px-3.5 touch:py-2 clip-corner-lg transition-colors",
-                        pollType === t
-                          ? "bg-primary/10 text-primary font-medium"
-                          : "bg-secondary text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {t === "singlechoice" ? (
-                        <FormattedMessage id="chatComposer.singleChoice" defaultMessage="Single choice" />
-                      ) : (
-                        <FormattedMessage id="chatComposer.multipleChoice" defaultMessage="Multiple choice" />
-                      )}
-                    </button>
-                  ))}
-                  <div className="w-px bg-chrome-divider self-stretch mx-0.5" />
-                  {([1, 3, 7, 0] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setPollDuration(d)}
-                      className={cn(
-                        "text-xs px-2.5 py-1 touch:px-3.5 touch:py-2 clip-corner-lg transition-colors",
-                        pollDuration === d
-                          ? "bg-primary/10 text-primary font-medium"
-                          : "bg-secondary text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {d === 0 ? "∞" : intl.formatMessage({ id: "chatComposer.days", defaultMessage: "{days}d" }, { days: d })}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                  <PollFields value={poll} onChange={setPoll} onClose={() => setMode("post")} />
                 </div>
               </div>
             )}

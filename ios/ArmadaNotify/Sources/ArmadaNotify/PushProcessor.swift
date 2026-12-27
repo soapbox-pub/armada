@@ -432,6 +432,7 @@ struct PushProcessor {
             trace("c2-malformed")
             return dropped
         }
+        if case .silent = read { return dropped }
         guard case .chat(let opened) = read else {
             trace("c2-open-failed")
             // In a restricted Channel only some authors' posts ring (CORD-03 §1),
@@ -474,14 +475,17 @@ struct PushProcessor {
 
         // A post its readers collapse rings nobody (CORD-04 §8): no SEND in this open
         // Channel, or inside a running Timeout's window.
-        if opened.kind != Concord.kindReaction, stream.sendDenied.contains(opened.author) { return dropped }
+        // A comment takes its own permission, where the config says whose ring.
+        let comment = opened.kind == Concord.kindComment ? stream.commentRings(opened.author) : nil
+        if comment == false { return dropped }
+        if comment == nil, opened.kind != Concord.kindReaction, stream.sendDenied.contains(opened.author) { return dropped }
         // Nor a reaction they don't count: its author can't react here (CORD-04 §8).
         if opened.kind == Concord.kindReaction,
            stream.reactDenied?.contains(opened.author) == true || stream.reactors.map({ !$0.contains(opened.author) }) == true {
             return dropped
         }
         // In a restricted Channel a post rings only from the authors its address takes (CORD-03 §1).
-        if let posters = stream.postAuthors, opened.kind != Concord.kindReaction, !posters.contains(opened.author) { return dropped }
+        if comment == nil, let posters = stream.postAuthors, opened.kind != Concord.kindReaction, !posters.contains(opened.author) { return dropped }
         if let t = stream.timeouts[opened.author],
            t.until * 1000 > now * 1000 + stream.clockOffsetMs,
            opened.ms >= t.from * 1000, opened.ms < t.until * 1000 {
@@ -523,7 +527,7 @@ struct PushProcessor {
         var message = NotificationPreview.Message(
             plane: .c2,
             kind: opened.kind,
-            content: opened.content,
+            content: NotificationPreview.withoutPollNote(opened.content, kind: opened.kind, tags: opened.tags),
             authorName: stream.nicknames[opened.author] ?? profile?.name ?? strings.anonymous,
             roomTitle: store?.concordRoomTitle(
                 communityId: stream.communityId, channelId: stream.channelId, strings: strings
@@ -545,7 +549,7 @@ struct PushProcessor {
         // arbitrary string chosen by any holder of the channel's stream key —
         // so an unescaped one ("../../../invite/…") sends the tap to a route of
         // the sender's choosing rather than to their message.
-        let target = opened.uniqueETag ?? opened.rumorId
+        let target = opened.kind == Concord.kindComment ? opened.rumorId : opened.uniqueETag ?? opened.rumorId
         return PreparedPush(
             drop: false,
             title: presented.title,

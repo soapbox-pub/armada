@@ -464,6 +464,40 @@ final class StorelessTests: XCTestCase {
         XCTAssertNotEqual(dropped(sendDenied: [bob]), true, "denied Send, not Add Reactions")
     }
 
+    /// A comment rings by its own permission, not by who may post (`commentGateIn`).
+    func testACommentRingsByItsOwnLists() {
+        let bob = vectorString("bobPk")
+        func dropped(sendDenied: Set<String> = [], commentDenied: Set<String>? = nil, commenters: Set<String>? = nil) -> Bool? {
+            let root = String(repeating: "ab", count: 32)
+            let (wrap, stream) = streamWrap(
+                kind: 1111, content: "hi", tags: [["E", root], ["e", root], ["p", self_]],
+                sendDenied: sendDenied, commentDenied: commentDenied, commenters: commenters
+            )
+            let config = PushConfig(policy: .generic, selfPubkey: self_, knownPeers: [], secretKey: nil, nip46: nil, concord: [stream])
+            return PushProcessor(store: nil, config: config, now: 1_700_000_600).prepare(userInfo: napp(wrap))?.drop
+        }
+        XCTAssertEqual(dropped(commentDenied: [bob]), true, "denied commenting")
+        XCTAssertEqual(dropped(commenters: [self_]), true, "not among the only commenters")
+        XCTAssertNotEqual(dropped(sendDenied: [bob], commenters: [bob]), true, "may comment, not post")
+        XCTAssertEqual(dropped(sendDenied: [bob]), true, "no list of its own: judged as a post")
+    }
+
+    /// A poll vote, an edit or a post state is no message, as on the web and Android.
+    func testAVoteOrAPostStateRingsNobody() {
+        for kind in [1018, 3302, 3340] {
+            let (wrap, stream) = streamWrap(kind: kind, content: "{}", tags: [["e", String(repeating: "ab", count: 32)]])
+            let config = PushConfig(policy: .generic, selfPubkey: self_, knownPeers: [], secretKey: nil, nip46: nil, concord: [stream])
+            XCTAssertEqual(PushProcessor(store: nil, config: config, now: 1_700_000_600).prepare(userInfo: napp(wrap))?.drop, true, "\(kind)")
+        }
+    }
+
+    func testAPollPostIsAnnouncedWithoutItsNote() {
+        let tags = [["subject", "Lunch?"], ["option", "a", "A"], ["option", "b", "B"], ["poll_note", "See the poll"]]
+        XCTAssertEqual(NotificationPreview.withoutPollNote("Where to?\n\nSee the poll", kind: 9, tags: tags), "Where to?")
+        XCTAssertEqual(NotificationPreview.withoutPollNote("See the poll", kind: 9, tags: tags), "Lunch?")
+        XCTAssertEqual(NotificationPreview.withoutPollNote("See the poll", kind: 9, tags: []), "See the poll")
+    }
+
     /// A malformed `ms` tag makes the rumor malformed, so it is dropped, never announced as
     /// a wrap that wouldn't open (CORD-02 §5, Vector `resolve_ms_strict`). Mirrors the web
     /// worker and the Android service.
@@ -478,7 +512,8 @@ final class StorelessTests: XCTestCase {
     /// A chat wrap by bob at a fresh stream address, and the stream that opens it.
     private func streamWrap(
         kind: Int, content: String, tags: [[String]], everyoneMayMention: Bool = false,
-        sendDenied: Set<String> = [], reactDenied: Set<String>? = nil, reactors: Set<String>? = nil
+        sendDenied: Set<String> = [], reactDenied: Set<String>? = nil, reactors: Set<String>? = nil,
+        commentDenied: Set<String>? = nil, commenters: Set<String>? = nil
     ) -> ([String: Any], ConcordStream) {
         let streamSk = String(repeating: "03", count: 32)
         let streamPk = Secp256k1.xonlyPublicKey(secretKey: Hex.decode(streamSk)!)!
@@ -501,7 +536,8 @@ final class StorelessTests: XCTestCase {
         let stream = ConcordStream(
             pubkey: streamPk, conversationKey: Hex.encode(convKey), epoch: "1", communityId: "cc", channelId: channel,
             banned: [], mentionEveryoneAnyone: everyoneMayMention,
-            sendDenied: sendDenied, reactDenied: reactDenied, reactors: reactors
+            sendDenied: sendDenied, reactDenied: reactDenied, reactors: reactors,
+            commentDenied: commentDenied, commenters: commenters
         )
         return (wrap, stream)
     }

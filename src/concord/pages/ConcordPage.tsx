@@ -171,7 +171,10 @@ import { ChannelGlyph } from "@/concord/components/ChannelGlyph";
 import { ForumFeed } from "@/concord/components/ForumFeed";
 import { ForumPostPage } from "@/concord/components/ForumPostPage";
 import { NewPostPane } from "@/concord/components/NewPostPane";
-import { forumPosts, isTitledPost, subjectOf, subjectTags, type ForumPost, type ForumSort } from "@/concord/lib/forum";
+import { PostEditDialog } from "@/concord/components/PostEditDialog";
+import { isPollPost } from "@/concord/lib/postPoll";
+import { forumSettings, managesThreads, mayCommentIn } from "@/concord/lib/forumState";
+import { forumPosts, isTitledPost, subjectOf, subjectTags, type ForumPost, type ForumLayout, type ForumSort } from "@/concord/lib/forum";
 import { showsAsFeed, toggleForumAsChat, useForumAsChatIds } from "@/concord/lib/forumPresentation";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { NewIssueDialog } from "@/components/projects/NewIssueDialog";
@@ -222,7 +225,7 @@ import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
 import { useCarryMyNickname, useGuestbook, useGuestbookWalked, useHealBanDepartures, useMemberStanding, useRestoreJoin } from "@/concord/hooks/useGuestbook";
 import { useModeration, useReadCutRetry } from "@/concord/hooks/useModeration";
 import { useChannelRekey, useLinkRefreshWatch, useRefoundResume, useRekeyFocus, useRekeyStranded, type RefoundProgress } from "@/concord/hooks/useRekey";
-import { useCanPost, useCanReact, useUndecryptedWriterKey } from "@/concord/hooks/useWriterAccess";
+import { useCanComment, useCanPost, useCanReact, useUndecryptedWriterKey } from "@/concord/hooks/useWriterAccess";
 import { clockNowMs, nowSecs } from "@/lib/relayClock";
 import { CommunityNicknamesContext, CommunityPicturesContext } from "@/contexts/CommunityNicknamesContext";
 import { isEntitled } from "@/concord/lib/channelAccess";
@@ -1841,6 +1844,7 @@ function ConcordCommunityPage() {
   const canWrite = Boolean(user && channel && !dissolved && !excluded && !stranded && !timedOut);
   // A restricted Channel takes posts from its writers alone (CORD-03 §1); reactions still go.
   const canPost = useCanPost(community, channel?.idHex);
+  const canComment = useCanComment(community, channel?.idHex);
   const writerKey = useUndecryptedWriterKey(community, channel?.idHex);
   const retryWriterKey = writerKey.retry;
   const retryWriterKeyClick = useStableCallback(() => {
@@ -1868,7 +1872,7 @@ function ConcordCommunityPage() {
     navigateTo(chatRoute({ kind: "concord", communityId, pane: firstModerationPane(moderationAccess) ?? "settings" }), { replace: true });
   }, [view, autoSelectChannel, communityId, moderationAccess, navigateTo]);
 
-  const { transport: baseTransport, span: timelineSpan, reactionsFor, allMessages, calendar, timerEntries, bannedEntries, openedById, trustedAuthors } = useTransport(
+  const { transport: baseTransport, span: timelineSpan, reactionsFor, allMessages, calendar, timerEntries, bannedEntries, openedById, trustedAuthors, posts, changePost } = useTransport(
     community,
     channel,
     canWrite,
@@ -2860,7 +2864,50 @@ function ConcordCommunityPage() {
             ? intl.formatMessage(keyUndecryptedMessage)
             : intl.formatMessage({ id: "concordPage.composer.keyPending", defaultMessage: "Your key to post here is on its way." });
 
-  const [forumSort, setForumSort] = useLocalStorage<ForumSort>("armada:concord-forum-sort", "active");
+  const forumChannel = channel ? folded?.channels.get(channel.idHex) : undefined;
+  const forum = useMemo(() => forumSettings(forumChannel?.metadata), [forumChannel]);
+  const managesPosts = Boolean(user && channel && folded && managesThreads(folded, user.pubkey, channel.idHex));
+  const postableTags = useMemo(() => (managesPosts ? forum.tags : forum.tags.filter((tag) => !tag.moderated)), [managesPosts, forum]);
+
+  // What stands in for a thread's or a post's comment box: commenting takes its own permission, and an open post.
+  const threadLocked = Boolean(threadRoot && posts.get(threadRoot.id)?.locked) && !managesPosts;
+  const commentNotice = !user || !channel
+    ? undefined
+    : timedOut
+      ? postNotice
+      : threadLocked
+        ? intl.formatMessage({ id: "concordPage.postLocked", defaultMessage: "This post is locked, so it takes no new comments." })
+        : canComment
+          ? undefined
+          : folded && !mayCommentIn(folded, user.pubkey, channel.idHex)
+            ? intl.formatMessage({ id: "useChannel.cantComment", defaultMessage: "You can't comment in this channel." })
+            : writerKey.undecrypted
+              ? intl.formatMessage(keyUndecryptedMessage)
+              : intl.formatMessage({ id: "concordPage.composer.keyPending", defaultMessage: "Your key to post here is on its way." });
+
+  // The reader's own choice, else the order the Forum opens to.
+  const [chosenSort, setForumSort] = useLocalStorage<ForumSort | "">("armada:concord-forum-sort", "");
+  const forumSort = chosenSort || forum.sort;
+  // The reader's own layout per Forum, else the one it opens to.
+  const [chosenLayouts, setChosenLayouts] = useLocalStorage<Record<string, ForumLayout>>("armada:concord-forum-layout", {});
+  const forumLayout = (channel && chosenLayouts[channel.idHex]) ?? forum.layout;
+  const setForumLayout = (layout: ForumLayout) => {
+    if (channel) setChosenLayouts((prev) => ({ ...prev, [channel.idHex]: layout }));
+  };
+  const lockPost = useCallback((post: ChatMsg, locked: boolean) => {
+    changePost(post, { locked }).catch((e: unknown) => {
+      toast({
+        title: t({ id: "postEditDialog.failed", defaultMessage: "Couldn't change the post." }),
+        description: e instanceof Error ? e.message : undefined,
+        variant: "destructive",
+      });
+    });
+  }, [changePost]);
+  const [editingPost, setEditingPost] = useState<ChatMsg | null>(null);
+  useEffect(() => setEditingPost(null), [channel?.idHex]);
+  // A poll's title stays, so its post has only tags to change.
+  const mayEditPost = (post: ChatMsg) =>
+    canWrite && (managesPosts || post.pubkey === user?.pubkey) && (postableTags.length > 0 || !isPollPost(post));
   const [newPostOpen, setNewPostOpen] = useState(false);
   useEffect(() => setNewPostOpen(false), [channel?.idHex]);
   // Titled roots of the loaded window, pinned first, then `forumSort`. Uses
@@ -2873,9 +2920,9 @@ function ConcordCommunityPage() {
         : forumPosts(
             topLevelMessages,
             (id) => threadRepliesFor?.(id) ?? EMPTY_REPLIES,
-            { sort: forumSort, isPinned: pins.isPinned },
+            { sort: forumSort, isPinned: pins.isPinned, viewOf: (id) => posts.get(id) },
           ),
-    [presentation, topLevelMessages, threadRepliesFor, forumSort, pins.isPinned],
+    [presentation, topLevelMessages, threadRepliesFor, forumSort, pins.isPinned, posts],
   );
   // "New" per post uses the Threads tab's stamp (`c2t:<rootId>`), never for own words.
   // Subscribed to these posts' stamps only, not every read anywhere.
@@ -4317,6 +4364,18 @@ function ConcordCommunityPage() {
                     onDelete={(event) => { void calendar.remove(event); }}
                   />
                   )}
+                  {presentation === "feed" && editingPost && (
+                    <PostEditDialog
+                      key={editingPost.id}
+                      title={subjectOf(editingPost) ?? ""}
+                      tags={posts.get(editingPost.id)?.tags ?? []}
+                      poll={isPollPost(editingPost)}
+                      forum={forum}
+                      manages={managesPosts}
+                      onSave={(change) => changePost(editingPost, change)}
+                      onClose={() => setEditingPost(null)}
+                    />
+                  )}
                   {presentation === "feed" && channel && newPostOpen ? (
                     // Writing a post takes the feed's place: a page, not a bar.
                     <NewPostPane
@@ -4329,6 +4388,8 @@ function ConcordCommunityPage() {
                       conversationRelays={community?.relays}
                       canSend={composerCanSend}
                       disappearingTimer={resolveMessageTimer}
+                      forumTags={postableTags}
+                      requireTag={forum.requireTag}
                       onSubmit={handleCreatePost}
                       onCancel={() => setNewPostOpen(false)}
                     />
@@ -4339,15 +4400,18 @@ function ConcordCommunityPage() {
                       className="flex-1 min-h-0"
                       root={threadRoot}
                       title={subjectOf(threadRoot) ?? ""}
+                      view={posts.get(threadRoot.id)}
                       pinned={pins.isPinned(threadRoot.id)}
                       transport={transport}
                       groupId={channel.idHex}
                       canWrite={canWrite}
-                      postNotice={postNotice}
+                      postNotice={commentNotice}
                       mentionPubkeys={memberPubkeys}
                       conversationRelays={community?.relays}
                       disappearingTimer={resolveMessageTimer}
                       autoFocus={threadAutoFocus}
+                      onLock={canWrite && managesPosts ? lockPost : undefined}
+                      onEdit={mayEditPost(threadRoot) ? setEditingPost : undefined}
                       onBack={closeThread}
                     />
                   ) : presentation === "feed" ? (
@@ -4357,6 +4421,11 @@ function ConcordCommunityPage() {
                       posts={feedPosts}
                       sort={forumSort}
                       onSortChange={setForumSort}
+                      layout={forumLayout}
+                      onLayoutChange={setForumLayout}
+                      onLock={canWrite && managesPosts ? lockPost : undefined}
+                      onEdit={setEditingPost}
+                      canEdit={mayEditPost}
                       isLoading={Boolean(baseTransport.isLoading)}
                       syncing={channelSyncing || gateResolving}
                       hasMore={transport.hasMore}
@@ -4594,7 +4663,7 @@ function ConcordCommunityPage() {
                   relayUrl="dm"
                   groupId={channel.idHex}
                   canWrite={canWrite}
-                  postNotice={postNotice}
+                  postNotice={commentNotice}
                   mentionPubkeys={memberPubkeys}
                   botCommands
                   conversationRelays={community?.relays}

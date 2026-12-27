@@ -12,12 +12,15 @@ import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { shortTimeAgo } from "@/lib/formatTime";
 import { cn } from "@/lib/utils";
+import { previewContent } from "@/concord/lib/postPoll";
 import { FormattedMessage, useIntl } from "@/i18n";
 
 /** What a row shows: a Concord {@link import("@/concord/lib/pins").VerifiedPin} or a DM's pinned message. */
 export interface BarPin {
   rumorId: string;
   author: string;
+  /** A Concord rumor's kind; absent on a DM's. */
+  kind?: number;
   content: string;
   tags: string[][];
   createdAt: number;
@@ -26,8 +29,8 @@ export interface BarPin {
 }
 
 /** URLs dropped: attachments render inline below. */
-function previewText(content: string): string {
-  return content.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+function previewText(pin: BarPin): string {
+  return (pin.kind === undefined ? pin.content : previewContent({ ...pin, kind: pin.kind })).replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** Everything comes from the verified proof, so it renders for members without the history. */
@@ -105,9 +108,9 @@ function PinRow({
             </Tooltip>
           )}
         </span>
-        {previewText(pin.content) && (
+        {previewText(pin) && (
           <span className="text-xs text-muted-foreground line-clamp-2 break-words">
-            {previewText(pin.content)}
+            {previewText(pin)}
           </span>
         )}
       </button>

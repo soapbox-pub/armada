@@ -1,4 +1,4 @@
-import { ChevronDown, Clock, EyeOff, Flame, ImageOff, Loader2, MessageSquareText, MessagesSquare, MoreHorizontal, Pin, Plus, SquareArrowOutUpRight, Trash2 } from "lucide-react";
+import { BarChart3, ChevronDown, Clock, EyeOff, Flame, ImageOff, LayoutGrid, List, Loader2, Lock, MessageSquareText, MessagesSquare, Pin, Plus } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { BlurhashCanvas } from "@/components/BlurhashCanvas";
@@ -16,12 +16,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PillTabs, type PillTab } from "@/components/ui/pill-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useMediaWithFallback } from "@/hooks/useMediaWithFallback";
-import { forumImages, type ForumImage, type ForumPost, type ForumSort } from "@/concord/lib/forum";
+import { ForumPostMenu } from "@/concord/components/ForumPostMenu";
+import { ForumTagList } from "@/concord/components/ForumTagList";
+import { isPollPost, pollOf } from "@/concord/lib/postPoll";
+import { forumImages, postExcerpt, type ForumImage, type ForumLayout, type ForumPost, type ForumSort } from "@/concord/lib/forum";
 import { common, defineMessages, FormattedMessage, useIntl } from "@/i18n";
 import { fullDateTime, shortTimeAgo, shortTimeAgoPhrase } from "@/lib/formatTime";
 import { mediaHost } from "@/lib/mediaPolicy";
@@ -51,40 +53,92 @@ function ParticipantStack({ pubkeys }: { pubkeys: readonly string[] }) {
   );
 }
 
-/** One post row in the work-item row shape (`ProjectsView`). */
-const ForumPostRow = memo(function ForumPostRow({
-  post,
-  threads,
-  isNew,
-  label,
-  onOpen,
-  onRequestDelete,
-}: {
+interface PostItemProps {
   post: ForumPost;
   /** Where the post lives, when the list spans several channels. */
   label?: string;
   threads: boolean;
   isNew: boolean;
   onOpen: (post: ForumPost) => void;
+  /** Set when the reader may lock and unlock posts. */
+  onLock?: (post: ChatMsg, locked: boolean) => void;
+  /** Set when the reader may change this post's title or tags. */
+  onEdit?: (post: ChatMsg) => void;
   /** Set when the reader may delete this post (their own, or as a moderator). */
   onRequestDelete?: (post: ForumPost) => void;
-}) {
-  const intl = useIntl();
-  const hasComments = post.replyCount > 0;
-  const images = useMemo(() => forumImages(post.root), [post.root]);
-  const revealed = useMessageRevealed(post.root.id);
-  const senderHeld = useMediaHeld(post.root.pubkey) && !revealed;
-  const authorBlocked = useAuthorBlocked(post.root.pubkey);
-  const holds = useMediaUrlHold(post.root.pubkey, post.root.id);
-  // Like a chat gallery, one held image holds them all; the card sits outside the
-  // row's button so its own buttons aren't nested in it.
+}
+
+/** A post's images. Like a chat gallery, one held image holds them all. */
+function usePostImages(root: ChatMsg) {
+  const images = useMemo(() => forumImages(root), [root]);
+  const revealed = useMessageRevealed(root.id);
+  const senderHeld = useMediaHeld(root.pubkey) && !revealed;
+  const blocked = useAuthorBlocked(root.pubkey);
+  const holds = useMediaUrlHold(root.pubkey, root.id);
   const heldImage = images.find((image) => holds(image.url));
-  const heldHost = heldImage && !senderHeld ? mediaHost(heldImage.url) ?? heldImage.url : undefined;
-  const rootId = post.root.id;
-  const load = useCallback(() => revealMessageMedia(rootId), [rootId]);
-  const menuLabel = threads
-    ? intl.formatMessage({ id: "forumFeed.threadActions", defaultMessage: "Thread actions" })
-    : intl.formatMessage({ id: "forumFeed.postActions", defaultMessage: "Post actions" });
+  const { id } = root;
+  const onLoad = useCallback(() => revealMessageMedia(id), [id]);
+  return {
+    images,
+    held: heldImage && {
+      count: images.length,
+      host: senderHeld ? undefined : mediaHost(heldImage.url) ?? heldImage.url,
+      blocked,
+      onLoad,
+    },
+  };
+}
+
+/** Over the row or card rather than in it, so its button isn't nested in theirs. */
+function PostItemMenu({ post, threads, onOpen, onLock, onEdit, onRequestDelete, className }: Omit<PostItemProps, "isNew" | "label"> & { className?: string }) {
+  return (
+    <ForumPostMenu
+      threads={threads}
+      locked={post.locked}
+      onOpen={() => onOpen(post)}
+      onLock={onLock && ((locked) => onLock(post.root, locked))}
+      onEdit={onEdit && (() => onEdit(post.root))}
+      onDelete={onRequestDelete && (() => onRequestDelete(post))}
+      className={cn("absolute opacity-0 group-hover/post:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 touch:opacity-100", className)}
+    />
+  );
+}
+
+/** What a post is marked with beside its title. */
+function PostMarks({ post }: { post: ForumPost }) {
+  const intl = useIntl();
+  return (
+    <>
+      {isPollPost(post.root) && <BarChart3 className="size-3.5 shrink-0 text-muted-foreground" aria-label={intl.formatMessage({ id: "pollView.poll", defaultMessage: "Poll" })} />}
+      {post.locked && <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-label={intl.formatMessage({ id: "forumFeed.locked", defaultMessage: "Locked" })} />}
+    </>
+  );
+}
+
+function NewDot() {
+  const intl = useIntl();
+  return <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label={intl.formatMessage({ id: "forumFeed.newActivity", defaultMessage: "New activity" })} />;
+}
+
+function CommentCount({ post, isNew }: { post: ForumPost; isNew: boolean }) {
+  return (
+    <span
+      className={cn(
+        "flex items-center gap-1 text-xs tabular-nums",
+        isNew ? "font-medium text-primary" : "text-muted-foreground",
+      )}
+    >
+      <MessagesSquare className="size-4" />
+      {post.replyCount}
+    </span>
+  );
+}
+
+/** One post row in the work-item row shape (`ProjectsView`). */
+const ForumPostRow = memo(function ForumPostRow({ label, isNew, ...item }: PostItemProps) {
+  const { post, onOpen } = item;
+  const hasComments = post.replyCount > 0;
+  const { images, held } = usePostImages(post.root);
   return (
     // "New" is the dot and the bold title; the row keeps the card's fill.
     <div className="group/post relative">
@@ -94,17 +148,18 @@ const ForumPostRow = memo(function ForumPostRow({
         data-event-id={post.root.id}
         className={cn(
           "flex w-full flex-col px-4 py-3 text-left transition-colors hover:bg-foreground/5 focus:outline-none focus-visible:bg-foreground/5",
-          heldImage && "pb-1.5",
+          held && "pb-1.5",
         )}
       >
         <span className="flex w-full items-center gap-3">
           <UserAvatar pubkey={post.root.pubkey} className="size-8 shrink-0" fallbackClassName="text-xs" />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5">
-              {isNew && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label={intl.formatMessage({ id: "forumFeed.newActivity", defaultMessage: "New activity" })} />}
+              {isNew && <NewDot />}
               <span className={cn("truncate text-sm leading-5 text-foreground", isNew ? "font-bold" : "font-semibold")}>
                 {post.title}
               </span>
+              <PostMarks post={post} />
             </span>
             <span className="block truncate text-xs leading-4 text-muted-foreground">
               {label && <span className="font-medium text-foreground/80">{label} · </span>}
@@ -126,58 +181,82 @@ const ForumPostRow = memo(function ForumPostRow({
           <span className="flex shrink-0 items-center gap-2 pr-8 touch:pr-10">
             {/* Nothing for a post without comments: a "0" is noise on every new post. */}
             {hasComments && <ParticipantStack pubkeys={post.participants} />}
-            {hasComments && (
-              <span
-                className={cn(
-                  "flex items-center gap-1 text-xs tabular-nums",
-                  isNew ? "font-medium text-primary" : "text-muted-foreground",
-                )}
-              >
-                <MessagesSquare className="size-4" />
-                {post.replyCount}
-              </span>
-            )}
+            {hasComments && <CommentCount post={post} isNew={isNew} />}
           </span>
         </span>
-        {images.length > 0 && !heldImage && <ForumGallery images={images} />}
+        <ForumTagList tags={post.tags} className="mt-1.5 pl-11" />
+        {images.length > 0 && !held && <ForumGallery images={images} />}
       </button>
-      <DropdownMenu touchSheet>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={menuLabel}
-            title={menuLabel}
-            className="absolute right-2 top-3 size-8 touch:top-1.5 touch:size-11 text-muted-foreground hover:text-foreground opacity-0 group-hover/post:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 touch:opacity-100"
-          >
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-48">
-          <DropdownMenuItem onSelect={() => onOpen(post)}>
-            <SquareArrowOutUpRight className="size-4" />
-            {threads
-                  ? <FormattedMessage id="forumFeed.openThread" defaultMessage="Open thread" />
-                  : <FormattedMessage id="forumFeed.openPost" defaultMessage="Open post" />}
-          </DropdownMenuItem>
-          {onRequestDelete && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => onRequestDelete(post)}>
-                <Trash2 className="size-4" />
-                {threads
-                  ? <FormattedMessage id="forumFeed.deleteThread" defaultMessage="Delete thread" />
-                  : <FormattedMessage id="forumFeed.deletePost" defaultMessage="Delete post" />}
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {heldImage && (
+      <PostItemMenu {...item} className="right-2 top-3 touch:top-1.5" />
+      {held && (
         <div className="px-3 pb-1.5 sm:pl-14">
-          <HeldMedia kind="image" count={images.length} host={heldHost} blocked={authorBlocked} onLoad={load} />
+          <HeldMedia kind="image" {...held} />
         </div>
       )}
+    </div>
+  );
+});
+
+/** How many of a poll's choices a card names. */
+const CARD_CHOICES = 3;
+
+/** One post as a gallery card, led by its first picture, its poll's choices or its words. */
+const ForumPostCard = memo(function ForumPostCard({ label, isNew, ...item }: PostItemProps) {
+  const { post, onOpen } = item;
+  const { root } = post;
+  const { images, held } = usePostImages(root);
+  const choices = useMemo(() => pollOf(root)?.options ?? [], [root]);
+  const excerpt = useMemo(() => postExcerpt(root.content), [root.content]);
+  return (
+    <div className="group/post relative flex min-w-0 flex-col overflow-hidden bg-chrome clip-panel">
+      {held && (
+        <div className="flex h-40 items-center px-2">
+          <HeldMedia kind="image" {...held} />
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => onOpen(post)}
+        data-event-id={root.id}
+        className="flex w-full flex-1 flex-col text-left transition-colors hover:bg-foreground/5 focus:outline-none focus-visible:bg-foreground/5"
+      >
+        {held ? null : images.length > 0 ? (
+          <ForumImageTile image={images[0]} className="h-40 w-full" />
+        ) : (
+          <span className="block h-40 w-full overflow-hidden bg-foreground/5 px-4 py-3 text-sm text-muted-foreground touch:pr-16">
+            {choices.length > 0 ? (
+              <span className="flex flex-col gap-1.5">
+                {choices.slice(0, CARD_CHOICES).map((choice) => (
+                  <span key={choice.id} className="block truncate rounded-md bg-foreground/5 px-2.5 py-1.5">{choice.label}</span>
+                ))}
+                {choices.length > CARD_CHOICES && <span className="text-xs tabular-nums">+{choices.length - CARD_CHOICES}</span>}
+              </span>
+            ) : (
+              <span className="line-clamp-6 break-words">{excerpt}</span>
+            )}
+          </span>
+        )}
+        <span className="flex w-full flex-1 flex-col gap-1.5 px-4 pb-3 pt-2.5">
+          <ForumTagList tags={post.tags} />
+          <span className="flex items-start gap-1.5 [&>svg]:mt-[0.1875rem] [&>.rounded-full]:mt-[0.4375rem]">
+            {isNew && <NewDot />}
+            <span className={cn("line-clamp-2 min-w-0 break-words text-sm leading-5 text-foreground", isNew ? "font-bold" : "font-semibold")}>
+              {post.title}
+            </span>
+            <PostMarks post={post} />
+          </span>
+          <span className="mt-auto flex items-center gap-2 pt-1">
+            <UserAvatar pubkey={root.pubkey} className="size-5 shrink-0" fallbackClassName="text-xs" frame={false} />
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {label && <span className="font-medium text-foreground/80">{label} · </span>}
+              <DisplayName pubkey={root.pubkey} />
+              <span title={fullDateTime(root.created_at)}> · {shortTimeAgo(root.created_at)}</span>
+            </span>
+            {post.replyCount > 0 && <CommentCount post={post} isNew={isNew} />}
+          </span>
+        </span>
+      </button>
+      <PostItemMenu {...item} className="right-2 top-2 bg-background/80 hover:bg-background" />
     </div>
   );
 });
@@ -289,12 +368,17 @@ function ResolvedImage({ image, fit }: { image: ForumImage; fit: "cover" | "cont
   );
 }
 
+/** As many cards across as fit. */
+const CARD_GRID = "grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))]";
+
 function PostGroup({
   eyebrow,
   icon: Icon,
+  gallery,
   children,
 }: {
   eyebrow?: string;
+  gallery: boolean;
   icon?: typeof Pin;
   children: ReactNode;
 }) {
@@ -306,7 +390,7 @@ function PostGroup({
           {eyebrow}
         </div>
       )}
-      <div className={LIST_CARD}>{children}</div>
+      <div className={gallery ? CARD_GRID : LIST_CARD}>{children}</div>
     </div>
   );
 }
@@ -317,6 +401,8 @@ export function ForumFeed({
   threads = false,
   sort,
   onSortChange,
+  layout = "list",
+  onLayoutChange,
   isLoading,
   syncing = false,
   hasMore = false,
@@ -329,6 +415,9 @@ export function ForumFeed({
   viewer,
   canModerate = false,
   onDelete,
+  onLock,
+  onEdit,
+  canEdit,
   banner,
   className,
 }: {
@@ -338,6 +427,9 @@ export function ForumFeed({
   threads?: boolean;
   sort: ForumSort;
   onSortChange: (sort: ForumSort) => void;
+  layout?: ForumLayout;
+  /** Set where the reader can pick the layout. */
+  onLayoutChange?: (layout: ForumLayout) => void;
   isLoading: boolean;
   /** A background catch-up is running: an empty feed is not yet a verdict. */
   syncing?: boolean;
@@ -353,6 +445,11 @@ export function ForumFeed({
   viewer?: string;
   canModerate?: boolean;
   onDelete?: (post: ChatMsg) => void;
+  /** Set when the reader may lock posts. */
+  onLock?: (post: ChatMsg, locked: boolean) => void;
+  onEdit?: (post: ChatMsg) => void;
+  /** Whether the reader may change this post's title or tags. */
+  canEdit?: (post: ChatMsg) => boolean;
   banner?: ReactNode;
   className?: string;
 }) {
@@ -390,6 +487,25 @@ export function ForumFeed({
   const deleteFor = (post: ForumPost) =>
     onDelete && (canModerate || post.root.pubkey === viewer) ? requestDelete : undefined;
 
+  const gallery = layout === "gallery";
+  const Item = gallery ? ForumPostCard : ForumPostRow;
+  const item = (post: ForumPost) => (
+    <Item
+      key={post.root.id}
+      post={post}
+      threads={threads}
+      isNew={isNew(post)}
+      label={labelOf?.(post)}
+      onOpen={onOpen}
+      onLock={onLock}
+      onEdit={canEdit?.(post.root) ? onEdit : undefined}
+      onRequestDelete={deleteFor(post)}
+    />
+  );
+  const layoutLabel = gallery
+    ? intl.formatMessage({ id: "forumFeed.showList", defaultMessage: "Show as list" })
+    : intl.formatMessage({ id: "forumFeed.showGallery", defaultMessage: "Show as gallery" });
+
   const empty = !isLoading && posts.length === 0;
   const pinned = posts.filter((p) => p.pinned);
   const rest = posts.filter((p) => !p.pinned);
@@ -403,6 +519,18 @@ export function ForumFeed({
         <div className="w-full pl-3 pr-0 touch:pr-3 pt-3 pb-4">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <PillTabs tabs={sortTabs} value={sort} onChange={onSortChange} className="w-auto" bare />
+            {onLayoutChange && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 text-muted-foreground hover:text-foreground touch:size-11"
+                aria-label={layoutLabel}
+                title={layoutLabel}
+                onClick={() => onLayoutChange(gallery ? "list" : "gallery")}
+              >
+                {gallery ? <List className="size-4" /> : <LayoutGrid className="size-4" />}
+              </Button>
+            )}
             {onNewPost && (
               <Button size="sm" className="ml-auto clip-corner-lg h-8 gap-1.5 touch:h-11" onClick={onNewPost}>
                 <Plus className="size-4" />
@@ -413,7 +541,11 @@ export function ForumFeed({
             )}
           </div>
 
-          {isLoading ? (
+          {isLoading && gallery ? (
+            <div className={CARD_GRID}>
+              {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-60 clip-panel" />)}
+            </div>
+          ) : isLoading ? (
             <div className={LIST_CARD}>
               {[0, 1, 2, 3].map((i) => (
                 <div key={i} className="flex items-center gap-3 p-3">
@@ -448,17 +580,13 @@ export function ForumFeed({
           ) : (
             <div className="space-y-4">
               {pinned.length > 0 && (
-                <PostGroup eyebrow={intl.formatMessage({ id: "forumFeed.pinned", defaultMessage: "Pinned" })} icon={Pin}>
-                  {pinned.map((post) => (
-                    <ForumPostRow key={post.root.id} post={post} threads={threads} isNew={isNew(post)} label={labelOf?.(post)} onOpen={onOpen} onRequestDelete={deleteFor(post)} />
-                  ))}
+                <PostGroup gallery={gallery} eyebrow={intl.formatMessage({ id: "forumFeed.pinned", defaultMessage: "Pinned" })} icon={Pin}>
+                  {pinned.map(item)}
                 </PostGroup>
               )}
               {rest.length > 0 && (
-                <PostGroup eyebrow={pinned.length > 0 ? threads ? intl.formatMessage({ id: "forumFeed.threads", defaultMessage: "Threads" }) : intl.formatMessage({ id: "forumFeed.posts", defaultMessage: "Posts" }) : undefined}>
-                  {rest.map((post) => (
-                    <ForumPostRow key={post.root.id} post={post} threads={threads} isNew={isNew(post)} label={labelOf?.(post)} onOpen={onOpen} onRequestDelete={deleteFor(post)} />
-                  ))}
+                <PostGroup gallery={gallery} eyebrow={pinned.length > 0 ? threads ? intl.formatMessage({ id: "forumFeed.threads", defaultMessage: "Threads" }) : intl.formatMessage({ id: "forumFeed.posts", defaultMessage: "Posts" }) : undefined}>
+                  {rest.map(item)}
                 </PostGroup>
               )}
               {hasMore && onLoadOlder && (

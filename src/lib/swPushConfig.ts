@@ -55,6 +55,9 @@ export interface SwConcordStream {
   reactDenied?: string[];
   /** The only authors whose reactions count, where a member with no Grant or overwrite can't react. */
   reactors?: string[];
+  /** Whose comments ring, judged apart from posts: all but these, or only those. */
+  commentDenied?: string[];
+  commenters?: string[];
   timeouts?: { pk: string; fromSecs: number; until: number }[];
   /** The Nicknames members go by in this Community (CORD-04 §10), by pubkey. */
   nicknames?: Record<string, string>;

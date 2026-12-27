@@ -52,6 +52,8 @@ function post(id: string, title: string, opts: Partial<ForumPost> & { pubkey?: s
     lastActivityBy: opts.lastActivityBy ?? root.pubkey,
     participants: opts.participants ?? [],
     pinned: opts.pinned ?? false,
+    tags: opts.tags ?? [],
+    locked: opts.locked ?? false,
   };
 }
 
@@ -142,6 +144,47 @@ describe("ForumFeed — rows on one surface", () => {
     renderFeed([], { syncing: true, onNewPost: vi.fn() });
     expect(screen.getByText("Catching up")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Write the first post/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ForumFeed — gallery", () => {
+  it("leads a card with the post's words or its poll's choices, and opens it", () => {
+    const poll = post("p2", "Lunch?");
+    poll.root.tags.push(["option", "a", "Soup"], ["option", "b", "Salad"]);
+    const { onOpen } = renderFeed([post("p1", "Hello"), poll], { layout: "gallery" });
+    expect(screen.getByText("body")).toBeInTheDocument();
+    expect(screen.getByText("Soup")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Lunch/ }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ title: "Lunch?" }));
+  });
+
+  it("switches layout where the reader may", () => {
+    const onLayoutChange = vi.fn();
+    renderFeed([post("p1", "Hello")], { onLayoutChange });
+    fireEvent.click(screen.getByRole("button", { name: "Show as gallery" }));
+    expect(onLayoutChange).toHaveBeenCalledWith("gallery");
+  });
+});
+
+describe("ForumFeed — post actions", () => {
+  const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Post actions" }), { key: "Enter" });
+
+  it("offers a manager the lock and the edit", () => {
+    const onLock = vi.fn();
+    const p = post("p1", "Hello", { locked: true });
+    renderFeed([p], { onLock, onEdit: vi.fn(), canEdit: () => true });
+    openMenu();
+    expect(screen.getByText("Edit title and tags")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Unlock post"));
+    expect(onLock).toHaveBeenCalledWith(p.root, false);
+  });
+
+  it("offers neither to a reader who may take neither", () => {
+    renderFeed([post("p1", "Hello")], { onEdit: vi.fn(), canEdit: () => false });
+    openMenu();
+    expect(screen.getByText("Open post")).toBeInTheDocument();
+    expect(screen.queryByText("Edit title and tags")).not.toBeInTheDocument();
+    expect(screen.queryByText("Lock post")).not.toBeInTheDocument();
   });
 });
 

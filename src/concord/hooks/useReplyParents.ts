@@ -74,7 +74,10 @@ export function useConcordReplyParents(
     if (!opened || opened.length === 0 || !communityIdHex || !channelIdHex || !moderation.ready) return EMPTY;
     const quarantined = recallQuarantined(communityIdHex, channelIdHex);
     const out = new Map<string, ChatMsg>();
-    const folded = foldTimeline(opened, moderation, { ...(self !== undefined ? { self } : {}), ...rulesFor(channelIdHex) });
+    const folded = foldTimeline(opened, moderation, { ...(self !== undefined ? { self } : {}), ...rulesFor(channelIdHex),
+      // Its posts' other comments aren't here, and an auto-lock judged without them hides what the timeline shows.
+      forum: undefined,
+    });
     for (const m of folded.messages) {
       if (mutedPubkeys.has(m.author) || quarantined?.has(m.rumorId) || folded.ruled.has(m.rumorId)) continue;
       out.set(m.rumorId, openedToChatMsg(m));

@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 
 import { channelBits, OVERWRITABLE, Permissions, type CommunityRoles, type OverwriteTarget } from "@/concord/lib/roles";
+import { tidyForumSettings, type ForumSettings } from "@/concord/lib/forumState";
 import type { ChannelView } from "@/concord/lib/types";
 
 export type RuleState = "allow" | "inherit" | "deny";
@@ -53,6 +54,7 @@ export const RULE_GROUPS: ReadonlyArray<{ id: "messages" | "voice" | "moderation
     id: "moderation",
     bits: [
       Permissions.MANAGE_MESSAGES,
+      Permissions.MANAGE_THREADS,
       Permissions.MUTE_MEMBERS,
       Permissions.DEAFEN_MEMBERS,
       Permissions.MOVE_MEMBERS,
@@ -126,6 +128,8 @@ export interface EditorBase {
   name: string;
   topic: string;
   view: ChannelView;
+  /** A Forum's tags, defaults and auto-lock. */
+  forum: ForumSettings;
   /** The Category filed under: its id on the vsk-13 Roster, its name otherwise. */
   category: string | undefined;
   /** The Category whose overwrites the Channel follows instead of its own. */
@@ -141,6 +145,7 @@ export interface EditorDraft {
   name?: string;
   topic?: string;
   view?: ChannelView;
+  forum?: ForumSettings;
   /** `null` files the Channel under no Category. */
   category?: string | null;
   synced?: boolean;
@@ -157,6 +162,7 @@ export interface EditorValues {
   name: string;
   topic: string;
   view: ChannelView;
+  forum: ForumSettings;
   category: string | undefined;
   synced: boolean;
   isPrivate: boolean;
@@ -172,6 +178,7 @@ export function editorValues(base: EditorBase, draft: EditorDraft): EditorValues
     name: draft.name ?? base.name,
     topic: draft.topic ?? base.topic,
     view: draft.view ?? base.view,
+    forum: draft.forum ?? base.forum,
     category,
     // A Channel follows the Category it is filed under, so one outside any follows none.
     synced: category !== undefined && (draft.synced ?? base.syncedTo !== undefined),
@@ -195,6 +202,7 @@ export type EditorStep =
   | { kind: "rename"; name: string }
   | { kind: "topic"; topic: string }
   | { kind: "view"; view: ChannelView }
+  | { kind: "forum"; settings: ForumSettings }
   | { kind: "category"; category: string | undefined }
   | { kind: "public" }
   | { kind: "system"; to: Exclude<SystemMessages, "elsewhere"> }
@@ -218,6 +226,10 @@ export function pendingSteps(base: EditorBase, draft: EditorDraft): EditorStep[]
   if (base.kind === "channel") {
     if (now.topic.trim() !== base.topic) steps.push({ kind: "topic", topic: now.topic.trim() });
     if (now.view !== base.view) steps.push({ kind: "view", view: now.view });
+    if (now.view === "forum" && draft.forum) {
+      const settings = tidyForumSettings(draft.forum);
+      if (JSON.stringify(settings) !== JSON.stringify(base.forum)) steps.push({ kind: "forum", settings });
+    }
     if (now.category !== base.category) steps.push({ kind: "category", category: now.category });
     if (base.isPrivate && !now.isPrivate) steps.push({ kind: "public" });
   }

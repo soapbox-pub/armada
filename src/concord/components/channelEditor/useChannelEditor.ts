@@ -33,6 +33,7 @@ import { gateState, welcomeChannels } from "@/concord/lib/approvalGate";
 import { chosenAnnouncementChannel } from "@/concord/lib/joinAnnouncements";
 import { keyWork, reviewAccess, reviewMoves, withRules, type AccessReview } from "@/concord/lib/accessReview";
 import { categoryKey, categoryNames } from "@/concord/lib/channelCategory";
+import { forumSettings, tidyForumSettings, validForumTag, type ForumSettings } from "@/concord/lib/forumState";
 import { bytesToHex } from "@/concord/lib/derive";
 import { categoryOrder, maySync, overwriteReach, rankedOrder, scopeUnkeyed, type OverwriteReach } from "@/concord/lib/rankedWrites";
 import { colorToHex, isAuthorized, Permissions } from "@/concord/lib/roles";
@@ -113,6 +114,7 @@ export interface EditorModel {
   setName: (name: string) => void;
   setTopic: (topic: string) => void;
   setView: (view: ChannelView) => void;
+  setForum: (forum: ForumSettings) => void;
   setCategory: (key: string | undefined) => void;
   setSynced: (synced: boolean) => void;
   setPrivate: (isPrivate: boolean) => void;
@@ -225,13 +227,14 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
       name: channel?.name ?? rankedCategory?.name ?? members[0]?.category?.trim() ?? scope.name,
       topic: channel?.topic ?? "",
       view: channel?.view ?? "chat",
+      forum: forumSettings(scope.kind === "channel" ? folded?.channels?.get(scopeHex)?.metadata : undefined),
       category: ranked ? channel?.categoryId : channel?.category?.trim() || undefined,
       syncedTo: ranked && scope.kind === "channel" ? roster?.syncs?.[scopeHex] : undefined,
       isPrivate: channel?.isPrivate ?? false,
       systemMessages: systemChoice === undefined ? "auto" : systemChoice === null ? "none" : systemChoice === scopeHex ? "here" : "elsewhere",
       rules,
     }),
-    [scope.kind, scope.name, channel, rankedCategory, members, ranked, roster, scopeHex, rules, systemChoice],
+    [scope.kind, scope.name, channel, folded, rankedCategory, members, ranked, roster, scopeHex, rules, systemChoice],
   );
   const values = useMemo(() => editorValues(base, draft), [base, draft]);
 
@@ -417,6 +420,8 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
         return manage.setChannelTopic({ channelIdHex: scopeHex, topic: step.topic });
       case "view":
         return manage.setChannelView({ channelIdHex: scopeHex, view: step.view });
+      case "forum":
+        return manage.setForumSettings({ channelIdHex: scopeHex, settings: step.settings });
       case "category":
         return manage.setChannelCategory({ channelIdHex: scopeHex, category: step.category, follow: false });
       case "public":
@@ -546,6 +551,7 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     setName: (name) => patch({ name }),
     setTopic: (topic) => patch({ topic }),
     setView: (view) => patch({ view }),
+    setForum: (forum) => patch({ forum }),
     setCategory,
     setSynced: (synced) => patch({ synced }),
     setPrivate: (isPrivate) => patch({ isPrivate }),
@@ -574,7 +580,8 @@ export function useChannelEditor(community: Community, scope: EditorScope, ops: 
     channelInfo,
     retryRotation: onRotateChannelKey,
     dirty: steps.length > 0,
-    invalid: utf8Len(values.name.trim()) > NAME_MAX_BYTES || utf8Len(values.topic.trim()) > CHANNEL_TOPIC_MAX_BYTES,
+    invalid: utf8Len(values.name.trim()) > NAME_MAX_BYTES || utf8Len(values.topic.trim()) > CHANNEL_TOPIC_MAX_BYTES
+      || (values.view === "forum" && !tidyForumSettings(values.forum).tags.every(validForumTag)),
     saving,
     busy: busy || saving,
     error,

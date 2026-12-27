@@ -10,7 +10,7 @@ import { queryRelayStrict } from "@/concord/hooks/useChannelAccess";
 import { reactionIgnored, writerJudge } from "@/concord/lib/channelJudges";
 import type { FoldedControl } from "@/concord/lib/control";
 import type { GuestbookHistory } from "@/concord/lib/guestbook";
-import { KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_WRAP } from "@/concord/lib/kinds";
+import { KIND_POLL_VOTE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_WRAP } from "@/concord/lib/kinds";
 import { whenAuthSettled } from "@/concord/lib/planeSync";
 import { publishDurable } from "@/concord/lib/quorum";
 import { paginate, sealPageWrap } from "@/concord/lib/seal";
@@ -136,8 +136,8 @@ export async function sealHistory(o: {
           if (opened.sealKind !== KIND_SEAL_ENCRYPTED || opened.tags.some((t) => t[0] === "wepoch")) return;
           checkChannelBinding(opened, channel.idHex, plane.epoch);
           if (opened.ms < floor || opened.ms > rangeTop) return;
-          // A reaction its author couldn't make no reader counts, so none is kept.
-          if (opened.kind === KIND_REACTION && ignored?.(opened.author)) return;
+          // A reaction or vote its author couldn't make isn't kept (Vector `sealing.rs`).
+          if ((opened.kind === KIND_REACTION || opened.kind === KIND_POLL_VOTE) && ignored?.(opened.author)) return;
           if (judge && !judge.stands(opened)) return;
           ids.push({ id: wrap.id, at: opened.ms, plane: i });
         } catch {

@@ -20,6 +20,7 @@ import { rereadOnBackoff } from "@/concord/lib/quorum";
 import type { Community } from "@/concord/lib/types";
 import {
   adoptWriterDeliveries,
+  canCommentIn,
   canPostIn,
   canReactIn,
   retryUndecryptedWriterKey,
@@ -160,6 +161,15 @@ export function useCanPost(community: Community | undefined, channelIdHex: strin
   const { history } = useGuestbook(folded?.rankedRoster ? community : undefined);
   useSyncExternalStore(bumpOnWarm, () => warmedSig);
   return canPostIn(folded, community?.id, channelIdHex, user?.pubkey, history);
+}
+
+/** Whether this member may comment in the Channel now, re-read as writer keys land. */
+export function useCanComment(community: Community | undefined, channelIdHex: string | undefined): boolean {
+  const { user } = useCurrentUser();
+  const { data: folded } = useControlFold(community);
+  const { history } = useGuestbook(folded?.rankedRoster ? community : undefined);
+  useSyncExternalStore(bumpOnWarm, () => warmedSig);
+  return canCommentIn(folded, community?.id, channelIdHex, user?.pubkey, history);
 }
 
 /** Whether this member's reactions can reach readers in the Channel now, re-read as writer keys land. */

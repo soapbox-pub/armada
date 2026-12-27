@@ -1,14 +1,20 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BarChart3 } from "lucide-react";
 import { type ReactNode, useCallback, useContext, useRef, useState } from "react";
 
 import { ChatComposer } from "@/components/chat/ChatComposer";
+import { emptyPoll, filledOptions, PollFields, pollReady, type PollFieldsValue } from "@/components/chat/PollFields";
 import { Button } from "@/components/ui/button";
 import { ComposerBoundsProvider } from "@/contexts/ComposerBoundsContext";
 import { PaneCoveredContext } from "@/contexts/PaneCoveredContext";
 import { useAndroidBack } from "@/hooks/useAndroidBack";
+import { ForumTagPicker } from "@/concord/components/ForumTagPicker";
+import { MAX_POST_TAGS, type ForumTag } from "@/concord/lib/forumState";
+import { pollOnPost } from "@/concord/lib/postPoll";
 import { SUBJECT_MAX_BYTES, subjectBytes } from "@/concord/lib/forum";
 import { cn } from "@/lib/utils";
 import { FormattedMessage, t, useIntl } from "@/i18n";
+
+const NO_TAGS: readonly ForumTag[] = [];
 
 /**
  * Write a forum post in-pane: a Concord one (CORD-03 §3, a kind 9 with a `subject`),
@@ -19,6 +25,8 @@ export function NewPostPane({
   destination,
   groupId,
   threads = false,
+  forumTags = NO_TAGS,
+  requireTag = false,
   relayUrl = "dm",
   mentionPubkeys,
   canMentionEveryone,
@@ -36,6 +44,9 @@ export function NewPostPane({
   groupId: string;
   /** Word it as a thread, for a NIP-29 group: plaintext, so no text effects or sealed attachments. */
   threads?: boolean;
+  /** The tags this writer may put on the post, and whether the Forum asks for one. */
+  forumTags?: readonly ForumTag[];
+  requireTag?: boolean;
   /** The group's host relay (NIP-29). */
   relayUrl?: string;
   mentionPubkeys?: string[];
@@ -51,6 +62,11 @@ export function NewPostPane({
 }) {
   const intl = useIntl();
   const [title, setTitle] = useState("");
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  /** A poll on the post, whose title is its question; null for none. */
+  const [poll, setPoll] = useState<PollFieldsValue | null>(null);
+  const pollUnready = poll !== null && !pollReady(poll);
+  const tagMissing = requireTag && forumTags.length > 0 && picked.length === 0;
   const [error, setError] = useState<string | null>(null);
   const composerBoundsRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -77,15 +93,18 @@ export function NewPostPane({
         { max: SUBJECT_MAX_BYTES },
       );
     }
+    if (tagMissing) return t({ id: "newPostPane.tagRequired", defaultMessage: "Pick a tag for your post." });
+    if (pollUnready) return t({ id: "newPostPane.pollOptions", defaultMessage: "Give your poll at least two options." });
     return canSend?.() ?? null;
-  }, [title, over, canSend, threads]);
+  }, [title, over, tagMissing, pollUnready, canSend, threads]);
 
   const submit = useCallback(
     async (content: string, tags: string[][]) => {
       setError(null);
       try {
         // The handler's `subjectTags` is the single canonical fold/validate step.
-        await onSubmit(title, content, tags);
+        const voted = poll ? pollOnPost(content, { ...poll, options: filledOptions(poll) }) : { content, tags: [] };
+        await onSubmit(title, voted.content, [...picked.map((id) => ["t", id]), ...voted.tags, ...tags]);
       } catch (e) {
         setError(e instanceof Error ? e.message : threads
           ? t({ id: "newPostPane.threadPublishFailed", defaultMessage: "Couldn't publish the thread." })
@@ -93,7 +112,7 @@ export function NewPostPane({
         throw e; // the composer keeps the draft
       }
     },
-    [title, onSubmit, threads],
+    [title, picked, poll, onSubmit, threads],
   );
 
   return (
@@ -153,6 +172,16 @@ export function NewPostPane({
             </p>
           )}
 
+          <ForumTagPicker tags={forumTags} picked={picked} onChange={setPicked} max={MAX_POST_TAGS} className="mt-3" />
+          {!threads && (poll ? (
+            <PollFields value={poll} onChange={setPoll} onClose={() => setPoll(null)} />
+          ) : (
+            <Button variant="secondary" size="sm" className="mt-3 gap-1.5 clip-corner-lg touch:h-11" onClick={() => setPoll(emptyPoll())}>
+              <BarChart3 className="size-4" />
+              <FormattedMessage id="newPostPane.addPoll" defaultMessage="Add a poll" />
+            </Button>
+          ))}
+
           <div ref={bodyRef} className="mt-4">
             <ComposerBoundsProvider value={composerBoundsRef}>
               <ChatComposer
@@ -173,6 +202,7 @@ export function NewPostPane({
                 encryptAttachments={!threads}
                 disappearingTimer={disappearingTimer}
                 pollsEnabled={false}
+                allowEmpty={poll !== null}
                 canSend={gate}
                 sendOverride={submit}
               />

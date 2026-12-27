@@ -11,10 +11,11 @@ import type { FoldedControl } from "@/concord/lib/control";
 import { bytesToHex, certifierScope, channelWriterGroupKey, hex32, writerScope, type GroupKey } from "@/concord/lib/derive";
 import type { ParsedDelivery } from "@/concord/lib/delivery";
 import { kickedInto, type GuestbookHistory } from "@/concord/lib/guestbook";
+import { mayCommentIn } from "@/concord/lib/forumState";
 import { decodeWrappedKey, myLocator } from "@/concord/lib/rekey";
 import { base64ToBytes } from "@/lib/base64";
 import { channelPermissions, hasPermission, Permissions } from "@/concord/lib/roles";
-import { KIND_MESSAGE, KIND_REACTION } from "@/concord/lib/kinds";
+import { KIND_COMMENT, KIND_MESSAGE, KIND_REACTION } from "@/concord/lib/kinds";
 import { maySendKind, rightsCover, rightsOf } from "@/concord/lib/writerRights";
 import { certDigest, certifierOf, ledgerLocked, ledgerRestricted, ridesWriterAddress, scopeCovers, scopedCertDigest, stopped, verifyWriterCert, writerWindows, type Ledger } from "@/concord/lib/writers";
 import { schnorr } from "@noble/curves/secp256k1.js";
@@ -251,6 +252,18 @@ export function canPostIn(control: FoldedControl | undefined, communityId: Uint8
   return usableWriter(control, communityId, channelIdHex, me, history) !== undefined;
 }
 
+/**
+ * Whether this member may comment in the Channel now: by {@link mayCommentIn}, and in a
+ * restricted one with a writer key covering a comment or, outside a Locked window, at the
+ * read address.
+ */
+export function canCommentIn(control: FoldedControl | undefined, communityId: Uint8Array | undefined, channelIdHex: string | undefined, me: string | undefined, history?: GuestbookHistory): boolean {
+  if (!control || !communityId || !channelIdHex || !me) return true;
+  if (!mayCommentIn(control, me, channelIdHex)) return false;
+  if (!ledgerLocked(control.writers?.get(channelIdHex))) return true;
+  return usableWriter(control, communityId, channelIdHex, me, history, KIND_COMMENT) !== undefined;
+}
+
 /** Whether this member's reaction can reach readers: in a Locked Channel only on the writer key and a certificate covering it (CORD-03 §1). */
 export function canReactIn(control: FoldedControl | undefined, communityId: Uint8Array | undefined, channelIdHex: string | undefined, me: string | undefined, history?: GuestbookHistory): boolean {
   if (!control || !communityId || !channelIdHex || !me) return true;
@@ -272,8 +285,9 @@ export function postLock(control: FoldedControl | undefined, communityId: Uint8A
 /**
  * Where a send of `kind` lands (Vector `send_group`): the read group, or, in a
  * restricted Channel, the live writer key signing with the read key encrypting,
- * plus the tags committing its writer epoch and certificate. Undefined when the
- * Channel takes posts only from writers and this member can't post as one.
+ * plus the tags committing its writer epoch and certificate. Outside a Locked window
+ * one who may comment but not post comments at the read address. Undefined when the
+ * Channel takes the write only from writers and this member can't make it as one.
  */
 export function sendTarget(
   read: GroupKey,
@@ -287,7 +301,7 @@ export function sendTarget(
   const ledger = control?.writers?.get(channelIdHex);
   if (!control || !ledgerRestricted(ledger) || !ridesWriterAddress(kind, ledgerLocked(ledger))) return { group: read, tags: [] };
   const w = usableWriter(control, communityId, channelIdHex, me, history, kind);
-  if (!w) return undefined;
+  if (!w) return kind === KIND_COMMENT && !ledgerLocked(ledger) && mayCommentIn(control, me, channelIdHex) ? { group: read, tags: [] } : undefined;
   return { group: writerGroup(w, read), tags: writerTags(w.epoch, w.cert, w.scoped) };
 }
 

@@ -8,6 +8,7 @@ import { ChatComposer } from "@/components/chat/ChatComposer";
 import { ChatContent } from "@/components/chat/ChatContent";
 import { MessageActionSheet } from "@/components/chat/MessageActionSheet";
 import { MessageActionToolbar } from "@/components/chat/MessageActionToolbar";
+import { PollView } from "@/components/chat/PollView";
 import { ProfilePreviewCard } from "@/components/chat/ProfilePreviewCard";
 import { ReactionBar } from "@/components/chat/ReactionBar";
 import { flashRow } from "@/components/chat/rowFlash";
@@ -72,7 +73,7 @@ import type { MessageActionItem } from "@/components/chat/messageActions";
 import { useChatEditing } from "@/components/chat/useChatEditing";
 import { MessageEditBox } from "@/components/chat/MessageEditBox";
 import { MentionRosterContext, useMentionRoster } from "@/components/chat/mentionRoster";
-import type { ChatMsg, ChatTransport, MessageReactions, MessageZaps, OnchainZapAnnouncement, ZapPayment } from "@/components/chat/transport";
+import type { ChatMsg, ChatTransport, MessagePoll, MessageReactions, MessageZaps, OnchainZapAnnouncement, ZapPayment } from "@/components/chat/transport";
 import { reducedMotion } from "@/lib/reducedMotion";
 import { useMergedRefs, useScrollFade } from "@/hooks/useScrollFade";
 import { useRefreshScrollerOnSettle } from "@/hooks/useRefreshScrollerOnSettle";
@@ -104,6 +105,7 @@ export function ThreadMessage({
   text,
   reactions,
   zaps,
+  poll,
   zapEnabled = false,
   onSendZap,
   onSendOnchainZap,
@@ -134,6 +136,8 @@ export function ThreadMessage({
   permalink?: ChatRoute;
   reactions?: MessageReactions;
   zaps?: MessageZaps;
+  /** The poll this message carries, tallied by the transport. */
+  poll?: MessagePoll;
   zapEnabled?: boolean;
   /** CORD.md announcement publisher (Concord); absent = NIP-57 public surface. */
   onSendZap?: (target: ChatMsg, payment: ZapPayment) => Promise<void>;
@@ -178,7 +182,7 @@ export function ThreadMessage({
   const isOwn = user?.pubkey === event.pubkey;
   const canDelete = Boolean(onDelete) && (isOwn || canModerate);
   // The transport only provides editMessage for kinds it can edit.
-  const canEdit = isOwn && Boolean(onEdit);
+  const canEdit = isOwn && Boolean(onEdit) && !poll;
   // Mirrors ChatMessage: never gated on a lightning address.
   const canZap = Boolean(zapEnabled && user && !isOwn);
   // Gated as in ChatMessage: the chat scope decides the destination (none for
@@ -312,7 +316,10 @@ export function ThreadMessage({
       onCancel={() => onEditCancel?.()}
     />
   ) : (
-    <ChatContent event={shown} className={isPost ? "text-chat leading-relaxed" : "text-chat"} everyoneMention={everyoneMention} documentMarkdown={documentMarkdown} disableNoteEmbeds={documentMarkdown} />
+    <>
+      <ChatContent event={shown} className={isPost ? "text-chat leading-relaxed" : "text-chat"} everyoneMention={everyoneMention} documentMarkdown={documentMarkdown} disableNoteEmbeds={documentMarkdown} />
+      {poll && <PollView event={event} tally={poll.tally} canVote={poll.canVote !== false} onVote={poll.vote} />}
+    </>
   );
   const reactionRow = ((zaps && hasZaps(zaps.tally)) || (reactions && reactions.tallies.length > 0)) ? (
     <ReactionBar
@@ -819,7 +826,7 @@ export function ThreadPanel({ root, rootTitle, transport, relayUrl, groupId, can
             {rootTitle}
           </h2>
         ))}
-        <ThreadMessage event={root} permalink={permalink} reactions={reactionsFor?.(root.id)} zaps={zapsFor?.(root.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} everyoneMention={transport.mentionsEveryone?.(root)} onDelete={rootReadOnly ? undefined : onDelete} isEditing={editingId === root.id} onEdit={rootReadOnly || rootUneditable ? undefined : startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
+        <ThreadMessage event={root} permalink={permalink} reactions={reactionsFor?.(root.id)} zaps={zapsFor?.(root.id)} poll={transport.pollFor?.(root.id)} zapEnabled={zapEnabled} onSendZap={onSendZap} onSendOnchainZap={onSendOnchainZap} canReact={canWrite && transport.canReact !== false} canModerate={canModerate} isRumor={isRumor} everyoneMention={transport.mentionsEveryone?.(root)} onDelete={rootReadOnly ? undefined : onDelete} isEditing={editingId === root.id} onEdit={rootReadOnly || rootUneditable ? undefined : startEditing} onEditSubmit={handleEditSubmit} onEditCancel={cancelEditing} documentMarkdown={documentMarkdown} />
         </div>
       )}
       <LabelledRule className="px-3 py-1 mt-1">

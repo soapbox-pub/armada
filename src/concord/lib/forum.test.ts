@@ -5,6 +5,7 @@ import {
   forumImages,
   forumPosts,
   isTitledPost,
+  postExcerpt,
   subjectBytes,
   subjectOf,
   subjectTags,
@@ -23,6 +24,11 @@ function msg(over: Partial<ChatMsg> & { id: string }): ChatMsg {
     ...over,
   };
 }
+
+it("excerpts a post's words without links, markup or what a spoiler hides", () => {
+  expect(postExcerpt("# Hi **you**\n\nsee [docs](https://a.b/c) https://a.b/x.png ||the end||")).toBe("Hi you see docs ▒▒▒");
+  expect(postExcerpt(`||${"secret ".repeat(400)}||`)).toBe("▒▒▒");
+});
 
 const post = (id: string, title: string, created_at: number, pubkey = "a".repeat(64)) =>
   msg({ id, created_at, pubkey, tags: [["subject", title]], content: `body of ${id}` });

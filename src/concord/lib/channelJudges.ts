@@ -7,10 +7,13 @@
 import type { OpenedChat } from "@/concord/lib/chat";
 import { citationSatisfied, type FoldedControl } from "@/concord/lib/control";
 import type { AuthorityCitation } from "@/concord/lib/edition";
+import { channelView } from "@/concord/lib/channelView";
+import { forumRulesOf, mayCommentIn, type ForumRules } from "@/concord/lib/forumState";
+import { KIND_COMMENT } from "@/concord/lib/kinds";
 import type { OpenedEvent } from "@/concord/lib/stream";
 import { awayAt, foldNicknameWinners, foldTimeouts, inTimeoutWindow, isMemberIn, kickedAwayIn, nicknameIdentities, picturePointer, timeoutRunning, type FoldedTimeout, type GuestbookHistory } from "@/concord/lib/guestbook";
 import type { ImagePointer } from "@/concord/lib/types";
-import { canActOnMember, channelPermissions, everyoneSends, hasPermission, mayName, outranksMember, Permissions } from "@/concord/lib/roles";
+import { canActOnMember, channelPermissions, everyoneLocked, everyoneSends, hasPermission, mayName, outranksMember, Permissions } from "@/concord/lib/roles";
 import { maySendKind } from "@/concord/lib/writerRights";
 import { ledgerRestricted, lockedAt, postStands, readAddressQuiet, readAddressTakes, ridesWriterAddress, writerWindows } from "@/concord/lib/writers";
 
@@ -32,7 +35,9 @@ export function timelineCollapse(
   return (m: OpenedChat) =>
     inTimeoutWindow(timeouts.get(m.author), m.ms, nowMs) ||
     (m.editedMs !== undefined && inTimeoutWindow(timeouts.get(m.author), m.editedMs, nowMs)) ||
-    (open && !(publicUntilMs !== undefined && m.ms < publicUntilMs) && (channelPermissions(control.roster, control.ownerHex, m.author, channelIdHex, isPrivate) & Permissions.SEND_MESSAGES) === 0n);
+    (open && !(publicUntilMs !== undefined && m.ms < publicUntilMs) && (m.kind === KIND_COMMENT
+      ? !mayCommentIn(control, m.author, channelIdHex)
+      : (channelPermissions(control.roster, control.ownerHex, m.author, channelIdHex, isPrivate) & Permissions.SEND_MESSAGES) === 0n));
 }
 
 /**
@@ -169,6 +174,32 @@ export function restrictedWritersIn(control: FoldedControl | undefined, channelI
   return [...out].sort();
 }
 
+/**
+ * Whose comments ring in a Channel, for notifiers that can't resolve the Roster: a comment
+ * takes SEND_IN_THREADS or managing its posts, not SEND_MESSAGES, and a restricted
+ * Channel takes one at its read address. While a member with no Grant or overwrite may
+ * comment, the exact list of those who can't (`commentDenied`); otherwise the only ones
+ * who can (`commenters`). Neither where posting is judged the same way: an open Channel
+ * nobody is denied in, or a Locked one that is no Forum, where only writers comment. A
+ * notifier given either judges a comment by it, and at a writer address also takes a poster's.
+ */
+export function commentGateIn(control: FoldedControl | undefined, channelIdHex: string): { commentDenied?: string[]; commenters?: string[] } {
+  if (!control?.rankedRoster) return {};
+  const metadata = control.channels.get(channelIdHex)?.metadata;
+  if (everyoneLocked(control.roster, channelIdHex) && (!metadata || channelView(metadata) !== "forum")) return {};
+  const candidates = new Set<string>(control.roster.grants.map((g) => g.member));
+  for (const o of control.roster.overwrites ?? []) if (o.target.kind === "member") candidates.add(o.target.id);
+  candidates.delete(control.ownerHex);
+  const may = (pk: string) => mayCommentIn(control, pk, channelIdHex);
+  // Anyone without a Grant or member overwrite resolves as this key does.
+  if (may("0".repeat(64))) {
+    const commentDenied = [...candidates].filter((pk) => !may(pk)).sort();
+    const sameAsPosting = commentDenied.length === 0 && restrictedPostersIn(control, channelIdHex) === undefined && sendDeniedIn(control, channelIdHex).length === 0;
+    return sameAsPosting ? {} : { commentDenied };
+  }
+  return { commenters: [control.ownerHex, ...[...candidates].filter(may)].sort() };
+}
+
 /** The running Timeouts (CORD-04 §8), judged against the Roster as it stands, as {@link useGuestbook} does. */
 export function runningTimeouts(
   opened: OpenedEvent[],
@@ -245,7 +276,9 @@ export const ENTRY_SKEW_MS = 10 * 60_000;
  * covering its kind, or on the Roster, from a member who manages the Channel or may
  * make it there and crossed a move of the ledger. In a Locked window every write is
  * judged so, reactions and deletions included, and the read address takes nothing
- * once its quiet span begins. `history` is the Guestbook; while it's unread,
+ * once its quiet span begins. Outside one, a comment also stands at the read address, from
+ * a member the Roster lets comment: like a reaction, since a restricted Channel gates
+ * posting, not commenting. `history` is the Guestbook; while it's unread,
  * membership and departures aren't judged.
  */
 export function writerJudge(
@@ -284,11 +317,15 @@ export function writerJudge(
     const writes = ledgerRestricted(ledger) && crossedAMove(m.ms, wepoch) && maySendKind(control, m.author, channelIdHex, m.kind);
     return (manages(m.author) || writes) && member(m.author) && !departed(m.author, m.ms);
   };
+  const commentsInTheOpen = (m: JudgedWrite, wepoch: number | undefined) => {
+    if (wepoch !== undefined || m.kind !== KIND_COMMENT || lockedAt(ledger, m.ms) || readAddressQuiet(ledger, m.ms)) return false;
+    return member(m.author) && !departed(m.author, m.ms) && mayCommentIn(control, m.author, channelIdHex);
+  };
   const stands = (m: JudgedWrite) => {
     if (control.banned.has(m.author) && m.author !== owner) return false;
     const tag = m.tags.find((t) => t[0] === "wepoch")?.[1];
     const wepoch = tag === undefined ? undefined : Number(tag);
-    return byLedger(m, wepoch) || vouched(m, wepoch);
+    return byLedger(m, wepoch) || vouched(m, wepoch) || commentsInTheOpen(m, wepoch);
   };
   return { stands };
 }
@@ -319,11 +356,13 @@ export function timelineRules(
   collapse: ((m: OpenedChat) => boolean) | undefined,
   judge: { stands: (m: OpenedChat) => boolean } | undefined,
   ignoreReaction?: (author: string) => boolean,
-): { collapse?: (m: OpenedChat) => boolean; hold?: (m: OpenedChat) => boolean; ignoreReaction?: (author: string) => boolean } {
+  forum?: ForumRules,
+): { collapse?: (m: OpenedChat) => boolean; hold?: (m: OpenedChat) => boolean; ignoreReaction?: (author: string) => boolean; forum?: ForumRules } {
   return {
     ...(collapse ? { collapse } : {}),
     ...(judge ? { hold: (m: OpenedChat) => !judge.stands(m) } : {}),
     ...(ignoreReaction ? { ignoreReaction } : {}),
+    ...(forum ? { forum } : {}),
   };
 }
 
@@ -342,6 +381,7 @@ export function channelRules(
     timelineCollapse(control, channelIdHex, timeouts, nowMs, publicUntilMs),
     writerJudge(control, channelIdHex, communityId, history),
     reactionIgnored(control, channelIdHex),
+    forumRulesOf(control, channelIdHex),
   );
 }
 

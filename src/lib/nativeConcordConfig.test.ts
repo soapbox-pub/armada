@@ -9,7 +9,7 @@ interface StreamView {
   relays: string[]; epoch: string; convKey: string; wepoch?: string; mentionOnly: boolean;
   banned: string[]; mentionEveryoneAuthors: string[]; mentionEveryoneAnyone: boolean;
   roleMentions?: unknown; roleMentionAuthors?: string[]; sendDenied?: string[];
-  postAuthors?: string[]; reactDenied?: string[]; reactors?: string[];
+  postAuthors?: string[]; reactDenied?: string[]; reactors?: string[]; commentDenied?: string[]; commenters?: string[];
   timeouts?: unknown; nicknames?: unknown; joinedAtMs?: number; image?: unknown; timerSecs: number;
 }
 
@@ -21,7 +21,7 @@ function fromSubs(subs: ResolvedConcordSub[]): Map<string, StreamView> {
       relays: s.relays, epoch: st.epoch, convKey: st.convKey, wepoch: st.wepoch, mentionOnly: !!s.mentionOnly,
       banned: s.banned ?? [], mentionEveryoneAuthors: s.mentionEveryoneAuthors ?? [], mentionEveryoneAnyone: !!s.mentionEveryoneAnyone,
       roleMentions: s.roleMentions, roleMentionAuthors: s.roleMentionAuthors, sendDenied: s.sendDenied,
-      postAuthors: s.postAuthors, reactDenied: s.reactDenied, reactors: s.reactors,
+      postAuthors: s.postAuthors, reactDenied: s.reactDenied, reactors: s.reactors, commentDenied: s.commentDenied, commenters: s.commenters,
       timeouts: s.timeouts, nicknames: s.nicknames, joinedAtMs: s.joinedAtMs, image: s.communityImage, timerSecs: s.timerSecs,
     });
   }
@@ -39,7 +39,7 @@ function fromConfig(config: NativeConcordConfig): Map<string, StreamView> {
         relays: c.relays, epoch: st.epoch, convKey: st.convKey, wepoch: st.wepoch, mentionOnly: !!ch.mentionOnly,
         banned: set(c.banned)!, mentionEveryoneAuthors: set(ch.mentionEveryoneAuthors)!, mentionEveryoneAnyone: !!c.mentionEveryoneAnyone,
         roleMentions: c.roleMentions, roleMentionAuthors: set(c.roleMentionAuthors), sendDenied: set(ch.sendDenied),
-        postAuthors: set(st.postAuthors), reactDenied: set(ch.reactDenied), reactors: set(ch.reactors),
+        postAuthors: set(st.postAuthors), reactDenied: set(ch.reactDenied), reactors: set(ch.reactors), commentDenied: set(ch.commentDenied), commenters: set(ch.commenters),
         timeouts: c.timeouts, nicknames: c.nicknames, joinedAtMs: c.joinedAtMs, image: c.image, timerSecs: c.timerSecs,
       });
     }

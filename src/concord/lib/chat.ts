@@ -15,7 +15,10 @@ import { ecDecryptBatch, ecVerifyBatch } from "@/lib/verifyPool";
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 
-import { KIND_CALENDAR_DATE, KIND_CALENDAR_RSVP, KIND_CALENDAR_TIME, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PAGE, KIND_TIMER_NOTICE, KIND_ZAP } from "@/concord/lib/kinds";
+import { KIND_CALENDAR_DATE, KIND_CALENDAR_RSVP, KIND_CALENDAR_TIME, KIND_COMMENT, KIND_DELETE, KIND_EDIT, KIND_MESSAGE, KIND_ONCHAIN_ZAP, KIND_POLL, KIND_POLL_VOTE, KIND_POST_STATE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PAGE, KIND_TIMER_NOTICE, KIND_ZAP } from "@/concord/lib/kinds";
+import { foldPost, parsePostState, postTagIds, type CommentFact, type ForumRules, type PostState, type PostView } from "@/concord/lib/forumState";
+import { isPollPost } from "@/concord/lib/postPoll";
+import { subjectOf, SUBJECT_TAG } from "@/concord/lib/postTitle";
 import { isSealedWrap } from "@/concord/lib/sealWalk";
 import { dmTimerSeconds, isExpired } from "@/lib/nip17/protocol";
 import { reactionContentKey, reactionGroup } from "@/hooks/useReactions";
@@ -587,6 +590,8 @@ export interface FoldedTimeline {
    * txid here: only one that verifies may claim its transaction.
    */
   zaps: ZapCandidate[];
+  /** titled post's rumor id → the post with its states folded in (`forumState.ts`); its title is on its message already. */
+  posts: Map<string, PostView>;
   /** poll rumor id → its raw votes (tallied per poll by the transport). */
   pollVotes: Map<string, PollVote[]>;
   /** Surviving calendar events (kinds 31922/31923); NOT timeline messages. */
@@ -670,6 +675,10 @@ export function foldTimeline(
     hold?: (message: OpenedChat) => boolean;
     /** Reactions not counted, by author (CORD-04 §8: ADD_REACTIONS by the Roster as it stands). */
     ignoreReaction?: (author: string) => boolean;
+    /** What the Channel's titled posts are judged by: their states apply, and comments they don't take are left out. */
+    forum?: ForumRules;
+    /** The moment the rows run up to, when that isn't now: whether a post has gone quiet since isn't known from them. */
+    asOfMs?: number;
   },
 ): FoldedTimeline {
   const byId = new Map<string, OpenedChat>();
@@ -682,6 +691,7 @@ export function foldTimeline(
   const reactions = new Map<string, Map<string, ReactionEntry>>();
   // Raw votes per poll id, tallied downstream; orphans resolve once the poll decodes.
   const pollVotes = new Map<string, PollVote[]>();
+  const postStates = new Map<string, PostState[]>();
   const calendarById = new Map<string, OpenedChat>();
   const rsvps = new Map<string, RsvpVote[]>();
   // Deduped by payment hash / txid after the loop, since any member could replay a
@@ -823,14 +833,25 @@ export function foldTimeline(
       continue;
     }
     if (ev.kind === KIND_POLL_VOTE) {
-      // Bucket under its poll; latest per pubkey resolved downstream.
+      // Bucket under its poll; latest per pubkey resolved downstream. Not ADD_REACTIONS'
+      // to judge: Vector asks for it on send alone, and the two tallies must agree.
       const target = eTargetOf(ev);
-      if (!target) continue;
+      if (!target || held(ev)) continue;
       const optionIds = ev.tags.filter(([n, v]) => n === "response" && v).map(([, v]) => v);
       if (optionIds.length === 0) continue;
       let list = pollVotes.get(target);
       if (!list) pollVotes.set(target, (list = []));
       list.push({ pubkey: ev.author, optionIds, ms: ev.ms });
+      continue;
+    }
+    if (ev.kind === KIND_POST_STATE) {
+      const target = eTargetOf(ev);
+      const change = target && !held(ev) ? parsePostState(ev.content) : undefined;
+      if (!target || !change) continue;
+      const list = postStates.get(target);
+      const state = { id: ev.rumorId, author: ev.author, ms: ev.ms, change };
+      if (list) list.push(state);
+      else postStates.set(target, [state]);
       continue;
     }
     if (ev.kind === KIND_CALENDAR_RSVP) {
@@ -859,7 +880,8 @@ export function foldTimeline(
   // Edits: only the original author may edit; their latest (by ms) wins.
   for (const [id, list] of edits) {
     const msg = byId.get(id);
-    if (!msg) continue;
+    // A poll post stays as voted on (Vector takes no edit to one).
+    if (!msg || isPollPost(msg)) continue;
     const own = list.filter((e) => e.author === msg.author).sort((a, b) => a.ms - b.ms);
     let best: { content: string; ms: number; tags: string[][] } | undefined;
     for (const e of own) if (!best || e.ms > best.ms) best = e;
@@ -940,7 +962,8 @@ export function foldTimeline(
     }
     visible.push(ev);
   }
-  const messages = visible.sort((a, b) =>
+  const posts = opts?.forum ? foldPosts(visible, postStates, opts.forum, Math.min(opts.asOfMs ?? Infinity, nowSecs * 1000)) : new Map<string, PostView>();
+  const messages = (posts.size > 0 ? asPosted(visible, posts) : visible).sort((a, b) =>
     a.ms !== b.ms ? a.ms - b.ms : a.rumorId < b.rumorId ? -1 : 1,
   );
 
@@ -999,6 +1022,7 @@ export function foldTimeline(
     ruled,
     reactions,
     zaps,
+    posts,
     pollVotes,
     calendarEvents: [...calendarById.values()],
     rsvps,
@@ -1006,6 +1030,41 @@ export function foldTimeline(
     bannedHidden,
     removed,
   };
+}
+
+/** Each titled post among `visible`, folded with its states and the comments beside it. */
+function foldPosts(visible: readonly OpenedChat[], states: ReadonlyMap<string, PostState[]>, forum: ForumRules, nowMs: number): Map<string, PostView> {
+  const posts = new Map<string, PostView>();
+  let comments: Map<string, CommentFact[]> | undefined;
+  for (const m of visible) {
+    const title = subjectOf(m);
+    if (title === undefined) continue;
+    if (!comments) {
+      comments = new Map();
+      for (const c of visible) {
+        const root = replyTargetOf(c);
+        if (!root) continue;
+        const fact = { id: c.rumorId, author: c.author, ms: c.ms, writer: c.tags.some((t) => t[0] === "wepoch") };
+        const list = comments.get(root);
+        if (list) list.push(fact);
+        else comments.set(root, [fact]);
+      }
+    }
+    const post = { author: m.author, ms: m.ms, title, tags: postTagIds(m.tags), poll: isPollPost(m) };
+    posts.set(m.rumorId, foldPost(forum, post, states.get(m.rumorId) ?? [], comments.get(m.rumorId) ?? [], nowMs));
+  }
+  return posts;
+}
+
+/** `messages` as their posts' states leave them: retitled, and without the comments a post doesn't take. */
+function asPosted(messages: readonly OpenedChat[], posts: ReadonlyMap<string, PostView>): OpenedChat[] {
+  return messages.flatMap((m) => {
+    const root = replyTargetOf(m);
+    if (root) return posts.get(root)?.hidden.has(m.rumorId) ? [] : [m];
+    const title = posts.get(m.rumorId)?.title;
+    if (title === undefined || title === subjectOf(m)) return [m];
+    return [{ ...m, tags: m.tags.map((t) => (t[0] === SUBJECT_TAG ? [SUBJECT_TAG, title] : t)) }];
+  });
 }
 
 /** A post that stands in the channel's own timeline: not a thread reply (NIP-22 `E`). */

@@ -6,53 +6,15 @@
  * default presentation. Pure: the feed rearranges the same folded output.
  */
 
-import { KIND_MESSAGE } from "@/concord/lib/kinds";
+import type { ForumTag, PostView } from "@/concord/lib/forumState";
 import { isImageAttachment, pinAttachmentEntries } from "@/concord/lib/pinAttachments";
+import { isTitledPost, SUBJECT_MAX_BYTES, SUBJECT_TAG, subjectOf, truncateUtf8, utf8Len } from "@/concord/lib/postTitle";
 import { threadSummary, type ChatMsg } from "@/components/chat/transport";
 
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
 import { t } from "@/i18n/intl";
 
-/** The NIP-14 tag a titled post carries. */
-export const SUBJECT_TAG = "subject";
-
-/** Title cap (wider than the 64-byte name cap), UTF-8 bytes (CORD-03 §3). */
-export const SUBJECT_MAX_BYTES = 256;
-
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-function utf8Len(s: string): number {
-  return encoder.encode(s).length;
-}
-
-/** Cut to at most `maxBytes` of UTF-8 without splitting a code point. */
-export function truncateUtf8(s: string, maxBytes: number): string {
-  const bytes = encoder.encode(s);
-  if (bytes.length <= maxBytes) return s;
-  let end = maxBytes;
-  // Back up over continuation bytes (10xxxxxx) so we cut on a boundary.
-  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
-  return decoder.decode(bytes.subarray(0, end));
-}
-
-/**
- * The post's title, or undefined if not a titled post. Kind 9 only (a 1111 is a
- * comment). Blank reads as none; over-long is truncated, never dropped.
- */
-export function subjectOf(msg: { kind: number; tags: string[][] }): string | undefined {
-  if (msg.kind !== KIND_MESSAGE) return undefined;
-  const raw = msg.tags.find((t) => t[0] === SUBJECT_TAG)?.[1];
-  if (typeof raw !== "string") return undefined;
-  const title = raw.replace(/\s+/g, " ").trim();
-  if (!title) return undefined;
-  return utf8Len(title) > SUBJECT_MAX_BYTES ? truncateUtf8(title, SUBJECT_MAX_BYTES).trimEnd() : title;
-}
-
-/** Whether a message is a titled post (a kind 9 with a usable subject). */
-export function isTitledPost(msg: { kind: number; tags: string[][] }): boolean {
-  return subjectOf(msg) !== undefined;
-}
+export { isTitledPost, SUBJECT_MAX_BYTES, SUBJECT_TAG, subjectOf, truncateUtf8 };
 
 /**
  * Tags for a new post's kind-9 rumor. Throws rather than publishing a clipped
@@ -96,6 +58,24 @@ export function forumImages(root: { content: string; tags: string[][] }): ForumI
     }));
 }
 
+/** The longest a card's words run before its lines clamp them. */
+const EXCERPT_MAX = 400;
+
+/** A post's words for a gallery card: no links or markup, and what a spoiler hides kept hidden. */
+export function postExcerpt(content: string): string {
+  return content
+    // Before the cut, which could otherwise part a spoiler from its end.
+    .replace(/\|\|[\s\S]+?\|\|/g, "▒▒▒")
+    .slice(0, EXCERPT_MAX * 4)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(?:https?:\/\/|nostr:)\S+/g, "")
+    .replace(/^\s*(?:#{1,6}|>|[-*+])\s+/gm, "")
+    .replace(/\*\*|__|~~|`+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, EXCERPT_MAX);
+}
+
 /** One post as the feed lists it, derived from the timeline and its threads. */
 export interface ForumPost {
   root: ChatMsg;
@@ -108,9 +88,16 @@ export interface ForumPost {
   /** Distinct commenters, newest-first, for an avatar stack. */
   participants: string[];
   pinned: boolean;
+  /** Its Forum's tags. */
+  tags: readonly ForumTag[];
+  /** Closed to comments, by a manager or by going quiet. */
+  locked: boolean;
 }
 
+const NO_TAGS: readonly ForumTag[] = [];
+
 export type ForumSort = "active" | "newest";
+export type ForumLayout = "list" | "gallery";
 
 /**
  * The feed: titled posts in the loaded window, pinned first, then by `sort`
@@ -124,6 +111,8 @@ export function forumPosts(
     isPinned?: (id: string) => boolean;
     /** Reads a root's title; the CORD-03 subject unless another protocol's threads are listed. */
     titleOf?: (root: ChatMsg) => string | undefined;
+    /** The post with its states folded in, where the transport folds them. */
+    viewOf?: (id: string) => PostView | undefined;
   },
 ): ForumPost[] {
   const out: ForumPost[] = [];
@@ -131,6 +120,7 @@ export function forumPosts(
     const title = (opts.titleOf ?? subjectOf)(root);
     if (!title) continue;
     const replies = repliesFor(root.id);
+    const view = opts.viewOf?.(root.id);
     // Newest activity is found by scanning, not read off the last slot, so an
     // ordering violation only affects avatar order.
     const { participants } = threadSummary(replies as ChatMsg[]);
@@ -144,6 +134,8 @@ export function forumPosts(
       lastActivityBy: newest.pubkey,
       participants,
       pinned: Boolean(opts.isPinned?.(root.id)),
+      tags: view?.tags ?? NO_TAGS,
+      locked: view?.locked ?? false,
     });
   }
   const keyOf = opts.sort === "active" ? (p: ForumPost) => p.lastActivityAt : (p: ForumPost) => p.root.created_at;

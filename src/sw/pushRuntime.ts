@@ -11,6 +11,7 @@
  * Every step is best-effort; failure falls back to the gateway's static wake-up.
  */
 
+import { previewContent } from "@/concord/lib/postPoll";
 import { isRenderableReaction } from "@/concord/lib/reactionContent";
 import { getConversationKey, decrypt as nip44Decrypt } from "nostr-tools/nip44";
 import { verifyEvent } from "nostr-tools/pure";
@@ -591,11 +592,14 @@ async function prepareConcord(
   if (stream.banned?.includes(opened.author)) return DROP;
 
   // A post its readers collapse rings nobody (CORD-04 §8): no SEND here, or inside a running Timeout.
-  if (opened.kind !== KIND_REACTION && stream.sendDenied?.includes(opened.author)) return DROP;
+  // A comment takes its own permission, where the config says whose ring.
+  const comment = opened.kind === KIND_COMMENT ? commentRings(stream, opened.author) : undefined;
+  if (comment === false) return DROP;
+  if (comment === undefined && opened.kind !== KIND_REACTION && stream.sendDenied?.includes(opened.author)) return DROP;
   // Nor a reaction they don't count: its author can't react here (CORD-04 §8).
   if (opened.kind === KIND_REACTION && (stream.reactDenied?.includes(opened.author) || (stream.reactors && !stream.reactors.includes(opened.author)))) return DROP;
   // In a restricted Channel a post rings only from the authors its address takes (CORD-03 §1).
-  if (stream.postAuthors && opened.kind !== KIND_REACTION && !stream.postAuthors.includes(opened.author)) return DROP;
+  if (comment === undefined && stream.postAuthors && opened.kind !== KIND_REACTION && !stream.postAuthors.includes(opened.author)) return DROP;
   const nowMs = Date.now() + (stream.clockOffsetMs ?? 0);
   if (stream.timeouts?.some((t) => t.pk === opened.author && t.until * 1000 > nowMs && opened.ms >= t.fromSecs * 1000 && opened.ms < t.until * 1000)) return DROP;
 
@@ -637,7 +641,7 @@ async function prepareConcord(
     {
       plane: "c2",
       kind: opened.kind,
-      content: opened.content,
+      content: previewContent(opened),
       mention,
       reaction,
       imetaMime: firstImetaMime(opened.tags),
@@ -791,4 +795,11 @@ export async function openConfig(sealed: Uint8Array | undefined): Promise<SwPush
   }
   installLocale(cfg);
   return cfg;
+}
+
+/** Whether a comment by `author` rings by the stream's own lists (`commentGateIn`); undefined where it carries neither, and posting judges it. */
+function commentRings(stream: SwConcordStream, author: string): boolean | undefined {
+  if (!stream.commentDenied && !stream.commenters) return undefined;
+  if (stream.commentDenied ? !stream.commentDenied.includes(author) : stream.commenters!.includes(author)) return true;
+  return stream.wepoch !== undefined && (stream.postAuthors?.includes(author) ?? false);
 }

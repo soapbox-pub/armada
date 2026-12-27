@@ -39,17 +39,20 @@ export const Permissions = {
   DEAFEN_MEMBERS: 1n << 24n,
   MOVE_MEMBERS: 1n << 25n,
   MODERATE_MEMBERS: 1n << 26n,
-  // Reserved: BYPASS_SLOWMODE=1<<27, CREATE_PRIVATE_THREADS=1<<30, MANAGE_THREADS=1<<31.
+  // Reserved: BYPASS_SLOWMODE=1<<27, CREATE_PRIVATE_THREADS=1<<30.
   MANAGE_NICKNAMES: 1n << 28n,
   CHANGE_NICKNAME: 1n << 29n,
+  /** Lock, retitle and retag a forum's posts: the bit CORD-04 §3 reserves by name, as Vector claims it. */
+  MANAGE_THREADS: 1n << 31n,
 } as const;
 
 /** Every bit a u64 permission field holds: the owner holds them all, in every Channel. */
 export const ALL_PERMISSIONS = (1n << 64n) - 1n;
 
 /**
- * The bits an overwrite may touch (CORD-04 §8): MANAGE_MESSAGES and bits 13 to 26.
- * Everything else, staff bits above all, means the same in every Channel.
+ * The bits an overwrite may touch (CORD-04 §8): MANAGE_MESSAGES, bits 13 to 26 and
+ * MANAGE_THREADS, which Vector's overwrites carry. Everything else, staff bits above
+ * all, means the same in every Channel.
  */
 export const OVERWRITABLE =
   Permissions.MANAGE_MESSAGES |
@@ -66,7 +69,8 @@ export const OVERWRITABLE =
   Permissions.MUTE_MEMBERS |
   Permissions.DEAFEN_MEMBERS |
   Permissions.MOVE_MEMBERS |
-  Permissions.MODERATE_MEMBERS;
+  Permissions.MODERATE_MEMBERS |
+  Permissions.MANAGE_THREADS;
 
 /** What the switching `@everyone` holds (CORD-04 §3): the chat and voice basics, and their own Nickname. */
 export const EVERYONE_DEFAULT =
@@ -367,6 +371,16 @@ export const PERMISSION_LABELS: Array<{
     },
     get hint() {
       return t({ id: "concordRoles.permission.timeoutMembers.hint", defaultMessage: "Silence members for a while." });
+    },
+  },
+  {
+    bit: Permissions.MANAGE_THREADS,
+    rankedRoles: true,
+    get label() {
+      return t({ id: "concordRoles.permission.manageThreads.label", defaultMessage: "Manage threads" });
+    },
+    get hint() {
+      return t({ id: "concordRoles.permission.manageThreads.hint", defaultMessage: "Lock, rename and tag forum posts, and comment on locked ones." });
     },
   },
   {

@@ -238,6 +238,8 @@ export function useIosPush(): UsePushNotificationsReturn {
             postAuthors: sub.postAuthors,
             reactDenied: sub.reactDenied,
             reactors: sub.reactors,
+            commentDenied: sub.commentDenied,
+            commenters: sub.commenters,
             timeouts: sub.timeouts,
             nicknames: sub.nicknames,
             pictures: sub.pictures,
