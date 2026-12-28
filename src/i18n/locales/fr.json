@@ -5938,6 +5938,7 @@
   "webUpdateSettings.off": "Désactivées",
   "webUpdateSettings.release": "Versions seulement",
   "webUpdateSettings.restart": "Redémarrer pour mettre à jour",
+  "webUpdateSettings.upToDate": "Vous avez la dernière version",
   "webxdcApp.defaultName": "App Webxdc",
   "webxdcGamePicker.finding": "Recherche de jeux…",
   "webxdcGamePicker.followToFilter": "Suivez des personnes pour filtrer",

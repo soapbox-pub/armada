@@ -5938,6 +5938,7 @@
   "webUpdateSettings.off": "关闭",
   "webUpdateSettings.release": "仅正式版",
   "webUpdateSettings.restart": "重启以更新",
+  "webUpdateSettings.upToDate": "已是最新版本",
   "webxdcApp.defaultName": "Webxdc 应用",
   "webxdcGamePicker.finding": "正在查找游戏…",
   "webxdcGamePicker.followToFilter": "关注用户以筛选",
