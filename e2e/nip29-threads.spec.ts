@@ -139,6 +139,20 @@ test("reads, answers and starts NIP-7D threads as Flotilla and Nostrord do", asy
   await expect(panel.getByText("I vote Naxos")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("thread.png") });
 
+  // An answer to a comment names the thread as its parent and points at the comment, as Flotilla does.
+  await panel.getByText("Crete, obviously").first().hover({ force: true });
+  await panel.getByRole("button", { name: "Reply", exact: true }).first().click();
+  await panel.locator("textarea").fill("Crete is lovely");
+  await panel.locator("textarea").press("Enter");
+  await expect.poll(() => events.find((e) => e.content.endsWith("\n\nCrete is lovely"))?.kind).toBe(1111);
+  const answer = events.find((e) => e.content.endsWith("\n\nCrete is lovely"))!;
+  expect(answer.content).toMatch(/^nostr:nevent1\w+\n\n/);
+  expect(answer.tags.find(([name]) => name === "e")?.[1]).toBe(flotilla.id);
+  expect(answer.tags.find(([name]) => name === "q")?.[1]).toBe(first.id);
+  await expect(panel.getByText("Crete is lovely")).toBeVisible();
+  await expect(panel.getByText("Crete, obviously")).toHaveCount(3);
+  await expect(panel.getByText("nevent1")).toHaveCount(0);
+
   // A relay that caps indexable tags still gets one.
   capTags = true;
   expect(names(await reply("or Paros"))).toBe("EKehk");
@@ -246,7 +260,8 @@ test("shows the channel tree, General threads, join requests and who came and we
   await panel.locator("textarea").press("Enter");
   await expect.poll(() => bare(published(1111)[0])).toEqual([
     ["E", general.id, `wss://${HOST}`, ana.pubkey], ["K", "11"], ["P", ana.pubkey],
-    ["e", comment.id, `wss://${HOST}`, ben.pubkey], ["k", "1111"], ["p", ben.pubkey],
+    ["e", general.id, `wss://${HOST}`, ana.pubkey], ["k", "11"], ["p", ana.pubkey],
+    ["q", comment.id, `wss://${HOST}`, ben.pubkey], ["p", ben.pubkey],
   ]);
   await row.first().hover();
   await row.first().getByRole("button", { name: /👍/ }).first().click();

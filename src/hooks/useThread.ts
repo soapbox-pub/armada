@@ -6,7 +6,7 @@ import { dropDeleted, useGroupDeletes } from "@/hooks/useGroupDeletes";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { recordAskedIds, useRefetchOnNewIds } from "@/hooks/useRefetchOnNewIds";
 import { KIND_COMMENT, KIND_DELETE, KIND_GROUP_CHAT, KIND_THREAD } from "@/lib/nip29";
-import { buildNip29CommentTags, buildNip29ThreadReplyTags, nip29ThreadRootOf } from "@/lib/nip29Threads";
+import { buildNip29CommentTags, buildNip29ThreadReplyTags, nip29ThreadRootOf, withNip29CommentPointer } from "@/lib/nip29Threads";
 
 import { toChatMsg } from "@/components/chat/transport";
 import type { ChatMsg } from "@/components/chat/transport";
@@ -153,7 +153,7 @@ export function useSendThreadReply(relayUrl: string, groupId: string) {
       const isComment = root.kind === KIND_THREAD;
       const send = (skeleton: string[][]) => createEvent({
         kind: isComment ? KIND_COMMENT : KIND_GROUP_CHAT,
-        content,
+        content: isComment ? withNip29CommentPointer(content, root, parent, relayUrl) : content,
         tags: withComposerTags(skeleton, composerTags, parent?.id ?? root.id),
         relay: relayUrl,
       });
@@ -161,14 +161,14 @@ export function useSendThreadReply(relayUrl: string, groupId: string) {
         await send(buildNip29ThreadReplyTags(root, groupId, relayUrl));
       } else {
         // Some relays cap an event's indexable tags below what NIP-22 needs (relay29: 6). The
-        // authors go first: each is also in its event tag, and the parent must not be lost.
-        for (const drop of ["", "P", "Pp"]) {
+        // thread's author goes first, being in its event tags too; the comment answered must not be lost.
+        for (const drop of COMMENT_TAG_DROPS) {
           try {
             await send(buildNip29CommentTags(root, groupId, relayUrl, { parent, drop }));
             break;
           } catch (error) {
             if (isPublishQueuedError(error)) throw error; // the outbox sends this one
-            if (drop === "Pp" || !/too many (indexable )?tags/i.test(relayErrorText(error))) throw error;
+            if (drop === COMMENT_TAG_DROPS.at(-1) || !/too many (indexable )?tags/i.test(relayErrorText(error))) throw error;
           }
         }
       }
@@ -177,6 +177,9 @@ export function useSendThreadReply(relayUrl: string, groupId: string) {
     [createEvent, queryClient, relayUrl, groupId],
   );
 }
+
+/** Tags given up in turn to fit a relay's cap on indexable ones. */
+const COMMENT_TAG_DROPS = ["", "P", "Pp", "Ppk"];
 
 /** The composer's tags on a reply's own, whose thread structure wins. */
 function withComposerTags(skeleton: string[][], composerTags: string[][], parentId: string): string[][] {

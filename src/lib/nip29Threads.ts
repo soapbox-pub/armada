@@ -108,30 +108,48 @@ export function buildNip29ThreadTags(title: string, groupId: string): string[][]
 }
 
 /**
- * NIP-22 tags for a comment on a kind-11 thread, or on `parent`, a comment in it.
- * An empty `groupId` is a thread in no group. `drop` names tags to leave out, for a
- * relay that refuses an event for its number of indexable tags.
+ * Tags for a comment on a kind-11 thread. NIP-7D has every reply name the thread as its
+ * parent, so one answering `parent`, a comment in it, points there with a `q` and its
+ * author's `p`, beside the pointer {@link withNip29CommentPointer} opens the text with.
+ * An empty `groupId` is a thread in no group. `drop` names tags of the thread's own to
+ * leave out, for a relay that refuses an event for its number of indexable tags.
  */
 export function buildNip29CommentTags(
   root: { id: string; kind: number; pubkey: string },
   groupId: string,
   relayUrl: string,
-  { drop = "", parent = root }: { drop?: string; parent?: { id: string; kind: number; pubkey: string } } = {},
+  { drop = "", parent }: { drop?: string; parent?: { id: string; pubkey: string } } = {},
 ): string[][] {
-  return [
+  const tags = [
     ["h", groupId],
     ["E", root.id, relayUrl, root.pubkey],
     ["K", String(root.kind)],
     ["P", root.pubkey],
-    ["e", parent.id, relayUrl, parent.pubkey],
-    ["k", String(parent.kind)],
-    ["p", parent.pubkey],
+    ["e", root.id, relayUrl, root.pubkey],
+    ["k", String(root.kind)],
+    ["p", root.pubkey],
   ].filter(([name, value]) => value && !drop.includes(name));
+  if (parent && parent.id !== root.id) {
+    tags.push(["q", parent.id, relayUrl, parent.pubkey]);
+    if (!tags.some(([n, v]) => n === "p" && v === parent.pubkey)) tags.push(["p", parent.pubkey]);
+  }
+  return tags;
+}
+
+/** A comment's text, opening with a pointer to the comment it answers: what Flotilla draws the quote from. */
+export function withNip29CommentPointer(
+  content: string,
+  root: { id: string },
+  parent: { id: string; pubkey: string } | undefined,
+  relayUrl: string,
+): string {
+  if (!parent || parent.id === root.id) return content;
+  return `nostr:${nip19.neventEncode({ id: parent.id, author: parent.pubkey, relays: [relayUrl] })}\n\n${content}`;
 }
 
 /**
- * The comment a nested NIP-22 reply answers, when that isn't the thread itself. Flotilla
- * tags the thread as the parent of every reply and points at the comment from the text.
+ * The comment a reply in a NIP-7D thread answers, when that isn't the thread itself: the
+ * parent Nostrord tags, or the one pointed at from the text, as Flotilla and Armada do.
  */
 export function nip29CommentParentOf(event: { kind: number; content: string; tags: string[][] }): string | undefined {
   if (event.kind !== KIND_COMMENT) return undefined;

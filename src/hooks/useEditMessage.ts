@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useNostrPublish } from "@/hooks/useNostrPublish";
 import { KIND_DELETE } from "@/lib/nip29";
 import { isPublishQueuedError } from "@/lib/publishOutbox";
+import { leadingReplyPointer } from "@/lib/quoteReply";
 
 import type { NostrEvent } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -22,6 +23,11 @@ export function useEditMessage(relayUrl: string, groupId: string) {
       const trimmed = content.trim();
       if (!trimmed) throw new Error(t({ id: "useEditMessage.empty", defaultMessage: "Message cannot be empty" }));
       if (trimmed === original.content.trim()) return null;
+      // The pointer a reply opens with isn't in the text being edited; without it Flotilla shows no quote.
+      const body = leadingReplyPointer(original)?.body;
+      if (trimmed === body?.trim()) return null;
+      const pointer = body === undefined ? "" : original.content.slice(0, original.content.length - body.length);
+      const text = trimmed.startsWith(pointer.trim()) ? trimmed : pointer + trimmed;
 
       // `h` scopes the delete to the group; `k` records the deleted kind per NIP-09.
       await publish({
@@ -39,7 +45,7 @@ export function useEditMessage(relayUrl: string, groupId: string) {
       tags.push(["edited", String(nowSecs())]);
 
       const republish = (created_at: number) =>
-        publish({ kind: original.kind, content: trimmed, tags, created_at, relay: relayUrl });
+        publish({ kind: original.kind, content: text, tags, created_at, relay: relayUrl });
       try {
         return await republish(original.created_at);
       } catch (error) {

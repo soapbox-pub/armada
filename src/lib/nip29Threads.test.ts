@@ -15,6 +15,7 @@ import {
   nip29SearchText,
   nip29ThreadRootOf,
   nip29ThreadTitle,
+  withNip29CommentPointer,
 } from "@/lib/nip29Threads";
 
 const ROOT = "a".repeat(64);
@@ -115,11 +116,30 @@ describe("NIP-7D threads", () => {
     expect(nip29CommentParentOf(comment)).toBeUndefined();
   });
 
-  it("drops authors to fit a tag cap, never the thread or the comment answered", () => {
-    const tags = buildNip29CommentTags(root, "g", RELAY, { drop: "Pp", parent: { id: PARENT, kind: 1111, pubkey: AUTHOR } });
-    expect(tags.map(([n]) => n)).toEqual(["h", "E", "K", "e", "k"]);
-    expect(nip29ThreadRootOf({ kind: 1111, tags })).toBe(ROOT);
-    expect(nip29CommentParentOf({ kind: 1111, content: "", tags })).toBe(PARENT);
+  it("names the thread as the parent of an answer to a comment, as NIP-7D asks, and points at the comment", () => {
+    const parent = { id: PARENT, pubkey: "d".repeat(64) };
+    const tags = buildNip29CommentTags(root, "g", RELAY, { parent });
+    expect(tags).toEqual([
+      ...buildNip29CommentTags(root, "g", RELAY),
+      ["q", PARENT, RELAY, parent.pubkey], ["p", parent.pubkey],
+    ]);
+    const reply = { kind: 1111, content: withNip29CommentPointer("Tuesday", root, parent, RELAY), tags };
+    expect(reply.content).toMatch(/^nostr:nevent1\w+\n\nTuesday$/);
+    expect(nip29ThreadRootOf(reply)).toBe(ROOT);
+    expect(nip29CommentParentOf(reply)).toBe(PARENT);
+    expect(nip29Body(reply)).toBe("Tuesday");
+    expect(nip29AddressedTo(reply, parent.pubkey)).toBe(true);
+    expect(withNip29CommentPointer("Tuesday", root, undefined, RELAY)).toBe("Tuesday");
+  });
+
+  it("drops the thread's own authors and kind to fit a tag cap, never the thread or the comment answered", () => {
+    const parent = { id: PARENT, pubkey: AUTHOR };
+    const tags = buildNip29CommentTags(root, "g", RELAY, { drop: "Ppk", parent });
+    expect(tags.map(([n]) => n)).toEqual(["h", "E", "K", "e", "q", "p"]);
+    const reply = { kind: 1111, content: withNip29CommentPointer("hi", root, parent, RELAY), tags };
+    expect(nip29ThreadRootOf(reply)).toBe(ROOT);
+    expect(nip29CommentParentOf(reply)).toBe(PARENT);
+    expect(nip29Body(reply)).toBe("hi");
   });
 
   it("knows a nested comment's parent", () => {
