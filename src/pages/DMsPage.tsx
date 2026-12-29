@@ -611,7 +611,7 @@ function dmReplyToId(msg: NostrRumor): string | undefined {
 
 /**
  * Shown above the composer while reading a request. No accept button —
- * replying IS accepting; the only action is blocking (a NIP-51 mute across both planes).
+ * replying IS accepting, and the reply is an ordinary message to them; the only action is blocking (a NIP-51 mute across both planes).
  */
 function DmRequestNotice({
   peer,
@@ -658,12 +658,12 @@ function DmRequestNotice({
             {peer ? (
               <FormattedMessage
                 id="dmsPage.request.replyToAccept"
-                defaultMessage="Reply to accept. They aren't notified."
+                defaultMessage="Your reply is sent to them and accepts the request. Until you reply, they can't tell you've seen it."
               />
             ) : (
               <FormattedMessage
                 id="dmsPage.request.replyToAcceptGroup"
-                defaultMessage="Reply to accept. Nobody here is notified."
+                defaultMessage="Your reply is sent to everyone here and accepts the request. Until you reply, nobody can tell you've seen it."
               />
             )}
           </p>
