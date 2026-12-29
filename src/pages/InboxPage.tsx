@@ -207,7 +207,7 @@ export function InboxPage() {
               variant="ghost"
               size="icon"
               aria-label={intl.formatMessage({ id: "inboxPage.backToChannels", defaultMessage: "Back to channels" })}
-              className="size-8 touch:size-11 shrink-0 sidebar:hidden"
+              className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0 sidebar:hidden"
               onClick={() => setChannelsOpen(true)}
             >
               <ChevronLeft className="size-5" />

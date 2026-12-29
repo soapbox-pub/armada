@@ -1072,7 +1072,7 @@ const Conversation = memo(function Conversation({
           variant="ghost"
           size="icon"
           aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
-          className="size-8 touch:size-11 shrink-0 sidebar:hidden"
+          className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0 sidebar:hidden"
           onClick={onBack}
         >
           <ChevronLeft className="size-5" />
@@ -1931,7 +1931,7 @@ function NewDMPane({
           variant="ghost"
           size="icon"
           aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
-          className="size-8 touch:size-11 shrink-0 sidebar:hidden"
+          className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0 sidebar:hidden"
           onClick={onCancel}
         >
           <ChevronLeft className="size-5" />
@@ -3501,7 +3501,7 @@ export function DMsPage({ pane }: { pane?: "invite" | "nearby" } = {}) {
                   variant="ghost"
                   size="icon"
                   aria-label={intl.formatMessage({ id: "dmsPage.backToConversations", defaultMessage: "Back to conversations" })}
-                  className="size-8 touch:size-11 shrink-0"
+                  className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0"
                   onClick={revealList}
                 >
                   <ChevronLeft className="size-5" />
