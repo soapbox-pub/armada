@@ -111,6 +111,26 @@ describe("portable Concord exact mirroring", () => {
     expect(relayEvent).not.toHaveBeenCalled();
   });
 
+  it("names each relay that rejected a delivery once, beside the delivery count", async () => {
+    const nostr = {
+      relay: (url: string) => ({
+        event: async () => {
+          if (url === "wss://down.example") throw new Error("connection failed");
+        },
+      }),
+    };
+
+    await expect(publishSignedPortableRecords(
+      nostr as never,
+      [h.events[0]!, h.events[1]!],
+      ["wss://up.example", "wss://down.example"],
+    )).resolves.toEqual({
+      records: 2,
+      rejectedDeliveries: 2,
+      rejectedRelays: ["wss://down.example"],
+    });
+  });
+
   it("refuses to mirror an older wire singleton over a newer unsigned local winner", async () => {
     const staleWire = event(10050, "a", "", [["relay", "wss://stale.example"]]);
     const { sig: _sig, ...newerLocal } = {
