@@ -31,6 +31,7 @@ import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { shareById } from "@/lib/shareRows";
 import { nowSecs } from "@/lib/relayClock";
+import { isUnreadAt, readCeiling } from "@/lib/readStateSync";
 import { dmAt } from "@/lib/nip17/protocol";
 import { signAs } from "@/lib/signedEvent";
 
@@ -234,6 +235,13 @@ const EAGER_DECRYPT_COUNT = 40;
 export function useDMSupport(): boolean {
   const { user } = useCurrentUser();
   return !!user?.signer.nip04;
+}
+
+/** Whether a kind-4 message dated `at` replaces a conversation head dated `head` (see the conversation fold). */
+export function newerDmHead(at: number, head: number, ceiling: number): boolean {
+  const ahead = at > ceiling;
+  const headAhead = head > ceiling;
+  return ahead === headAhead ? at > head : headAhead;
 }
 
 /**
@@ -703,6 +711,9 @@ export function useDMConversations(options?: { decryptPreviews?: boolean }) {
   const conversations = useMemo(() => {
     if (!muteReady) return [];
     const byPeer = new Map<string, { peer: string; latest: NostrRumor; mine: boolean }>();
+    // A message dated past where a read stamp can reach heads its conversation only while
+    // nothing else does, so it can't hide every later message from the unread check.
+    const ceiling = readCeiling();
     for (const event of query.data ?? []) {
       const peer = dmCounterparty(event, self);
       if (!peer || mutedPubkeys.has(peer)) continue;
@@ -711,7 +722,7 @@ export function useDMConversations(options?: { decryptPreviews?: boolean }) {
       if (!existing) {
         byPeer.set(peer, { peer, latest: event, mine: sent });
       } else {
-        if (event.created_at > existing.latest.created_at) existing.latest = event;
+        if (newerDmHead(event.created_at, existing.latest.created_at, ceiling)) existing.latest = event;
         if (sent) existing.mine = true;
       }
     }
@@ -810,7 +821,7 @@ export function hasUnreadDmConversations(
       (c) =>
         isKnown(c.peer, c.mine) &&
         c.latest.pubkey !== self &&
-        c.latest.created_at > getLastRead(dmReadKey(c.peer)),
+        isUnreadAt(c.latest.created_at, getLastRead(dmReadKey(c.peer))),
     )
   ) {
     return true;
@@ -820,7 +831,7 @@ export function hasUnreadDmConversations(
       // A group is in the inbox only when EVERY participant is known.
       c.peers.every((peer) => isKnown(peer, c.mine)) &&
       c.latest.author !== self &&
-      dmAt(c.latest) > getLastRead(dmReadKey(c.key)) &&
+      isUnreadAt(dmAt(c.latest), getLastRead(dmReadKey(c.key))) &&
       (!dm17LatestMuted(c.latest, mutedWord) || !!unreadBehindMuted?.(c.key)),
   );
 }
@@ -878,12 +889,12 @@ export function useDmPeerUnread(peer: string | undefined): boolean {
   return useMemo(() => {
     if (!user || !peer) return false;
     const kind4 = conversations.find((c) => c.peer === peer);
-    if (kind4 && kind4.latest.pubkey !== user.pubkey && kind4.latest.created_at > lastRead) {
+    if (kind4 && kind4.latest.pubkey !== user.pubkey && isUnreadAt(kind4.latest.created_at, lastRead)) {
       return true;
     }
     const dm17 = dm17Conversations.find((c) => c.key === peer);
     return Boolean(
-      dm17 && dm17.latest.author !== user.pubkey && dmAt(dm17.latest) > lastRead
+      dm17 && dm17.latest.author !== user.pubkey && isUnreadAt(dmAt(dm17.latest), lastRead)
         && (!dm17LatestMuted(dm17.latest, mutedWord) || unreadBehindMuted(dm17.key)),
     );
   }, [user, peer, conversations, dm17Conversations, lastRead, mutedWord, unreadBehindMuted]);

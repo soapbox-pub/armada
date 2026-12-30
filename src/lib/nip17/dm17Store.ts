@@ -48,6 +48,7 @@ import {
 } from "@/lib/nip17/protocol";
 import { dmThreadScope, emitWireScopes, onWireScopes } from "@/wire/bus";
 import { nowSecs } from "@/lib/relayClock";
+import { isUnreadAt, readCeiling } from "@/lib/readStateSync";
 import { DM_SCREEN_WINDOW, dmScreenOf, type DmScreen } from "@/lib/dmStrangerFilter";
 
 /**
@@ -267,7 +268,7 @@ export function peekDm17Screen(self: string, conversation: string): DmScreen | u
 }
 
 /**
- * Count incoming chat/file rumors after the read stamp (`dmAt > lastRead`).
+ * Count incoming chat/file rumors after the read stamp (`isUnreadAt(dmAt, lastRead)`).
  * Note to Self never has unread. With `muted`, messages it matches don't count, judged over
  * the newest {@link DM_SCREEN_WINDOW} unread.
  */
@@ -280,30 +281,33 @@ export async function countUnreadDm17Messages(
   const { signal, muted } = opts;
   const incomingAuthors = peers.filter((peer) => peer !== self);
   if (incomingAuthors.length === 0) return 0;
+  const now = nowSecs();
+  const unread = (at: number) => isUnreadAt(at, lastRead, now);
   const filters = conversationFilters(self, peers).map((filter) => ({
     ...filter,
     kinds: [...DM_MESSAGE_KINDS],
     authors: incomingAuthors,
     since: Math.max(0, Math.floor(lastRead) + 1),
+    until: readCeiling(now),
   }));
   const store = dm17Store(self);
   const { count } = await store.count(filters, { signal });
   // The index counts by `created_at`; a recorded arrival on the other side of the stamp moves it.
   const key = dmConvKey(peers);
   const facts = await readDm17Arrivals(self);
-  const moved = [...facts].filter(([, f]) => f.in && f.conv === key && (f.sent > lastRead) !== (f.at > lastRead));
+  const moved = [...facts].filter(([, f]) => f.in && f.conv === key && unread(f.sent) !== unread(f.at));
   const movedRows = moved.length === 0 ? [] : await store.query(
     [{ ids: moved.map(([id]) => id), kinds: [...DM_MESSAGE_KINDS] }],
     { signal },
   );
   const stored = new Set(movedRows.map((ev) => ev.id));
   let adjusted = count;
-  for (const [id, f] of moved) if (stored.has(id)) adjusted += f.at > lastRead ? 1 : -1;
+  for (const [id, f] of moved) if (stored.has(id)) adjusted += unread(f.at) ? 1 : -1;
   if (muted && adjusted > 0) {
     const rows = await store.query(filters.map((filter) => ({ ...filter, limit: DM_SCREEN_WINDOW })), { signal });
     for (const ev of new Map([...rows, ...movedRows].map((row) => [row.id, row])).values()) {
       const fact = facts.get(ev.id);
-      if ((fact?.in ? fact.at : ev.created_at) > lastRead && muted(ev)) adjusted -= 1;
+      if (unread(fact?.in ? fact.at : ev.created_at) && muted(ev)) adjusted -= 1;
     }
   }
   return Math.max(0, adjusted);

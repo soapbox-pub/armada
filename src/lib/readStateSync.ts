@@ -1,4 +1,5 @@
 import type { ReadStateMap } from "@/contexts/ReadStateContext";
+import { nowSecs } from "@/lib/relayClock";
 
 /**
  * Past this much JSON the recent delta is folded into the base document. A
@@ -16,6 +17,20 @@ export const READ_AHEAD_SECS = 60;
 
 export function capReadStamp(ts: number, nowSecs: number): number {
   return Math.min(ts, nowSecs + READ_AHEAD_SECS);
+}
+
+/** Newest message date a read stamp can reach now (see {@link capReadStamp}). */
+export function readCeiling(now: number = nowSecs()): number {
+  return now + READ_AHEAD_SECS;
+}
+
+/**
+ * Whether a message dated `at` is unread against `lastRead`. One dated past
+ * {@link readCeiling} can't be marked read until its date comes, so it is
+ * held until then rather than counted unread with nothing able to clear it.
+ */
+export function isUnreadAt(at: number, lastRead: number, now: number = nowSecs()): boolean {
+  return at > lastRead && at <= readCeiling(now);
 }
 
 /** `map` with every stamp capped; `map` itself when none needed it. */
