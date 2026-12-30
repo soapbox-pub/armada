@@ -54,8 +54,13 @@ vi.mock("@/hooks/useMemberSearch", () => ({
   },
   useMemberNameOrder: () => (a: string, b: string) => a.localeCompare(b),
 }));
+// Each row's card, by pubkey, so a test can open and close it.
+const cards = vi.hoisted(() => new Map<string, (open: boolean) => void>());
 vi.mock("@/components/chat/ProfilePreviewCard", () => ({
-  ProfilePreviewCard: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  ProfilePreviewCard: ({ pubkey, onOpenChange, children }: { pubkey: string; onOpenChange?: (open: boolean) => void; children?: ReactNode }) => {
+    if (onOpenChange) cards.set(pubkey, onOpenChange);
+    return <>{children}</>;
+  },
 }));
 vi.mock("@/components/dialogs/StatusDialog", () => ({ StatusDialog: () => null }));
 vi.mock("@/components/BotPill", () => ({ BotPill: () => null }));
@@ -116,6 +121,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  cards.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -150,5 +156,34 @@ describe("MemberList invite action", () => {
 
     rerender(<MemberList admins={[]} members={pubkeys(2)} />);
     expect(queryByRole("button", { name: "Invite people" })).toBeNull();
+  });
+});
+
+describe("MemberList while a member's card is open", () => {
+  /** Section headings and member names in document order. */
+  const order = (container: HTMLElement) =>
+    [...container.querySelectorAll("h3, .gutter-tick")].map((el) => el.textContent?.trim().split(" ")[0] ?? "");
+
+  it("keeps the member where the card opened, so granting a hoisted Role doesn't close it", () => {
+    const [bob] = pubkeys(1);
+    const name = bob.slice(0, 8);
+    const list = (sectioned: string[]) => (
+      <MemberList admins={[]} members={[bob]} roleSections={[{ id: "mods", name: "Mods", color: 0, members: sectioned }]} />
+    );
+    const { container, getByText, rerender } = render(list([]));
+    fireAll();
+    const row = getByText(name);
+    expect(order(container)).toEqual(["Members", "Mods", "Everyone", name]);
+
+    act(() => cards.get(bob)!(true));
+    rerender(list([bob]));
+    // Same node: the row (and the card hanging off it) wasn't remounted.
+    expect(getByText(name)).toBe(row);
+    // Mods holds only them, so it waits for the card to close rather than showing empty.
+    expect(order(container)).toEqual(["Members", "Everyone", name]);
+
+    act(() => cards.get(bob)!(false));
+    fireAll();
+    expect(order(container)).toEqual(["Members", "Mods", name, "Everyone"]);
   });
 });

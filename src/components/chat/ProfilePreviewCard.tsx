@@ -73,6 +73,8 @@ interface ViewedImage {
 interface ProfilePreviewCardProps {
   pubkey: string;
   children: React.ReactNode;
+  /** Told when the card opens and when it closes (or unmounts open). */
+  onOpenChange?: (open: boolean) => void;
 }
 
 function ProfilePreviewBody({
@@ -422,8 +424,15 @@ function releaseCard(close: () => void, dismissed: boolean) {
  * Click-triggered profile preview popover, tinted with the owner's Ditto theme
  * when they have one.
  */
-export function ProfilePreviewCard({ pubkey, children }: ProfilePreviewCardProps) {
+export function ProfilePreviewCard({ pubkey, children, onOpenChange }: ProfilePreviewCardProps) {
   const [open, setRawOpen] = useState(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  useEffect(() => {
+    if (!open) return;
+    onOpenChangeRef.current?.(true);
+    return () => onOpenChangeRef.current?.(false);
+  }, [open]);
   const closeRef = useRef(() => setRawOpen(false));
   const setOpen = useCallback((next: boolean) => {
     if (next && !claimCard(closeRef.current)) return;

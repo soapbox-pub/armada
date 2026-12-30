@@ -1,6 +1,6 @@
 import { AtSign, Bot, ChevronDown, Copy, Crown, Gem, IdCard, MessageSquareText, MoreVertical, Music, Search, Smile, UserCog, UserPlus, X } from "lucide-react";
 
-import { memo, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { BoostersContext } from "@/components/chat/boostersContext";
 import { BotPill } from "@/components/BotPill";
@@ -38,6 +38,7 @@ import { useUserModeration } from "@/hooks/useUserModeration";
 import { DisplayName } from "@/components/DisplayName";
 import { ChatSearchBar } from "@/components/chat/ChatSearchBar";
 import { useAuthor } from "@/hooks/useAuthor";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useIsTouch } from "@/hooks/useIsMobile";
 import { useOpenContextMenu } from "@/hooks/useMenuSheet";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -90,6 +91,14 @@ const MEMBERS_SECTION = "members";
 const AWAITING_SECTION = "awaiting";
 const NO_AWAITING: readonly string[] = [];
 
+/**
+ * A row reports its card or menu opening and closing, so the list keeps that member in
+ * the section it opened in: granting a hoisted Role refiles them, and the remount would
+ * close the menu mid-grant.
+ */
+type HoldRow = (pubkey: string, section: string, open: boolean) => void;
+const HoldRowContext = createContext<HoldRow | null>(null);
+
 function SectionHeader({ collapsed, onToggle, color, children }: {
   collapsed: boolean;
   onToggle: () => void;
@@ -118,7 +127,11 @@ function SectionHeader({ collapsed, onToggle, color, children }: {
 }
 
 /** The row's ⋮: a dropdown with a pointer; on touch, the sheet a hold on the row opens. */
-function MemberMenuButton({ label, renderItems }: { label: string; renderItems: () => ReactNode }) {
+function MemberMenuButton({ label, renderItems, onOpenChange }: {
+  label: string;
+  renderItems: () => ReactNode;
+  onOpenChange: (open: boolean) => void;
+}) {
   const isTouch = useIsTouch();
   const openMenu = useOpenContextMenu();
   const className = "size-8 shrink-0 touch:size-11 opacity-0 group-hover:opacity-100 touch:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground";
@@ -130,7 +143,7 @@ function MemberMenuButton({ label, renderItems }: { label: string; renderItems: 
     );
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" aria-label={label} className={className}>
           <MoreVertical className="size-3.5" />
@@ -153,6 +166,8 @@ const ROW_MIN_H = 48;
 
 interface MemberRowProps {
   pubkey: string;
+  /** The section the row is filed in (a role id, or one of the fixed sections). */
+  section: string;
   roles?: string[];
   /** Live presence dot (Buzz relays). Undefined = unknown (no dot). */
   presence?: "online" | "away";
@@ -165,6 +180,7 @@ interface MemberRowProps {
 
 const MemberRow = memo(function MemberRow({
   pubkey,
+  section,
   roles,
   presence,
   currentUserPubkey,
@@ -182,6 +198,18 @@ const MemberRow = memo(function MemberRow({
   const [statusOpen, setStatusOpen] = useState(false);
   const moderation = useUserModeration(pubkey);
   const boosting = useContext(BoostersContext).has(pubkey);
+  const holdRow = useContext(HoldRowContext);
+  // The card (avatar and name each have one), the ⋮ menu and the right-click menu.
+  const openSurfaces = useRef(new Set<string>()).current;
+  const trackOpen = useStableCallback((surface: string, open: boolean) => {
+    const wasOpen = openSurfaces.size > 0;
+    if (open) openSurfaces.add(surface);
+    else openSurfaces.delete(surface);
+    if (wasOpen !== openSurfaces.size > 0) holdRow?.(pubkey, section, !wasOpen);
+  });
+  useEffect(() => () => {
+    if (openSurfaces.size > 0) holdRow?.(pubkey, section, false);
+  }, [openSurfaces, holdRow, pubkey, section]);
 
   const roleSet = new Set((roles ?? []).map((r) => r.toLowerCase()));
   const isOwner = roleSet.has(ROLE_OWNER);
@@ -262,13 +290,13 @@ const MemberRow = memo(function MemberRow({
 
   return (
     <>
-    <ContextMenu>
+    <ContextMenu onOpenChange={(open) => trackOpen("context", open)}>
     <ContextMenuTrigger className="block">
     {/* The cut hover fill is an ::after, not the row's own clip-path, which would crop an
         Ultra avatar frame's glow above and below; ::before is the gutter tick. The fill (and
         the isolation keeping it under the row) exists only while hovered. */}
     <div className="member-row gutter-tick group flex items-center gap-3 px-2 py-1 touch:py-1.5 transition-colors hover:text-foreground hover:isolate after:hidden after:pointer-events-none after:absolute after:inset-0 after:-z-10 after:clip-corner-lg after:bg-accent/50 hover:after:block">
-      <ProfilePreviewCard pubkey={pubkey}>
+      <ProfilePreviewCard pubkey={pubkey} onOpenChange={(open) => trackOpen("avatar", open)}>
         <button type="button" className="relative shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <UserAvatar
             pubkey={pubkey}
@@ -291,7 +319,7 @@ const MemberRow = memo(function MemberRow({
           )}
         </button>
       </ProfilePreviewCard>
-      <ProfilePreviewCard pubkey={pubkey}>
+      <ProfilePreviewCard pubkey={pubkey} onOpenChange={(open) => trackOpen("name", open)}>
         <button
           type="button"
           className="min-w-0 flex-1 text-left focus:outline-none"
@@ -361,6 +389,7 @@ const MemberRow = memo(function MemberRow({
       ) : null}
       <BotPill metadata={metadata} className="bg-transparent px-0 [&>svg]:size-3.5" labelClassName="sr-only" />
       <MemberMenuButton
+        onOpenChange={(open) => trackOpen("menu", open)}
         label={intl.formatMessage({ id: "memberList.manage", defaultMessage: "Manage {name}" }, { name: displayName })}
         renderItems={() => renderMenuItems({
           Item: DropdownMenuItem,
@@ -462,6 +491,10 @@ export const MemberList = memo(function MemberList({
     setSearchOpen(false);
     setQuery("");
   }, []);
+  const [held, setHeld] = useState<{ pubkey: string; section: string } | null>(null);
+  const holdRow = useCallback<HoldRow>((pubkey, section, open) => {
+    setHeld((h) => (open ? { pubkey, section } : h?.pubkey === pubkey ? null : h));
+  }, []);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fadeRef = useScrollFade<HTMLDivElement>();
   const listRef = useMergedRefs<HTMLDivElement>(scrollRef, fadeRef);
@@ -518,21 +551,50 @@ export const MemberList = memo(function MemberList({
   // A search shows its matches whatever is folded.
   const isCollapsed = (id: string) => !searching && collapsedSet.has(id);
 
-  const visibleAdmins = sortedAdmins
+  let visibleAdmins = sortedAdmins
     .filter((a) => !sectioned.has(a.pubkey) && (!matched || matched.has(a.pubkey)))
     .sort((a, b) => byRank(a.pubkey, b.pubkey));
-  const regulars = allRegulars
+  let regulars = allRegulars
     .filter((pubkey) => !sectioned.has(pubkey) && !awaitingSet.has(pubkey) && (!matched || matched.has(pubkey)))
     .sort(byRank);
-  const waiting = allRegulars
+  let waiting = allRegulars
     .filter((pubkey) => !sectioned.has(pubkey) && awaitingSet.has(pubkey) && (!matched || matched.has(pubkey)))
     .sort(byRank);
-  const visibleSections = (roleSections ?? []).map((section) => ({
+  let visibleSections = (roleSections ?? []).map((section) => ({
     ...section,
     members: section.members
       .filter((pubkey) => !mutedPubkeys.has(pubkey) && (!matched || matched.has(pubkey)))
       .sort(byRank),
   }));
+
+  // A member whose card or menu is open stays where it opened until it closes.
+  if (held) {
+    const { pubkey: pk, section: to } = held;
+    const from = visibleSections.find((s) => s.members.includes(pk))?.id
+      ?? (visibleAdmins.some((a) => a.pubkey === pk) ? ADMINS_SECTION
+        : regulars.includes(pk) ? MEMBERS_SECTION
+        : waiting.includes(pk) ? AWAITING_SECTION
+        : undefined);
+    const fixed = to === ADMINS_SECTION || to === MEMBERS_SECTION || to === AWAITING_SECTION;
+    // Not when they've left the list (kicked, muted, out of the search) or the Role is gone.
+    if (from && from !== to && (fixed || visibleSections.some((s) => s.id === to))) {
+      const out = (list: string[]) => list.filter((p) => p !== pk);
+      const into = (list: string[]) => [...list, pk].sort(byRank);
+      visibleAdmins = visibleAdmins.filter((a) => a.pubkey !== pk);
+      regulars = out(regulars);
+      waiting = out(waiting);
+      visibleSections = visibleSections
+        .map((s) => ({ ...s, members: s.id === to ? into(s.members) : out(s.members) }))
+        // A section only they were filed in waits for them rather than showing empty.
+        .filter((s) => s.id !== from || s.members.length > 0);
+      if (to === ADMINS_SECTION) {
+        visibleAdmins = [...visibleAdmins, { pubkey: pk, roles: adminMap.get(pk) ?? [] }]
+          .sort((a, b) => byRank(a.pubkey, b.pubkey));
+      }
+      if (to === MEMBERS_SECTION) regulars = into(regulars);
+      if (to === AWAITING_SECTION) waiting = into(waiting);
+    }
+  }
   const noMatches =
     searching &&
     visibleAdmins.length === 0 &&
@@ -543,6 +605,7 @@ export const MemberList = memo(function MemberList({
   const searchLabel = intl.formatMessage({ id: "memberList.search", defaultMessage: "Search members" });
 
   return (
+    <HoldRowContext.Provider value={holdRow}>
     <aside
       className={cn(
         "group/members relative flex flex-col flex-1 min-w-0 overflow-hidden",
@@ -642,6 +705,7 @@ export const MemberList = memo(function MemberList({
             <DeferredRow key={admin.pubkey} active={virtualize} minHeight={ROW_MIN_H} rootRef={scrollRef}>
             <MemberRow
               pubkey={admin.pubkey}
+              section={ADMINS_SECTION}
               roles={admin.roles}
               presence={presence?.[admin.pubkey]}
               currentUserPubkey={currentUserPubkey}
@@ -663,6 +727,7 @@ export const MemberList = memo(function MemberList({
               <DeferredRow key={pubkey} active={virtualize} minHeight={ROW_MIN_H} rootRef={scrollRef}>
               <MemberRow
                 pubkey={pubkey}
+                section={section.id}
                 roles={adminMap.get(pubkey)}
                 presence={presence?.[pubkey]}
                 currentUserPubkey={currentUserPubkey}
@@ -703,6 +768,7 @@ export const MemberList = memo(function MemberList({
           <DeferredRow key={pubkey} active={virtualize} minHeight={ROW_MIN_H} rootRef={scrollRef}>
           <MemberRow
             pubkey={pubkey}
+            section={MEMBERS_SECTION}
             roles={buzzRoles.get(pubkey)}
             presence={presence?.[pubkey]}
             currentUserPubkey={currentUserPubkey}
@@ -738,6 +804,7 @@ export const MemberList = memo(function MemberList({
             <DeferredRow key={pubkey} active={virtualize} minHeight={ROW_MIN_H} rootRef={scrollRef}>
             <MemberRow
               pubkey={pubkey}
+              section={AWAITING_SECTION}
               roles={buzzRoles.get(pubkey)}
               presence={presence?.[pubkey]}
               currentUserPubkey={currentUserPubkey}
@@ -750,5 +817,6 @@ export const MemberList = memo(function MemberList({
       )}
       </div>
     </aside>
+    </HoldRowContext.Provider>
   );
 });
