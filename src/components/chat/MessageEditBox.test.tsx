@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/useCustomEmojis", () => ({ useCustomEmojis: () => ({ emojis: [] }) }));
 vi.mock("@/hooks/useMentionLabels", () => ({ useMentionLabels: () => () => "@Alice" }));
@@ -32,6 +32,7 @@ import { MentionRosterContext } from "@/components/chat/mentionRoster";
 import { emojiTags } from "@/concord/lib/emojiSet";
 import type { AppScope } from "@/contexts/AppsContext";
 import { ChatScopeContext } from "@/contexts/ChatScopeContext";
+import { loadEmojiData } from "@/lib/emojiData";
 
 const alice = "a".repeat(64);
 const aliceRef = `nostr:${nip19.npubEncode(alice)}`;
@@ -118,6 +119,66 @@ describe("MessageEditBox emoji", () => {
     const { field, onSubmit } = setup(undefined, { content: "hi :party:", tags: party });
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onSubmit).toHaveBeenCalledWith("hi :party:", []);
+  });
+});
+
+describe("MessageEditBox emoji autocomplete", () => {
+  beforeAll(async () => {
+    await loadEmojiData();
+  });
+
+  it("turns a closed :shortcode: into its emoji, as the composer does", () => {
+    const { field, type, onSubmit } = setup(undefined);
+    type("hi :smile");
+    type("hi :smile:");
+    expect(field.value).toBe("hi 😄");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("hi 😄", []);
+  });
+
+  it("suggests emoji for a :shortcode and inserts the picked one instead of saving", () => {
+    const { field, type, onSubmit } = setup(undefined);
+    type("hi :smil");
+    expect(menu()?.textContent).toContain("😄");
+    fireEvent.keyDown(field, { key: "Tab" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(field.value).toMatch(/^hi \p{Extended_Pictographic}/u);
+    expect(menu()).toBeNull();
+  });
+
+  it("offers an emoticon's emoji, leaving Enter to save the text as typed", () => {
+    const { field, type, onSubmit } = setup(undefined);
+    type("hi :-)");
+    expect(menu()?.textContent).toContain("🙂");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("hi :-)", []);
+  });
+
+  it("replaces an emoticon with the emoji arrowed to", () => {
+    const { field, type } = setup(undefined);
+    type("hi :-)");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(field, { key: "ArrowUp" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(field.value).toBe("hi 🙂");
+  });
+
+  it("opens the menu below a box with no room above it", () => {
+    const { field, type } = setup(undefined);
+    field.getBoundingClientRect = () => ({ top: 40, bottom: 80, left: 0, right: 300, width: 300, height: 40, x: 0, y: 40, toJSON: () => ({}) });
+    type("hi :smil");
+    const style = (menu() as HTMLElement).style;
+    expect(style.top).toBe("86px");
+    expect(style.bottom).toBe("");
+  });
+
+  it("closes the menu on Escape without cancelling the edit", () => {
+    const { field, type, onCancel } = setup(undefined);
+    type("hi :smil");
+    expect(menu()).not.toBeNull();
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { EditAttachments, type EditedImage } from "@/components/chat/EditAttachments";
+import { EmojiShortcodeAutocomplete } from "@/components/chat/EmojiShortcodeAutocomplete";
 import { MentionAutocomplete } from "@/components/chat/MentionAutocomplete";
 import { MentionRosterContext } from "@/components/chat/mentionRoster";
 import { RichTextarea } from "@/components/chat/RichTextarea";
@@ -12,6 +13,7 @@ import { useCustomEmojis } from "@/hooks/useCustomEmojis";
 import { useStableCallback } from "@/hooks/useStableCallback";
 import { FormattedMessage, common } from "@/i18n";
 import { collectEmojiTags, emojisCarriedBy } from "@/lib/customEmoji";
+import { completedShortcodeAt } from "@/lib/emojiShortcode";
 import { attachmentImetas, attachmentSetTags } from "@/lib/editedAttachments";
 import { parseImetaMap } from "@/lib/imeta";
 import { mimeFromExt } from "@/lib/mediaUrls";
@@ -59,7 +61,7 @@ interface MessageEditBoxProps {
   onCancel: () => void;
 }
 
-/** In-place edit of a sent message: the composer's mention rendering and autocomplete, and its markdown. */
+/** In-place edit of a sent message: the composer's mention and emoji rendering and autocomplete, and its markdown. */
 export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel }: MessageEditBoxProps) {
   // Coloured runs and shared times come back as the markup they were written with.
   const spanKey = JSON.stringify(tags.filter(isTextSpanTag));
@@ -77,7 +79,15 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
     for (const [name, code, url] of tags) if (name === "emoji" && code && url) urls.set(code, url);
     return (shortcode: string) => urls.get(shortcode);
   }, [emojis, tags]);
-  const rich = useRichText({ value: text, onValueChange: setText, textareaRef, emojiUrl });
+  // As the composer: a single `:` typed at the caret closes a shortcode, unless it names a custom emoji.
+  const customShortcodes = useMemo(() => new Set(emojis.map((e) => e.shortcode)), [emojis]);
+  const completeShortcode = useStableCallback(
+    (display: string, caret: number, prev: string) =>
+      display.length === prev.length + 1 && display[caret - 1] === ":"
+        ? completedShortcodeAt(display, caret, customShortcodes)
+        : null,
+  );
+  const rich = useRichText({ value: text, onValueChange: setText, textareaRef, emojiUrl, completeEdit: completeShortcode });
   const scope = useChatScope();
   // As the surfaces that send it: a Concord channel or a NIP-17 conversation, or text already coloured.
   const textEffects = scope?.kind === "concord" || scope?.kind === "dm" || spanKey !== "[]";
@@ -137,7 +147,7 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
     onSubmit(body, [...emojiTags, ...(attachmentsChanged ? attachmentSetTags(attachments.map((a) => a.imeta)) : [])]);
   };
   const { replaceRange } = rich.handle;
-  const insertMention = useCallback(
+  const insertAtCursor = useCallback(
     ({ start, end, replacement }: { start: number; end: number; replacement: string }) => replaceRange(start, end, replacement),
     [replaceRange],
   );
@@ -171,7 +181,7 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
           ref={setRef}
           textEffects={textEffects}
           onKeyDown={(e) => {
-            // The mention menu claims Enter/Tab/Escape while open; Enter may also be confirming an IME composition.
+            // An open mention or emoji menu claims Enter/Tab/Escape; Enter may also be confirming an IME composition.
             if (e.defaultPrevented || e.nativeEvent.isComposing) return;
             const saveKey = sendOnEnter
               ? e.key === "Enter" && !e.shiftKey
@@ -201,10 +211,11 @@ export function MessageEditBox({ content, tags, sendOnEnter, onSubmit, onCancel 
           textareaRef={textareaRef}
           content={rich.display}
           isMentionStart={rich.handle.isMentionStart}
-          onInsertMention={insertMention}
+          onInsertMention={insertAtCursor}
           restrictToPubkeys={mentionRoster}
         />
       )}
+      <EmojiShortcodeAutocomplete textareaRef={textareaRef} content={rich.display} onInsertEmoji={insertAtCursor} />
       {canEditImages && (
         <EditAttachments
           images={images}
