@@ -1,6 +1,6 @@
 import { nip19 } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GIT_ANNOUNCEMENT_DISCOVERY_RELAY } from "@/lib/platform";
 
@@ -8,6 +8,9 @@ import {
   resolveGitRepositoryAnnouncement,
   resolveGitRepositoryInput,
 } from "./gitRepositoryResolver";
+
+const h = vi.hoisted(() => ({ lookupNip05: vi.fn() }));
+vi.mock("@/lib/nip05Lookup", () => ({ lookupNip05: h.lookupNip05 }));
 
 const OWNER = "a".repeat(64);
 
@@ -52,6 +55,39 @@ describe("resolveGitRepositoryInput", () => {
     });
     // Still bounded: a deeper path is not a repository address.
     await expect(resolveGitRepositoryInput(`nostr://${npub}/a/b/armada`)).rejects.toThrow("identifier");
+  });
+
+  describe("with a NIP-05 owner", () => {
+    beforeEach(() => {
+      h.lookupNip05.mockReset().mockResolvedValue({ status: "found", pubkey: OWNER });
+    });
+
+    it("looks up the name at its domain", async () => {
+      await expect(resolveGitRepositoryInput("nostr://alice@example.com/armada")).resolves.toMatchObject({
+        address: { owner: OWNER, identifier: "armada" },
+      });
+      expect(h.lookupNip05).toHaveBeenCalledWith(expect.objectContaining({ address: "alice@example.com" }));
+    });
+
+    it("reads a bare domain as its root name, the form GitWorkshop copies", async () => {
+      await expect(resolveGitRepositoryInput("nostr://soapbox.pub/relay.ngit.dev/armada")).resolves.toEqual({
+        address: { kind: 30617, owner: OWNER, identifier: "armada", coordinate: `30617:${OWNER}:armada` },
+        relayHints: ["wss://relay.ngit.dev"],
+      });
+      expect(h.lookupNip05).toHaveBeenCalledWith(expect.objectContaining({ address: "_@soapbox.pub" }));
+    });
+
+    it("refuses a name its domain doesn't confirm", async () => {
+      h.lookupNip05.mockResolvedValueOnce({ status: "absent" });
+      await expect(resolveGitRepositoryInput("nostr://example.com/armada")).rejects.toThrow("Couldn't verify");
+      h.lookupNip05.mockResolvedValueOnce({ status: "unreachable" });
+      await expect(resolveGitRepositoryInput("nostr://alice@example.com/armada")).rejects.toThrow("Couldn't verify");
+    });
+
+    it("refuses an owner that is neither a key nor a domain, without a lookup", async () => {
+      await expect(resolveGitRepositoryInput("nostr://soapbox/armada")).rejects.toThrow("must be an npub");
+      expect(h.lookupNip05).not.toHaveBeenCalled();
+    });
   });
 });
 

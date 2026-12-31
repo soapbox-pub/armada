@@ -1,4 +1,4 @@
-import { nip05, nip19 } from "nostr-tools";
+import { nip19 } from "nostr-tools";
 import type { NostrEvent } from "@nostrify/nostrify";
 
 import {
@@ -9,6 +9,8 @@ import {
   type GitRepositoryAnnouncement,
 } from "@/lib/gitActivity";
 import { t } from "@/i18n";
+import { parseNip05Address } from "@/lib/nip05Address";
+import { lookupNip05 } from "@/lib/nip05Lookup";
 import { isNostrId } from "@/lib/nostrId";
 import { GIT_ANNOUNCEMENT_DISCOVERY_RELAY, normalizeRelayUrl } from "@/lib/platform";
 
@@ -30,7 +32,7 @@ type NostrClient = {
   };
 };
 
-/** Resolve user input to a canonical repository coordinate. NIP-05 goes through nostr-tools' verified resolver. */
+/** Resolve user input to a canonical repository coordinate. A NIP-05 owner is looked up at its domain (`lookupNip05`). */
 export async function resolveGitRepositoryInput(input: string): Promise<GitRepositoryResolution> {
   const value = input.trim();
   if (!value) throw new Error(t({ id: "gitRepositoryResolver.enterAddress", defaultMessage: "Enter a repository address." }));
@@ -85,17 +87,19 @@ export async function resolveGitRepositoryInput(input: string): Promise<GitRepos
       throw new Error(t({ id: "gitRepositoryResolver.ownerNotNpub", defaultMessage: "Repository owner is not a valid npub." }));
     }
   } else {
-    // URL puts NIP-05's local part in `username`. Bare domains are rejected as ambiguous.
-    let nip05Address = "";
+    // URL puts NIP-05's local part in `username`. A bare domain is its root name:
+    // ngit reads it so, and GitWorkshop copies `_@domain` that way.
+    let name: string;
     try {
-      nip05Address = url.username ? `${decodeURIComponent(url.username)}@${url.hostname}` : "";
+      name = decodeURIComponent(url.username);
     } catch {
       throw new Error(t({ id: "gitRepositoryResolver.ownerNotNip05", defaultMessage: "Repository owner is not a valid NIP-05 address." }));
     }
-    if (!nip05Address) throw new Error(t({ id: "gitRepositoryResolver.ownerRequired", defaultMessage: "Repository owner must be an npub or verified NIP-05 address." }));
-    const profile = await nip05.queryProfile(nip05Address);
-    if (!profile || !isNostrId(profile.pubkey)) throw new Error(t({ id: "gitRepositoryResolver.ownerUnverified", defaultMessage: "Couldn't verify that NIP-05 repository owner." }));
-    owner = profile.pubkey;
+    const nip05 = parseNip05Address(name ? `${name}@${url.hostname}` : url.hostname);
+    if (!nip05) throw new Error(t({ id: "gitRepositoryResolver.ownerRequired", defaultMessage: "Repository owner must be an npub or verified NIP-05 address." }));
+    const lookup = await lookupNip05(nip05);
+    if (lookup.status !== "found") throw new Error(t({ id: "gitRepositoryResolver.ownerUnverified", defaultMessage: "Couldn't verify that NIP-05 repository owner." }));
+    owner = lookup.pubkey;
   }
 
   const address = parseGitRepositoryAddress(`${GIT_REPOSITORY_ANNOUNCEMENT_KIND}:${owner}:${identifier}`);
