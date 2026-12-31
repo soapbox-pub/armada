@@ -28,8 +28,15 @@ describe("Windows toast tag", () => {
     }
   });
 
-  it("is stable per room, so repeated messages collapse into one entry", () => {
+  it("is stable per room and sequence number", () => {
     expect(desktopNotificationTag(CHANNEL)).toBe(desktopNotificationTag(CHANNEL));
+    expect(desktopNotificationTag(CHANNEL, 3)).toBe(desktopNotificationTag(CHANNEL, 3));
+  });
+
+  it("gives each of a room's notifications its own tag, within the toast limit", () => {
+    const tags = [1, 2, 3].map((seq) => desktopNotificationTag(CHANNEL, seq));
+    expect(new Set([desktopNotificationTag(CHANNEL), ...tags]).size).toBe(4);
+    for (const tag of tags) expect(chromiumNotificationId(tag).length).toBeLessThanOrEqual(WINDOWS_TOAST_TAG_MAX);
   });
 
   it("is distinct across rooms", () => {

@@ -477,6 +477,9 @@ export function useForegroundNotifications(): void {
   const roomReadKeys = useRef(new Map<string, string>());
   // Which of a NIP-29 room's threads its lines came from, each with a stamp of its own.
   const roomThreads = useRef(new Map<string, ThreadTimes>());
+  // Desktop: the room's notification on screen, closed by hand when the next replaces it.
+  const desktopShown = useRef(new Map<string, Notification>());
+  const desktopSeq = useRef(0);
 
   // Room keys (not flattened participants) are load-bearing for group privacy.
   const mineConversationKeys = useRef(new Set<string>());
@@ -1092,7 +1095,8 @@ export function useForegroundNotifications(): void {
               plane: cand.plane,
               kind: cand.kind,
               // `body` is truncated; `content` is the raw text the preview pipeline needs.
-              content: cand.content ?? cand.body ?? "",
+              // A reaction candidate carries its emoji in `reactionEmoji`, not `content`.
+              content: (cand.reaction ? cand.reactionEmoji : undefined) ?? cand.content ?? cand.body ?? "",
               authorName: cand.authorNickname || name,
               authorAvatar: communityAvatar ?? avatar,
               roomTitle: room.title,
@@ -1131,15 +1135,16 @@ export function useForegroundNotifications(): void {
             // libnotify draws animated GIF icons blank.
             const icon = await desktopSafeNotificationIcon(presented.icon);
             const allowActivePush = handed || canCoordinateExactEvent();
+            const desktopShell = isDesktop();
             const n = await showPageOsNotification(presented.title, {
               body: presented.body,
               icon,
               badge: presented.badge,
               // Armada plays its own sound; avoid the browser's default tone.
               silent: true,
-              // Tag by room to collapse repeats. Desktop digests it: the raw key overflows Windows'
-              // toast tag limit (desktopNotificationTag.ts).
-              tag: isDesktop() ? desktopNotificationTag(roomKey) : roomKey || "armada",
+              // Tag by room to collapse repeats. Desktop tags each one apart and digests it: the raw
+              // key overflows Windows' toast tag limit (desktopNotificationTag.ts).
+              tag: desktopShell ? desktopNotificationTag(roomKey, ++desktopSeq.current) : roomKey || "armada",
               // sw.js handles registration notification clicks, so carry the SPA route.
               data: { url: path || "/", lines: notificationLines },
             }, {
@@ -1167,8 +1172,18 @@ export function useForegroundNotifications(): void {
               n.onerror = () => {
                 console.warn("[notify] OS refused the notification", { roomKey, title: n.title });
               };
-              // Taskbar flash on desktop; no-op on the web and when focused.
-              if (isDesktop()) requestDesktopAttention();
+              if (desktopShell) {
+                // A tag per notification (desktopNotificationTag.ts), so the room's older one is closed here.
+                const shown = desktopShown.current;
+                const previous = shown.get(roomKey);
+                shown.set(roomKey, n);
+                n.onclose = () => {
+                  if (shown.get(roomKey) === n) shown.delete(roomKey);
+                };
+                if (previous && previous !== n) previous.close();
+                // Taskbar flash; a no-op when focused.
+                requestDesktopAttention();
+              }
             }
           } catch {
             clearCandidatePresenting(cand, roomKey);
@@ -1182,6 +1197,7 @@ export function useForegroundNotifications(): void {
     return () => {
       mounted = false;
       void desktop()?.clearNotifications?.().catch(() => {});
+      desktopShown.current.clear();
       for (const t of heldTimers.values()) clearTimeout(t);
       unregister();
       removeTabAttentionHandlers();
