@@ -5,9 +5,14 @@
  * merge distinct authors. Each relay carries ONE `authors×N` REQ, reopened
  * (debounced) when the set changes; events demux by `event.pubkey` (the wrap
  * signer IS the stream address). Ephemeral wraps are never stored, so a reopen
- * gap only loses a heartbeat the next interval resends.
+ * gap only loses a heartbeat the next interval resends — but a REQ that is not
+ * standing hears nothing at all, so one the relay ended (`CLOSED`, a lost
+ * socket) is sent again, and so is one on a reopened socket (`relayReopen.ts`).
  */
 import { KIND_WRAP_EPHEMERAL } from "@/concord/lib/kinds";
+import { authorsReadableOn, onAuthorGateChange } from "@/concord/lib/streamAuth";
+import { normalizeRelayUrl } from "@/lib/platform";
+import { onRelayReopened } from "@/lib/relayReopen";
 
 import type { NostrEvent, NostrFilter } from "@nostrify/nostrify";
 
@@ -24,14 +29,50 @@ interface EphemeralNostr {
 type Handler = (event: NostrEvent) => void;
 
 interface RelayLine {
+  nostr: EphemeralNostr;
   authors: Map<string, Set<Handler>>;
   controller?: AbortController;
   /** Sorted author set the open REQ was built from, to skip no-op reopens. */
   openedAuthors: string;
   timer?: ReturnType<typeof setTimeout>;
+  /** A pending re-send of a REQ that ended or must be renewed. */
+  retry?: ReturnType<typeof setTimeout>;
+  /** Wait before re-sending a REQ the relay ended; doubles per end without an EOSE. */
+  retryMs: number;
 }
 
 const lines = new Map<string, RelayLine>();
+
+/** First wait before re-sending an ended REQ, and its ceiling. */
+const RETRY_MS = 1_000;
+const RETRY_MAX_MS = 30_000;
+
+let watching = false;
+
+/** Re-send every line's REQ on a reopened socket, or on a relay newly found gating authors. */
+function watchRelays(): void {
+  if (watching) return;
+  watching = true;
+  // A re-issued REQ can be swallowed by the fresh socket's NIP-42 handshake.
+  onRelayReopened((url) => {
+    const key = normalizeRelayUrl(url) ?? url;
+    for (const [relay, line] of lines) {
+      if ((normalizeRelayUrl(relay) ?? relay) === key) restart(relay, line, 0);
+    }
+  });
+  onAuthorGateChange(() => {
+    for (const [relay, line] of lines) restart(relay, line, 0);
+  });
+}
+
+/** Drop `line`'s REQ and open a fresh one after `delayMs`. */
+function restart(relay: string, line: RelayLine, delayMs: number): void {
+  line.controller?.abort();
+  line.controller = undefined;
+  line.openedAuthors = "";
+  clearTimeout(line.retry);
+  line.retry = setTimeout(() => reopen(line.nostr, relay), Math.max(delayMs, REOPEN_MS));
+}
 
 /**
  * Wraps this client published and needs no echo of (its own typing): each relay
@@ -61,11 +102,13 @@ export function subscribeEphemeral(
   author: string,
   handler: Handler,
 ): () => void {
+  watchRelays();
   let line = lines.get(relay);
   if (!line) {
-    line = { authors: new Map(), openedAuthors: "" };
+    line = { nostr, authors: new Map(), openedAuthors: "", retryMs: RETRY_MS };
     lines.set(relay, line);
   }
+  line.nostr = nostr;
   let handlers = line.authors.get(author);
   if (!handlers) {
     handlers = new Set();
@@ -100,19 +143,24 @@ function schedule(nostr: EphemeralNostr, relay: string): void {
 function reopen(nostr: EphemeralNostr, relay: string): void {
   const line = lines.get(relay);
   if (!line) return;
+  clearTimeout(line.retry);
+  line.retry = undefined;
 
-  const authors = [...line.authors.keys()].sort();
+  if (line.authors.size === 0) {
+    line.controller?.abort();
+    lines.delete(relay);
+    return;
+  }
+
+  // On a relay gating reads by author, one address we can't AUTH for refuses the whole REQ.
+  const authors = authorsReadableOn(relay, [...line.authors.keys()]).sort();
   const key = authors.join(",");
   if (key === line.openedAuthors && line.controller) return;
 
   line.controller?.abort();
   line.controller = undefined;
   line.openedAuthors = key;
-
-  if (authors.length === 0) {
-    lines.delete(relay);
-    return;
-  }
+  if (authors.length === 0) return;
 
   const controller = new AbortController();
   line.controller = controller;
@@ -122,6 +170,7 @@ function reopen(nostr: EphemeralNostr, relay: string): void {
         [{ kinds: [KIND_WRAP_EPHEMERAL], authors }],
         { signal: controller.signal },
       )) {
+        if (msg[0] === "EOSE") line.retryMs = RETRY_MS;
         if (msg[0] !== "EVENT") continue;
         const event = msg[2] as NostrEvent;
         if (ownEchoes.has(event.id)) continue;
@@ -137,8 +186,12 @@ function reopen(nostr: EphemeralNostr, relay: string): void {
         }
       }
     } catch {
-      // Ended (abort, socket loss): the relay layer re-REQs live sockets; a torn line
-      // is rebuilt by the next (un)subscribe.
+      // Ended by abort or socket loss; handled below.
     }
+    // The relay ended it (`CLOSED`, e.g. auth-required while AUTH was under way): ask again.
+    if (controller.signal.aborted || lines.get(relay) !== line || line.controller !== controller) return;
+    const delay = line.retryMs;
+    line.retryMs = Math.min(line.retryMs * 2, RETRY_MAX_MS);
+    restart(relay, line, delay);
   })();
 }
