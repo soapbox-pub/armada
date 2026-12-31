@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { chatRoute } from "@/lib/routes";
 import type { NotifyCandidate } from "@/wire/notify";
 
 import { useForegroundNotifications } from "./useForegroundNotifications";
@@ -174,5 +175,33 @@ describe("useForegroundNotifications on the desktop shell", () => {
 
     act(() => second.onclick?.());
     expect(location.current).toBe(target.path);
+  });
+
+  it("shows a Concord reaction's emoji, and View opens the channel at the message reacted to", async () => {
+    const community = "c".repeat(64);
+    const channel = "d".repeat(64);
+    const reacted = "ab".repeat(32);
+    renderHook(() => useForegroundNotifications(), { wrapper });
+    // As ingest builds it (`concordCandidates`): the emoji apart from `content`, the path at the target.
+    await deliver({
+      plane: "c2",
+      author: "b".repeat(64),
+      createdAt: NOW / 1000 + 1,
+      mention: true,
+      reaction: true,
+      reactionEmoji: "😂",
+      kind: 7,
+      roomKey: `c2:${channel}`,
+      readKey: channel,
+      path: chatRoute({ kind: "concord", communityId: community, channelId: channel, messageId: reacted }),
+      eventId: "e".repeat(64),
+      channelIdHex: channel,
+    });
+    const [shown] = FakeNotification.shown;
+    expect(shown.body).toContain("😂");
+    expect(shown.body).not.toContain("👍");
+
+    act(() => shown.onclick?.());
+    expect(location.current).toBe(`/c/${community}/${channel}/m/${reacted}`);
   });
 });
