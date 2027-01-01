@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useChatModeration } from "@/concord/hooks/useChannel";
@@ -29,7 +29,13 @@ const MAX_WINDOW = 1000;
 
 /** Stable empties, so a never-read pane hands out constant identities. */
 const NO_MESSAGES: ChatMsg[] = [];
-const NO_ROWS: Map<string, OpenedChat[]> = new Map();
+const NO_ROWS: FeedRead = { byChannel: new Map(), perChannel: PAGE };
+
+/** A read, with the window it was read under: a placeholder is judged by its own. */
+interface FeedRead {
+  byChannel: Map<string, OpenedChat[]>;
+  perChannel: number;
+}
 
 const ROW_KINDS = new Set(CHAT_ROW_KINDS);
 
@@ -41,6 +47,14 @@ export interface CommunityFeed {
   hasMore: boolean;
   isLoadingOlder: boolean;
   loadOlder: () => void;
+  /**
+   * Whether the reader is at the top of the feed. Away from it the feed is held
+   * at its newest shown message, so arrivals neither surface above what is being
+   * read nor push loaded rows out of the per-channel windows.
+   */
+  setAtTop: (atTop: boolean) => void;
+  /** Lets newer messages in again (as returning to the top does). */
+  showNewest: () => void;
 }
 
 /**
@@ -58,6 +72,10 @@ export interface CommunityFeed {
  * judges a batch as a cohort, under the Channel's own rules (`useChannelRules`).
  * Quarantined messages are dropped (as in Mentions), not collapsed: this is an
  * aggregate catch-up surface.
+ *
+ * Away from the top (`setAtTop(false)`, or a `loadOlder`) the read is held at the
+ * newest message shown: newer ones would otherwise surface above what is being
+ * read and, filling the per-channel windows, cut loaded older rows off the end.
  */
 export function useCommunityFeed(
   community: Community | undefined,
@@ -76,19 +94,38 @@ export function useCommunityFeed(
   const channelIds = useMemo(() => channels.map((c) => c.idHex), [channelSig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [windowSize, setWindow] = useState(PAGE);
-  useEffect(() => setWindow(PAGE), [communityIdHex]);
+  /** `created_at` (unix seconds) the feed is held at while the reader is away from the top. */
+  const [heldAt, setHeldAt] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    setWindow(PAGE);
+    setHeldAt(undefined);
+  }, [communityIdHex]);
+  // A reopened pane starts at the top.
+  useEffect(() => {
+    if (!active) setHeldAt(undefined);
+  }, [active]);
 
   const queryKey = useMemo(
-    () => ["concord-community-feed", communityIdHex ?? null, channelSig, windowSize] as const,
-    [communityIdHex, channelSig, windowSize],
+    () => ["concord-community-feed", communityIdHex ?? null, channelSig, windowSize, heldAt ?? null] as const,
+    [communityIdHex, channelSig, windowSize, heldAt],
   );
 
-  const { data: byChannel = NO_ROWS, isPending, isFetching } = useQuery<Map<string, OpenedChat[]>>({
+  const { data: read = NO_ROWS, isPending, isFetching } = useQuery<FeedRead>({
     ...STORE_READ,
     queryKey,
-    queryFn: ({ signal }) =>
-      queryRumorsByChannel(communityIdHex!, channelIds, { perChannel: windowSize, signal }),
+    queryFn: async ({ signal }) => ({
+      byChannel: await queryRumorsByChannel(communityIdHex!, channelIds, {
+        perChannel: windowSize,
+        ...(heldAt !== undefined ? { until: heldAt } : {}),
+        signal,
+      }),
+      perChannel: windowSize,
+    }),
     enabled: active && !!communityIdHex && channelIds.length > 0,
+    // A wider or held read keeps the rows on screen until it lands: dropping them
+    // empties the pane, which scrolls it back to the newest messages.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === (communityIdHex ?? null) && prevQuery?.queryKey[2] === channelSig ? prev : undefined,
     // Backstop for writes from another tab; the wire bus below is the live path.
     refetchInterval: 60_000,
     staleTime: Infinity,
@@ -100,10 +137,11 @@ export function useCommunityFeed(
   const foldSimilar = useAppConfigField("foldSimilarMessages") ?? true;
 
   // Kept outside the query so a mute/fold/roster change re-derives without re-scanning.
-  const { messages, hasMore } = useMemo(() => {
+  const { messages, hasMore, newestAt } = useMemo(() => {
     void memoryRev;
+    const { byChannel, perChannel } = read;
     // Withheld until the Banlist is folded (see `ChatModerationState.ready`).
-    if (byChannel.size === 0 || !moderation.ready) return { messages: NO_MESSAGES, hasMore: false };
+    if (byChannel.size === 0 || !moderation.ready) return { messages: NO_MESSAGES, hasMore: false, newestAt: undefined };
 
     const merged: OpenedChat[] = [];
     // Oldest point back to which EVERY channel has been read (see watermark above).
@@ -130,20 +168,28 @@ export function useCommunityFeed(
         count++;
         if (r.ms < oldest) oldest = r.ms;
       }
-      if (count >= windowSize && oldest < Number.POSITIVE_INFINITY && oldest > completeSince) {
+      if (count >= perChannel && oldest < Number.POSITIVE_INFINITY && oldest > completeSince) {
         completeSince = oldest;
       }
     }
 
     let list = completeSince > 0 ? merged.filter((m) => m.ms >= completeSince) : merged;
+    // The placeholder of a held read still holds what arrived since.
+    if (heldAt !== undefined) list = list.filter((m) => m.createdAt <= heldAt);
     if (mutedPubkeys.size > 0) list = list.filter((m) => !mutedPubkeys.has(m.author));
     list.sort((a, b) => b.ms - a.ms || (a.rumorId < b.rumorId ? 1 : -1));
 
+    let newestAt: number | undefined;
+    for (const m of list) if (newestAt === undefined || m.createdAt > newestAt) newestAt = m.createdAt;
+
     return {
       messages: list.map(openedToChatMsg),
-      hasMore: completeSince > 0 && windowSize < MAX_WINDOW,
+      hasMore: completeSince > 0 && perChannel < MAX_WINDOW,
+      newestAt,
     };
-  }, [byChannel, moderation, user?.pubkey, mutedPubkeys, communityIdHex, windowSize, memoryRev, floodPolicy, foldSimilar, rulesFor]);
+  }, [read, moderation, user?.pubkey, mutedPubkeys, communityIdHex, heldAt, memoryRev, floodPolicy, foldSimilar, rulesFor]);
+  const newestAtRef = useRef(newestAt);
+  newestAtRef.current = newestAt;
 
   // Full re-scan rather than a per-channel delta patch: the fold needs each
   // channel's whole window. While the pane is closed the query is disabled, so
@@ -157,9 +203,20 @@ export function useCommunityFeed(
     }
   });
 
-  const loadOlder = useCallback(() => {
-    setWindow((w) => Math.min(w + PAGE, MAX_WINDOW));
+  const hold = useCallback(() => {
+    setHeldAt((at) => at ?? newestAtRef.current);
   }, []);
+  const showNewest = useCallback(() => setHeldAt(undefined), []);
+  const setAtTop = useCallback((atTop: boolean) => {
+    if (atTop) showNewest();
+    else hold();
+  }, [hold, showNewest]);
+
+  const loadOlder = useCallback(() => {
+    // Asked for from the bottom, so the reader is away from the top whatever the scroll said.
+    hold();
+    setWindow((w) => Math.min(w + PAGE, MAX_WINDOW));
+  }, [hold]);
 
   return useMemo(
     () => ({
@@ -169,7 +226,9 @@ export function useCommunityFeed(
       hasMore,
       isLoadingOlder: isFetching && !isPending,
       loadOlder,
+      setAtTop,
+      showNewest,
     }),
-    [messages, active, communityIdHex, channelIds, isPending, moderation.ready, hasMore, isFetching, loadOlder],
+    [messages, active, communityIdHex, channelIds, isPending, moderation.ready, hasMore, isFetching, loadOlder, setAtTop, showNewest],
   );
 }

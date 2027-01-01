@@ -33,6 +33,10 @@ const h = vi.hoisted(() => ({
   muted: new Set<string>(),
   /** Every `perChannel` the hook has asked for, in order. */
   windows: [] as number[],
+  /** Every `until` the hook has asked for, in order. */
+  untils: [] as (number | undefined)[],
+  /** Awaited by every read, so a test can hold one in flight. */
+  gate: Promise.resolve() as Promise<void>,
   /** Authors each channel's rules hold back, as a restricted Channel's ledger would. */
   held: new Map<string, Set<string>>(),
   /** The latest render's wire-bus handler, to ring scopes as a store write would. */
@@ -67,11 +71,14 @@ vi.mock("@/concord/lib/rumorStore", async (importOriginal) => {
     // The real read applies `perChannel` per channel independently — which is
     // exactly what makes the tail ragged, so the fake must do it too.
     queryRumorsByChannel: vi.fn(
-      async (_community: string, ids: string[], opts: { perChannel: number }) => {
+      async (_community: string, ids: string[], opts: { perChannel: number; until?: number }) => {
         h.windows.push(opts.perChannel);
+        h.untils.push(opts.until);
+        await h.gate;
         const out = new Map<string, OpenedChat[]>();
         for (const id of ids) {
-          const all = h.rows.get(id) ?? [];
+          const until = opts.until;
+          const all = (h.rows.get(id) ?? []).filter((r) => until === undefined || r.createdAt <= until);
           if (all.length > 0) out.set(id, all.slice(0, opts.perChannel));
         }
         return out;
@@ -122,6 +129,8 @@ beforeEach(() => {
   h.rows = new Map();
   h.muted = new Set();
   h.windows = [];
+  h.untils = [];
+  h.gate = Promise.resolve();
   h.held = new Map();
 });
 
@@ -197,6 +206,55 @@ describe("useCommunityFeed", () => {
     await waitFor(() => expect(result.current.messages.length).toBe(151));
     expect(result.current.hasMore).toBe(false);
     expect(result.current.messages.map((m) => m.id)).toContain("ancient");
+  });
+
+  it("keeps what is shown while the older page is read", async () => {
+    h.rows.set(BUSY, burst(BUSY, "busy", 150, 100_000));
+    h.rows.set(QUIET, [row("ancient", QUIET, 1_000)]);
+
+    const { result } = render();
+    await waitFor(() => expect(result.current.messages.length).toBe(100));
+
+    // Emptied in between, the pane would show its loading text and scroll back
+    // to the newest messages before the older ones arrived.
+    let open!: () => void;
+    h.gate = new Promise((r) => (open = r));
+    act(() => result.current.loadOlder());
+    await waitFor(() => expect(h.windows.at(-1)).toBe(200));
+    expect(result.current.messages.length).toBe(100);
+    expect(result.current.isLoadingOlder).toBe(true);
+
+    act(() => open());
+    await waitFor(() => expect(result.current.messages.length).toBe(151));
+  });
+
+  it("holds newer messages back while the reader is away from the top", async () => {
+    h.rows.set(BUSY, burst(BUSY, "busy", 250, 100_000));
+    h.rows.set(QUIET, [row("ancient", QUIET, 1_000)]);
+
+    const { result } = render();
+    await waitFor(() => expect(result.current.messages.length).toBe(100));
+    act(() => result.current.loadOlder());
+    await waitFor(() => expect(result.current.messages.length).toBe(200));
+    expect(h.untils.at(-1)).toBe(100_000);
+    const oldest = result.current.messages.at(-1)!.id;
+
+    // A burst lands in the busy channel, enough to fill its whole window.
+    h.rows.set(BUSY, [...burst(BUSY, "fresh", 150, 100_500), ...burst(BUSY, "busy", 250, 100_000)]);
+    const reads = h.windows.length;
+    act(() => h.ring?.(new Set([`c2:${BUSY}`])));
+    await waitFor(() => expect(h.windows.length).toBeGreaterThan(reads));
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Nothing surfaces above, and nothing already loaded is cut off below.
+    expect(result.current.messages[0].id).toBe("busy0");
+    expect(result.current.messages.length).toBe(200);
+    expect(result.current.messages.at(-1)!.id).toBe(oldest);
+
+    // Back at the top, the newest come in.
+    act(() => result.current.setAtTop(true));
+    await waitFor(() => expect(result.current.messages[0].id).toBe("fresh0"));
+    expect(h.untils.at(-1)).toBeUndefined();
   });
 
   it("treats an exactly-full window as truncated", async () => {

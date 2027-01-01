@@ -73,7 +73,6 @@
   "src/concord/hooks/useChannelAccess.ts#planePageListeners": "one entry per in-flight plane read with a page listener, removed when that read settles",
   "src/concord/hooks/useChannelRules.ts#NO_TIMEOUTS": "unreviewed",
   "src/concord/hooks/useCommunityActions.ts#newestBundleEvents": "unreviewed",
-  "src/concord/hooks/useCommunityFeed.ts#NO_ROWS": "unreviewed",
   "src/concord/hooks/useCommunityFeed.ts#ROW_KINDS": "unreviewed",
   "src/concord/hooks/useCommunityList.ts#fragDecryptMemo": "unreviewed",
   "src/concord/hooks/useCommunityList.ts#heldLocally": "unreviewed",
