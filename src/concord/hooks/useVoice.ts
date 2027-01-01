@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useRenewAccess } from "@/hooks/useRenewAccess";
 import { KIND_SEAL_ENCRYPTED, KIND_VOICE_DIRECTIVE, KIND_VOICE_PRESENCE } from "@/concord/lib/kinds";
 import { canActOnMember } from "@/concord/lib/roles";
 import { subscribeEphemeral } from "@/concord/lib/ephemeralSub";
@@ -33,6 +34,7 @@ import {
   directiveInWindow,
   directivePermission,
   directiveTags,
+  fetchAvToken,
   fetchAvTokenFromAny,
   foldVoicePresence,
   greetDelayMs,
@@ -775,7 +777,8 @@ export function useVoiceBroker(
 /**
  * Mint an SFU token from the blind broker (§2). It embeds the member's
  * broker-assigned identity, so a refetch would change who we are mid-call —
- * never auto-refetch.
+ * never auto-refetch. `renew` is for a rejoin the SFU refuses the old token:
+ * the heartbeat announces the new identity as it lands.
  */
 export function useAvToken(
   channel: Channel | undefined,
@@ -787,10 +790,11 @@ export function useAvToken(
    */
   fallbacks: readonly string[] = [],
 ) {
-  return useQuery<AvToken>({
-    // Key on the room pubkey, not the epoch: a refounding can reuse an epoch number,
-    // and the SFU rejects a token for another room. Matches callSync's rejoin test.
-    queryKey: ["concord", "av-token", channel?.idHex ?? null, channel?.voice?.room.pk ?? null, broker],
+  // Key on the room pubkey, not the epoch: a refounding can reuse an epoch number,
+  // and the SFU rejects a token for another room. Matches callSync's rejoin test.
+  const queryKey = ["concord", "av-token", channel?.idHex ?? null, channel?.voice?.room.pk ?? null, broker];
+  const { data, error, isLoading } = useQuery<AvToken>({
+    queryKey,
     enabled: enabled && Boolean(channel?.voice && broker),
     queryFn: async () => fetchAvTokenFromAny([broker!, ...fallbacks], channel!.voice.room),
     staleTime: Infinity,
@@ -800,4 +804,7 @@ export function useAvToken(
     refetchOnReconnect: false,
     retry: 1,
   });
+  // No fallbacks: the others rejoin on the broker we were on, and another would be a separate call.
+  const renew = useRenewAccess<AvToken>(queryKey, (held) => fetchAvToken(held.origin, channel!.voice.room));
+  return { data, error, isLoading, renew };
 }

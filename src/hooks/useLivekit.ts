@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useRenewAccess } from "@/hooks/useRenewAccess";
 import { KIND_GROUP_PARTICIPANTS, parseGroupParticipants } from "@/lib/nip29";
 import { relayToHttpUrl } from "@/lib/platform";
 
@@ -70,6 +71,8 @@ async function fetchLivekitToken(
     headers: {
       Authorization: `Nostr ${btoa(JSON.stringify(event))}`,
     },
+    // A rejoin waits on this.
+    signal: AbortSignal.timeout(8000),
   });
 
   if (!res.ok) {
@@ -92,16 +95,19 @@ async function fetchLivekitToken(
 
 export function useLivekitToken(relayUrl: string, roomId: string, enabled: boolean) {
   const { user } = useCurrentUser();
+  const queryKey = ["nip29", "livekit-token", relayUrl, roomId, user?.pubkey];
+  const mint = async () => {
+    if (!user) throw new Error(t({ id: "useLivekit.notLoggedIn", defaultMessage: "Not logged in" }));
+    return fetchLivekitToken(relayUrl, roomId, user.signer);
+  };
 
-  return useQuery({
-    queryKey: ["nip29", "livekit-token", relayUrl, roomId, user?.pubkey],
-    queryFn: async () => {
-      if (!user) throw new Error(t({ id: "useLivekit.notLoggedIn", defaultMessage: "Not logged in" }));
-      return fetchLivekitToken(relayUrl, roomId, user.signer);
-    },
+  const { data, error, isLoading } = useQuery({
+    queryKey,
+    queryFn: mint,
     enabled: enabled && Boolean(user),
     // The token must stay STABLE for a call: each mint embeds a fresh LiveKit identity, so a
-    // refetch forces a rejoin as a different participant. Valid for 6h.
+    // refetch forces a rejoin as a different participant. Valid for 6h, after which (or once the
+    // server's key changes) it is refused and `renew` replaces it.
     staleTime: Infinity,
     gcTime: Infinity,
     refetchOnMount: false,
@@ -109,6 +115,8 @@ export function useLivekitToken(relayUrl: string, roomId: string, enabled: boole
     refetchOnReconnect: false,
     retry: 1,
   });
+  const renew = useRenewAccess<LivekitTokenResponse>(queryKey, mint);
+  return { data, error, isLoading, renew };
 }
 
 /** Live participants of a group's AV room (kind 39004, relay-signed). */

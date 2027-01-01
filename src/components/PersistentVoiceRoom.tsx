@@ -43,6 +43,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useGroup } from "@/hooks/useGroup";
 import { useLivekitToken } from "@/hooks/useLivekit";
 import { useRelayInfo } from "@/hooks/useRelayInfo";
+import { useRenewAccess } from "@/hooks/useRenewAccess";
 import { type ActiveCall, type ConcordVoiceContext, type DmVoiceContext } from "@/contexts/CallContext";
 import { useVoiceIdentity, VoiceIdentityContext, type VoiceIdentityResolver } from "@/contexts/VoiceIdentityContext";
 import { ServerScopeProvider } from "@/components/ServerScopeProvider";
@@ -122,7 +123,7 @@ import { DetectedSpeakersContext, useDetectedSpeakers, useSpeakers } from "@/hoo
 import { useListShowing } from "@/contexts/PaneCoveredContext";
 import { ignorePrivateCandidatesFrom } from "@/lib/privateIceCandidates";
 import { getPushToTalkPreferences } from "@/lib/pushToTalk";
-import { isRecoverableDisconnect, rejoinRoom, trackMicIntent } from "@/lib/voiceRejoin";
+import { isRecoverableDisconnect, rejoinRoom, trackMicIntent, type RoomAccess } from "@/lib/voiceRejoin";
 import { installWorkerCriticalTimers } from "@/lib/criticalTimers";
 import { cn } from "@/lib/utils";
 import { bytesToBase64 } from "@/lib/base64";
@@ -503,19 +504,27 @@ function MicProcessor() {
   return null;
 }
 
-/** Rejoins a dropped call (see voiceRejoin.ts); `onGiveUp` ends it. */
-function AutoRejoin({
+/** Rejoins a dropped call (see voiceRejoin.ts); `onGiveUp` ends it. Exported for tests. */
+export function AutoRejoin({
   serverUrl,
   token,
+  renewAccess,
   onRejoiningChange,
   onGiveUp,
 }: {
   serverUrl: string;
   token: string;
+  renewAccess: () => Promise<RoomAccess>;
   onRejoiningChange: (rejoining: boolean) => void;
   onGiveUp: (reason?: DisconnectReason) => void;
 }) {
   const room = useRoomContext();
+  // Refs: renewing changes the token under a running rejoin, which must neither abort it nor
+  // lose whether the mic was on.
+  const accessRef = useRef<RoomAccess>({ url: serverUrl, token });
+  accessRef.current = { url: serverUrl, token };
+  const renewAccessRef = useRef(renewAccess);
+  renewAccessRef.current = renewAccess;
   const onGiveUpRef = useRef(onGiveUp);
   onGiveUpRef.current = onGiveUp;
   const onRejoiningRef = useRef(onRejoiningChange);
@@ -530,7 +539,12 @@ function AutoRejoin({
       const ctrl = new AbortController();
       active = ctrl;
       onRejoiningRef.current(true);
-      void rejoinRoom(room, serverUrl, token, { signal: ctrl.signal, micWanted: intent.wanted }).then((ok) => {
+      void rejoinRoom(room, accessRef.current, {
+        signal: ctrl.signal,
+        micWanted: intent.wanted,
+        renewAccess: () => renewAccessRef.current(),
+        refused: reason === DisconnectReason.USER_REJECTED,
+      }).then((ok) => {
         if (ctrl.signal.aborted) return;
         active = null;
         onRejoiningRef.current(false);
@@ -543,7 +557,7 @@ function AutoRejoin({
       active?.abort();
       intent.dispose();
     };
-  }, [room, serverUrl, token]);
+  }, [room]);
 
   return null;
 }
@@ -799,6 +813,7 @@ function makePlaceStage(host: HTMLElement): PlaceStage {
 function VoiceRoomShell({
   serverUrl,
   token,
+  renewAccess,
   options,
   room,
   onDisconnected,
@@ -811,6 +826,8 @@ function VoiceRoomShell({
 }: {
   serverUrl: string;
   token: string;
+  /** Mints a new token, kept as the call's, once the server refuses this one. */
+  renewAccess: () => Promise<RoomAccess>;
   options: RoomOptions;
   /** Pre-constructed Room (E2EE paths). */
   room?: Room;
@@ -867,6 +884,7 @@ function VoiceRoomShell({
       <AutoRejoin
         serverUrl={serverUrl}
         token={token}
+        renewAccess={renewAccess}
         onRejoiningChange={setRejoining}
         onGiveUp={onDisconnected}
       />
@@ -921,7 +939,7 @@ function Nip29VoiceRoom({
   stageOpen: boolean;
 }) {
   const navigate = useNavigate();
-  const { data: tokenData, error, isLoading } = useLivekitToken(call.relayUrl, call.groupId, true);
+  const { data: tokenData, error, isLoading, renew: renewAccess } = useLivekitToken(call.relayUrl, call.groupId, true);
   const { data: details } = useGroup(call.relayUrl, call.groupId);
   const { data: relayInfo } = useRelayInfo(call.relayUrl);
   const channelName = details?.group?.name ?? "voice";
@@ -971,6 +989,7 @@ function Nip29VoiceRoom({
     <VoiceRoomShell
       serverUrl={tokenData.url}
       token={tokenData.token}
+      renewAccess={renewAccess}
       options={options}
       onDisconnected={handleDisconnected}
       placeBar={placeBar}
@@ -1162,12 +1181,14 @@ function ConcordVoiceRoom({
     return { keyProvider, ...buildE2eeRoom(keyProvider) };
   }, []);
 
-  const { data: tokenData, error, isLoading } = useAvToken(
+  const { data: tokenData, error, isLoading, renew: renewAccess } = useAvToken(
     channel,
     broker ?? undefined,
     Boolean(e2ee.room),
     fallbackBrokers,
   );
+  // Not `tokenData` where only the first one counts: a rejoin may replace it mid-call.
+  const hasToken = Boolean(tokenData);
   // LiveKit gave up on us after a token: the room never connected, or dropped for good.
   const [sfuLost, setSfuLost] = useState(false);
   const sfuLostRef = useRef(false);
@@ -1290,7 +1311,7 @@ function ConcordVoiceRoom({
   }, []);
   useEffect(() => {
     const room = e2ee.room;
-    if (!tokenData || !room || sfuLost) return;
+    if (!hasToken || !room || sfuLost) return;
     if (room.state === ConnectionState.Connected) return;
     // LiveKit's own connect times out at about 15 s; past this the room isn't coming up.
     const timer = setTimeout(() => {
@@ -1304,7 +1325,7 @@ function ConcordVoiceRoom({
       clearTimeout(timer);
       room.off(RoomEvent.ConnectionStateChanged, onState);
     };
-  }, [tokenData, e2ee.room, sfuLost, fallBackToP2p]);
+  }, [hasToken, e2ee.room, sfuLost, fallBackToP2p]);
   const heartbeatMedia = useMemo(
     () => (sfuFailed ? { muted: p2pMuted, screen: Boolean(ownVideo.sources.screen), camera: Boolean(ownVideo.sources.camera) } : localMedia),
     [sfuFailed, p2pMuted, localMedia, ownVideo.sources],
@@ -1469,7 +1490,7 @@ function ConcordVoiceRoom({
   }, [e2ee, tokenData, fold, channel, hevcIdentities]);
 
   useEffect(() => {
-    if (!tokenData || !e2ee.room) return;
+    if (!hasToken || !e2ee.room) return;
     const room = e2ee.room;
     let cancelled = false;
     void (async () => {
@@ -1483,7 +1504,7 @@ function ConcordVoiceRoom({
     return () => {
       cancelled = true;
     };
-  }, [e2ee, tokenData]);
+  }, [e2ee, hasToken]);
   useEffect(() => () => e2ee.worker?.terminate(), [e2ee]);
 
   // Chromium on Linux lacks WebRTC H.265 encoding: the desktop shell's
@@ -2128,6 +2149,7 @@ function ConcordVoiceRoom({
             <VoiceRoomShell
               serverUrl={tokenData.url}
               token={tokenData.token}
+              renewAccess={renewAccess}
               options={{}}
               room={room}
               onDisconnected={handleDisconnected}
@@ -2303,8 +2325,9 @@ function DmVoiceRoom({
 
   // Fall through to our defaults if the call's broker fails to mint. Never
   // refetch while mounted: the token embeds our identity.
+  const tokenKey = ["dm", "av-token", ctx.callId, ctx.broker];
   const { data: tokenData, error, isLoading } = useQuery<AvToken>({
-    queryKey: ["dm", "av-token", ctx.callId, ctx.broker],
+    queryKey: tokenKey,
     queryFn: () =>
       fetchAvTokenFromAny(
         [ctx.broker, ...ownAvServers().filter((o) => o !== ctx.broker)],
@@ -2317,6 +2340,9 @@ function DmVoiceRoom({
     refetchOnReconnect: false,
     retry: 1,
   });
+  const hasToken = Boolean(tokenData);
+  // From the broker we were on, where the peer rejoins too.
+  const renewAccess = useRenewAccess<AvToken>(tokenKey, (held) => fetchAvToken(held.origin, keys.room));
 
   // DM media MUST be E2EE; a failed worker renders a leavable error.
   const e2ee = useMemo((): {
@@ -2338,7 +2364,7 @@ function DmVoiceRoom({
   }, [e2ee, keys]);
 
   useEffect(() => {
-    if (!tokenData || !e2ee.room) return;
+    if (!hasToken || !e2ee.room) return;
     const room = e2ee.room;
     let cancelled = false;
     void (async () => {
@@ -2351,7 +2377,7 @@ function DmVoiceRoom({
     return () => {
       cancelled = true;
     };
-  }, [e2ee, tokenData]);
+  }, [e2ee, hasToken]);
   useEffect(() => () => e2ee.worker?.terminate(), [e2ee]);
 
   // End when the peer leaves the SFU: the ephemeral "end" wrap may be lost,
@@ -2461,6 +2487,7 @@ function DmVoiceRoom({
       <VoiceRoomShell
         serverUrl={tokenData.url}
         token={tokenData.token}
+        renewAccess={renewAccess}
         options={{}}
         room={room}
         onDisconnected={handleDisconnected}

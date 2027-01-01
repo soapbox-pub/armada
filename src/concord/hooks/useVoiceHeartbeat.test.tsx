@@ -79,6 +79,22 @@ describe("the call's presence heartbeat", () => {
     expect(presences().map((p) => p.content)).toEqual(["left"]);
   });
 
+  it("names a new SFU identity at once, with no left between", async () => {
+    // A rejoin whose token was refused comes back under another identity, and peers hear a
+    // member only under the one its presence names.
+    type P = { identity: string };
+    const { rerender } = renderHook(
+      ({ identity }: P) => useVoiceHeartbeat(community, channel, identity, "https://av.test", false, [], false, MEDIA, IROH, false),
+      { initialProps: { identity: "id-1" } as P },
+    );
+    await settle();
+    h.sent = [];
+    rerender({ identity: "id-2" });
+    await settle();
+    expect(presences().length).toBeGreaterThan(0);
+    for (const p of presences()) expect(p).toEqual({ content: "joined", identity: "id-2", endpoint: IROH.endpoint });
+  });
+
   it("sends no left when LiveKit fails before the endpoint is bound, and announces the endpoint once it is", async () => {
     type P = { identity?: string; broker?: string; alone: boolean; iroh?: IrohAddress };
     const { rerender } = renderHook(

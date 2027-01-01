@@ -1,11 +1,17 @@
 import { EventEmitter } from "node:events";
 
-import { DisconnectReason, ParticipantEvent, Track, type Room } from "livekit-client";
+import { ConnectionError, DisconnectReason, ParticipantEvent, Track, type Room } from "livekit-client";
 import { describe, expect, it, vi } from "vitest";
 
-import { isRecoverableDisconnect, rejoinRoom, trackMicIntent } from "./voiceRejoin";
+import { isRecoverableDisconnect, rejoinRoom, trackMicIntent, type RoomAccess } from "./voiceRejoin";
 
-function fakeRoom(connect: () => Promise<void>) {
+const ACCESS: RoomAccess = { url: "wss://sfu", token: "tok" };
+const refusal = () => ConnectionError.notAllowed("invalid API key", 401);
+const neverRenewed = async (): Promise<RoomAccess> => {
+  throw new Error("renewed a token nobody refused");
+};
+
+function fakeRoom(connect: (url: string, token: string) => Promise<void>) {
   const lp = Object.assign(new EventEmitter(), {
     isMicrophoneEnabled: false,
     setMicrophoneEnabled: vi.fn(async (on: boolean) => {
@@ -24,9 +30,9 @@ function clock() {
   let t = 0;
   return {
     now: () => t,
-    sleep: async (ms: number) => {
+    sleep: vi.fn(async (ms: number) => {
       t += ms;
-    },
+    }),
   };
 }
 
@@ -37,6 +43,8 @@ describe("isRecoverableDisconnect", () => {
     expect(isRecoverableDisconnect(DisconnectReason.SIGNAL_CLOSE)).toBe(true);
     expect(isRecoverableDisconnect(DisconnectReason.JOIN_FAILURE)).toBe(true);
     expect(isRecoverableDisconnect(DisconnectReason.UNKNOWN_REASON)).toBe(true);
+    // The SDK's name for a server turning our token down, which a new token answers.
+    expect(isRecoverableDisconnect(DisconnectReason.USER_REJECTED)).toBe(true);
     expect(isRecoverableDisconnect(DisconnectReason.CLIENT_INITIATED)).toBe(false);
     expect(isRecoverableDisconnect(DisconnectReason.DUPLICATE_IDENTITY)).toBe(false);
     expect(isRecoverableDisconnect(DisconnectReason.PARTICIPANT_REMOVED)).toBe(false);
@@ -51,7 +59,8 @@ describe("rejoinRoom", () => {
       if (++calls < 3) throw new Error("Failed to fetch");
     });
     const c = clock();
-    const ok = await rejoinRoom(room, "wss://sfu", "tok", {
+    const ok = await rejoinRoom(room, ACCESS, {
+      renewAccess: neverRenewed,
       signal: new AbortController().signal,
       micWanted: () => true,
       ...c,
@@ -64,7 +73,8 @@ describe("rejoinRoom", () => {
 
   it("leaves a muted user muted", async () => {
     const { room, lp } = fakeRoom(async () => {});
-    await rejoinRoom(room, "wss://sfu", "tok", {
+    await rejoinRoom(room, ACCESS, {
+      renewAccess: neverRenewed,
       signal: new AbortController().signal,
       micWanted: () => false,
       ...clock(),
@@ -75,7 +85,8 @@ describe("rejoinRoom", () => {
   it("waits for the network instead of burning attempts while offline", async () => {
     const { room } = fakeRoom(async () => {});
     let online = false;
-    const ok = await rejoinRoom(room, "wss://sfu", "tok", {
+    const ok = await rejoinRoom(room, ACCESS, {
+      renewAccess: neverRenewed,
       signal: new AbortController().signal,
       micWanted: () => false,
       ...clock(),
@@ -92,7 +103,8 @@ describe("rejoinRoom", () => {
     const { room } = fakeRoom(async () => {
       throw new Error("Failed to fetch");
     });
-    const ok = await rejoinRoom(room, "wss://sfu", "tok", {
+    const ok = await rejoinRoom(room, ACCESS, {
+      renewAccess: neverRenewed,
       signal: new AbortController().signal,
       micWanted: () => false,
       windowMs: 30_000,
@@ -108,8 +120,90 @@ describe("rejoinRoom", () => {
       ctrl.abort();
       throw new Error("Failed to fetch");
     });
-    const ok = await rejoinRoom(room, "wss://sfu", "tok", { signal: ctrl.signal, micWanted: () => true, ...clock() });
+    const ok = await rejoinRoom(room, ACCESS, { signal: ctrl.signal, micWanted: () => true, renewAccess: neverRenewed, ...clock() });
     expect(ok).toBe(false);
+    expect(room.connect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("rejoinRoom with a refused token", () => {
+  /** A server that takes only `good`, as one restarted with a new key does. */
+  const serverTaking = (good: string) =>
+    fakeRoom(async (_url, token) => {
+      if (token !== good) throw refusal();
+    });
+  const base = () => ({ signal: new AbortController().signal, micWanted: () => true });
+
+  it("joins with a new one at once, the mic still live", async () => {
+    const { room, lp } = serverTaking("new");
+    const c = clock();
+    const renewAccess = vi.fn(async () => ({ url: "wss://sfu", token: "new" }));
+    expect(await rejoinRoom(room, ACCESS, { ...base(), renewAccess, ...c })).toBe(true);
+    expect(vi.mocked(room.connect).mock.calls).toEqual([["wss://sfu", "tok"], ["wss://sfu", "new"]]);
+    expect(renewAccess).toHaveBeenCalledTimes(1);
+    expect(c.sleep).not.toHaveBeenCalled();
+    expect(lp.setMicrophoneEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it("doesn't try the old one again when the drop was the refusal", async () => {
+    const { room } = serverTaking("new");
+    const renewAccess = vi.fn(async () => ({ url: "wss://sfu", token: "new" }));
+    expect(await rejoinRoom(room, ACCESS, { ...base(), renewAccess, refused: true, ...clock() })).toBe(true);
+    expect(vi.mocked(room.connect).mock.calls).toEqual([["wss://sfu", "new"]]);
+  });
+
+  it("keeps asking while the broker is down", async () => {
+    const { room } = serverTaking("new");
+    let asked = 0;
+    const renewAccess = async () => {
+      if (++asked < 6) throw new Error("Failed to fetch");
+      return { url: "wss://sfu", token: "new" };
+    };
+    expect(await rejoinRoom(room, ACCESS, { ...base(), renewAccess, ...clock() })).toBe(true);
+    // The refused token isn't offered again in between.
+    expect(vi.mocked(room.connect).mock.calls.map(([, token]) => token)).toEqual(["tok", "new"]);
+  });
+
+  it("renews again when the server restarts twice", async () => {
+    const { room } = serverTaking("second");
+    const minted = ["first", "second"];
+    const renewAccess = async () => ({ url: "wss://sfu", token: minted.shift()! });
+    expect(await rejoinRoom(room, ACCESS, { ...base(), renewAccess, ...clock() })).toBe(true);
+    expect(vi.mocked(room.connect).mock.calls.map(([, token]) => token)).toEqual(["tok", "first", "second"]);
+  });
+
+  it("gives up on a server that refuses new tokens too", async () => {
+    const { room } = serverTaking("none of them");
+    let n = 0;
+    const renewAccess = vi.fn(async () => ({ url: "wss://sfu", token: `new-${++n}` }));
+    const c = clock();
+    expect(await rejoinRoom(room, ACCESS, { ...base(), renewAccess, ...c })).toBe(false);
+    expect(renewAccess).toHaveBeenCalledTimes(3);
+    expect(c.now()).toBeLessThan(30_000);
+  });
+
+  it("keeps the token through failures that aren't a refusal", async () => {
+    const failures = [
+      ConnectionError.serverUnreachable("server was not reachable"),
+      ConnectionError.timeout("join timed out"),
+      ConnectionError.internal("bad gateway", { status: 502 }),
+    ];
+    const { room } = fakeRoom(async () => {
+      const err = failures.shift();
+      if (err) throw err;
+    });
+    expect(await rejoinRoom(room, ACCESS, { ...base(), renewAccess: neverRenewed, ...clock() })).toBe(true);
+    expect(new Set(vi.mocked(room.connect).mock.calls.map(([, token]) => token))).toEqual(new Set(["tok"]));
+  });
+
+  it("doesn't join when the call is left while a token is minted", async () => {
+    const ctrl = new AbortController();
+    const { room } = serverTaking("new");
+    const renewAccess = async () => {
+      ctrl.abort();
+      return { url: "wss://sfu", token: "new" };
+    };
+    expect(await rejoinRoom(room, ACCESS, { ...base(), signal: ctrl.signal, renewAccess, ...clock() })).toBe(false);
     expect(room.connect).toHaveBeenCalledTimes(1);
   });
 });
