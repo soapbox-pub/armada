@@ -1790,6 +1790,7 @@
   "discordImportWizard.unavailable.description": "此桥接门户未配置 Discord 应用，因此无法导入服务器。这是运营方设置，无法从此处修复。",
   "discordImportWizard.unavailable.title": "此处不可用",
   "discordImportWizard.unexpectedTemplates": "无法验证桥接要求你签署的内容，因此未签署任何内容。",
+  "discordSignInCode.instructions": "请在打开的页面上登录 Discord。如果随后询问是否将你的账号连接到 Armada，请确认页面显示的是这个代码：",
   "discoverCuration.add": "添加",
   "discoverCuration.addDevelopers": "添加 Armada 开发者",
   "discoverCuration.addLabel": "添加策展人",

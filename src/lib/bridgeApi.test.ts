@@ -88,11 +88,25 @@ describe('bridgeApi', () => {
 });
 
 describe('connectDiscord', () => {
+  const PENDING = '{"pending":true}';
+
   function fakePopup() {
     const popup = { closed: false, close: vi.fn() };
     vi.stubGlobal('open', vi.fn(() => popup));
     return popup;
   }
+
+  /** A portal that answers the polls with these, the last of them over and over. */
+  function portalAnswers(...bodies: string[]) {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(bodies.length > 1 ? bodies.shift() : bodies[0], { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  const post = (origin: string, token: string) =>
+    window.dispatchEvent(new MessageEvent('message', { origin, data: { type: 'armada-bridge-session', token } }));
+
+  const opened = () => vi.mocked(window.open).mock.calls[0];
 
   it('rejects when the popup is blocked', async () => {
     const { connectDiscord } = await load();
@@ -100,79 +114,138 @@ describe('connectDiscord', () => {
     await expect(connectDiscord()).rejects.toThrow(/blocked/i);
   });
 
-  it('stores the token from a message sent by the portal origin', async () => {
+  it('stores the token from a message sent by the portal origin, and closes the popup', async () => {
     const { connectDiscord, bridgeToken } = await load();
-    fakePopup();
+    const popup = fakePopup();
 
     const promise = connectDiscord();
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        origin: PORTAL,
-        data: { type: 'armada-bridge-session', token: 'c'.repeat(48) },
-      }),
-    );
+    post(PORTAL, 'c'.repeat(48));
 
     await expect(promise).resolves.toBeUndefined();
     expect(bridgeToken()).toBe('c'.repeat(48));
+    expect(popup.close).toHaveBeenCalled();
   });
 
   // The whole security of the handoff rests on this check: any page can
   // postMessage at us claiming to be the portal.
   it('ignores a token from any other origin', async () => {
     const { connectDiscord, bridgeToken } = await load();
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"pending":true}', { status: 200 })));
-    const popup = fakePopup();
+    fakePopup();
+    const stop = new AbortController();
 
-    const promise = connectDiscord({ closeGraceMs: 20, pollMs: 5 });
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        origin: 'https://evil.example.com',
-        data: { type: 'armada-bridge-session', token: 'd'.repeat(48) },
-      }),
-    );
+    const promise = connectDiscord({ signal: stop.signal });
+    post('https://evil.example.com', 'd'.repeat(48));
+    stop.abort();
 
-    // Nothing was accepted; the attempt is still pending until the user gives up.
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
     expect(bridgeToken()).toBeNull();
-
-    popup.closed = true;
-    await expect(promise).rejects.toThrow(/cancelled/i);
   });
 
-  it('rejects when the popup closes and the claim keeps coming up empty', async () => {
-    const { connectDiscord } = await load();
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"pending":true}', { status: 200 })));
-    const popup = fakePopup();
-
-    const promise = connectDiscord({ closeGraceMs: 20, pollMs: 5 });
-    popup.closed = true;
-
-    await expect(promise).rejects.toThrow(/cancelled/i);
-  });
-
-  // The COOP path: Discord's login severs window.opener, so no message ever
-  // arrives — the token comes home through the nonce claim instead, even
-  // after the callback page has already closed the popup.
-  it('claims the token by nonce when the popup closes without a message', async () => {
+  // Discord's COOP takes our hold of the popup: no message ever arrives, and it
+  // reads as closed while the login in it goes on.
+  it('goes on asking for the token when the popup reads as closed', async () => {
     const { connectDiscord, bridgeToken } = await load();
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ token: 'e'.repeat(48) }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    const popup = fakePopup();
+    const fetchMock = portalAnswers(PENDING, PENDING, PENDING, JSON.stringify({ token: 'e'.repeat(48) }));
+    fakePopup().closed = true;
+    const onCode = vi.fn();
 
-    const promise = connectDiscord({ closeGraceMs: 5_000, pollMs: 5 });
-    popup.closed = true;
-
-    await expect(promise).resolves.toBeUndefined();
+    await connectDiscord({ onCode, pollMs: 1 });
     expect(bridgeToken()).toBe('e'.repeat(48));
 
-    // The claim carried the same nonce the popup URL was minted with.
-    const openMock = window.open as unknown as ReturnType<typeof vi.fn>;
-    const openedUrl = String(openMock.mock.calls[0][0]);
-    const nonce = /[?&]nonce=([0-9a-f]{32})/.exec(openedUrl)?.[1];
+    // Asked with the nonce the popup was opened with, whose start is the code to compare.
+    const nonce = /[?&]nonce=([0-9a-f]{32})(&|$)/.exec(String(opened()[0]))?.[1];
     expect(nonce).toBeTruthy();
-    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
-    const claimCall = calls.find(([u]) => String(u).endsWith('/api/auth/claim'));
-    expect(claimCall).toBeTruthy();
-    expect(JSON.parse(claimCall![1].body as string)).toEqual({ nonce });
+    expect(onCode.mock.calls).toEqual([[nonce?.slice(0, 4).toUpperCase()]]);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body))])).toEqual(
+      Array.from({ length: 4 }, () => [`${PORTAL}/api/auth/claim`, { nonce }]),
+    );
+  });
+
+  it('outlasts a portal that is out of reach', async () => {
+    const { connectDiscord, bridgeToken } = await load();
+    fakePopup();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ token: 'e'.repeat(48) }), { status: 200 }));
+    fetchMock.mockRejectedValueOnce(new TypeError('failed to fetch'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await connectDiscord({ pollMs: 1 });
+    expect(bridgeToken()).toBe('e'.repeat(48));
+  });
+
+  it('stops when it is cancelled, and takes the popup with it', async () => {
+    const { connectDiscord } = await load();
+    const fetchMock = portalAnswers(PENDING);
+    const popup = fakePopup();
+    const stop = new AbortController();
+
+    const promise = connectDiscord({ signal: stop.signal, pollMs: 1 });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    stop.abort();
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(popup.close).toHaveBeenCalled();
+
+    const asked = fetchMock.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetchMock.mock.calls.length).toBe(asked);
+  });
+
+  it('rejects when the login was cancelled on Discord', async () => {
+    const { connectDiscord } = await load();
+    fakePopup();
+    portalAnswers(PENDING, '{"declined":true}');
+    await expect(connectDiscord({ pollMs: 1 })).rejects.toThrow(/cancelled/i);
+  });
+
+  it('gives up after the time the portal keeps a token for', async () => {
+    const { connectDiscord } = await load();
+    fakePopup();
+    portalAnswers(PENDING);
+    await expect(connectDiscord({ pollMs: 1, timeoutMs: 20 })).rejects.toThrow(/timed out/i);
+  });
+
+  // A phone may hold the app back while its browser is in front, for longer than that.
+  it('asks once more before it gives up', async () => {
+    const { connectDiscord, bridgeToken } = await load();
+    fakePopup();
+    portalAnswers(JSON.stringify({ token: 'e'.repeat(48) }));
+    await connectDiscord({ pollMs: 20, timeoutMs: 1 });
+    expect(bridgeToken()).toBe('e'.repeat(48));
+  });
+
+  describe('in the apps', () => {
+    const token = JSON.stringify({ token: 'a'.repeat(48) });
+
+    afterEach(() => {
+      delete window.armadaDesktop;
+    });
+
+    // The shell opens it in the browser, and `window.open` has nothing to return for it.
+    it('waits for a sign-in in the browser, and comes back in front on the desktop', async () => {
+      const showWindow = vi.fn();
+      window.armadaDesktop = { isDesktop: true, showWindow } as unknown as typeof window.armadaDesktop;
+      const { connectDiscord, bridgeToken } = await load();
+      vi.stubGlobal('open', vi.fn(() => null));
+      portalAnswers(PENDING, token);
+
+      const promise = connectDiscord({ pollMs: 1 });
+      expect(showWindow).not.toHaveBeenCalled();
+      await promise;
+      expect(bridgeToken()).toBe('a'.repeat(48));
+      expect(showWindow).toHaveBeenCalledOnce();
+      expect(opened().slice(1)).toEqual(['_blank', 'noopener,noreferrer']);
+    });
+
+    it('does the same on a phone', async () => {
+      const { connectDiscord, bridgeToken } = await load();
+      const { Capacitor } = await import('@capacitor/core');
+      vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+      vi.stubGlobal('open', vi.fn(() => null));
+      portalAnswers(PENDING, token);
+
+      await connectDiscord({ pollMs: 1 });
+      expect(bridgeToken()).toBe('a'.repeat(48));
+      expect(opened().slice(1)).toEqual(['_blank', 'noopener,noreferrer']);
+    });
   });
 
   it('confirms an import with the seals alone: the emoji packs never go to the portal', async () => {

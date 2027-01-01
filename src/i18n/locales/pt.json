@@ -1790,6 +1790,7 @@
   "discordImportWizard.unavailable.description": "Este portal de ponte não tem um aplicativo do Discord configurado, então não pode importar servidores. É uma configuração do operador, não algo que você possa resolver daqui.",
   "discordImportWizard.unavailable.title": "indisponível aqui",
   "discordImportWizard.unexpectedTemplates": "Não foi possível verificar o que a ponte pediu que você assinasse, então nada foi assinado.",
+  "discordSignInCode.instructions": "Entre no Discord na página que foi aberta. Se depois ela perguntar se você quer conectar sua conta ao Armada, confira se mostra este código:",
   "discoverCuration.add": "Adicionar",
   "discoverCuration.addDevelopers": "Adicionar Desenvolvedores do Armada",
   "discoverCuration.addLabel": "Adicionar um curador",

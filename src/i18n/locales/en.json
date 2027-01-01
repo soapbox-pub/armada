@@ -1790,6 +1790,7 @@
   "discordImportWizard.unavailable.description": "This bridge portal has no Discord application configured, so it can't import servers. That's an operator setting, not something you can fix from here.",
   "discordImportWizard.unavailable.title": "not available here",
   "discordImportWizard.unexpectedTemplates": "What the bridge asked you to sign couldn't be checked, so nothing was signed.",
+  "discordSignInCode.instructions": "Sign in to Discord on the page that opened. If it then asks to connect your account to Armada, check that it shows this code:",
   "discoverCuration.add": "Add",
   "discoverCuration.addDevelopers": "Add Armada Developers",
   "discoverCuration.addLabel": "Add a curator",

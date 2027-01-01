@@ -1790,6 +1790,7 @@
   "discordImportWizard.unavailable.description": "Voor dit brugportaal is geen Discord-applicatie geconfigureerd, dus het kan geen servers importeren. Dat is een instelling van de beheerder, niet iets wat je hier kunt oplossen.",
   "discordImportWizard.unavailable.title": "hier niet beschikbaar",
   "discordImportWizard.unexpectedTemplates": "Wat de brug je vroeg te ondertekenen kon niet worden gecontroleerd, dus er is niets ondertekend.",
+  "discordSignInCode.instructions": "Log in bij Discord op de pagina die is geopend. Als die daarna vraagt of je je account met Armada wilt verbinden, controleer dan of deze code er staat:",
   "discoverCuration.add": "Toevoegen",
   "discoverCuration.addDevelopers": "Armada-ontwikkelaars toevoegen",
   "discoverCuration.addLabel": "Curator toevoegen",

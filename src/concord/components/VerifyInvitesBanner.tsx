@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2, ShieldAlert, X } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
+import { DiscordSignInCode } from "@/components/DiscordSignInCode";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +20,7 @@ import { planeRevision, queryPlane } from "@/concord/lib/rumorStore";
 import type { Community } from "@/concord/lib/types";
 import { verifyInvites } from "@/concord/lib/verifyInvites";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isSignInCancelled, useDiscordSignIn } from "@/hooks/useDiscordSignIn";
 import { toast } from "@/hooks/useToast";
 import { common, FormattedMessage, useIntl } from "@/i18n";
 import { bridgePortalUrl } from "@/lib/platform";
@@ -80,6 +82,7 @@ export function VerifyInvitesBanner({ community, folded }: { community: Communit
   const [dismissed, setDismissed] = useState(() => readFlag(() => localStorage, dismissedKey(community.idHex)));
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { code, signIn, cancel } = useDiscordSignIn();
   const [done, setDone] = useState(() => readFlag(() => sessionStorage, signedKey(community.idHex)));
   // Never hidden while its dialog is open or signing.
   if (!user || ((!owes || dismissed || done) && !confirming && !busy)) return null;
@@ -98,7 +101,7 @@ export function VerifyInvitesBanner({ community, folded }: { community: Communit
       if (!head || !edition) {
         throw new Error(intl.formatMessage({ id: "verifyInvitesBanner.notLoaded", defaultMessage: "This community's details haven't loaded yet. Try again in a moment." }));
       }
-      await verifyInvites(community, { version: head.version, hash: head.hash, content: edition.content }, user.signer);
+      await verifyInvites(community, { version: head.version, hash: head.hash, content: edition.content }, user.signer, signIn);
       setFlag(() => sessionStorage, signedKey(community.idHex));
       setDone(true);
       toast({
@@ -106,6 +109,7 @@ export function VerifyInvitesBanner({ community, folded }: { community: Communit
         description: intl.formatMessage({ id: "verifyInvitesBanner.done.description", defaultMessage: "People can join through this community's invites now." }),
       });
     } catch (e) {
+      if (isSignInCancelled(e)) return;
       toast({
         variant: "destructive",
         title: intl.formatMessage({ id: "verifyInvitesBanner.failed.title", defaultMessage: "Couldn't verify invites" }),
@@ -140,7 +144,7 @@ export function VerifyInvitesBanner({ community, folded }: { community: Communit
           <X className="size-3.5" />
         </button>
       </div>
-      <AlertDialog open={confirming} onOpenChange={(open) => !busy && setConfirming(open)}>
+      <AlertDialog open={confirming} onOpenChange={(open) => (code ? cancel() : !busy && setConfirming(open))}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -153,8 +157,9 @@ export function VerifyInvitesBanner({ community, folded }: { community: Communit
               />
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {code && <DiscordSignInCode code={code} />}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>
+            <AlertDialogCancel disabled={busy && !code}>
               <FormattedMessage {...common.cancel} />
             </AlertDialogCancel>
             <AlertDialogAction

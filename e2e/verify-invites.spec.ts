@@ -56,17 +56,19 @@ test("the owner signs an imported community's details from the sidebar, and its 
   let communityId = "";
   let head = { version: "0", hash: "", content: "" };
   const delivered: unknown[] = [];
+  let connected = false;
 
   await offline(page);
   await page.context().addInitScript((portal) => {
     (window as unknown as { ENV?: Record<string, string> }).ENV = { BRIDGE_PORTAL_URL: portal };
-    sessionStorage.setItem("armada:bridge-portal-token", "session");
   }, PORTAL);
   await page.context().route(`${PORTAL}/**`, async (route) => {
     const request = route.request();
     const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const path = new URL(request.url()).pathname;
+    if (path === "/api/auth/discord") return route.fulfill({ contentType: "text/html", body: "Discord" });
+    if (path === "/api/auth/claim") return route.fulfill({ headers, json: connected ? { token: "session" } : { pending: true } });
     if (path === "/api/imports/anchors-owed") {
       return route.fulfill({ headers, json: { imports: [{ importId: "imp", communityName: "Lynch Park", communityId }] } });
     }
@@ -123,11 +125,23 @@ test("the owner signs an imported community's details from the sidebar, and its 
   await page.waitForTimeout(400);
   await shoot(page, "2-dialog");
 
+  // The portal doesn't know them yet: Discord's sign-in opens, and can be given up.
+  const code = dialog.getByText(/^[0-9A-F]{4}$/);
   await dialog.getByRole("button", { name: "Sign" }).click();
+  await expect(code).toBeVisible();
+  await shoot(page, "3-signing-in");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Couldn't verify invites")).toHaveCount(0);
+
+  await verify.click();
+  await dialog.getByRole("button", { name: "Sign" }).click();
+  await expect(code).toBeVisible();
+  connected = true;
   await expect(page.getByText("Invites verified").first()).toBeVisible();
   await expect(verify).toHaveCount(0);
   await page.waitForTimeout(400);
-  await shoot(page, "3-done");
+  await shoot(page, "4-done");
   expect(delivered).toHaveLength(1);
   expect(delivered[0]).toMatchObject({ kind: 20014, pubkey: me.pubkey });
 });

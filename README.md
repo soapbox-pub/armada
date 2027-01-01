@@ -127,7 +127,10 @@ in `index.html`, which link-preview crawlers read without running scripts.
   user clicks — nothing is dialed on boot and no Armada data is sent to it. The
   import itself runs on the portal, which signs the resulting community with the
   user's own Nostr key and hands back an ordinary invite link. Must be an
-  `http(s)` URL; anything else is treated as unset.
+  `http(s)` URL; anything else is treated as unset. To be signed in to from
+  Armada, the portal's `PORTAL_ALLOWED_ORIGINS` has to list the address Armada
+  is served from and, for the apps, `https://localhost` (Android),
+  `capacitor://localhost` (iOS) and `app://armada` (desktop).
 - `NOSTR_PUSH2_PUBKEY` / `NOSTR_PUSH2_RELAYS` — override the
   nostr-push2 gateway that web and Home-Screen installs (Web Push) and the iOS
   app (APNs) register with for notifications while Armada is closed, and the

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { DiscordSignInCode } from "@/components/DiscordSignInCode";
 import { DiscordMark } from "@/components/ImportFromDiscord";
 import { WizardShell, WizardStepBody } from "@/components/onboarding/WizardShell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -14,6 +15,7 @@ import { useCommunityActions } from "@/concord/hooks/useCommunityActions";
 import { bytesToHex, communityIdOf, hexToBytes, random32 } from "@/concord/lib/derive";
 import { parseInviteLink } from "@/concord/lib/invite";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isSignInCancelled, useDiscordSignIn } from "@/hooks/useDiscordSignIn";
 import {
   KIND_EMOJI_SET,
   seedEmojiPackCaches,
@@ -26,7 +28,6 @@ import { toast } from "@/hooks/useToast";
 import {
   BridgeApiError,
   confirmImport,
-  connectDiscord,
   getBridgeMe,
   getImportStatus,
   prepareImport,
@@ -67,6 +68,7 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const { code, signIn, cancel } = useDiscordSignIn();
   const [me, setMe] = useState<BridgeMe | null>(null);
   const [guildId, setGuildId] = useState("");
   const [installUrl, setInstallUrl] = useState("");
@@ -112,10 +114,10 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await connectDiscord();
+      await signIn();
       await loadMe();
     } catch (e) {
-      setError(errText(e));
+      if (!isSignInCancelled(e)) setError(errText(e));
     } finally {
       setBusy(false);
     }
@@ -369,7 +371,7 @@ export function DiscordImportWizard({ onClose }: { onClose: () => void }) {
       )}
 
       {step === 0 && (
-        <ConnectStep me={me} busy={busy} onConnect={handleConnect} />
+        <ConnectStep me={me} busy={busy} code={code} onConnect={handleConnect} onCancel={cancel} />
       )}
 
       {step === 1 && !installUrl && (
@@ -460,11 +462,16 @@ const glyph = <DiscordMark className="size-14 text-[#5865F2]" />;
 function ConnectStep({
   me,
   busy,
+  code,
   onConnect,
+  onCancel,
 }: {
   me: BridgeMe | null;
   busy: boolean;
+  /** While the sign-in is under way in another window. */
+  code: string | null;
   onConnect: () => void;
+  onCancel: () => void;
 }) {
   const intl = useIntl();
   if (me && !me.discordConfigured) {
@@ -490,6 +497,7 @@ function ConnectStep({
       }
     >
       <div className="w-full space-y-3">
+        {code && <DiscordSignInCode code={code} />}
         <Button size="lg" className="h-12 w-full clip-corner-lg text-base" disabled={busy} onClick={onConnect}>
           {busy ? (
             <><Loader2 className="size-4 mr-2 animate-spin" /> <FormattedMessage id="discordImportWizard.connect.waiting" defaultMessage="Waiting for Discord…" /></>
@@ -497,9 +505,15 @@ function ConnectStep({
             <><DiscordMark className="size-4 mr-2" /> <FormattedMessage id="discordImportWizard.connect.button" defaultMessage="Connect Discord" /></>
           )}
         </Button>
-        <p className="text-xs text-muted-foreground">
-          <FormattedMessage id="discordImportWizard.connect.hint" defaultMessage="Opens Discord's sign-in in a new window. Armada never sees your Discord password, and only servers where you hold Manage Server are listed." />
-        </p>
+        {code ? (
+          <Button variant="ghost" className="w-full clip-corner-lg" onClick={onCancel}>
+            <FormattedMessage {...common.cancel} />
+          </Button>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            <FormattedMessage id="discordImportWizard.connect.hint" defaultMessage="Opens Discord's sign-in in a new window. Armada never sees your Discord password, and only servers where you hold Manage Server are listed." />
+          </p>
+        )}
       </div>
     </WizardStepBody>
   );

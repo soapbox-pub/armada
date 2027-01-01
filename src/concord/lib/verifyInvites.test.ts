@@ -15,7 +15,6 @@ vi.mock("@/lib/bridgeApi", async (orig) => ({
   setBridgeToken: (token: string | null) => {
     api.token = token;
   },
-  connectDiscord: api.connect,
   getAnchorsOwed: api.owed,
   getAnchorTemplate: api.template,
   deliverAnchor: api.deliver,
@@ -51,7 +50,7 @@ beforeEach(() => {
 
 describe("verifyInvites", () => {
   it("signs in to Discord, finds the community's import, and hands the portal the owner's signature", async () => {
-    await verifyInvites(community, head, signer);
+    await verifyInvites(community, head, signer, api.connect);
     expect(api.connect).toHaveBeenCalledOnce();
     expect(signer.signEvent).toHaveBeenCalledWith(template);
     expect(api.deliver).toHaveBeenCalledWith("imp", signed);
@@ -60,7 +59,7 @@ describe("verifyInvites", () => {
   it("signs nothing when the portal finds the details already signed", async () => {
     api.token = "held";
     api.template.mockResolvedValue({ anchored: true });
-    await verifyInvites(community, head, signer);
+    await verifyInvites(community, head, signer, api.connect);
     expect(api.connect).not.toHaveBeenCalled();
     expect(signer.signEvent).not.toHaveBeenCalled();
     expect(api.deliver).not.toHaveBeenCalled();
@@ -69,7 +68,7 @@ describe("verifyInvites", () => {
   it("signs in again when the portal session has expired", async () => {
     api.token = "stale";
     api.owed.mockRejectedValueOnce(new BridgeApiError("expired", 401));
-    await verifyInvites(community, head, signer);
+    await verifyInvites(community, head, signer, api.connect);
     expect(api.connect).toHaveBeenCalledOnce();
     expect(api.deliver).toHaveBeenCalledOnce();
   });
@@ -77,7 +76,7 @@ describe("verifyInvites", () => {
   it("asks for the importing Discord account when this one imported nothing here", async () => {
     api.token = "held";
     api.owed.mockResolvedValue({ imports: [{ importId: "other", communityName: "Elsewhere", communityId: "dd".repeat(32) }] });
-    await expect(verifyInvites(community, head, signer)).rejects.toThrow(/account that imported it/);
+    await expect(verifyInvites(community, head, signer, api.connect)).rejects.toThrow(/account that imported it/);
     expect(api.token, "the next try signs in afresh").toBeNull();
     expect(signer.signEvent).not.toHaveBeenCalled();
   });
@@ -85,7 +84,7 @@ describe("verifyInvites", () => {
   it("never signs details authored as anyone but the owner", async () => {
     api.token = "held";
     api.template.mockResolvedValue({ template: sealOf(anchor(metadata, { actor: "bb".repeat(32) })) });
-    await expect(verifyInvites(community, head, signer)).rejects.toThrow(/owner/);
+    await expect(verifyInvites(community, head, signer, api.connect)).rejects.toThrow(/owner/);
     expect(signer.signEvent).not.toHaveBeenCalled();
   });
 
@@ -107,7 +106,7 @@ describe("verifyInvites", () => {
     };
     for (const [what, bad] of Object.entries(refused)) {
       api.template.mockResolvedValue({ template: bad });
-      await expect(verifyInvites(community, head, signer), what).rejects.toThrow();
+      await expect(verifyInvites(community, head, signer, api.connect), what).rejects.toThrow();
     }
     expect(signer.signEvent).not.toHaveBeenCalled();
     expect(api.deliver).not.toHaveBeenCalled();

@@ -10,10 +10,13 @@ import { heldCommunity, hexKey, TestCommunity } from "@/test/concordEditions";
 const h = vi.hoisted(() => ({
   user: undefined as { pubkey: string; signer: object } | undefined,
   editions: [] as ParsedEdition[],
-  verify: vi.fn(async () => undefined),
+  verify: vi.fn(async (_community: unknown, _head: unknown, _signer: unknown, _signIn: () => Promise<void>) => undefined as void),
+  connect: vi.fn(),
+  toast: vi.fn(),
 }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: h.user }) }));
-vi.mock("@/hooks/useToast", () => ({ toast: () => undefined }));
+vi.mock("@/hooks/useToast", () => ({ toast: h.toast }));
+vi.mock("@/lib/bridgeApi", () => ({ connectDiscord: h.connect }));
 vi.mock("@/lib/platform", async (orig) => ({ ...(await orig<typeof import("@/lib/platform")>()), bridgePortalUrl: () => "https://bridge.test" }));
 vi.mock("@/concord/lib/rumorStore", async (orig) => ({
   ...(await orig<typeof import("@/concord/lib/rumorStore")>()),
@@ -53,7 +56,8 @@ const metadata = (c: TestCommunity, author: string) => c.edition({ vsk: "0", eid
 afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  h.verify.mockClear();
+  h.verify.mockReset();
+  h.toast.mockClear();
 });
 
 describe("VerifyInvitesBanner", () => {
@@ -66,8 +70,27 @@ describe("VerifyInvitesBanner", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Sign" }));
     await waitFor(() => expect(h.verify).toHaveBeenCalledOnce());
     // What the template must extend: the head this client folds, unchanged.
-    expect(h.verify).toHaveBeenCalledWith(expect.objectContaining({ idHex: c.idHex }), { version: 4n, hash: HEAD_HASH, content: '{"name":"t"}' }, h.user?.signer);
+    expect(h.verify).toHaveBeenCalledWith(expect.objectContaining({ idHex: c.idHex }), { version: 4n, hash: HEAD_HASH, content: '{"name":"t"}' }, h.user?.signer, expect.any(Function));
     await waitFor(() => expect(screen.queryByText("Verify invites")).toBeNull());
+  });
+
+  it("shows the code to compare while Discord's sign-in is open, and lets it be given up without an error", async () => {
+    const c = new TestCommunity();
+    h.user = { pubkey: c.owner, signer: {} };
+    h.editions = [metadata(c, hexKey())];
+    h.verify.mockImplementation((_community, _head, _signer, signIn) => signIn());
+    h.connect.mockImplementation(({ signal, onCode }: { signal: AbortSignal; onCode: (code: string) => void }) => {
+      onCode("3F7A");
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("", "AbortError"))));
+    });
+    show(heldCommunity(c));
+    fireEvent.click(await screen.findByText("Verify invites"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign" }));
+    expect(await screen.findByText("3F7A")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(screen.getByText("Verify invites"), "still to be done").toBeInTheDocument();
   });
 
   it("doesn't ask again on a remount before a sweep reads the signed details", async () => {

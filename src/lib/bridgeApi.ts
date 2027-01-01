@@ -16,7 +16,8 @@ import { parseEdition, type ParsedEdition } from "@/concord/lib/edition";
 import { KIND_CONTROL, KIND_JOIN_LEAVE, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA } from "@/concord/lib/kinds";
 import { VSK_RANKED_ROLE } from "@/concord/lib/roster";
 import { t } from "@/i18n";
-import { bridgePortalUrl } from "@/lib/platform";
+import { isDesktop, showDesktopWindow } from "@/lib/desktop";
+import { bridgePortalUrl, isNativeRuntime } from "@/lib/platform";
 
 const TOKEN_KEY = "armada:bridge-portal-token";
 
@@ -360,41 +361,62 @@ export const deliverAnchor = (importId: string, signed: unknown) =>
     body: JSON.stringify({ signed }),
   });
 
+/** The portal hands out a sign-in's token for this long. */
+const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
+
 /**
- * Sign in to the portal with Discord in a popup. Discord's COOP severs
- * `window.opener`, so the reliable channel is polling `/api/auth/claim` with a
- * single-use nonce; postMessage (origin-checked) is a fast path. A closed popup
- * only starts a grace period, since the callback closes it itself.
+ * Sign in to the portal with Discord, in a popup or, from the apps, in the system browser. We ask
+ * for the token with a nonce whose start is the `code` the portal's page shows too; a popup's page
+ * also posts it. Discord's COOP can make an open popup read as `closed`, so that ends nothing:
+ * `signal` does (with an `AbortError`), a login cancelled on Discord, and the time limit.
  */
-export function connectDiscord({ timeoutMs = 5 * 60_000, pollMs = 2_000, closeGraceMs = 15_000 } = {}): Promise<void> {
+export async function connectDiscord({
+  signal,
+  onCode,
+  pollMs = 2_000,
+  timeoutMs = SIGN_IN_TIMEOUT_MS,
+}: { signal?: AbortSignal; onCode?: (code: string) => void; pollMs?: number; timeoutMs?: number } = {}): Promise<void> {
   const base = bridgePortalUrl("/");
-  if (!base) return Promise.reject(new BridgeApiError(t({ id: "bridgeApi.notConfigured", defaultMessage: "This build has no Discord bridge portal configured." }), 0));
+  if (!base) throw new BridgeApiError(t({ id: "bridgeApi.notConfigured", defaultMessage: "This build has no Discord bridge portal configured." }), 0);
 
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
   const url = `${base}/api/auth/discord?mode=popup&origin=${encodeURIComponent(window.location.origin)}&nonce=${nonce}`;
-  const popup = window.open(url, "armada-bridge-discord", "width=520,height=780,menubar=no,toolbar=no");
-  if (!popup) {
-    return Promise.reject(
-      new BridgeApiError(t({ id: "bridgeApi.popupBlocked", defaultMessage: "Your browser blocked the Discord sign-in window. Allow popups and try again." }), 0),
-    );
+  let popup: Window | null = null;
+  if (isNativeRuntime() || isDesktop()) {
+    // The shell hands it to the browser, so there is no window to hold.
+    window.open(url, "_blank", "noopener,noreferrer");
+  } else {
+    popup = window.open(url, "armada-bridge-discord", "width=520,height=780,menubar=no,toolbar=no");
+    if (!popup) {
+      throw new BridgeApiError(t({ id: "bridgeApi.popupBlocked", defaultMessage: "Your browser blocked the Discord sign-in window. Allow popups and try again." }), 0);
+    }
   }
+  onCode?.(nonce.slice(0, 4).toUpperCase());
 
   return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener("message", onMessage);
-      clearInterval(closedTimer);
-      clearInterval(claimTimer);
+    const deadline = Date.now() + timeoutMs;
+    let timer: ReturnType<typeof setTimeout>;
+    let over = false;
+    const end = (settle: () => void) => {
+      if (over) return;
+      over = true;
       clearTimeout(timer);
-      fn();
+      window.removeEventListener("message", onMessage);
+      signal?.removeEventListener("abort", onAbort);
+      popup?.close();
+      settle();
     };
+    const fail = (message: string) => end(() => reject(new BridgeApiError(message, 0)));
+    const accept = (token: string) =>
+      end(() => {
+        setBridgeToken(token);
+        // Confirmed in the browser just now, which is in front of the desktop app.
+        showDesktopWindow();
+        resolve();
+      });
 
-    const accept = (token: string) => {
-      setBridgeToken(token);
-      finish(resolve);
-    };
+    const onAbort = () => end(() => reject(new DOMException("Sign-in cancelled", "AbortError")));
+    signal?.addEventListener("abort", onAbort);
 
     const onMessage = (event: MessageEvent) => {
       // Any page can postMessage at us.
@@ -406,44 +428,22 @@ export function connectDiscord({ timeoutMs = 5 * 60_000, pollMs = 2_000, closeGr
     };
     window.addEventListener("message", onMessage);
 
-    // Claim poll: errors are just "not yet" — the overall timeout bounds it.
-    let claiming = false;
     const claim = async () => {
-      if (settled || claiming) return;
-      claiming = true;
       try {
-        const res = await bridgeApi<{ token?: string }>("/api/auth/claim", {
+        const res = await bridgeApi<{ token?: string; declined?: boolean }>("/api/auth/claim", {
           method: "POST",
           body: JSON.stringify({ nonce }),
+          signal: AbortSignal.timeout(10_000),
         });
         if (typeof res.token === "string" && res.token) accept(res.token);
+        else if (res.declined) fail(t({ id: "bridgeApi.signInCancelled", defaultMessage: "Discord sign-in was cancelled." }));
       } catch {
-        // pending or unreachable; keep polling
-      } finally {
-        claiming = false;
+        // Not reachable for now; keep asking.
       }
+      // Judged after asking: a phone may not have let the app run until now.
+      if (Date.now() >= deadline) fail(t({ id: "bridgeApi.signInTimedOut", defaultMessage: "Discord sign-in timed out." }));
+      if (!over) timer = setTimeout(() => void claim(), pollMs);
     };
-    const claimTimer = setInterval(() => void claim(), pollMs);
-
-    // The callback closes the popup itself; treat closed as cancelled only after a grace period.
-    let closedAt = 0;
-    const closedTimer = setInterval(() => {
-      if (!popup.closed) return;
-      if (!closedAt) {
-        closedAt = Date.now();
-        void claim();
-        return;
-      }
-      if (Date.now() - closedAt >= closeGraceMs) {
-        finish(() => reject(new BridgeApiError(t({ id: "bridgeApi.signInCancelled", defaultMessage: "Discord sign-in was cancelled." }), 0)));
-      }
-    }, 500);
-
-    const timer = setTimeout(() => {
-      finish(() => {
-        popup.close();
-        reject(new BridgeApiError(t({ id: "bridgeApi.signInTimedOut", defaultMessage: "Discord sign-in timed out." }), 0));
-      });
-    }, timeoutMs);
+    timer = setTimeout(() => void claim(), pollMs);
   });
 }

@@ -8,7 +8,6 @@ import { t } from "@/i18n";
 import {
   BridgeApiError,
   bridgeToken,
-  connectDiscord,
   deliverAnchor,
   getAnchorsOwed,
   getAnchorTemplate,
@@ -27,10 +26,16 @@ interface TemplateSigner {
  * edition on the Control Plane (CORD-05 §1), and communities the portal
  * imported before it asked owners for one hold only its own, so their invites
  * read as forged. The owner signs here, with their own signer; only the portal
- * holds the key that posts to such a community's Control Plane.
+ * holds the key that posts to such a community's Control Plane. `signIn` is
+ * called where the portal doesn't know them yet.
  */
-export async function verifyInvites(community: { idHex: string; owner: string }, head: MetadataHead, signer: TemplateSigner): Promise<void> {
-  const owed = await findOwed(community.idHex);
+export async function verifyInvites(
+  community: { idHex: string; owner: string },
+  head: MetadataHead,
+  signer: TemplateSigner,
+  signIn: () => Promise<void>,
+): Promise<void> {
+  const owed = await findOwed(community.idHex, signIn);
   const offer = await getAnchorTemplate(owed.importId);
   if (!offer.template) return;
   checkAnchorTemplate(offer.template, community, head);
@@ -97,14 +102,14 @@ export function checkAnchorTemplate(template: OwnerSignTemplate["template"], com
 }
 
 /** The import behind this community under the portal session, signing in to Discord first when there is none. */
-async function findOwed(communityIdHex: string): Promise<AnchorOwed> {
-  if (!bridgeToken()) await connectDiscord();
+async function findOwed(communityIdHex: string, signIn: () => Promise<void>): Promise<AnchorOwed> {
+  if (!bridgeToken()) await signIn();
   let imports: AnchorOwed[];
   try {
     imports = (await getAnchorsOwed()).imports;
   } catch (e) {
     if (!(e instanceof BridgeApiError && e.status === 401)) throw e;
-    await connectDiscord();
+    await signIn();
     imports = (await getAnchorsOwed()).imports;
   }
   const owed = imports.find((i) => i.communityId?.toLowerCase() === communityIdHex.toLowerCase());

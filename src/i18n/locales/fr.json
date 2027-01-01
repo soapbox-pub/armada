@@ -1790,6 +1790,7 @@
   "discordImportWizard.unavailable.description": "Ce portail de passerelle n’a aucune application Discord configurée, il ne peut donc pas importer de serveurs. C’est un réglage de l’opérateur, pas quelque chose que vous pouvez corriger d’ici.",
   "discordImportWizard.unavailable.title": "non disponible ici",
   "discordImportWizard.unexpectedTemplates": "Ce que la passerelle vous a demandé de signer n’a pas pu être vérifié, donc rien n’a été signé.",
+  "discordSignInCode.instructions": "Connectez-vous à Discord sur la page qui s’est ouverte. Si elle vous demande ensuite de connecter votre compte à Armada, vérifiez qu’elle affiche ce code :",
   "discoverCuration.add": "Ajouter",
   "discoverCuration.addDevelopers": "Ajouter les Développeurs d’Armada",
   "discoverCuration.addLabel": "Ajouter un curateur",
