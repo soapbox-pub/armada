@@ -11,7 +11,7 @@ import {
 } from "@/concord/lib/guestbook";
 import { canActOnMember, Permissions } from "@/concord/lib/roles";
 import { queryPlane } from "@/concord/lib/rumorStore";
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 import type { Community } from "@/concord/lib/types";
 
 export interface CommunityMembership {

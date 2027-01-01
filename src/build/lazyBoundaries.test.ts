@@ -1,7 +1,13 @@
 /**
- * What a community channel must not load before it paints: libraries for dialogs,
- * panes and states it opens into rarely. `manualChunks` keeps @scure/btc-signer off
+ * What an entry point must not import statically.
+ *
+ * A community channel, before it paints: libraries for dialogs, panes and states
+ * it opens into rarely. `manualChunks` keeps @scure/btc-signer off
  * the eager vendor chunk, but a static import from the page would load it anyway.
+ *
+ * The service worker: React. It renders nothing, and `@/i18n` or a hook beside a
+ * lib helper brings the whole library in.
+ *
  * Walks the static imports under src/ (type-only imports erase, `import()` splits).
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -65,6 +71,14 @@ describe("a community channel's first paint", () => {
     "src/concord/components/CommunitySettingsView.tsx",
     "src/components/projects/ProjectsView.tsx",
   ])("doesn't statically import %s", (target) => {
+    expect(pathTo(closure, target)).toBeUndefined();
+  });
+});
+
+describe("the service worker", () => {
+  const closure = staticClosure("src/sw/sw.ts");
+
+  it.each(["npm:react", "npm:react-intl"])("doesn't statically import %s", (target) => {
     expect(pathTo(closure, target)).toBeUndefined();
   });
 });

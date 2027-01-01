@@ -15,7 +15,7 @@ import { ruledOut } from "@/concord/lib/channelJudges";
 import type { OpenedChat } from "@/concord/lib/chat";
 import type { Channel } from "@/concord/lib/types";
 import type { ChatMsg } from "@/components/chat/transport";
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 import { STORE_READ } from "@/lib/storeQuery";
 import { useWireScopes } from "@/wire/useWireScopes";
 import { concordMentionReadKey, useReadStateActions, useReadStateSelect } from "@/hooks/useReadState";

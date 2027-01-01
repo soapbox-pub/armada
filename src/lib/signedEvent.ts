@@ -1,7 +1,7 @@
 import { verifyEvent, type Event as NostrToolsEvent } from "nostr-tools/pure";
 
 import type { NostrEvent } from "@nostrify/nostrify";
-import { t } from "@/i18n";
+import { t } from "@/i18n/intl";
 
 /**
  * Check what a signer handed back before it leaves this device: signed by
