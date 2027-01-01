@@ -154,6 +154,25 @@ describe("a moderator's voice directive on arrival (CORD-07 §7)", () => {
   });
 });
 
+describe("two views of one Channel, its sidebar row and the call", () => {
+  beforeEach(() => {
+    h.deliver = [];
+    h.sent = [];
+    h.user = undefined;
+  });
+
+  it("both show a newcomer and a mute as they arrive", async () => {
+    const s = setup(Permissions.MUTE_MEMBERS);
+    const views = [0, 1].map(() => renderHook(() => useVoicePresence(s.community, s.channel)));
+    const shown = () => views.map(({ result }) => result.current.present.find((p) => p.author === s.target.pubkey));
+    await s.joined();
+    // The call unlocks a member's audio by this, so a view left behind hears silence.
+    expect(shown().map((p) => p?.identity)).toEqual(["id-target", "id-target"]);
+    await s.directive("mute");
+    expect(shown().map((p) => p?.serverMuted)).toEqual([true, true]);
+  });
+});
+
 describe("a moderator's standing directives (CORD-07 §7, Vector `reassert_voice_directives`)", () => {
   beforeEach(() => {
     h.deliver = [];

@@ -295,6 +295,8 @@ export function useVoicePresence(
       });
     };
 
+    // Recomputes even when the memory already holds the signal: the Channel's other view (sidebar
+    // row or call) shares it and may have taken this one in first.
     const handle = (opened: OpenedWireEvent) => {
       try {
         if (opened.sealKind !== KIND_SEAL_ENCRYPTED) return;
@@ -309,7 +311,7 @@ export function useVoicePresence(
           const now = clockNowMs();
           if (!directiveInWindow(latest.current.get(d.target), d.ms, now)) return;
           const changed = applyDirective(latest.current, d, now);
-          if (changed) recompute();
+          recompute();
           // A mute or deafen that lost to a newer one changes nobody's call (Vector `yield_voice_directive`).
           if (!changed && d.verb !== "move" && d.verb !== "disconnect") return;
           for (const listener of directiveListeners.get(currentPk) ?? []) listener(d);
@@ -321,9 +323,9 @@ export function useVoicePresence(
         if (!entry) return;
         const now = clockNowMs();
         const newcomer = isNewcomer(latest.current.get(entry.author), entry, now);
-        if (!notePresence(latest.current, entry, now)) return;
+        const noted = notePresence(latest.current, entry, now);
         recompute();
-        if (newcomer) for (const listener of newcomerListeners.get(currentPk) ?? []) listener(entry.author);
+        if (noted && newcomer) for (const listener of newcomerListeners.get(currentPk) ?? []) listener(entry.author);
       } catch {
         // not ours / malformed
       }
