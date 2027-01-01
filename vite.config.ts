@@ -237,6 +237,19 @@ function serviceWorker(): Plugin {
   let logLevel: InlineConfig["logLevel"];
   let isBuild = false;
 
+  // A read left in the bundle throws while the worker is evaluated, so it never
+  // registers, and a browser that already has a worker keeps the old one.
+  const refuseProcessEnv: Plugin = {
+    name: "armada-service-worker-process-env",
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type === "chunk" && /\bprocess\.env\b/.test(file.code)) {
+          this.error(`${file.fileName} reads process.env, which a service worker doesn't have`);
+        }
+      }
+    },
+  };
+
   const workerConfig = (write: boolean): InlineConfig => ({
     configFile: false,
     root: import.meta.dirname,
@@ -245,7 +258,7 @@ function serviceWorker(): Plugin {
     define: { "process.env.NODE_ENV": JSON.stringify(mode) },
     logLevel,
     publicDir: false,
-    plugins: [buildConfigPlugin()],
+    plugins: [buildConfigPlugin(), refuseProcessEnv],
     resolve: {
       alias: { "@": path.resolve(import.meta.dirname, "./src") },
     },
