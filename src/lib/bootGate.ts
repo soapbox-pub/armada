@@ -4,7 +4,6 @@
  * gated drivers (cursor/staleTime catch-up). Opens once, on the first of
  * {@link markBootPainted} (first rows, or a fresh login's SyncGate) or a timeout.
  */
-import { useSyncExternalStore } from "react";
 
 /**
  * Max hold for a paint that never comes; sized above the measured ~4s warm-boot
@@ -50,18 +49,12 @@ export function onBootGateOpen(listener: () => void): () => void {
   };
 }
 
-/** Reactive gate state, for mounting the deferred ingest drivers. */
-export function useBootGateOpen(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    () => open,
-    () => open,
-  );
+/** Subscribe to gate changes; returns an unsubscribe. */
+export function onBootGateChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 // Under vitest the gate starts open; in the app the timer arms at module load.

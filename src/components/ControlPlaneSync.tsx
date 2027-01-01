@@ -2,7 +2,7 @@ import { useNostr } from "@nostrify/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 
 import { useJoinedCommunities } from "@/concord/hooks/useCommunityList";
 import { activeScopeId } from "@/wire/activation";

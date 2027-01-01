@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { hashKey, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { queryRumorsByChannel } from "@/concord/lib/rumorStore";
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 import { STORE_READ } from "@/lib/storeQuery";
 import { useWireScopes } from "@/wire/useWireScopes";
 

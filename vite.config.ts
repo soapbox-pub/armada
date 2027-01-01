@@ -241,6 +241,8 @@ function serviceWorker(): Plugin {
     configFile: false,
     root: import.meta.dirname,
     mode,
+    // Library mode leaves this to the consumer's bundler, and a worker has no `process`.
+    define: { "process.env.NODE_ENV": JSON.stringify(mode) },
     logLevel,
     publicDir: false,
     plugins: [buildConfigPlugin()],

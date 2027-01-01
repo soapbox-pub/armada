@@ -2,7 +2,7 @@ import { useNostr } from "@nostrify/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 
 import { setBuzzMediaSigner } from "@/buzz/media";
 import { selfStateRelays } from "@/contexts/AppContext";

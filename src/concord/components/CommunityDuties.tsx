@@ -22,7 +22,7 @@ import { controlFoldKey, readControlFold } from "@/concord/lib/control";
 import { hasPermission, Permissions } from "@/concord/lib/roles";
 import type { Community } from "@/concord/lib/types";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 import { onFoldedWrite } from "@/lib/foldedCache";
 
 function Duties({ community }: { community: Community }) {

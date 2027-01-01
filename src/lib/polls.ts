@@ -4,7 +4,7 @@
  * the poll with `["response", id]`. Pure, so both transports tally identically.
  */
 
-import { t } from "@/i18n";
+import { t } from "@/i18n/intl";
 import { nowSecs } from "@/lib/relayClock";
 
 /** NIP-88 poll kind (the poll itself; renders as a timeline message). */

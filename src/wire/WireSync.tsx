@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import { isBackgroundQuiet, onBackgroundQuiet } from "@/lib/backgroundQuiet";
 import { isRelayUnreachable, onRelayHealthChange, relayHealthVersion } from "@/lib/relayHealth";
-import { useBootGateOpen } from "@/lib/bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
 
 import { useJoinedCommunities } from "@/concord/hooks/useCommunityList";
 import { dissolvedAt, readLivePause } from "@/concord/hooks/useControlPlane";

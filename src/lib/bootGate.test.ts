@@ -7,7 +7,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { _setBootGateForTests, isBootGateOpen, markBootPainted, useBootGateOpen } from "./bootGate";
+import { useBootGateOpen } from "@/hooks/useBootGateOpen";
+
+import { _setBootGateForTests, isBootGateOpen, markBootPainted } from "./bootGate";
 
 afterEach(() => {
   // Restore the vitest default so other suites see the gate open.

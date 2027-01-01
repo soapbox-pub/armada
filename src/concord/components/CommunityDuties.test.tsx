@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   rekey: [] as string[],
 }));
 vi.mock("@/hooks/useCurrentUser", () => ({ useCurrentUser: () => ({ user: { pubkey: "ab".repeat(32) } }) }));
-vi.mock("@/lib/bootGate", () => ({ useBootGateOpen: () => true }));
+vi.mock("@/hooks/useBootGateOpen", () => ({ useBootGateOpen: () => true }));
 vi.mock("@/concord/hooks/useCommunityList", () => ({
   useJoinedCommunities: () => h.joined,
   useLiveCommunities: () => h.live,
