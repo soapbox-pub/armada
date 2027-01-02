@@ -1,4 +1,5 @@
 import { nip19 } from "nostr-tools";
+import { CUSTOM_EMOJI_REGEX } from "@/lib/shortcodePattern";
 
 /**
  * The composer edits a DISPLAY string in which each NIP-27 profile reference
@@ -36,7 +37,6 @@ const MENTION_RE = /nostr:(npub1|nprofile1)([023456789acdefghjklmnpqrstuvwxyz]+)
 const FENCE_LINE_RE = /^\s*(```|~~~)/;
 const INLINE_CODE_RE = /(?<=(?:^|[^\\])(?:\\\\)*)`([^`\n]+)`/g;
 const MAX_LABEL = 40;
-const SHORTCODE_RE = /:([A-Za-z0-9_+-]+):/g;
 /**
  * Stands in for a custom emoji in the textarea: one UTF-16 unit with emoji
  * presentation, so it takes an emoji's width and the image drawn over it fits.
@@ -120,7 +120,7 @@ export function buildDisplayModel(
     }
   }
   if (mayEmoji) {
-    for (const m of canonical.matchAll(SHORTCODE_RE)) {
+    for (const m of canonical.matchAll(CUSTOM_EMOJI_REGEX)) {
       const url = emojiUrl(m[1]);
       if (!url || inCode(m.index)) continue;
       found.push({ start: m.index, end: m.index + m[0].length, label: EMOJI_PLACEHOLDER, emoji: { shortcode: m[1], url } });

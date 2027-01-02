@@ -2,10 +2,11 @@ import { CustomEmojiImg } from "@/components/chat/CustomEmoji";
 import { EmojiSourcePopover } from "@/components/chat/EmojiSourcePopover";
 import type { SealedEmoji } from "@/concord/lib/emojiSet";
 import { sealedEmojiFor } from "@/concord/lib/sealedEmoji";
+import { CUSTOM_EMOJI_PATTERN } from "@/lib/shortcodePattern";
 
 import type { ReactNode } from "react";
 
-const SHORTCODE_REGEX = /:([a-zA-Z0-9_-]+):/g;
+const SHORTCODE_REGEX = new RegExp(CUSTOM_EMOJI_PATTERN, "g");
 
 /**
  * Replace `:shortcode:` with custom emoji images. `clickable` opens the source

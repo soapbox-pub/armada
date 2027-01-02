@@ -2,12 +2,15 @@
 
 import { emojiTags, readRumorEmoji, type SealedEmoji } from "@/concord/lib/emojiSet";
 import { parseAddr } from "@/lib/parseAddr";
+import { CUSTOM_EMOJI_PATTERN, CUSTOM_EMOJI_REGEX } from "@/lib/shortcodePattern";
 
 import type { CustomEmoji } from "@/hooks/useCustomEmojis";
 
+const WHOLE_SHORTCODE = new RegExp(`^${CUSTOM_EMOJI_PATTERN}$`);
+
 /** Checks if a string is a NIP-30 custom emoji shortcode (`:shortcode:` format). */
 export function isCustomEmoji(content: string): boolean {
-  return /^:[a-zA-Z0-9_-]+:$/.test(content);
+  return WHOLE_SHORTCODE.test(content);
 }
 
 /**
@@ -41,13 +44,11 @@ export function collectEmojiTags(
 ): string[][] {
   if (emojis.length === 0) return [];
   const emojiMap = new Map(emojis.filter((e) => opts.sealed || !e.sealed).map((e) => [e.shortcode, e]));
-  const shortcodeRegex = /:([a-zA-Z0-9_-]+):/g;
   const used = new Set<string>();
   // One `imeta` per image: two for one URL read as ambiguous, and every emoji on it as text.
   const described = new Set<string>();
   const tags: string[][] = [];
-  let match;
-  while ((match = shortcodeRegex.exec(content)) !== null) {
+  for (const match of content.matchAll(CUSTOM_EMOJI_REGEX)) {
     const shortcode = match[1];
     const emoji = emojiMap.get(shortcode);
     if (emoji && !used.has(shortcode)) {

@@ -18,6 +18,13 @@ describe("isRenderableReactionKey", () => {
     expect(isRenderableReactionKey(":soapbox:", "")).toBe(false);
   });
 
+  it("reads a numbered shortcode (`boom~1`) in a reaction and when tagging a send", () => {
+    const url = "https://example.com/boom.gif";
+    expect(isRenderableReactionKey(":boom~1:", url)).toBe(true);
+    expect(isRenderableReactionKey(":boom~1:")).toBe(false);
+    expect(collectEmojiTags("a :boom~1: b", [{ shortcode: "boom~1", url }])).toEqual([["emoji", "boom~1", url]]);
+  });
+
   it("rejects raw URLs pasted as reaction content", () => {
     expect(isRenderableReactionKey("https://example.com/some/very/long/path/that/does/not/resolve.png")).toBe(false);
     expect(isRenderableReactionKey("http://foo.bar")).toBe(false);

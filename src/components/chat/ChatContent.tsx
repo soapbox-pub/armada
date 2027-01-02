@@ -95,6 +95,7 @@ import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
 import type { Key, ReactNode } from "react";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { findPrivateItem, parsePrivateItems } from "@/lib/privateItem";
+import { CUSTOM_EMOJI_PATTERN, CUSTOM_EMOJI_REGEX } from "@/lib/shortcodePattern";
 import { MotionImg } from "@/components/ui/MotionImg";
 import { useAppConfigField } from "@/hooks/useAppConfigField";
 
@@ -636,17 +637,15 @@ const EMOJI_UNIT = [
   "(?:(?:\\p{Emoji_Presentation}|\\p{Emoji}\\uFE0F)[\\u{1F3FB}-\\u{1F3FF}]?)",
 ].join("|");
 
-const CUSTOM_EMOJI_SHORTCODE = ":([a-zA-Z0-9_-]+):";
-
 /** Matches a string of only emoji (unicode and/or custom shortcodes), max 10. */
 const EMOJI_OR_CUSTOM_ONLY_REGEX = new RegExp(
-  `^\\s*(?:(?:${CUSTOM_EMOJI_SHORTCODE}|${EMOJI_UNIT})\\s*){1,10}$`,
+  `^\\s*(?:(?:${CUSTOM_EMOJI_PATTERN}|${EMOJI_UNIT})\\s*){1,10}$`,
   "u",
 );
 
 function isOnlyEmojisOrCustom(text: string, emojiMap: Map<string, string>): boolean {
   if (!EMOJI_OR_CUSTOM_ONLY_REGEX.test(text)) return false;
-  const shortcodeMatches = text.matchAll(/:([a-zA-Z0-9_-]+):/g);
+  const shortcodeMatches = text.matchAll(CUSTOM_EMOJI_REGEX);
   for (const m of shortcodeMatches) {
     if (!emojiMap.has(m[1])) return false;
   }
@@ -654,7 +653,7 @@ function isOnlyEmojisOrCustom(text: string, emojiMap: Map<string, string>): bool
 }
 
 /** Counts emoji / custom-shortcode units in an emoji-only string. */
-const EMOJI_OR_CUSTOM_UNIT_REGEX = new RegExp(`${CUSTOM_EMOJI_SHORTCODE}|${EMOJI_UNIT}`, "gu");
+const EMOJI_OR_CUSTOM_UNIT_REGEX = new RegExp(`${CUSTOM_EMOJI_PATTERN}|${EMOJI_UNIT}`, "gu");
 function countEmojiUnits(text: string): number {
   return [...text.matchAll(EMOJI_OR_CUSTOM_UNIT_REGEX)].length;
 }

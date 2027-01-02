@@ -3,11 +3,11 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useTextInk } from "@/contexts/TextInkContext";
 import { useIntl } from "@/i18n";
 import { clockNowMs } from "@/lib/relayClock";
+import { CUSTOM_EMOJI_REGEX } from "@/lib/shortcodePattern";
 import { edgeOf, palette, SENTINELS, type MarkedText, type TextInk } from "@/lib/textSpans/paint";
 import { timeFallback, timeTokens } from "@/lib/textSpans/spans";
 import { formatSharedTime, sharedTimeTitle } from "@/lib/textSpans/timeFormat";
 
-const SHORTCODE = /:[\w~-]+:/g;
 const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : undefined;
 const splitGlyphs = (text: string) => (graphemes ? Array.from(graphemes.segment(text), (g) => g.segment) : [...text]);
 const visible = (glyph: string) => /\S/.test(glyph);
@@ -86,7 +86,7 @@ export class SpanPainter {
     // The innermost (latest) open span paints; every open span counts the glyphs.
     const span = Math.max(...this.open);
     let from = 0;
-    for (const m of text.matchAll(SHORTCODE)) {
+    for (const m of text.matchAll(CUSTOM_EMOJI_REGEX)) {
       if (!this.emojiMap.has(m[0].slice(1, -1))) continue;
       this.glyphs(text.slice(from, m.index), span, parts);
       parts.push({ kind: "text", text: m[0] });

@@ -11,6 +11,7 @@ import { hslToRgb, parseHsl } from "@/lib/colorUtils";
 import { withoutCode } from "@/lib/markdown";
 
 import { MAX_COLOR_SPANS, timeFallback, type ColorSpan, type TextSpan, type TimeSpan } from "./spans";
+import { CUSTOM_EMOJI_PATTERN } from "@/lib/shortcodePattern";
 
 type Rgb = [number, number, number];
 
@@ -156,7 +157,7 @@ const ATOMS = new RegExp(
     String.raw`(?:magnet|bitcoin|lightning):\S+`,
     String.raw`(?:nostr:)?(?:npub|nprofile|note|nevent|naddr)1[0-9a-z]+`,
     String.raw`(?:cashu[AB]|lnbc)[0-9A-Za-z_-]+`,
-    String.raw`:[\w~-]+:`,
+    CUSTOM_EMOJI_PATTERN,
     String.raw`#[\p{L}\p{N}_]+`,
     String.raw`@\S+`,
   ].join("|"),

@@ -211,3 +211,21 @@ describe("ChatContent chat markdown", () => {
     expect(container.textContent).toBe("I give up \u00af\\_(\u30c4)_/\u00af");
   });
 });
+
+describe("ChatContent custom emoji", () => {
+  it("draws an emoji whose shortcode is numbered with a tilde, alone and inline", () => {
+    const tags = [["emoji", "boom~1", "https://example.com/boom.gif"]];
+    for (const content of [":boom~1:", "hey :boom~1: there"]) {
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <ChatContent event={{ ...message(content), tags }} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      expect(container.querySelector('[alt*="boom~1"]')).not.toBeNull();
+      expect(container.textContent).not.toContain(":boom~1:");
+      cleanup();
+    }
+  });
+});

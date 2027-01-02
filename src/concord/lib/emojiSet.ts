@@ -6,6 +6,7 @@
 
 import type { ImageReadOptions } from "@/concord/lib/image";
 import type { ImagePointer } from "@/concord/lib/types";
+import { CUSTOM_EMOJI_REGEX } from "@/lib/shortcodePattern";
 
 /** A reader keeps the first 500 entries that stand. */
 export const EMOJI_SET_CAP = 500;
@@ -274,7 +275,7 @@ export function withEditedEmoji(original: readonly string[][], edit: readonly st
   const drawn = emojiImetaUrls(original);
   const kept = original.filter((t) => t[0] !== "emoji" && !(t[0] === "imeta" && drawn.has(urlOf(t))));
   const attachments = new Set(kept.filter((t) => t[0] === "imeta").map(urlOf));
-  const shown = text === undefined ? undefined : new Set([...text.matchAll(/:([0-9A-Za-z_-]+):/g)].map((m) => m[1]));
+  const shown = text === undefined ? undefined : new Set([...text.matchAll(CUSTOM_EMOJI_REGEX)].map((m) => m[1]));
   const carried = (code: string) => !named.has(code) && (shown === undefined || shown.has(code));
   // The edit's first: what the author last chose comes before the cap, and its image's `imeta`.
   const plain = new Map<string, string>();
