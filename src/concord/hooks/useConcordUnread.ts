@@ -33,6 +33,7 @@ import { sentDuringMembership } from "@/concord/lib/membershipFloor";
 import { useCommunityEntry } from "@/concord/hooks/useCommunityList";
 import { isTitledPost } from "@/concord/lib/forum";
 import { showsAsFeed, useForumAsChatIds } from "@/concord/lib/forumPresentation";
+import { recallUnreadScan, rememberUnreadScan } from "@/concord/lib/unreadSnapshot";
 
 const NO_GIT: ReadonlyMap<string, readonly GitTimelineActivity[]> = new Map();
 
@@ -90,7 +91,7 @@ export function useConcordUnread(
   const feedSig = channels.filter((c) => showsAsFeed(c, forumAsChat)).map((c) => c.idHex).join(",");
   const feedChannels = useMemo(() => new Set(feedSig ? feedSig.split(",") : []), [feedSig]);
 
-  const { byChannel: rumorsByChannel } = useCommunityRumors(communityIdHex, channelIds);
+  const { byChannel: rumorsByChannel, loaded: rumorsLoaded } = useCommunityRumors(communityIdHex, channelIds);
 
   // Re-derive when the persisted quarantine memory warms or grows; after a
   // refresh it is what keeps a flood's badges from coming back.
@@ -231,6 +232,16 @@ export function useConcordUnread(
       const lastRead = storedLastRead(concordReadKey(idHex));
       if (scan.latest > lastRead) next[idHex] = { latest: scan.latest, mention: scan.latestMention > lastRead };
     }
+    // Until the store is read (after the boot gate), badge from the last launch's scans.
+    if (!rumorsLoaded && pubkey) {
+      for (const idHex of channelIds) {
+        if (rumorsByChannel.has(idHex)) continue;
+        const remembered = recallUnreadScan(pubkey, idHex);
+        if (!remembered) continue;
+        const lastRead = storedLastRead(concordReadKey(idHex));
+        if (remembered[0] > lastRead) next[idHex] = { latest: remembered[0], mention: remembered[1] > lastRead };
+      }
+    }
     for (const idHex of cache.keys()) if (!rumorsByChannel.has(idHex)) cache.delete(idHex);
     const previous = previousRef.current;
     let same = Object.keys(previous).length === Object.keys(next).length;
@@ -242,7 +253,19 @@ export function useConcordUnread(
     const result = same ? previous : next;
     previousRef.current = result;
     return result;
-  }, [rumorsByChannel, readSig, storedLastRead, gitByChannel, scanDeps, feedChannels, arrivalsSig]);
+  }, [rumorsByChannel, readSig, storedLastRead, gitByChannel, scanDeps, feedChannels, arrivalsSig, rumorsLoaded, pubkey, channelIds]);
+
+  // What the next launch badges from. Callers passing git activity don't write, so the
+  // rail's and the page's scans of one channel don't take turns overwriting each other.
+  const remembers = gitByChannel === NO_GIT;
+  useEffect(() => {
+    if (!remembers || !rumorsLoaded || !pubkey) return;
+    const cache = scanCacheRef.current;
+    for (const idHex of channelIds) {
+      const scan = cache.get(idHex);
+      rememberUnreadScan(pubkey, idHex, scan?.latest ?? 0, scan?.latestMention ?? 0);
+    }
+  }, [remembers, rumorsLoaded, pubkey, channelIds, byChannel, rumorsByChannel, scanDeps, feedChannels, arrivalsSig]);
 
   const markRead = useCallback(
     (channelIdHex: string, timestamp: number) => {
