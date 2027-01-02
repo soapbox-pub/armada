@@ -7,6 +7,7 @@ import { dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useRea
 import { mutedWordFilterId, type MutedWordFilter } from "@/lib/mutedWords";
 import { countUnreadDm17Messages } from "@/lib/nip17/dm17Store";
 import { dmAt } from "@/lib/nip17/protocol";
+import { isUnreadAt } from "@/lib/readStateSync";
 
 /** A NIP-17 conversation as the DM surfaces hold it. */
 export interface MutedHeadSource {
@@ -38,7 +39,7 @@ export function useUnreadBehindMuted(
     void readSig;
     return mutedHeads.flatMap((c) => {
       const lastRead = getLastRead(dmReadKey(c.key));
-      return dmAt(c.latest) > lastRead ? [{ ...c, lastRead }] : [];
+      return isUnreadAt(dmAt(c.latest), lastRead) ? [{ ...c, lastRead }] : [];
     });
   }, [mutedHeads, getLastRead, readSig]);
 

@@ -114,4 +114,14 @@ describe("buildDmActivityItems", () => {
     );
     expect(items[0]).toMatchObject({ key: ALICE, unreadCount: 0, unread: false });
   });
+
+  it("doesn't list a message dated past where a read stamp can reach as unread", () => {
+    const ahead = Math.floor(Date.now() / 1000) + 270 * 86_400;
+    const items = buildDmActivityItems(
+      [{ peer: ALICE, latest: { id: "fast-clock", created_at: ahead, pubkey: ALICE }, mine: true }],
+      [],
+      { self: SELF, isKnown: () => true, getLastRead: () => 0 },
+    );
+    expect(items[0]).toMatchObject({ eventId: "fast-clock", unread: false, unreadCount: 0 });
+  });
 });

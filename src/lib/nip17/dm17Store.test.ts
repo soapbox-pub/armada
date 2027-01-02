@@ -190,6 +190,21 @@ describe("dm17Store", () => {
     expect(await countUnreadDm17Messages(viewer, [viewer], 0)).toBe(0);
   });
 
+  it("doesn't count a message dated past where a read stamp can reach until its date comes", async () => {
+    const viewer = getPublicKey(generateSecretKey());
+    const friend = getPublicKey(generateSecretKey());
+    const now = Math.floor(Date.now() / 1000);
+    const dated = (createdAt: number, content: string): OpenedDm => {
+      const tags = dmChatTags([viewer]);
+      const rumor = buildDmRumor({ kind: KIND_DM_CHAT, content, tags, pubkey: friend, createdAt });
+      return { rumorId: rumor.id, author: friend, kind: KIND_DM_CHAT, content, tags, createdAt, peers: [friend], wrapId: `wrap-${rumor.id.slice(0, 8)}` };
+    };
+    await writeDm17Rumors(viewer, [dated(now - 100, "on time"), dated(now + 270 * 86_400, "fast clock")]);
+
+    expect(await countUnreadDm17Messages(viewer, [friend], 0)).toBe(1);
+    expect(await countUnreadDm17Messages(viewer, [friend], now + 60)).toBe(0);
+  });
+
   it("finds a muted word anywhere in what the other side sent, never in the viewer's own", async () => {
     const viewer = getPublicKey(generateSecretKey());
     const scammer = getPublicKey(generateSecretKey());

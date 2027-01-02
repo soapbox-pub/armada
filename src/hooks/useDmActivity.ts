@@ -12,6 +12,7 @@ import { mutedWordFilterId, type MutedWordFilter } from "@/lib/mutedWords";
 import { dmReadKey, useReadStampsSig, useReadStateActions } from "@/hooks/useReadState";
 import { countUnreadDm17Messages } from "@/lib/nip17/dm17Store";
 import { dmAt } from "@/lib/nip17/protocol";
+import { isUnreadAt, readCeiling } from "@/lib/readStateSync";
 import {
   buildDmSwitcherEntries,
   type Dm17SwitcherSource,
@@ -77,10 +78,10 @@ export function buildDmActivityItems(
     const mutedHead = modernWins && modern!.latest.content !== undefined
       && !!opts.mutedWord?.({ pubkey: author, content: modern!.latest.content });
     const lastRead = opts.getLastRead(dmReadKey(entry.key));
-    const latestUnread = author !== opts.self && createdAt > lastRead && (
+    const latestUnread = author !== opts.self && isUnreadAt(createdAt, lastRead) && (
       !mutedHead
       || !!opts.unreadBehindMuted?.(entry.key)
-      || (!!old && old.latest.pubkey !== opts.self && old.latest.created_at > lastRead)
+      || (!!old && old.latest.pubkey !== opts.self && isUnreadAt(old.latest.created_at, lastRead))
     );
     // An incoming head proves at least one unread while the count loads.
     const unreadCount = latestUnread
@@ -162,6 +163,7 @@ export function useDmActivity(): {
               authors: [item.peers[0]],
               "#p": [self],
               since: Math.max(0, Math.floor(lastRead) + 1),
+              until: readCeiling(),
             }], { signal }).then((result) => result.count).catch(() => 0)
           : Promise.resolve(0);
         const modernCount = countUnreadDm17Messages(

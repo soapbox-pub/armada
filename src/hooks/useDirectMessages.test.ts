@@ -16,6 +16,7 @@ import {
   keepPreviousDmPreviews,
   mergeDmEvents,
   mergeDmThread,
+  newerDmHead,
   nextDirectionCursor,
   queryRelaysDmPage,
   queryRelaysMerged,
@@ -136,6 +137,35 @@ describe("hasUnreadDmConversations (request tier never lights the dot)", () => {
         isKnown: (peer) => peer !== PEER2,
       }),
     ).toBe(false);
+  });
+});
+
+describe("hasUnreadDmConversations (a message dated ahead of the clock)", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const ahead = now + 270 * 86_400;
+  const read = (stamp: number) => ({ self: SELF, isKnown: () => true, getLastRead: () => stamp });
+
+  it("isn't unread while it is past where a read stamp can reach, on either plane", () => {
+    // What opening the conversation or "Mark all read" can write for it.
+    const stamp = now + 60;
+    expect(hasUnreadDmConversations([{ peer: PEER1, latest: { pubkey: PEER1, created_at: ahead }, mine: false }], [], read(stamp))).toBe(false);
+    expect(hasUnreadDmConversations([], [{ key: PEER1, peers: [PEER1], latest: { author: PEER1, createdAt: ahead }, mine: false }], read(stamp))).toBe(false);
+    expect(hasUnreadDmConversations([{ peer: PEER1, latest: { pubkey: PEER1, created_at: ahead }, mine: false }], [], read(0))).toBe(false);
+  });
+});
+
+describe("newerDmHead", () => {
+  const ceiling = 1_000;
+
+  it("takes the newer of two messages on the same side of the ceiling", () => {
+    expect(newerDmHead(900, 800, ceiling)).toBe(true);
+    expect(newerDmHead(800, 900, ceiling)).toBe(false);
+    expect(newerDmHead(5_000, 4_000, ceiling)).toBe(true);
+  });
+
+  it("never lets a message dated past the ceiling head over one within it", () => {
+    expect(newerDmHead(5_000, 900, ceiling)).toBe(false);
+    expect(newerDmHead(900, 5_000, ceiling)).toBe(true);
   });
 });
 

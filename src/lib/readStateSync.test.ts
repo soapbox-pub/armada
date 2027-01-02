@@ -4,6 +4,7 @@ import type { ReadStateMap } from "@/contexts/ReadStateContext";
 import {
   capReadStamp,
   capReadStamps,
+  isUnreadAt,
   planReadStatePublish,
   READ_AHEAD_SECS,
   READ_STATE_ROLLOVER_BYTES,
@@ -74,5 +75,29 @@ describe("read stamps past now", () => {
     const ok = { a: now, b: now - 10 };
     expect(capReadStamps(ok, now)).toBe(ok);
     expect(capReadStamps({ a: now + 1800, b: now - 10 }, now)).toEqual({ a: now + READ_AHEAD_SECS, b: now - 10 });
+  });
+});
+
+describe("isUnreadAt", () => {
+  const now = 1_800_000_000;
+
+  it("is the message's date against the stamp", () => {
+    expect(isUnreadAt(now - 10, now - 20, now)).toBe(true);
+    expect(isUnreadAt(now - 20, now - 20, now)).toBe(false);
+  });
+
+  it("holds a message dated past where a stamp can reach, so reading it can clear it", () => {
+    const at = now + 270 * 86_400;
+    const lastRead = capReadStamp(at, now);
+    expect(isUnreadAt(at, 0, now)).toBe(false);
+    expect(isUnreadAt(at, lastRead, now)).toBe(false);
+    // Counted once its date comes, and read by the next read then.
+    expect(isUnreadAt(at, lastRead, at)).toBe(true);
+    expect(isUnreadAt(at, capReadStamp(at, at), at)).toBe(false);
+  });
+
+  it("still counts one a little ahead, within the stamp's reach", () => {
+    expect(isUnreadAt(now + READ_AHEAD_SECS, now - 5, now)).toBe(true);
+    expect(isUnreadAt(now + READ_AHEAD_SECS, capReadStamp(now + READ_AHEAD_SECS, now), now)).toBe(false);
   });
 });

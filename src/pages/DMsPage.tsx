@@ -165,6 +165,7 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { useVerifiedNip05 } from "@/hooks/useNip05Resolve";
 import { compactPreview } from "@/lib/compactPreview";
+import { isUnreadAt } from "@/lib/readStateSync";
 
 /** A DM composer reads no timeline: one array, so its memo holds. */
 const NO_COMPOSER_MESSAGES: NostrRumor[] = [];
@@ -2501,7 +2502,7 @@ export function ConversationList({
           (!muted || unreadBehindMuted(c.conversation)) &&
           c.latest !== undefined &&
           c.latest.pubkey !== user?.pubkey &&
-          c.latest.created_at > getLastRead(dmReadKey(c.conversation)) &&
+          isUnreadAt(c.latest.created_at, getLastRead(dmReadKey(c.conversation))) &&
           c.conversation !== activePeer
         }
         active={c.conversation === activePeer}
