@@ -20,6 +20,18 @@ export function swallowNextClick(): void {
 }
 
 /**
+ * A dialog a menu row opened (a role's access review) is portalled after the menu and
+ * is the top layer, so Radix leaves the menu open under it and the press is the dialog's.
+ * A dialog the menu was opened from comes before it, or holds it.
+ */
+function inDialogAbove(target: Element, menus: Element[]): boolean {
+  const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
+  return !!dialog && menus.every(
+    (menu) => !dialog.contains(menu) && (menu.compareDocumentPosition(dialog) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  );
+}
+
+/**
  * While a menu is open, a primary press outside every open menu only closes it: armed
  * on our own capture-phase `pointerdown`, since Radix reports a TOUCH outside press only
  * from the click itself, after the page has acted on it. A press on a menu trigger is left
@@ -28,9 +40,11 @@ export function swallowNextClick(): void {
 export function guardOutsidePresses(): () => void {
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0) return;
-    if (!document.querySelector('[role="menu"][data-state="open"]')) return;
+    const menus = [...document.querySelectorAll('[role="menu"][data-state="open"]')];
+    if (menus.length === 0) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest('[role="menu"], [aria-haspopup="menu"]')) return;
+    if (target && inDialogAbove(target, menus)) return;
     swallowNextClick();
   };
   document.addEventListener("pointerdown", onPointerDown, true);
