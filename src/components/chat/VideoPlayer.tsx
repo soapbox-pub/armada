@@ -47,6 +47,8 @@ interface VideoPlayerProps {
   gif?: boolean;
   /** Hide the ⋯ Download/Share menu when the host offers its own (lightbox). */
   hideActionsMenu?: boolean;
+  /** Size to the host's slot (lightbox) rather than the inline caps. */
+  fill?: boolean;
   videoRef?: Ref<HTMLVideoElement>;
   /** imeta `content-warning`. */
   spoiler?: boolean;
@@ -65,6 +67,24 @@ function parseDim(dim: string | undefined): { width: number; height: number } | 
   const height = Number.parseInt(match[2], 10);
   if (!width || !height) return undefined;
   return { width, height };
+}
+
+/** Inline caps. `minW` is what the control bar needs; a GIF has none. */
+const VIDEO_CAPS = { maxW: 448, maxH: 360, minW: 200 };
+const GIF_CAPS = { maxW: 320, maxH: 320, minW: 160 };
+
+/**
+ * The inline box for a video's shape: a height cap expressed as a width, so
+ * `aspect-ratio` still holds in a narrower column. One too tall for `minW` is
+ * letterboxed in a `minW` × `maxH` box.
+ */
+function fitVideoBox(
+  { width, height }: { width: number; height: number },
+  { maxW, maxH, minW }: typeof VIDEO_CAPS,
+): { aspectRatio: string; maxWidth: number; letterboxed: boolean } {
+  const fitted = (maxH * width) / height;
+  if (fitted < minW) return { aspectRatio: `${minW} / ${maxH}`, maxWidth: minW, letterboxed: true };
+  return { aspectRatio: `${width} / ${height}`, maxWidth: Math.round(Math.min(maxW, fitted)), letterboxed: false };
 }
 
 /** WebKit's prefixed fullscreen surface (Safari before 16.4, iPhone's video-only mode). */
@@ -100,6 +120,7 @@ export function VideoPlayer({
   autoPlay,
   gif = false,
   hideActionsMenu = false,
+  fill = false,
   videoRef: forwardedRef,
   spoiler = false,
   alt,
@@ -156,12 +177,14 @@ export function VideoPlayer({
   const [videoReady, setVideoReady] = useState(false);
   const [posterLoaded, setPosterLoaded] = useState(false);
   // Without `dim`: from the thumbnail or video metadata; 16:9 until known.
-  const [discoveredAspect, setDiscoveredAspect] = useState<string | undefined>(undefined);
+  const [discoveredAspect, setDiscoveredAspect] = useState<{ width: number; height: number } | undefined>(undefined);
 
   const dimensions = parseDim(dim);
-  const aspectRatio = dimensions
-    ? `${dimensions.width} / ${dimensions.height}`
-    : (discoveredAspect ?? "16 / 9");
+  const shape = dimensions ?? discoveredAspect ?? { width: 16, height: 9 };
+  const box = fill ? undefined : fitVideoBox(shape, gif ? GIF_CAPS : VIDEO_CAPS);
+  const boxStyle = box
+    ? { aspectRatio: box.aspectRatio, maxWidth: box.maxWidth }
+    : { aspectRatio: `${shape.width} / ${shape.height}` };
 
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
@@ -365,8 +388,8 @@ export function VideoPlayer({
   if (gif) {
     return (
       <div
-        className={cn("relative my-1.5 clip-corner-lg overflow-hidden max-w-xs bg-transparent", className)}
-        style={{ aspectRatio }}
+        className={cn("relative my-1.5 clip-corner-lg overflow-hidden bg-transparent", className)}
+        style={boxStyle}
         onClick={(e) => {
           e.stopPropagation();
           if (!still) return;
@@ -422,11 +445,11 @@ export function VideoPlayer({
       ref={containerRef}
       data-video-player
       className={cn(
-        "relative my-1.5 clip-corner-lg overflow-hidden max-w-md bg-black group",
+        "relative my-1.5 clip-corner-lg overflow-hidden bg-black group",
         className,
         isFullscreen && "m-0 w-full h-full max-w-none max-h-none rounded-none [clip-path:none] bg-black",
       )}
-      style={isFullscreen ? undefined : { aspectRatio }}
+      style={isFullscreen ? undefined : boxStyle}
       onMouseMove={revealControls}
       onMouseLeave={() => {
         if (isPlaying) scheduleHide();
@@ -453,7 +476,7 @@ export function VideoPlayer({
         poster={BLANK_POSTER}
         className={cn(
           "absolute inset-0 w-full h-full cursor-pointer",
-          isFullscreen ? "object-contain" : "object-cover",
+          isFullscreen || box?.letterboxed ? "object-contain" : "object-cover",
           "fullscreen:object-contain fullscreen:static fullscreen:max-h-none fullscreen:h-full fullscreen:w-full",
           // Hidden while the thumbnail covers it; revealed on playback or first frame.
           "transition-opacity duration-150",
@@ -477,7 +500,7 @@ export function VideoPlayer({
           if (!video) return;
           setDuration(video.duration ?? 0);
           if (!dimensions && video.videoWidth > 0 && video.videoHeight > 0) {
-            setDiscoveredAspect((prev) => prev ?? `${video.videoWidth} / ${video.videoHeight}`);
+            setDiscoveredAspect((prev) => prev ?? { width: video.videoWidth, height: video.videoHeight });
           }
         }}
         onDurationChange={() => setDuration(videoRef.current?.duration ?? 0)}
@@ -497,7 +520,8 @@ export function VideoPlayer({
           alt=""
           aria-hidden
           className={cn(
-            "absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-150",
+            "absolute inset-0 w-full h-full pointer-events-none transition-opacity duration-150",
+            box?.letterboxed ? "object-contain" : "object-cover",
             posterLoaded ? "opacity-100" : "opacity-0",
             spoilerCover && SPOILER_MEDIA_CLASS,
           )}
@@ -505,7 +529,7 @@ export function VideoPlayer({
             setPosterLoaded(true);
             const img = e.currentTarget;
             if (!dimensions && img.naturalWidth > 0 && img.naturalHeight > 0) {
-              setDiscoveredAspect((prev) => prev ?? `${img.naturalWidth} / ${img.naturalHeight}`);
+              setDiscoveredAspect((prev) => prev ?? { width: img.naturalWidth, height: img.naturalHeight });
             }
           }}
           decoding="async"

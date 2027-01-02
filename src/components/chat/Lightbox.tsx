@@ -594,6 +594,7 @@ function LightboxVideo({ video, isActive }: { video: LightboxItem; isActive: boo
           fallbacks={video.fallbacks}
           // The top bar already has Download and Share.
           hideActionsMenu
+          fill
           // Fill the slot without the inline player's framed card.
           className="my-0 w-full max-w-4xl max-h-full border-0 rounded-none bg-transparent"
         />
