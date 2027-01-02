@@ -148,7 +148,7 @@
   "src/concord/lib/derive.ts#hydratedEntries": "unreviewed",
   "src/concord/lib/disappearing.ts#NEVER_EXPIRING_CHAT_KINDS": "unreviewed",
   "src/concord/lib/dutyNow.ts#listeners": "unreviewed",
-  "src/concord/lib/ephemeralSub.ts#lines": "unreviewed",
+  "src/concord/lib/ephemeralSub.ts#lines": "One entry per relay with a mounted ephemeral consumer, deleted when its last author unsubscribes; holds handlers, never events",
   "src/concord/lib/ephemeralSub.ts#ownEchoes": "unreviewed",
   "src/concord/lib/floodCluster.ts#SPEECH_KINDS": "unreviewed",
   "src/concord/lib/floodPolicy.ts#listeners": "unreviewed",
