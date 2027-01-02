@@ -42,6 +42,15 @@ describe("filenameFromUrl", () => {
     expect(filenameFromUrl("blob:https://localhost/1234-5678", "image/png")).toMatch(/\.png$/);
   });
 
+  it("replaces a .bin, a server's name for bytes it can't read, when the MIME says more", () => {
+    expect(filenameFromUrl("https://host.test/abc.bin", "image/png")).toBe("abc.png");
+    expect(filenameFromUrl("https://host.test/abc.BIN", "video/quicktime")).toBe("abc.mov");
+    expect(filenameFromUrl("https://host.test/abc.bin", "audio/mp4")).toBe("abc.m4a");
+    // A file that really is opaque keeps it.
+    expect(filenameFromUrl("https://host.test/firmware.bin", "application/octet-stream")).toBe("firmware.bin");
+    expect(filenameFromUrl("https://host.test/firmware.bin")).toBe("firmware.bin");
+  });
+
   it("keeps an extension the URL already has", () => {
     expect(filenameFromUrl("https://host.test/photo.webp", "image/webp")).toBe("photo.webp");
   });

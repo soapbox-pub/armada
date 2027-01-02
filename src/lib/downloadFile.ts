@@ -65,13 +65,13 @@ export async function downloadUrl(
   src: string,
   opts: { nameHint?: string; name?: string; mime?: string } = {},
 ): Promise<DownloadResult> {
-  const filename = mediaFilename(opts.nameHint ?? src, opts.mime, opts.name);
   try {
     const res = await fetch(src);
     if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
-    // The bytes outrank the sender's claim for what goes into the gallery.
+    // The bytes outrank the sender's claim, for the extension and for what goes into the gallery.
     const mime = sniffImageMime(bytes) ?? opts.mime ?? (res.headers.get("content-type") || undefined);
+    const filename = mediaFilename(opts.nameHint ?? src, mime, opts.name);
     const location = await downloadBinaryFile(filename, bytes, mime);
     return { status: "downloaded", location };
   } catch (error) {

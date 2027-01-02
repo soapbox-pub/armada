@@ -36,6 +36,13 @@ describe("downloadFile on Android", () => {
     expect(saves[0]).toMatchObject({ filename: "clip.mp4", mime: "video/mp4" });
   });
 
+  it("names a .bin URL by what the bytes are when nothing declares it", async () => {
+    respond(PNG);
+    await downloadUrl("blob:x", { nameHint: "https://h.example/abc.bin" });
+    await downloadUrl("blob:x", { nameHint: "https://h.example/abc.bin", mime: "application/octet-stream" });
+    expect(saves.map((s) => s.filename)).toEqual(["abc.png", "abc.png"]);
+  });
+
   it("names the file after the sender's name when there is one", async () => {
     respond(new Uint8Array([0, 0, 0, 0]));
     await downloadUrl("blob:x", { nameHint: "https://h.example/" + "a".repeat(64) + ".mp4", name: "Holiday clip.mov", mime: "video/mp4" });
