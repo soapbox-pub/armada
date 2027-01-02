@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { TimeAgo } from "@/components/TimeAgo";
 import { Check, ChevronDown, UserPlus, X } from "lucide-react";
 import { useState } from "react";
 
@@ -9,7 +10,6 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { useGroupModeration } from "@/hooks/useGroupModeration";
 import { toast } from "@/hooks/useToast";
 import { FormattedMessage, t, useIntl } from "@/i18n";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { relayRejectionMessage } from "@/lib/nip29";
 import { cn } from "@/lib/utils";
 
@@ -79,7 +79,7 @@ export function JoinRequestsBar({ relayUrl, groupId, requests }: {
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">
                       <DisplayName pubkey={request.pubkey} />
-                      <span className="font-normal text-xs text-muted-foreground"> · {shortTimeAgo(request.createdAt)}</span>
+                      <span className="font-normal text-xs text-muted-foreground"> · <TimeAgo timestamp={request.createdAt} /></span>
                     </span>
                     {request.reason && (
                       <span className="line-clamp-2 break-words text-xs text-muted-foreground">{request.reason}</span>

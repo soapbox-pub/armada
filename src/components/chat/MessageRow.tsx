@@ -1,4 +1,5 @@
 import { Reply } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { memo, useContext, useEffect, useState } from "react";
 
 import { ExpirationTimerIcon } from "@/components/chat/ExpirationTimerIcon";
@@ -13,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedIdentity } from "@/hooks/useScopedDisplayName";
 import { getAvatarShape } from "@/lib/avatarShape";
-import { fullDateTime, isoDateTime, shortClockTime, shortTimeAgo } from "@/lib/formatTime";
+import { fullDateTime, isoDateTime, shortClockTime } from "@/lib/formatTime";
 import { formatTimeLeft } from "@/lib/nip17/disappearing";
 import { cn } from "@/lib/utils";
 import { sentLabel } from "@/components/chat/sentLabel";
@@ -377,7 +378,7 @@ export const MessageRow = memo(function MessageRow({
               {/* In a timeline the day dividers carry the date, so the clock time is exact. */}
               {absoluteTime
                 ? (undivided ? fullDateTime(createdAt) : shortClockTime(createdAt))
-                : shortTimeAgo(createdAt)}
+                : <TimeAgo timestamp={createdAt} />}
             </time>
             {client && (
               // Sender-controlled text: it shrinks and truncates before the name does.

@@ -4,6 +4,7 @@ import {
   Mic, Mountain, Music, Newspaper, Package, Palette, RotateCw, Server, Shield, Sparkles, Swords,
   Tag, User, Users, Zap,
 } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -59,7 +60,6 @@ import { getCustomEmojiUrl, isCustomEmoji, isRenderableReactionKey } from "@/lib
 import { dittoEventUrl, dittoHashtagUrl, dittoNip19Url } from "@/lib/dittoUrl";
 import { faviconUrl } from "@/lib/faviconUrl";
 import { highlightExternalSource } from "@/lib/highlightSource";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { parseImetaMap } from "@/lib/imeta";
 import { EBOOK_KIND, MAGAZINE_ISSUE_KIND, MAGAZINE_KIND } from "@/lib/publications";
@@ -402,7 +402,7 @@ function GenericEventCard({ event, sourceUrl, className }: { event: NostrRumor; 
           )}
 
           <span className="text-xs text-muted-foreground shrink-0">
-            · {shortTimeAgo(event.created_at)}
+            · <TimeAgo timestamp={event.created_at} />
           </span>
         </div>
 

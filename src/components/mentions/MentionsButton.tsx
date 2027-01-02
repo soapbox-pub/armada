@@ -1,4 +1,5 @@
 import { AtSign, CheckCheck, CircleDot } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -25,7 +26,6 @@ import { useRelayInbox } from "@/hooks/useRelayInbox";
 import { useRelayInfo } from "@/hooks/useRelayInfo";
 import { useRelayUnread } from "@/hooks/useRelayUnread";
 import { FormattedMessage, defineMessages, useIntl } from "@/i18n";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { nip29ReadKeyOf } from "@/lib/nip29Read";
 import { nip29ThreadRootOf } from "@/lib/nip29Threads";
 import { chatRoute } from "@/lib/routes";
@@ -217,7 +217,7 @@ function MentionRow({ item, onOpen }: { item: MentionItem; onOpen: (item: Mentio
             <DisplayName pubkey={item.author} name={authorName} />
           </span>
           <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-            {shortTimeAgo(item.createdAt)}
+            <TimeAgo timestamp={item.createdAt} />
           </span>
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.source}</p>

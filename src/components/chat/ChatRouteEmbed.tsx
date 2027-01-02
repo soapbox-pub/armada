@@ -1,4 +1,5 @@
 import { Hash, Lock, MessageCircle, MessagesSquare } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
 import { useNavigate } from "react-router-dom";
@@ -13,7 +14,6 @@ import { useDecryptedImage } from "@/concord/hooks/useDecryptedImage";
 import { openedToStored, queryRumorsByIds } from "@/concord/lib/rumorStore";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useIsBlocked } from "@/lib/blocklistStore";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { getDisplayName } from "@/lib/getDisplayName";
 import { useLocalGroupMeta } from "@/hooks/useLocalGroupMeta";
 import { sanitizeImageSrc } from "@/lib/sanitizeUrl";
@@ -146,7 +146,7 @@ function SenderRow({ rumor }: { rumor: NostrRumor }) {
     <div className="flex items-center gap-2 min-w-0">
       <span className="text-sm font-semibold truncate"><DisplayName pubkey={rumor.pubkey} name={name} /></span>
       <span className="text-xs text-muted-foreground shrink-0">
-        · {shortTimeAgo(rumor.created_at)}
+        · <TimeAgo timestamp={rumor.created_at} />
       </span>
     </div>
   );

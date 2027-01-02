@@ -1,4 +1,5 @@
 import { BarChart3, ChevronDown, Clock, EyeOff, Flame, ImageOff, LayoutGrid, List, Loader2, Lock, MessageSquareText, MessagesSquare, Pin, Plus } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { BlurhashCanvas } from "@/components/BlurhashCanvas";
@@ -25,7 +26,7 @@ import { ForumTagList } from "@/concord/components/ForumTagList";
 import { isPollPost, pollOf } from "@/concord/lib/postPoll";
 import { forumImages, postExcerpt, type ForumImage, type ForumLayout, type ForumPost, type ForumSort } from "@/concord/lib/forum";
 import { common, defineMessages, FormattedMessage, useIntl } from "@/i18n";
-import { fullDateTime, shortTimeAgo, shortTimeAgoPhrase } from "@/lib/formatTime";
+import { fullDateTime, shortTimeAgoPhrase } from "@/lib/formatTime";
 import { mediaHost } from "@/lib/mediaPolicy";
 import { cn } from "@/lib/utils";
 
@@ -164,7 +165,7 @@ const ForumPostRow = memo(function ForumPostRow({ label, isNew, ...item }: PostI
             <span className="block truncate text-xs leading-4 text-muted-foreground">
               {label && <span className="font-medium text-foreground/80">{label} · </span>}
               <DisplayName pubkey={post.root.pubkey} />
-              <span title={fullDateTime(post.root.created_at)}> · {shortTimeAgo(post.root.created_at)}</span>
+              <span title={fullDateTime(post.root.created_at)}> · <TimeAgo timestamp={post.root.created_at} /></span>
               {hasComments && (
                 <span title={fullDateTime(post.lastActivityAt)}>
                   {" "}
@@ -250,7 +251,7 @@ const ForumPostCard = memo(function ForumPostCard({ label, isNew, ...item }: Pos
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {label && <span className="font-medium text-foreground/80">{label} · </span>}
               <DisplayName pubkey={root.pubkey} />
-              <span title={fullDateTime(root.created_at)}> · {shortTimeAgo(root.created_at)}</span>
+              <span title={fullDateTime(root.created_at)}> · <TimeAgo timestamp={root.created_at} /></span>
             </span>
             {post.replyCount > 0 && <CommentCount post={post} isNew={isNew} />}
           </span>

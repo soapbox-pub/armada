@@ -1,4 +1,5 @@
 import { Braces, CheckCircle2, Clock3, XCircle } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { useMemo, useState } from "react";
 
 import { EventJsonDialog } from "@/components/EventJsonDialog";
@@ -39,7 +40,6 @@ import { useIsTouch } from "@/hooks/useIsMobile";
 import { useLongPress } from "@/hooks/useLongPress";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { FormattedMessage, useIntl, type IntlShape } from "@/i18n";
-import { shortTimeAgo } from "@/lib/formatTime";
 import type { NostrRumor } from "@/lib/nostrRumor";
 import { LIST_CARD } from "@/components/ui/list-card";
 
@@ -161,7 +161,7 @@ function AuditRowItem({ row, community }: { row: AuditRow; community: Community 
         dateTime={new Date(row.createdAt * 1000).toISOString()}
         title={new Date(row.createdAt * 1000).toLocaleString(intl.locale)}
       >
-        {shortTimeAgo(row.createdAt)}
+        <TimeAgo timestamp={row.createdAt} />
       </time>
     </li>
   );

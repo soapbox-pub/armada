@@ -19,19 +19,41 @@ const WEEK = 7 * DAY;
 const MONTH = 30.44 * DAY;
 const YEAR = 365.25 * DAY;
 
+/** The unit ({@link shortTimeAgo}'s order, 0 = "now") and count an age is labelled with. */
+function shortAge(diff: number): [unit: number, count: number] {
+  if (diff < MINUTE) return [0, 0];
+  if (diff < HOUR) return [1, Math.floor(diff / MINUTE)];
+  if (diff < DAY) return [2, Math.floor(diff / HOUR)];
+  if (diff < WEEK) return [3, Math.floor(diff / DAY)];
+  if (diff < MONTH) return [4, Math.floor(diff / WEEK)];
+  if (diff < YEAR) return [5, Math.floor(diff / MONTH)];
+  return [6, Math.floor(diff / YEAR)];
+}
+
+/**
+ * A number that changes exactly when {@link shortTimeAgo}'s label for
+ * `timestamp` at `now` does, without formatting it.
+ */
+export function shortTimeAgoKey(timestamp: number, now: number): number {
+  const [unit, count] = shortAge(now - timestamp);
+  return count * 8 + unit;
+}
+
 /**
  * Format a unix-seconds timestamp into a short relative string
  * ("now"/"5m"/"3h"/"2d"/"4w"/"11mo"/"2y"). Months are "mo" because "m" is minutes.
  */
-export function shortTimeAgo(timestamp: number): string {
-  const diff = nowSecs() - timestamp;
-  if (diff < MINUTE) return t({ id: "formatTime.short.now", defaultMessage: "now" });
-  if (diff < HOUR) return t({ id: "formatTime.short.minutes", defaultMessage: "{count}m" }, { count: Math.floor(diff / MINUTE) });
-  if (diff < DAY) return t({ id: "formatTime.short.hours", defaultMessage: "{count}h" }, { count: Math.floor(diff / HOUR) });
-  if (diff < WEEK) return t({ id: "formatTime.short.days", defaultMessage: "{count}d" }, { count: Math.floor(diff / DAY) });
-  if (diff < MONTH) return t({ id: "formatTime.short.weeks", defaultMessage: "{count}w" }, { count: Math.floor(diff / WEEK) });
-  if (diff < YEAR) return t({ id: "formatTime.short.months", defaultMessage: "{count}mo" }, { count: Math.floor(diff / MONTH) });
-  return t({ id: "formatTime.short.years", defaultMessage: "{count}y" }, { count: Math.floor(diff / YEAR) });
+export function shortTimeAgo(timestamp: number, now: number = nowSecs()): string {
+  const [unit, count] = shortAge(now - timestamp);
+  switch (unit) {
+    case 0: return t({ id: "formatTime.short.now", defaultMessage: "now" });
+    case 1: return t({ id: "formatTime.short.minutes", defaultMessage: "{count}m" }, { count });
+    case 2: return t({ id: "formatTime.short.hours", defaultMessage: "{count}h" }, { count });
+    case 3: return t({ id: "formatTime.short.days", defaultMessage: "{count}d" }, { count });
+    case 4: return t({ id: "formatTime.short.weeks", defaultMessage: "{count}w" }, { count });
+    case 5: return t({ id: "formatTime.short.months", defaultMessage: "{count}mo" }, { count });
+    default: return t({ id: "formatTime.short.years", defaultMessage: "{count}y" }, { count });
+  }
 }
 
 /**
