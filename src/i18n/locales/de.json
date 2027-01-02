@@ -5939,6 +5939,7 @@
   "webUpdateSettings.off": "Aus",
   "webUpdateSettings.release": "Nur Releases",
   "webUpdateSettings.restart": "Zum Aktualisieren neu starten",
+  "webUpdateSettings.upToDate": "Du hast die neueste Version",
   "webxdcApp.defaultName": "Webxdc-App",
   "webxdcGamePicker.finding": "Spiele werden gesucht…",
   "webxdcGamePicker.followToFilter": "Folge Leuten, um zu filtern",

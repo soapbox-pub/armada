@@ -217,7 +217,8 @@ function pruneBlobs(dir, keep) {
  * so a relay serving a stale copy of the replaceable event cannot roll the app
  * back; across tracks it is the user's choice of channel (a release older
  * than the main build they ran). One whose CHANGELOG version is older than the
- * shell's is refused either way. The manifest is written only
+ * shell's is refused either way, and so is one whose bundle was built no later
+ * than the shell's own while that bundle is running. The manifest is written only
  * after every blob is in place, so an interrupted update leaves the previous
  * site intact. `active` is the site this run is serving; its blobs survive
  * the prune until the restart.
@@ -234,6 +235,9 @@ async function stageSite({ dir, site, active, parse, shellApi, shellVersion, flo
   const desktop = parseDesktopManifest(await ensureBlob(dir, servers, files.get(DESKTOP_MANIFEST), fetchImpl));
   if (!desktop) return { result: "unchanged" };
   if (desktop.api > shellApi) return { result: "incompatible", id: site.id };
+  // A release is deployed as a site too, published after the shell was built:
+  // its bundle carries the shell's own BUILD_EPOCH, so it is the build already running.
+  if (!active && desktop.builtAt > 0 && desktop.builtAt <= floor) return { result: "unchanged" };
 
   if (files.has(CHANGELOG)) {
     const siteVersion = versionOrdinal(changelogVersion(await ensureBlob(dir, servers, files.get(CHANGELOG), fetchImpl)));

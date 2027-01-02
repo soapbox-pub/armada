@@ -38,11 +38,11 @@ function parse(event) {
   };
 }
 
-function makeSite({ id = "site-1", createdAt = 2_000, api = 2, version = "1.2.0", track = "armada", extra = {} } = {}) {
+function makeSite({ id = "site-1", createdAt = 2_000, builtAt = createdAt, api = 2, version = "1.2.0", track = "armada", extra = {} } = {}) {
   const contents = {
     "/index.html": Buffer.from(`<html>${id}</html>`),
     "/assets/app.js": Buffer.from(`console.log(${JSON.stringify(id)})`),
-    "/desktop.json": Buffer.from(JSON.stringify({ api, builtAt: createdAt })),
+    "/desktop.json": Buffer.from(JSON.stringify({ api, builtAt })),
     "/CHANGELOG.md": Buffer.from(`# Changelog\n\n## [${version}]\n`),
     "/downloads/armada-web.tar.gz": Buffer.from("archive"),
     ...extra,
@@ -126,6 +126,14 @@ describe("stageSite", () => {
     expect(await install(makeSite({ id: "older", createdAt: 2_500 }))).toEqual({ result: "unchanged" });
     fs.rmSync(path.join(dir, "current.json"));
     expect(await install(makeSite({ id: "floor", createdAt: SHELL.floor }))).toEqual({ result: "unchanged" });
+  });
+
+  it("refuses the shell's own build published later as a site", async () => {
+    const own = makeSite({ id: "own", createdAt: 5_000, builtAt: SHELL.floor });
+    expect(await install(own)).toEqual({ result: "unchanged" });
+    expect(fs.existsSync(path.join(dir, "current.json"))).toBe(false);
+    expect(await install(makeSite({ id: "older", createdAt: 5_000, builtAt: SHELL.floor - 1 }))).toEqual({ result: "unchanged" });
+    expect(await install(makeSite({ id: "newer", createdAt: 5_000, builtAt: SHELL.floor + 1 }))).toEqual({ result: "installed", id: "newer" });
   });
 
   it("takes an older site from the other track, which is the user switching channel", async () => {

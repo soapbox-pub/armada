@@ -43,8 +43,23 @@ export function WebUpdateSettings() {
     { channel: state.channel },
   );
 
+  const upToDate = !state.pending && state.channel !== "off";
+
   return (
-    <SettingsRow label={label} description={description}>
+    <SettingsRow
+      label={label}
+      stack
+      description={
+        <>
+          {description}
+          {upToDate && (
+            <span className="mt-1 block font-medium text-foreground/80" role="status">
+              <FormattedMessage id="webUpdateSettings.upToDate" defaultMessage="You're on the latest version" />
+            </span>
+          )}
+        </>
+      }
+    >
       <div className="flex items-center gap-2">
         {state.pending && state.channel !== "off" && (
           <Button variant="secondary" size="sm" className="touch:h-11" onClick={restartForDesktopWebUpdate}>

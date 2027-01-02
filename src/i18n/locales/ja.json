@@ -5939,6 +5939,7 @@
   "webUpdateSettings.off": "オフ",
   "webUpdateSettings.release": "リリースのみ",
   "webUpdateSettings.restart": "再起動して更新",
+  "webUpdateSettings.upToDate": "最新バージョンです",
   "webxdcApp.defaultName": "Webxdc アプリ",
   "webxdcGamePicker.finding": "ゲームを検索中…",
   "webxdcGamePicker.followToFilter": "絞り込むには誰かをフォローしてください",
