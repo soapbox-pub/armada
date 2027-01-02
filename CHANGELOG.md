@@ -4,6 +4,49 @@ All notable changes to Armada are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and releases are tagged
 `vX.Y.Z`.
 
+## [0.70.5] - 2027-01-02
+
+Direct messages that got stuck when your signer went away now come back on
+their own, and long calls rejoin after the connection drops. You can call people
+in direct messages peer to peer, forum posts gain polls, tags and a gallery
+view, and Ctrl+K finds the channel you typed. Many smaller fixes to unread
+badges, notifications, roles and scrolling.
+
+### Added
+- Direct message calls connect peer to peer when a voice server isn't available, and can reach people who use Vector, with a setting to always or never do so
+- Polls, tags, locking, title edits and a gallery layout for forum posts
+- A Try again button for direct messages waiting on your signer, and a Rescan messages button in Sync settings
+- Emoji autocomplete while editing a message
+- The newest emojis in the picker
+
+### Changed
+- Ctrl+K puts the closest match first, so channels are no longer buried under direct messages, and favors places you opened recently
+- Unread badges for communities show as soon as the app opens
+- A bigger back arrow on phones and tablets
+- Sync errors name the relays that failed and where to find them in Settings
+- The message request notice makes clear that your reply is sent
+
+### Fixed
+- Direct messages that arrive while your remote signer is offline are no longer lost until you log out and back in
+- A call that drops after several hours, or when the voice server restarts, rejoins instead of ending
+- Voice channels show who is in them after a cold start, without joining
+- Jump to unread takes you to the first unread message, marked with the NEW line
+- Load older messages in All messages keeps your place
+- A search result inside a thread opens at that message on the first tap
+- Message times like "now" and "2m" stay current
+- An edit that only changes a message's images shows the new ones
+- Reaction notifications show the emoji that was used, and every desktop notification opens its message
+- The desktop tray no longer shows unread messages after everything is read
+- A direct message dated in the future no longer stays unread forever
+- Posts by an admin in a private channel they created are no longer folded away
+- Giving a role from a profile card works, and the card stays open while you do it
+- Discover's emoji pack and theme buttons stay inside their cards
+- Saved and shared encrypted files get the right file extension
+- Signing in to Discord from the Android, iOS and desktop apps finishes reliably
+- Switching back to an account picks up where it left off instead of missing messages
+- Notifications can be turned on in a new browser profile again
+- The desktop app no longer asks for a restart when it is already up to date
+
 ## [0.70.4] - 2026-12-24
 
 Relay-based servers get threads, subchannels, join requests and a server-wide
