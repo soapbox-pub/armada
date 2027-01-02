@@ -1,5 +1,6 @@
 import { Loader2, Lock, Pin, ShieldCheck, X } from "lucide-react";
 
+import { TimeAgo } from "@/components/TimeAgo";
 import { DisplayName } from "@/components/DisplayName";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -10,7 +11,6 @@ import { PinAttachments } from "@/concord/components/PinAttachments";
 import { pinImageRefs } from "@/concord/lib/pinAttachments";
 import { useAuthor } from "@/hooks/useAuthor";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { cn } from "@/lib/utils";
 import { previewContent } from "@/concord/lib/postPoll";
 import { FormattedMessage, useIntl } from "@/i18n";
@@ -83,7 +83,7 @@ function PinRow({
             </Tooltip>
           )}
           <span className="shrink-0 text-3xs tabular-nums text-muted-foreground">
-            {shortTimeAgo(pin.createdAt)}
+            <TimeAgo timestamp={pin.createdAt} />
           </span>
           {pin.edited && (
             <Tooltip>

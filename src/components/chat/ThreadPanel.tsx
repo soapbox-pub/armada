@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { TimeAgo } from "@/components/TimeAgo";
 import { Braces, ChevronDown, Copy, EyeOff, Flag, Link2, Link as LinkIcon, Loader2, Maximize2, MessagesSquare, Minimize2, Pencil, Reply, Trash2, X, Zap } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -60,7 +61,7 @@ import { isIosApp } from "@/lib/platform";
 import { sendsOnEnter } from "@/lib/sendOnEnter";
 import { nip29Body } from "@/lib/nip29Threads";
 import { hasZaps } from "@/lib/zaps";
-import { fullDateTime, shortClockTime, shortTimeAgo } from "@/lib/formatTime";
+import { fullDateTime, shortClockTime } from "@/lib/formatTime";
 import { writeClipboardText } from "@/lib/clipboard";
 import { reportDestination, type ReportTarget } from "@/lib/report";
 import { getActivePubkey } from "@/lib/activeAccount";
@@ -452,7 +453,7 @@ export function ThreadMessage({
             {isComment ? (
               // No day dividers on a post page, so show the age with the date on hover.
               <span className="text-xs text-muted-foreground/80 shrink-0" title={fullDateTime(event.created_at)}>
-                {shortTimeAgo(event.created_at)}
+                <TimeAgo timestamp={event.created_at} />
               </span>
             ) : (
               <span className="text-2xs text-muted-foreground/70 shrink-0" title={when.toLocaleString(intl.locale)}>

@@ -1,4 +1,5 @@
 import { observedAuthors } from "@/concord/lib/observedAuthors";
+import { TimeAgo } from "@/components/TimeAgo";
 import { useCommunityRumors } from "@/concord/hooks/useCommunityRumors";
 import { AtSign, Ban, CalendarClock, CheckCheck, Copy, Crown, Folder, FolderGit2, GripVertical, Hash, Headphones, Info, KeyRound, Loader2, Lock, LogOut, Megaphone, Gem, MessageSquareText, MessagesSquare, Pause, Pencil, Phone, Pin, Play, Plus, RefreshCw, Rss, Search, Settings, Shield, ShieldAlert, ShieldOff, Tag, Timer, Trash2, UserMinus, UserPlus, X, type LucideIcon } from "lucide-react";
 import { createRef, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -260,7 +261,6 @@ import { cn, pickDefaultChannel } from "@/lib/utils";
 import { chatRoute, parseChatRoute, type ChatRoute, type Concord2Pane } from "@/lib/routes";
 import { useLegacyFocusParams } from "@/hooks/useLegacyFocusParams";
 import { useApps } from "@/hooks/useApps";
-import { shortTimeAgo } from "@/lib/formatTime";
 
 import { authorsByRecency, threadSummary } from "@/components/chat/transport";
 import type { ChatMsg, MessageCalendar, MessagePoll, MessageReactions, MessageZaps, OnchainZapAnnouncement, SendStatus, ZapPayment } from "@/components/chat/transport";
@@ -1181,7 +1181,7 @@ function ThreadsView({
                     values={{ count: t.replyCount }}
                   />
                 </span>
-                <span className="text-xs text-muted-foreground">· {shortTimeAgo(t.lastReplyAt)}</span>
+                <span className="text-xs text-muted-foreground">· <TimeAgo timestamp={t.lastReplyAt} /></span>
               </div>
             </button>
           </div>

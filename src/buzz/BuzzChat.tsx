@@ -1,4 +1,5 @@
 import { ArrowBigDown, ArrowBigUp, Bot as BotIcon, Copy, Hash, Link2, Loader2, MessagesSquare, MoreHorizontal, Search, Trash2 } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { nip19 } from "nostr-tools";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -61,7 +62,6 @@ import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { chatRoute, parseChatRoute, type ChatRoute } from "@/lib/routes";
 import { useLegacyFocusParams } from "@/hooks/useLegacyFocusParams";
 import { writeClipboardText } from "@/lib/clipboard";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { withSignature } from "@/lib/publishOutbox";
 import { type SlashAction } from "@/lib/slashCommands";
 import { cn } from "@/lib/utils";
@@ -326,7 +326,7 @@ function BuzzForumPost({ event, transport, votes, onVote, isAgent }: BuzzForumPo
               </span>
             )}
             <span aria-hidden>·</span>
-            <span className="shrink-0">{shortTimeAgo(event.created_at)}</span>
+            <span className="shrink-0"><TimeAgo timestamp={event.created_at} /></span>
             <div className="ml-auto shrink-0">
               <DropdownMenu touchSheet>
                 <DropdownMenuTrigger asChild>

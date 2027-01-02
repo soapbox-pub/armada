@@ -1,4 +1,5 @@
 import { AtSign, CheckCheck, ChevronLeft, ExternalLink, Inbox, Loader2 } from "lucide-react";
+import { TimeAgo } from "@/components/TimeAgo";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 
@@ -20,7 +21,6 @@ import { nip29ThreadReadKey, useReadStateActions } from "@/hooks/useReadState";
 import { useRelayGroups } from "@/hooks/useRelayGroups";
 import { useRelayInbox, type InboxItem } from "@/hooks/useRelayInbox";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { listedAsMember } from "@/lib/nip29Channels";
 import { nip29ReadKeyOf } from "@/lib/nip29Read";
 import { nip29SearchText, nip29ThreadIdOf, nip29ThreadRootOf } from "@/lib/nip29Threads";
@@ -70,7 +70,7 @@ function InboxRow({
             {channelName}
           </span>
           <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-            {shortTimeAgo(event.created_at)}
+            <TimeAgo timestamp={event.created_at} />
           </span>
         </div>
         <p

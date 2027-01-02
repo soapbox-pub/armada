@@ -301,6 +301,7 @@
   "src/lib/activeAccount.ts#listeners": "unreviewed",
   "src/lib/activeRooms.ts#active": "unreviewed",
   "src/lib/activeRooms.ts#listeners": "unreviewed",
+  "src/lib/agoClock.ts#listeners": "One entry per mounted relative-time label; each unsubscribes on unmount.",
   "src/lib/appStateEvents.ts#listeners": "unreviewed",
   "src/lib/audioPlaybackQueue.ts#entries": "unreviewed",
   "src/lib/avatarShape.ts#emojiMaskCache": "unreviewed",

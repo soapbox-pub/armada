@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { TimeAgo } from "@/components/TimeAgo";
 import { AlertCircle, Braces, Copy, CornerDownRight, EyeOff, Flag, Forward, Link, Link2, MessagesSquare, Pencil, Pin, PinOff, Quote, Reply, Trash2, User, Zap } from "lucide-react";
 import { nip19 } from "nostr-tools";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
@@ -73,7 +74,6 @@ import { commandLine } from "@/lib/botCommands";
 import { isMeAction, meActionText } from "@/lib/slashCommands";
 import { parseRollMessage } from "@/lib/dice";
 import { DiceRollBody } from "@/components/chat/DiceRoll";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { cn } from "@/lib/utils";
 
 import type { MessageActionItem } from "@/components/chat/messageActions";
@@ -399,7 +399,7 @@ function ThreadBadge({
       </span>
       {lastReplyAt ? (
         <span className="truncate text-2xs text-muted-foreground">
-          {shortTimeAgo(lastReplyAt)}
+          <TimeAgo timestamp={lastReplyAt} />
         </span>
       ) : null}
     </button>

@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { TimeAgo } from "@/components/TimeAgo";
 import { Hash, Loader2, MessageCircle, Server, Settings } from "lucide-react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -29,7 +30,6 @@ import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
 import { useLiveCommunities } from "@/concord/hooks/useCommunityList";
-import { shortTimeAgo } from "@/lib/formatTime";
 import { flattenLayout, mergeLayout } from "@/lib/railLayout";
 import { SettingsOverlayContext } from "@/lib/settingsOverlay";
 import {
@@ -104,7 +104,7 @@ function MessageResult({ message, onSelect }: { message: MessageEntry; onSelect:
             message.source
           )}
           {" · "}
-          {shortTimeAgo(message.createdAt)}
+          <TimeAgo timestamp={message.createdAt} />
         </span>
       </div>
     </CommandItem>
