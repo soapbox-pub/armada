@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   written: [] as unknown[],
   /** Each fold's snapshot argument, in order. */
   snapshots: [] as Array<ReadonlySet<string> | undefined>,
+  /** Each fold's held Private Channel keys, in order. */
+  held: [] as Array<readonly unknown[] | undefined>,
   snapshotReads: 0,
   readSnapshot: async (_idHex: string): Promise<Set<string> | undefined> => undefined,
 }));
@@ -33,7 +35,7 @@ vi.mock("@/concord/lib/control", async (orig) => {
   return {
     ...real,
     foldControlState: (...args: Parameters<typeof real.foldControlState>) => (
-      h.folds++, h.snapshots.push(args[4]), real.foldControlState(...args)
+      h.folds++, h.snapshots.push(args[4]), h.held.push(args[5]?.heldChannels), real.foldControlState(...args)
     ),
   };
 });
@@ -120,6 +122,21 @@ describe("useControlFold's shared store", () => {
     unmount();
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
     expect(h.written, "nothing is persisted into the purged store").toEqual([]);
+  });
+
+  it("folds again with a Private Channel key that arrives after the plane was folded", async () => {
+    const before = communityOf(111);
+    h.plane.set(before.idHex, [{ rumorId: "3".repeat(64) }]);
+    const key = { id: new Uint8Array(32).fill(7), key: new Uint8Array(32).fill(8), epoch: 1n, name: "" };
+    const after = { ...before, privateChannels: [key] } as Community;
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(({ c }) => useControlFold(c), { initialProps: { c: before }, wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    const first = result.current.data;
+    h.held.length = 0;
+    rerender({ c: after });
+    await waitFor(() => expect(result.current.data).not.toBe(first));
+    expect(h.held.at(-1), "the sealed creator is read with the new key").toEqual([key]);
   });
 
   it("hands a rekeyed community's holders over to a new entry without a blank frame, and stops the old one", async () => {

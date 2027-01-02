@@ -303,10 +303,13 @@ export function clearControlPlaneMemory(): void {
   livePauseFolds.clear();
 }
 
-/** The last fold per shared opened-events array, so instances 2..N reuse it. */
+/**
+ * The last fold per shared opened-events array, so instances 2..N reuse it. Keyed also by
+ * the community's keys: a Private Channel key arriving later opens its sealed creator.
+ */
 const foldByInputs = new WeakMap<
   OpenedEvent[],
-  { idHex: string; rootEpoch: bigint; snapIds: string[] | undefined; folded: FoldedControl }
+  { idHex: string; inputs: string; snapIds: string[] | undefined; folded: FoldedControl }
 >();
 
 /** Entries not yet stopped, so a logout can drop the decrypted folds they hold. */
@@ -584,7 +587,8 @@ class ControlFoldEntry {
     // defenses are monotonic per-entity floors and `incomplete` (which the
     // Refounding path aborts on).
     const shared = foldByInputs.get(events);
-    if (shared && shared.idHex === community.idHex && shared.rootEpoch === community.rootEpoch && shared.snapIds === snapIds) {
+    const inputs = foldInputsOf(community);
+    if (shared && shared.idHex === community.idHex && shared.inputs === inputs && shared.snapIds === snapIds) {
       return shared.folded;
     }
     const floorHeads = floorsFor(community);
@@ -597,7 +601,7 @@ class ControlFoldEntry {
     const storeMark = storeMarkOf(community, events);
     const folded = storeMark ? { ...base, storeMark } : base;
     advanceFloors(community, floorHeads, folded);
-    foldByInputs.set(events, { idHex: community.idHex, rootEpoch: community.rootEpoch, snapIds, folded });
+    foldByInputs.set(events, { idHex: community.idHex, inputs, snapIds, folded });
     // A floored entity the served editions can't account for means an edition below
     // the delta floor never arrived; drop floors so the next sweep re-asks in full.
     if (folded.incomplete.length > 0) markControlPlaneStale(community);
