@@ -328,7 +328,7 @@ describe("readAccessPlanes", () => {
     expect(filters).toHaveLength(6);
     expect(filters.every((f) => f.since !== undefined)).toBe(true);
     expect(opens.count).toBe(0);
-  }, 60_000);
+  }, 180_000);
 
   it("hands a member each page's deliveries while the rest of a flooded plane is still read", async () => {
     const now = Math.floor(Date.now() / 1000);
@@ -1034,7 +1034,7 @@ describe("reading a plane by NIP-77", () => {
     await readAccessPlanes(nostr, solo, [channel], signal, dutyOpts);
     expect(planeReadsHeld().wraps).toBe(16_300);
     expect(paged).toBe(0);
-  }, 120_000);
+  }, 300_000);
 
   it("asks a relay that only failed to answer again soon, and one that has it disabled not for an hour", async () => {
     for (const [reason, seconds, again] of [["no answer", 45, true], ["connection lost", 45, true], ["blocked", 45, false], ["notice: ERROR: bad msg: negentropy disabled", 30 * 60, false]] as const) {

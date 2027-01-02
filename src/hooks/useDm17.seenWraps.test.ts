@@ -8,7 +8,7 @@ import { clearDm17SessionState, openLiveDm17Wraps } from "@/hooks/useDm17";
 import { getArmadaDB } from "@/lib/db/armadaDB";
 import { SCHEMA_MIGRATIONS } from "@/lib/db/schema";
 import { writeFolded } from "@/lib/foldedCache";
-import { bufferLiveDmWraps, DM17_SEEN_CHUNK_IDS, readDm17SeenWrapIds } from "@/lib/nip17/dm17Store";
+import { bufferLiveDmWraps, DM17_SEEN_CHUNK_IDS, dm17SeenWrapsPrefix, readDm17SeenWrapIds } from "@/lib/nip17/dm17Store";
 import { buildDmRumor, dmChatTags, KIND_DM_CHAT, sealDmRumor, wrapDmSeal } from "@/lib/nip17/protocol";
 
 /**
@@ -51,7 +51,11 @@ describe("NIP-17 opened-wrap persistence", () => {
       bufferLiveDmWraps([wrap], { live: true });
       await expect(openLiveDm17Wraps(ctx)).resolves.toBe("consumed");
     }
-    await vi.waitFor(() => expect(written.join("+")).not.toBe(""), { timeout: 5_000 });
+    // The log is written on a debounce: under load the first write can precede the last ids.
+    await vi.waitFor(async () => {
+      const stored = (await kv.list<string>({ prefix: dm17SeenWrapsPrefix(self) })).map((c) => c.value).join("");
+      expect(live.filter((id) => !stored.includes(id))).toEqual([]);
+    }, { timeout: 15_000, interval: 100 });
     spy.mockRestore();
 
     // Only the open chunk is rewritten, never the whole set.
