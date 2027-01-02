@@ -37,7 +37,7 @@ interface RelayLine {
   timer?: ReturnType<typeof setTimeout>;
   /** A pending re-send of a REQ that ended or must be renewed. */
   retry?: ReturnType<typeof setTimeout>;
-  /** Wait before re-sending a REQ the relay ended; doubles per end without an EOSE. */
+  /** Wait before re-sending a REQ the relay ended; doubles per end until a REQ has stood. */
   retryMs: number;
 }
 
@@ -46,6 +46,8 @@ const lines = new Map<string, RelayLine>();
 /** First wait before re-sending an ended REQ, and its ceiling. */
 const RETRY_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
+/** Standing this long resets the wait. Not an EOSE: a relay may send one before every `CLOSED`. */
+const STOOD_MS = 30_000;
 
 let watching = false;
 
@@ -164,13 +166,13 @@ function reopen(nostr: EphemeralNostr, relay: string): void {
 
   const controller = new AbortController();
   line.controller = controller;
+  const openedAt = Date.now();
   void (async () => {
     try {
       for await (const msg of nostr.relay(relay).req(
         [{ kinds: [KIND_WRAP_EPHEMERAL], authors }],
         { signal: controller.signal },
       )) {
-        if (msg[0] === "EOSE") line.retryMs = RETRY_MS;
         if (msg[0] !== "EVENT") continue;
         const event = msg[2] as NostrEvent;
         if (ownEchoes.has(event.id)) continue;
@@ -190,6 +192,7 @@ function reopen(nostr: EphemeralNostr, relay: string): void {
     }
     // The relay ended it (`CLOSED`, e.g. auth-required while AUTH was under way): ask again.
     if (controller.signal.aborted || lines.get(relay) !== line || line.controller !== controller) return;
+    if (Date.now() - openedAt >= STOOD_MS) line.retryMs = RETRY_MS;
     const delay = line.retryMs;
     line.retryMs = Math.min(line.retryMs * 2, RETRY_MAX_MS);
     restart(relay, line, delay);

@@ -88,6 +88,26 @@ describe("subscribeEphemeral", () => {
     await vi.advanceTimersByTimeAsync(60);
   });
 
+  it("backs off from a relay that answers each REQ with EOSE and then ends it", async () => {
+    vi.useFakeTimers();
+    let reqs = 0;
+    const nostr = {
+      relay: () => ({
+        async *req() {
+          reqs++;
+          yield ["EOSE", "sub"];
+        },
+      }),
+    };
+    const unsub = subscribeEphemeral(nostr, "wss://refusing.test", "stream", vi.fn());
+    await vi.advanceTimersByTimeAsync(120_000);
+    // 1, 2, 4, 8, 16 then every 30 s, rather than one a second.
+    expect(reqs).toBeGreaterThan(5);
+    expect(reqs).toBeLessThan(10);
+    unsub();
+    await vi.advanceTimersByTimeAsync(60);
+  });
+
   it("sends the REQ again when its relay's socket reopens", async () => {
     vi.useFakeTimers();
     const signals: AbortSignal[] = [];
