@@ -43,6 +43,7 @@ import { ModerationMenuSection } from "@/components/chat/ModerationMenuSection";
 import { SearchField } from "@/components/ui/search-field";
 import { Button } from "@/components/ui/button";
 import { DmInboxNotice } from "@/components/DmInboxNotice";
+import { DmStuckDecryptNotice } from "@/components/DmStuckDecryptNotice";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -2718,6 +2719,7 @@ export function ConversationList({
       <div ref={fadeRef} // 4px + a row's 8px: the first avatar sits on the 72px line, level with the rail's DM tile.
         className="flex-1 overflow-y-auto scrollbar-hidden scroll-fade fade-on-chrome touch-pan-y px-2 pt-1 pb-2" onScroll={handleListScroll}>
         {dmSupported && !requesting && !dmsOff && <DmInboxNotice dismissible className="mb-2" />}
+        {dmSupported && !dmsOff && <DmStuckDecryptNotice className="mb-2" />}
         {!dmSupported && !dmsOff ? (
           <p className="text-sm text-muted-foreground p-3">
             <FormattedMessage

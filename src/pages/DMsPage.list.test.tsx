@@ -23,6 +23,7 @@ const spies = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/DmInboxNotice", () => ({ DmInboxNotice: () => null }));
+vi.mock("@/components/DmStuckDecryptNotice", () => ({ DmStuckDecryptNotice: () => null }));
 vi.mock("@/hooks/useAuthor", () => ({
   useAuthor: (pubkey?: string) => {
     spies.useAuthor(pubkey);

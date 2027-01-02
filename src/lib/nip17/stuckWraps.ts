@@ -1,0 +1,83 @@
+import type { NostrEvent } from "@nostrify/nostrify";
+
+import { BoundedMap } from "@/lib/boundedMap";
+import { isSignerDecline, signerAnsweredAt } from "@/lib/signerAnswers";
+
+/**
+ * DM gift wraps the signer gave no plaintext for (a bunker that went away, a prompt
+ * declined or left unanswered): kept out of the seen memo so they are asked again, and
+ * held here so the DM list can say so and a click can ask at once. The conversation is
+ * inside the encryption, so they can only be counted, not placed in a thread.
+ */
+const stuck = new BoundedMap<string, { self: string; wrap: NostrEvent; at: number }>({
+  name: "dm17-stuck-wraps",
+  max: 256,
+  maxSize: 2 * 1024 * 1024,
+  sizeOf: (value) => value.wrap.content.length + 512,
+});
+const listeners = new Set<() => void>();
+let sig = 0;
+
+function notify(): void {
+  sig++;
+  for (const listener of listeners) listener();
+}
+
+function keyOf(self: string, wrapId: string): string {
+  return `${self}\u0000${wrapId}`;
+}
+
+/** nostr-tools' NIP-44 refusals: the ciphertext, not the signer, is at fault. */
+const BAD_CIPHERTEXT = /invalid (mac|payload|padding|base64)|unknown encryption version|couldn't decrypt this message/i;
+
+/**
+ * Whether a decrypt that threw is worth asking again: only a signer elsewhere can be away.
+ * A bunker's own error reply is an answer about this ciphertext, unless it is a no.
+ */
+export function signerMayAnswerLater(method: string | undefined, error: unknown): boolean {
+  if (method === "nsec") return false;
+  if (isSignerDecline(error)) return true;
+  if ((error as { name?: unknown } | null)?.name === "BunkerResponseError") return false;
+  const text = error instanceof Error ? error.message : String(error);
+  return !BAD_CIPHERTEXT.test(text);
+}
+
+export function noteStuckWrap(self: string, wrap: NostrEvent, nowMs = Date.now()): void {
+  stuck.set(keyOf(self, wrap.id), { self, wrap, at: nowMs });
+  notify();
+}
+
+export function clearStuckWrap(self: string, wrapId: string): void {
+  if (stuck.delete(keyOf(self, wrapId))) notify();
+}
+
+export function isStuckWrap(self: string, wrapId: string): boolean {
+  return stuck.peek(keyOf(self, wrapId)) !== undefined;
+}
+
+/** A background scan leaves a stuck wrap alone until the signer has answered something since. */
+export function waitsOnSigner(self: string, wrapId: string): boolean {
+  const entry = stuck.peek(keyOf(self, wrapId));
+  return entry !== undefined && signerAnsweredAt() <= entry.at;
+}
+
+export function stuckWrapsFor(self: string): NostrEvent[] {
+  const out: NostrEvent[] = [];
+  for (const entry of stuck.values()) if (entry.self === self) out.push(entry.wrap);
+  return out;
+}
+
+export function subscribeStuckWraps(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function stuckWrapsSig(): number {
+  return sig;
+}
+
+/** For tests. */
+export function resetStuckWraps(): void {
+  stuck.clear();
+  notify();
+}
