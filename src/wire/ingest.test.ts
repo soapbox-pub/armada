@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { _resetChatMemoForTests } from "@/concord/lib/chat";
 import { unseenPlaneWraps } from "@/concord/lib/planeSync";
+import { chatRoute } from "@/lib/routes";
 import { _resetVerifyCacheForTests } from "@/lib/verifyCache";
 import { bytesToHex, channelGroupKey, controlGroupKey, guestbookGroupKey, voiceGroupKey, voiceMediaKey, type GroupKey } from "@/concord/lib/derive";
 import { KIND_COMMENT, KIND_CONTROL, KIND_KICK, KIND_MESSAGE, KIND_REACTION, KIND_SEAL_ENCRYPTED, KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
@@ -747,6 +748,8 @@ describe("ingestWireEvents — foreground notify candidates", () => {
       off();
     }
     expect(captured.map((c) => c.reactionEmoji)).toEqual(["🔥"]);
+    // Opening it lands on the message reacted to, not on the reaction.
+    expect(captured[0].path).toBe(chatRoute({ kind: "concord", communityId: "c".repeat(64), channelId: idHex, messageId: "ab".repeat(32) }));
   });
 
   it.fails("raises no notification for a reaction, even to my message (Vector: a reaction reaches `on_community_update`, never the notifier)", async () => {
