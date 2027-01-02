@@ -9,6 +9,11 @@ import { usePublishPortableSetup } from "@/hooks/usePublishPortableSetup";
 import { toast } from "@/hooks/useToast";
 import { FormattedMessage, t, useIntl } from "@/i18n";
 
+/** A relay URL as Settings › Relays shows it: the host, no scheme or trailing slash. */
+function relayHost(url: string): string {
+  return url.replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "");
+}
+
 /** Settings › Account › Sync: private-settings sync and the portable-setup push/pull. */
 export function SyncSettings() {
   const intl = useIntl();
@@ -33,8 +38,8 @@ export function SyncSettings() {
       toast({
         title: t({ id: "syncSettings.refreshed", defaultMessage: "Setup refreshed" }),
         description: result.voiceServer
-          ? t({ id: "syncSettings.refreshedDescriptionVoice", defaultMessage: "{records, plural, one {# signed record was} other {# signed records were}} read from {sources, plural, one {# account relay} other {# account relays}}, including your voice server." }, { records: result.records, sources: result.sources })
-          : t({ id: "syncSettings.refreshedDescription", defaultMessage: "{records, plural, one {# signed record was} other {# signed records were}} read from {sources, plural, one {# account relay} other {# account relays}}." }, { records: result.records, sources: result.sources }),
+          ? t({ id: "syncSettings.refreshedDescriptionVoice", defaultMessage: "{records, plural, one {# signed record was} other {# signed records were}} read from {sources, plural, one {# relay} other {# relays}}, including your voice server." }, { records: result.records, sources: result.sources })
+          : t({ id: "syncSettings.refreshedDescription", defaultMessage: "{records, plural, one {# signed record was} other {# signed records were}} read from {sources, plural, one {# relay} other {# relays}}." }, { records: result.records, sources: result.sources }),
       });
     }).catch((err) => {
       toast({
@@ -51,7 +56,10 @@ export function SyncSettings() {
       const partial = result.rejectedDeliveries > 0 || skipped > 0;
       const details = [
         result.rejectedDeliveries > 0
-          ? t({ id: "syncSettings.rejectedDeliveries", defaultMessage: "{count, plural, one {# delivery was} other {# deliveries were}} rejected" }, { count: result.rejectedDeliveries })
+          ? t({ id: "syncSettings.rejectedDeliveries", defaultMessage: "{count, plural, one {# delivery was} other {# deliveries were}} rejected by {relays}" }, {
+            count: result.rejectedDeliveries,
+            relays: intl.formatList(result.rejectedRelays.map(relayHost), { type: "conjunction" }),
+          })
           : undefined,
         skipped > 0
           ? t({ id: "syncSettings.skippedDocuments", defaultMessage: "{count, plural, one {# locally known settings document was} other {# locally known settings documents were}} left unchanged because no relay returned a safe base" }, { count: skipped })
@@ -62,8 +70,8 @@ export function SyncSettings() {
           ? t({ id: "syncSettings.partial", defaultMessage: "Setup partially synchronized" })
           : t({ id: "syncSettings.synchronized", defaultMessage: "Setup synchronized" }),
         description: partial
-          ? t({ id: "syncSettings.partialDescription", defaultMessage: "{records} signed records were sent to {destinations} account relays; {details}. Retry once every account relay is reachable." }, { records: result.records, destinations: result.destinations, details: details.join("; ") })
-          : t({ id: "syncSettings.synchronizedDescription", defaultMessage: "{records} signed records are available on {destinations} account relays." }, { records: result.records, destinations: result.destinations }),
+          ? t({ id: "syncSettings.partialDescription", defaultMessage: "{records} signed records were sent to the {destinations} relays in your published relay list (Settings › Relays › Home); {details}. Retry once those relays are reachable." }, { records: result.records, destinations: result.destinations, details: details.join("; ") })
+          : t({ id: "syncSettings.synchronizedDescription", defaultMessage: "{records} signed records are available on the {destinations} relays in your published relay list." }, { records: result.records, destinations: result.destinations }),
         variant: partial ? "destructive" : undefined,
       });
     }).catch((err) => {

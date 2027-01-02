@@ -308,17 +308,19 @@ export async function publishSignedPortableRecords(
   events: Iterable<NostrEvent>,
   targetRelays: Iterable<string>,
   requireEveryDestination = false,
-): Promise<{ records: number; rejectedDeliveries: number }> {
+): Promise<{ records: number; rejectedDeliveries: number; rejectedRelays: string[] }> {
   const targets = uniqueRelayUrls(targetRelays);
   if (targets.length === 0) throw new Error(t({ id: "usePublishPortableSetup.noDestination", defaultMessage: "No portable-state destination is available" }));
   const uniqueEvents = [...new Map([...events].map((event) => [event.id, event])).values()];
   let rejectedDeliveries = 0;
+  const rejectedRelays = new Set<string>();
   for (const event of uniqueEvents) {
     // Never fan out without a durable exact-byte retry entry.
     await queueSignedEvent(event, undefined, targets, { inheritPendingTargets: false });
     const result = await publishSignedEventToRelays(nostr, event, targets, PUBLISH_TIMEOUT_MS);
     await recordQueuedPublishAttempt(event.id, targets, result.rejected, result.refused).catch(() => undefined);
     rejectedDeliveries += result.rejected.length;
+    for (const url of result.rejected) rejectedRelays.add(url);
     if (result.accepted.length === 0) {
       throw new Error(t({ id: "usePublishPortableSetup.noRelayAccepted", defaultMessage: "No relay accepted setup record kind {kind}" }, { kind: event.kind }));
     }
@@ -331,7 +333,7 @@ export async function publishSignedPortableRecords(
   if (requireEveryDestination) {
     await confirmPortableRecordHeads(nostr, uniqueEvents, targets);
   }
-  return { records: uniqueEvents.length, rejectedDeliveries };
+  return { records: uniqueEvents.length, rejectedDeliveries, rejectedRelays: [...rejectedRelays] };
 }
 
 export interface PortableMirrorResult {
@@ -476,6 +478,8 @@ export interface PortableSetupPublishResult {
   records: number;
   destinations: number;
   rejectedDeliveries: number;
+  /** The relays that refused at least one delivery, each once. */
+  rejectedRelays: string[];
   /**
    * Local settings documents no relay returned, left alone rather than rebuilt from an
    * unconfirmed base.
@@ -928,6 +932,7 @@ export function usePublishPortableSetup() {
         uniqueRelayUrls([...targets, ...RELAY_LIST_DISCOVERY_RELAYS]),
       );
       const rejectedDeliveries = portableResult.rejectedDeliveries + pointerResult.rejectedDeliveries;
+      const rejectedRelays = uniqueRelayUrls([...portableResult.rejectedRelays, ...pointerResult.rejectedRelays]);
 
       if (searchEvent) {
         queryClient.setQueryData<SearchRelayListQuery>(
@@ -986,6 +991,7 @@ export function usePublishPortableSetup() {
         records: uniqueToPublish.length,
         destinations: targets.length,
         rejectedDeliveries,
+        rejectedRelays,
         unrefreshed,
       };
     } finally {
