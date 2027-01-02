@@ -10,6 +10,7 @@ import { useSuspiciousActivity } from "@/concord/hooks/useSuspiciousActivity";
 import { useTimeTravelers } from "@/concord/hooks/useTimeTravelers";
 import { describeAttempts, type SuspiciousActor } from "@/concord/lib/auditLog";
 import { describeAhead, travelerRank, type TimeTraveler } from "@/concord/lib/timeTravelers";
+import { PERMISSION_LABELS } from "@/concord/lib/roles";
 import type { FoldedControl } from "@/concord/lib/control";
 import type { Channel, Community } from "@/concord/lib/types";
 import { useAuthor } from "@/hooks/useAuthor";
@@ -33,7 +34,7 @@ function ActorRow({
       <p className="text-sm">
         <FormattedMessage
           id="suspiciousActivityView.actor"
-          defaultMessage="<b>{name}</b> is not an admin here, but has tried to make <b>{attempts}</b>."
+          defaultMessage="<b>{name}</b> has tried to make <b>{attempts}</b> without permission."
           values={{
             name: <DisplayName pubkey={actor.author} name={name} />,
             attempts: describeAttempts(actor.attempts),
@@ -62,6 +63,36 @@ function ActorRow({
           )}
         </Button>
       </div>
+    </li>
+  );
+}
+
+/** Staff who used a permission their roles lack: what to fix, with no ban on offer. */
+function StaffRow({ actor }: { actor: SuspiciousActor }) {
+  const author = useAuthor(actor.author);
+  const name = useScopedDisplayName(actor.author, author.data?.metadata);
+  const intl = useIntl();
+  const lacking = actor.lacking ?? 0n;
+  return (
+    <li className="clip-corner-lg bg-muted/50 p-3">
+      <p className="text-sm">
+        <FormattedMessage
+          id="suspiciousActivityView.staffActor"
+          defaultMessage="<b>{name}</b> tried to make <b>{attempts}</b>, but their roles don't include <b>{permissions}</b>."
+          values={{
+            name: <DisplayName pubkey={actor.author} name={name} />,
+            attempts: describeAttempts(actor.attempts),
+            permissions: intl.formatList(PERMISSION_LABELS.filter((p) => (lacking & p.bit) !== 0n).map((p) => p.label)),
+            b: (chunks) => <span className="font-semibold">{chunks}</span>,
+          }}
+        />
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        <FormattedMessage
+          id="suspiciousActivityView.staffHint"
+          defaultMessage="Nothing in the community has changed. If they should be able to do this, add the permission to one of their roles. Roles don't gain new permissions on their own when an update adds them."
+        />
+      </p>
     </li>
   );
 }
@@ -191,7 +222,7 @@ export function SuspiciousActivityView({
   canBan: (target: string) => boolean;
   canKick: (target: string) => boolean;
 }) {
-  const { actors, unreadable, flooded, alert, dismiss } = useSuspiciousActivity(community, folded);
+  const { actors, staff, unreadable, flooded, alert, dismiss } = useSuspiciousActivity(community, folded);
   const travelers = useTimeTravelers(community, channels);
   const [busy, setBusy] = useState<string | undefined>(undefined);
   const intl = useIntl();
@@ -240,7 +271,7 @@ export function SuspiciousActivityView({
       .finally(() => setBusy(undefined));
   };
 
-  const nothing = !alert && travelers.length === 0;
+  const nothing = !alert && staff.length === 0 && travelers.length === 0;
 
   return (
     <SettingsGroup title={intl.formatMessage({ id: "suspiciousActivityView.title", defaultMessage: "Suspicious activity" })}>
@@ -333,6 +364,24 @@ export function SuspiciousActivityView({
                   )}
                 </Button>
               </div>
+            </section>
+          ) : null}
+
+          {staff.length > 0 ? (
+            <section className="space-y-3">
+              <ul className="space-y-2">
+                {staff.map((actor) => (
+                  <StaffRow key={actor.author} actor={actor} />
+                ))}
+              </ul>
+              {/* One dismissal covers both sections. */}
+              {alert ? null : (
+                <div className="flex justify-end">
+                  <Button variant="ghost" size="sm" onClick={dismiss}>
+                    <FormattedMessage id="suspiciousActivityView.understood" defaultMessage="Understood" />
+                  </Button>
+                </div>
+              )}
             </section>
           ) : null}
 

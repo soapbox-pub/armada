@@ -20,7 +20,7 @@ import {
   VSK_ROLE,
 } from "@/concord/lib/kinds";
 import { VSK_EMOJI } from "@/concord/lib/roster";
-import { Permissions, isAuthorized } from "@/concord/lib/roles";
+import { Permissions, isAuthorized, isStaff } from "@/concord/lib/roles";
 
 export type AuditValidity = "current" | "superseded" | "dropped" | "unknown";
 
@@ -102,6 +102,11 @@ export interface SuspiciousActor {
   lastAt: number;
   /** Already on the banlist, so the remedy is a rotation rather than a ban. */
   banned: boolean;
+  /**
+   * Set when this is standing staff reaching past their roles (a Role minted before
+   * a permission existed lacks it, CORD-04 §3): the bits they lacked. Not an accusation.
+   */
+  lacking?: bigint;
 }
 
 /** Synthetic kind for events that opened but are not editions we understand. */
@@ -120,6 +125,9 @@ export const UNRECOGNISED_WINDOW = 5 * 60;
  * only corroborate an actor already flagged.
  */
 export const INVITE_ALERT_THRESHOLD = 20;
+
+/** Refused attempts at which staff are reported like anyone else: a hijacked staff key floods too. */
+export const STAFF_ALERT_THRESHOLD = 20;
 
 /** Whether any {@link UNRECOGNISED_WINDOW} contains {@link UNRECOGNISED_BURST} of `times`. */
 function hasBurst(times: number[]): boolean {
@@ -261,6 +269,14 @@ export function suspiciousActivity(
     actor.firstAt = Math.min(actor.firstAt, ...times);
     actor.lastAt = Math.max(actor.lastAt, ...times);
     byAuthor.set(author, actor);
+  }
+
+  for (const actor of byAuthor.values()) {
+    if (actor.banned || actor.total >= STAFF_ALERT_THRESHOLD) continue;
+    if (!isStaff(folded.roster, actor.author, folded.ownerHex)) continue;
+    let lacking = 0n;
+    for (const vsk of actor.attempts.keys()) lacking |= REQUIRED_PERMISSION[vsk] ?? 0n;
+    if (lacking !== 0n) actor.lacking = lacking;
   }
 
   return [...byAuthor.values()].sort((a, b) => b.total - a.total || b.lastAt - a.lastAt);

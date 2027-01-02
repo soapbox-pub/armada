@@ -72,6 +72,16 @@ describe("useSuspiciousActivity gating", () => {
     expect(result.current.alert).toBe(true);
   });
 
+  it("lists staff lacking a permission without raising the alarm", async () => {
+    const before = h.detected;
+    h.detected = [{ ...before[0], lacking: Permissions.MANAGE_EMOJI } as (typeof before)[number]];
+    const { result } = render();
+    await waitFor(() => expect(result.current.staff.map((a) => a.author)).toEqual([JIM]));
+    expect(result.current.actors).toEqual([]);
+    expect(result.current.alert).toBe(false);
+    h.detected = before;
+  });
+
   it("STILL raises the alarm on a short read, without naming anyone", async () => {
     // The hole this guards: gating the whole watchdog on a clean read let the
     // flood switch off the alert that describes it — the disclosed deadlock,

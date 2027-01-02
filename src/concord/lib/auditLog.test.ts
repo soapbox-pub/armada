@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   INVITE_ALERT_THRESHOLD,
+  STAFF_ALERT_THRESHOLD,
   UNRECOGNISED_BURST,
   classifyEditions,
   describeAttempts,
@@ -16,6 +17,7 @@ import type { ParsedEdition } from "@/concord/lib/edition";
 import { bytesToHex, grantLocator, hex32 } from "@/concord/lib/derive";
 import { VSK_BANLIST, VSK_CHANNEL, VSK_GRANT, VSK_INVITE_REGISTRY, VSK_METADATA, VSK_ROLE } from "@/concord/lib/kinds";
 import { Permissions, type CommunityRoles } from "@/concord/lib/roles";
+import { VSK_EMOJI } from "@/concord/lib/roster";
 
 const CID = new Uint8Array(32).fill(0xc1);
 const OWNER = "0".repeat(64);
@@ -306,6 +308,29 @@ describe("suspiciousActivity", () => {
   });
 });
 
+
+describe("staff reaching past their roles", () => {
+  const emoji = (n: number, author = ADMIN) =>
+    Array.from({ length: n }, (_, i) => edition({ rumorId: bytes(0x40 + i), author, vsk: VSK_EMOJI }));
+
+  it("names the permission an admin's older role lacks", () => {
+    const [actor] = suspiciousActivity(emoji(1), fold(), CID);
+    expect(actor.author).toBe(ADMIN);
+    expect(actor.lacking).toBe(Permissions.MANAGE_EMOJI);
+  });
+
+  it("does not excuse a roleless member", () => {
+    expect(suspiciousActivity(emoji(1, JIM), fold(), CID)[0].lacking).toBeUndefined();
+  });
+
+  it("does not excuse banned staff", () => {
+    expect(suspiciousActivity(emoji(1), fold({ banned: new Set([ADMIN]) }), CID)[0].lacking).toBeUndefined();
+  });
+
+  it("does not excuse staff who flood", () => {
+    expect(suspiciousActivity(emoji(STAFF_ALERT_THRESHOLD), fold(), CID)[0].lacking).toBeUndefined();
+  });
+});
 
 describe("invite-registry headroom", () => {
   const registryEditions = (n: number) =>

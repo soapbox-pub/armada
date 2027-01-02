@@ -131,12 +131,14 @@ export function useSuspiciousActivity(
     ),
   );
 
-  const { actors, unreadable, flooded } = useMemo<{
+  const { actors, staff, unreadable, flooded } = useMemo<{
     actors: SuspiciousActor[];
+    /** Staff whose roles lack a permission they used: shown, but never an alarm. */
+    staff: SuspiciousActor[];
     unreadable: number;
     flooded: boolean;
   }>(() => {
-    const none = { actors: [], unreadable: 0, flooded: false };
+    const none = { actors: [], staff: [], unreadable: 0, flooded: false };
     if (!community || !folded || !control.data || !canAct) return none;
     void verdictSig;
     if (!controlSweepAnswered(community)) return none;
@@ -147,14 +149,16 @@ export function useSuspiciousActivity(
     // "roleless" from "grant not yet read", and this alert is one click from a ban.
     const nameable = !short && controlSweepQuorum(community);
     const since = Math.max(dismissed.at, nowSecs() - WINDOW_SECONDS);
+    const detected = nameable
+      ? suspiciousActivity(openControlEditions(control.data), folded, community.id, {
+          since,
+          opened: control.data,
+        })
+      : [];
     return {
       flooded: short,
-      actors: nameable
-        ? suspiciousActivity(openControlEditions(control.data), folded, community.id, {
-            since,
-            opened: control.data,
-          })
-        : [],
+      actors: detected.filter((a) => a.lacking === undefined),
+      staff: detected.filter((a) => a.lacking !== undefined),
       // Only wraps that would NOT open; junk that opened is counted on its author's row.
       unreadable: controlSweepUnreadable(community),
     };
@@ -182,5 +186,5 @@ export function useSuspiciousActivity(
     unreadable - dismissed.unreadable >= UNREADABLE_ALERT_THRESHOLD ||
     (flooded && !dismissed.flooded);
 
-  return { actors, unreadable, flooded, alert, dismiss, canAct };
+  return { actors, staff, unreadable, flooded, alert, dismiss, canAct };
 }
