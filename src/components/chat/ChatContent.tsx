@@ -90,7 +90,7 @@ import type { ChatRoute } from "@/lib/routes";
 import type { MessageActionItem } from "@/components/chat/messageActions";
 import type { ImetaEncryption, ImetaEntry } from "@/lib/imeta";
 import type { MdAlign, MdBlock, MdList } from "@/lib/markdown";
-import { cacheTokens, TOKEN_CACHE } from "@/components/chat/tokenCache";
+import { cachedTokens, cacheTokens } from "@/components/chat/tokenCache";
 import type { EncryptedRef } from "@/hooks/useResolvedMediaSrc";
 import type { Key, ReactNode } from "react";
 import type { NostrRumor } from "@/lib/nostrRumor";
@@ -726,8 +726,8 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     const text = marked?.text ?? contentOverride ?? event.content;
     // The dialect is part of the cache identity.
     const cacheKey = `${documentMarkdown ? "doc" : "msg"}:${cleanLinks ? "c" : "r"}:${event.id}`;
-    const cached = TOKEN_CACHE.get(cacheKey);
-    if (cached && cached.content === text) return cached.tokens;
+    const cached = cachedTokens(cacheKey, text, event.tags);
+    if (cached) return cached;
 
     // Imeta media declared out-of-band (Vector/0xChat/Concord: ciphertext URL
     // often ONLY in imeta): classifies extension-less URLs and emits embeds for
@@ -1217,6 +1217,7 @@ function ChatContentInner({ event, className, disableNoteEmbeds = false, highlig
     return cacheTokens(
       cacheKey,
       text,
+      event.tags,
       result.filter((t) => !(t.type === "text" && t.value === "")),
     );
   }, [event, marked, contentOverride, documentMarkdown, cleanLinks]);
