@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useCommunity, useLiveCommunities } from "@/concord/hooks/useCommunityList";
 import { useConcordUnread } from "@/concord/hooks/useConcordUnread";
 import { useChannels } from "@/concord/hooks/useControlPlane";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useMutes } from "@/hooks/useMutes";
+import { useNip29Servers } from "@/hooks/useNip29Servers";
 import { useRelayUnread } from "@/hooks/useRelayUnread";
 import { useUserGroupList } from "@/hooks/useUserGroupList";
 import { isDesktop, setDesktopBadge } from "@/lib/desktop";
+import { groupRefsOn } from "@/lib/nip29";
 
 /** Reports total unread/mention count to the desktop shell for the tray/OS badge. No-op on web. */
 export function DesktopBadge() {
@@ -15,26 +17,32 @@ export function DesktopBadge() {
   const { data: groupList } = useUserGroupList();
   const communities = useLiveCommunities();
 
+  const servers = useNip29Servers();
+
+  // Keyed by the normalized URL, as the rail and read stamps are, and only for servers the rail shows.
   const byRelay = useMemo(() => {
     const map = new Map<string, string[]>();
-    for (const g of groupList?.groups ?? []) {
-      const arr = map.get(g.relay) ?? [];
-      arr.push(g.id);
-      map.set(g.relay, arr);
+    for (const relay of servers) {
+      const ids = [...new Set(groupRefsOn(groupList?.groups ?? [], relay).map((g) => g.id))];
+      if (ids.length > 0) map.set(relay, ids);
     }
     return map;
-  }, [groupList]);
+  }, [servers, groupList]);
 
   const [counts, setCounts] = useState<Record<string, number>>({});
 
-  const report = (relay: string, count: number) => {
-    setCounts((prev) => (prev[relay] === count ? prev : { ...prev, [relay]: count }));
-  };
+  const report = useCallback((key: string, count: number) => {
+    setCounts((prev) => (prev[key] === count ? prev : { ...prev, [key]: count }));
+  }, []);
 
-  const total = useMemo(
-    () => Object.values(counts).reduce((a, b) => a + b, 0),
-    [counts],
-  );
+  // Only sources still mounted count: a left community or removed server keeps its last report in `counts`.
+  const total = useMemo(() => {
+    if (!user) return 0;
+    let sum = 0;
+    for (const relay of byRelay.keys()) sum += counts[relay] ?? 0;
+    for (const c of communities) sum += counts[`c2:${c.community_id}`] ?? 0;
+    return sum;
+  }, [user, byRelay, communities, counts]);
   const lastSent = useRef<number>(-1);
   useEffect(() => {
     if (!isDesktop()) return;
@@ -52,14 +60,14 @@ export function DesktopBadge() {
           key={relay}
           relay={relay}
           groupIds={groupIds}
-          onCount={(n) => report(relay, n)}
+          onCount={report}
         />
       ))}
       {communities.map((c) => (
         <ConcordUnreadCounter
           key={`c2:${c.community_id}`}
           communityId={c.community_id}
-          onCount={(n) => report(`c2:${c.community_id}`, n)}
+          onCount={report}
         />
       ))}
     </>
@@ -71,7 +79,7 @@ function ConcordUnreadCounter({
   onCount,
 }: {
   communityId: string;
-  onCount: (count: number) => void;
+  onCount: (key: string, count: number) => void;
 }) {
   const community = useCommunity(communityId);
   const channels = useChannels(community, false);
@@ -82,8 +90,8 @@ function ConcordUnreadCounter({
     ([id, u]) => u.mention || !isConcordChannelMuted("c2", communityId, id),
   ).length;
   useEffect(() => {
-    onCount(count);
-  }, [count, onCount]);
+    onCount(`c2:${communityId}`, count);
+  }, [communityId, count, onCount]);
   return null;
 }
 
@@ -94,7 +102,7 @@ function RelayUnreadCounter({
 }: {
   relay: string;
   groupIds: string[];
-  onCount: (count: number) => void;
+  onCount: (key: string, count: number) => void;
 }) {
   const { byGroup } = useRelayUnread(relay, groupIds);
   const { isChannelMuted } = useMutes();
@@ -103,7 +111,7 @@ function RelayUnreadCounter({
     ([id, g]) => g.mention || !isChannelMuted(relay, id),
   ).length;
   useEffect(() => {
-    onCount(count);
-  }, [count, onCount]);
+    onCount(relay, count);
+  }, [relay, count, onCount]);
   return null;
 }
