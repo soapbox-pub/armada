@@ -26,7 +26,7 @@ export function DetailPage({ title, icon, children, overlay }: DetailPageProps) 
       <ServerRail />
       <main className="relative flex-1 min-w-0 flex flex-col safe-area-top">
         <header className="relative h-12 touch:h-[3.25rem] mx-gutter mt-2 sidebar:mt-3 w-[calc(100%-2*var(--gutter))] max-w-2xl sm:mx-auto px-2 touch:px-1 touch:[--pad:0.25rem] flex items-center gap-1.5 shrink-0 clip-panel bg-chrome">
-          <Button variant="ghost" size="icon" className="size-8 touch:size-11 shrink-0" aria-label={intl.formatMessage(common.back)} onClick={back}>
+          <Button variant="ghost" size="icon" className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0" aria-label={intl.formatMessage(common.back)} onClick={back}>
             <ArrowLeft className="size-5" />
           </Button>
           {icon}

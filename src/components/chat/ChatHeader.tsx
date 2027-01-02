@@ -32,7 +32,7 @@ export function ChatHeaderBack({ onClick, label }: { onClick: () => void; label?
       variant="ghost"
       size="icon"
       aria-label={label ?? intl.formatMessage({ id: "chatHeader.back", defaultMessage: "Back to channels" })}
-      className="size-8 touch:size-11 shrink-0 sidebar:hidden"
+      className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0 sidebar:hidden"
       onClick={onClick}
     >
       <ChevronLeft className="size-5" />

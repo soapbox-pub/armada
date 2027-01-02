@@ -727,7 +727,7 @@ export function SettingsPage({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="size-8 shrink-0"
+                    className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0"
                     aria-label={parent.title}
                     onClick={pop}
                   >
@@ -758,7 +758,7 @@ export function SettingsPage({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-8 shrink-0"
+                className="size-8 touch:size-11 touch:[&_svg]:size-6 shrink-0"
                 aria-label={intl.formatMessage(common.back)}
                 onClick={canPop && !searchOpen ? pop : close}
               >
