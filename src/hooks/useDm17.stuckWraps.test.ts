@@ -11,7 +11,7 @@ import { __resetDecryptConsentForTests, setDecryptConsent } from "@/lib/decryptC
 import { bufferLiveDmWraps, dm17SeenWrapsPrefix, queryDm17Thread, readDm17SeenWrapIds } from "@/lib/nip17/dm17Store";
 import { buildDmRumor, dmChatTags, KIND_DM_CHAT, sealDmRumor, wrapDmSeal } from "@/lib/nip17/protocol";
 import { noteSignerAnswered } from "@/lib/signerAnswers";
-import { resetStuckWraps, signerMayAnswerLater, stuckWrapsFor, waitsOnSigner } from "@/lib/nip17/stuckWraps";
+import { noteStuckWrap, resetStuckWraps, signerMayAnswerLater, stuckWrapsFor, waitsOnSigner } from "@/lib/nip17/stuckWraps";
 
 /**
  * A remote signer that went away gives no plaintext for a DM. That is not an answer
@@ -91,6 +91,26 @@ describe("DM wraps stuck on an unreachable signer", () => {
     noteSignerAnswered(Date.now() + 1);
     expect(waitsOnSigner(self, wrap.id)).toBe(false);
   }, 30_000);
+
+  it("are asked for by themselves a few times at most, and never after a no", () => {
+    const wrap = (id: string) => ({ id, content: "" }) as never;
+    const base = Date.now() + 10_000;
+    // Away: failing again with nothing answered between says nothing about the wrap.
+    for (let i = 0; i < 5; i++) noteStuckWrap("me", wrap("away"), false, base + i);
+    noteSignerAnswered(base + 10);
+    expect(waitsOnSigner("me", "away")).toBe(false);
+    // Junk: the signer opens others, never this one.
+    for (let i = 1; i <= 3; i++) {
+      noteStuckWrap("me", wrap("junk"), false, base + i * 100);
+      noteSignerAnswered(base + i * 100 + 1);
+      expect(waitsOnSigner("me", "junk")).toBe(i === 3);
+    }
+    noteStuckWrap("me", wrap("declined"), true, base + 1_000);
+    noteSignerAnswered(base + 2_000);
+    expect(waitsOnSigner("me", "declined")).toBe(true);
+    expect(stuckWrapsFor("me")).toHaveLength(3);
+    noteSignerAnswered(0);
+  });
 
   it("are only what a signer elsewhere could still answer", () => {
     const timeout = new Error("NIP-46 nip44_decrypt timed out after 90000ms");

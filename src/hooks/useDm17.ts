@@ -39,6 +39,7 @@ import {
   subscribeStuckWraps,
   waitsOnSigner,
 } from "@/lib/nip17/stuckWraps";
+import { isSignerDecline } from "@/lib/signerAnswers";
 import { getDecryptConsent } from "@/lib/decryptConsent";
 import { deliverDmCallRumors } from "@/lib/dmCall";
 import { isDmSynced, markDmSynced } from "@/lib/dmSynced";
@@ -434,16 +435,18 @@ async function openAndStore(
       wraps.slice(i, i + DECRYPT_WAVE).map(async (wrap) => {
         const arrivedAt = takeLiveWrapArrival(wrap.id);
         let signerAway = false;
+        let declined = false;
         const unwrapped = await openDmWrap(wrap, ctx.signer as Dm17Signer, ctx.self, {
           ...openOpts,
           signerFailed: (error) => {
             signerAway = signerMayAnswerLater(ctx.method, error);
+            declined = isSignerDecline(error);
           },
         });
         // Not seen: a signer that gave nothing back is asked again, not taken as an answer.
         if (signerAway) {
           stuckIds.add(wrap.id);
-          if (!opts?.signal?.aborted && !syncHalted()) noteStuckWrap(ctx.self, wrap);
+          if (!opts?.signal?.aborted && !syncHalted()) noteStuckWrap(ctx.self, wrap, declined);
           return;
         }
         if (isStuckWrap(ctx.self, wrap.id)) clearStuckWrap(ctx.self, wrap.id);

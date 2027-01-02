@@ -9,12 +9,14 @@ import { isSignerDecline, signerAnsweredAt } from "@/lib/signerAnswers";
  * held here so the DM list can say so and a click can ask at once. The conversation is
  * inside the encryption, so they can only be counted, not placed in a thread.
  */
-const stuck = new BoundedMap<string, { self: string; wrap: NostrEvent; at: number }>({
+const stuck = new BoundedMap<string, { self: string; wrap: NostrEvent; at: number; tries: number }>({
   name: "dm17-stuck-wraps",
   max: 256,
   maxSize: 2 * 1024 * 1024,
   sizeOf: (value) => value.wrap.content.length + 512,
 });
+/** Failed asks, the signer answering others between them, before only a click asks again: junk would be asked on every poll. */
+const MAX_AUTO_TRIES = 3;
 const listeners = new Set<() => void>();
 let sig = 0;
 
@@ -42,8 +44,12 @@ export function signerMayAnswerLater(method: string | undefined, error: unknown)
   return !BAD_CIPHERTEXT.test(text);
 }
 
-export function noteStuckWrap(self: string, wrap: NostrEvent, nowMs = Date.now()): void {
-  stuck.set(keyOf(self, wrap.id), { self, wrap, at: nowMs });
+/** Hold a wrap the signer didn't open. `declined` is the user's no, so only a click asks again. */
+export function noteStuckWrap(self: string, wrap: NostrEvent, declined = false, nowMs = Date.now()): void {
+  const held = stuck.peek(keyOf(self, wrap.id));
+  // A signer that has answered nothing since is still away: that says nothing about this wrap.
+  const tries = declined ? MAX_AUTO_TRIES : !held ? 1 : held.tries + (signerAnsweredAt() > held.at ? 1 : 0);
+  stuck.set(keyOf(self, wrap.id), { self, wrap, at: nowMs, tries });
   notify();
 }
 
@@ -55,10 +61,10 @@ export function isStuckWrap(self: string, wrapId: string): boolean {
   return stuck.peek(keyOf(self, wrapId)) !== undefined;
 }
 
-/** A background scan leaves a stuck wrap alone until the signer has answered something since. */
+/** A background scan leaves a stuck wrap alone until the signer has answered something since, and for good past its tries. */
 export function waitsOnSigner(self: string, wrapId: string): boolean {
   const entry = stuck.peek(keyOf(self, wrapId));
-  return entry !== undefined && signerAnsweredAt() <= entry.at;
+  return entry !== undefined && (entry.tries >= MAX_AUTO_TRIES || signerAnsweredAt() <= entry.at);
 }
 
 export function stuckWrapsFor(self: string): NostrEvent[] {
