@@ -13,7 +13,7 @@ import { searchRumors } from "@/concord/lib/rumorStore";
 import { readControlFold } from "@/concord/lib/control";
 import { NIP29_TIMELINE_KINDS } from "@/lib/nip29";
 import { nip29SearchText } from "@/lib/nip29Threads";
-import { dmRouteParam } from "@/lib/dmConversation";
+import { dmRouteParam, parseDmRouteParam } from "@/lib/dmConversation";
 import { searchDm17Rumors } from "@/lib/nip17/dm17Store";
 import { dmConvKey, dmConvPeers } from "@/lib/nip17/conversation";
 import { dmAt } from "@/lib/nip17/protocol";
@@ -37,6 +37,8 @@ export interface SpaceEntry {
 export interface ChannelEntry {
   /** Unique across the palette: `<spaceKey>::<channelId>`. */
   key: string;
+  /** The parent space's rail key (also its last-channel scope, `lastChannel.ts`). */
+  spaceKey: string;
   /** The channel's own id (NIP-29 group id / Concord `idHex`) — the route tail. */
   id: string;
   name: string;
@@ -137,6 +139,7 @@ const nip29Transport: Transport = {
     return Promise.resolve(
       cachedGroups(queryClient, key).map((g) => ({
         key: `${key}::${g.id}`,
+        spaceKey: key,
         id: g.id,
         name: g.name,
         spaceName,
@@ -177,6 +180,7 @@ const concordTransport: Transport = {
     // A Channel the viewer can't view isn't offered (CORD-04 §8).
     return visibleChannels(channelsView(community, folded), folded, self).map((c) => ({
       key: `${key}::${c.idHex}`,
+      spaceKey: key,
       id: c.idHex,
       name: c.name,
       spaceName: entry.current.name,
@@ -325,6 +329,24 @@ export function buildDmSwitcherEntries(
     const pinOrder = Number(pinned.has(b.key)) - Number(pinned.has(a.key));
     return pinOrder || b.createdAt - a.createdAt || a.key.localeCompare(b.key);
   });
+}
+
+/**
+ * The switcher keys a route opens, for its recency bias: the space and the
+ * channel's {@link ChannelEntry.key}, or the DM conversation key.
+ */
+export function switcherVisitKeys(pathname: string): string[] {
+  const dm = matchPath("/dm/:peer/*", pathname) ?? matchPath("/dm/:peer", pathname);
+  if (dm) {
+    const key = parseDmRouteParam(dm.params.peer);
+    return key ? [key] : [];
+  }
+  for (const transport of TRANSPORTS) {
+    const m = transport.match(pathname);
+    if (!m) continue;
+    return m.channelId ? [m.key, `${m.key}::${m.channelId}`] : [m.key];
+  }
+  return [];
 }
 
 /** Route for the previous/next channel (wrapping) in the current space, or null. */

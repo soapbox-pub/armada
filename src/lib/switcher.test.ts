@@ -1,7 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { describe, expect, it } from "vitest";
 
-import { buildDmSwitcherEntries, focusMessageRoute } from "@/lib/switcher";
+import { buildDmSwitcherEntries, focusMessageRoute, switcherVisitKeys } from "@/lib/switcher";
 
 const alice = "a".repeat(64);
 const bob = "b".repeat(64);
@@ -127,5 +127,23 @@ describe("buildDmSwitcherEntries", () => {
     );
 
     expect(entries).toEqual([]);
+  });
+});
+
+describe("switcherVisitKeys", () => {
+  it("names a Concord channel and its community", () => {
+    expect(switcherVisitKeys("/c/comm/chan")).toEqual(["c2:comm", "c2:comm::chan"]);
+    expect(switcherVisitKeys("/c/comm")).toEqual(["c2:comm"]);
+  });
+
+  it("names a DM by its conversation key, focus or not", () => {
+    const route = `/dm/${nip19.npubEncode(bob)},${nip19.npubEncode(alice)}`;
+    expect(switcherVisitKeys(route)).toEqual([`${alice},${bob}`]);
+    expect(switcherVisitKeys(`/dm/${nip19.npubEncode(alice)}/m/xyz`)).toEqual([alice]);
+  });
+
+  it("names nothing for other pages", () => {
+    expect(switcherVisitKeys("/settings")).toEqual([]);
+    expect(switcherVisitKeys("/dm")).toEqual([]);
   });
 });

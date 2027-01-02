@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Hash, Loader2, MessageCircle, Server, Settings } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { DisplayName } from "@/components/DisplayName";
@@ -27,10 +27,13 @@ import { useDMConversations } from "@/hooks/useDirectMessages";
 import { useEventStore } from "@/hooks/useEventStore";
 import { useKnownDmPeers } from "@/hooks/useKnownDmPeers";
 import { useScopedDisplayName } from "@/hooks/useScopedDisplayName";
+import { useStableCallback } from "@/hooks/useStableCallback";
 import { useNip29Servers } from "@/hooks/useNip29Servers";
 import { useLiveCommunities } from "@/concord/hooks/useCommunityList";
 import { shortTimeAgo } from "@/lib/formatTime";
+import { useLastChannels } from "@/lib/lastChannel";
 import { flattenLayout, mergeLayout } from "@/lib/railLayout";
+import { getSwitcherVisits, recordSwitcherVisit } from "@/lib/switcherVisits";
 import { SettingsOverlayContext } from "@/lib/settingsOverlay";
 import {
   buildDmSwitcherEntries,
@@ -38,14 +41,18 @@ import {
   nextChannelRoute,
   searchSwitcherMessages,
   switcherLiveKeys,
+  switcherVisitKeys,
   type DmSwitcherEntry,
   type MessageEntry,
   type MessageScope,
   type SwitcherContext,
   type SwitcherEntries,
 } from "@/lib/switcher";
+import { switcherScore, switcherValue } from "@/lib/switcherMatch";
 
 const EMPTY_ENTRIES: SwitcherEntries = { spaces: [], channels: [] };
+const NO_VISITS: Readonly<Record<string, number>> = Object.freeze({});
+const NO_DM_VALUES: ReadonlyMap<string, string> = new Map();
 /** Keep a blank launcher cheap; searching mounts every row so every name can match. */
 const EAGER_DM_RESULTS = 12;
 const DM_RESULT_HEIGHT = 52;
@@ -117,19 +124,33 @@ function DmMessageSource({ peers }: { peers: readonly string[] }) {
   return <>{name}</>;
 }
 
+/**
+ * A DM destination. Its names resolve here, per row, so it reports its ranking
+ * value to the switcher, and stays mounted but `hidden` while it doesn't match.
+ */
 function DmResult({
   conversation,
   self,
+  recency,
+  hidden,
+  onValue,
   onSelect,
 }: {
   conversation: DmSwitcherEntry;
   self: string | undefined;
+  /** Unix seconds this conversation was last opened or active. */
+  recency: number;
+  hidden: boolean;
+  onValue: (key: string, value: string) => void;
   onSelect: () => void;
 }) {
   const { name, searchText } = useDmConversationName(conversation.peers, self);
+  const value = switcherValue("dm", name, searchText, conversation.key, recency);
+  useEffect(() => onValue(conversation.key, value), [onValue, conversation.key, value]);
+  if (hidden) return null;
   return (
     <CommandItem
-      value={`${name} ${searchText} ${conversation.key}`}
+      value={value}
       onSelect={onSelect}
     >
       <DmAvatar
@@ -278,6 +299,13 @@ export function QuickSwitcher() {
     () => (config.dmsDisabled ? SCOPE_TABS.filter((t) => t.value !== "dms") : SCOPE_TABS),
     [config.dmsDisabled],
   );
+  const lastChannels = useLastChannels();
+  // Snapshot on open: recording a visit on every navigation mustn't re-render this.
+  const visits = useMemo(() => (open ? getSwitcherVisits() : NO_VISITS), [open]);
+  const visitedAt = (key: string) => (visits[key] ?? 0) / 1000;
+  useEffect(() => {
+    recordSwitcherVisit(switcherVisitKeys(location.pathname));
+  }, [location.pathname]);
   const dmSectionActive = !config.dmsDisabled && (scope === "all" || scope === "dms");
 
   const go = (to: string) => {
@@ -311,8 +339,118 @@ export function QuickSwitcher() {
     return () => window.removeEventListener("keydown", onKey);
   }, [location.pathname, navigate]);
 
+  // Ranked here rather than by cmdk, which doesn't re-sort rows mounted mid-search.
+  const typed = query.trim() !== "";
+  const now = Date.now() / 1000;
+  const [dmValues, setDmValues] = useState<ReadonlyMap<string, string>>(NO_DM_VALUES);
+  useEffect(() => {
+    if (!open) setDmValues(NO_DM_VALUES);
+  }, [open]);
+  const reportDmValue = useStableCallback((key: string, value: string) => {
+    setDmValues((prev) => (prev.get(key) === value ? prev : new Map(prev).set(key, value)));
+  });
+
+  const channelRows = (scope === "all" || scope === "channels" ? entries.channels : []).map((c) => {
+    const value = switcherValue(
+      lastChannels[c.spaceKey] === c.id ? "recentChannel" : "channel",
+      c.name,
+      c.spaceName,
+      c.key,
+      visitedAt(c.key),
+    );
+    return {
+      score: typed ? switcherScore(value, query, now) : 1,
+      node: (
+        <CommandItem key={c.key} value={value} onSelect={() => go(c.route)}>
+          <Hash className="mr-2 size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{c.name}</span>
+          <span className="ml-2 truncate text-xs text-muted-foreground">{c.spaceName}</span>
+        </CommandItem>
+      ),
+    };
+  });
+  const spaceRows = (scope === "all" || scope === "servers" ? entries.spaces : []).map((sp) => {
+    const value = switcherValue("space", sp.name, "", sp.key, visitedAt(sp.key));
+    return {
+      score: typed ? switcherScore(value, query, now) : 1,
+      node: (
+        <CommandItem key={sp.key} value={value} onSelect={() => go(sp.route)}>
+          <Server className="mr-2 size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{sp.name}</span>
+        </CommandItem>
+      ),
+    };
+  });
+  const dmRows = (dmSectionActive ? dmEntries : []).map((conversation, index) => {
+    const reported = dmValues.get(conversation.key);
+    // Unscored until its row has resolved its names.
+    const score = !typed ? 1 : reported ? switcherScore(reported, query, now) : 0;
+    return {
+      score,
+      dm: true,
+      node: (
+        <DeferredRow
+          // Reset the latch when the search clears so the blank launcher stays cheap.
+          key={`${conversation.key}:${typed ? "search" : "idle"}`}
+          active={!typed && index >= EAGER_DM_RESULTS}
+          minHeight={DM_RESULT_HEIGHT}
+        >
+          <DmResult
+            conversation={conversation}
+            self={user?.pubkey}
+            recency={Math.max(visitedAt(conversation.key), conversation.createdAt)}
+            hidden={score === 0}
+            onValue={reportDmValue}
+            onSelect={() => {
+              // Explicit reopen, or it'd vanish again after navigating away.
+              reopenDm(conversation.key);
+              go(conversation.route);
+            }}
+          />
+        </DeferredRow>
+      ),
+    };
+  });
+  // Stable sort: equal scores keep channels, servers, then DMs. Unmatched DM rows
+  // stay mounted (rendering nothing) so they can still report their names.
+  const ranked: ReactNode[] = typed
+    ? [...channelRows, ...spaceRows, ...dmRows]
+        .filter((r) => r.score > 0 || ("dm" in r && r.dm))
+        .sort((a, b) => b.score - a.score)
+        .map((r) => r.node)
+    : [];
+  const gotoRows = [
+    ...(config.dmsDisabled
+      ? []
+      : [
+          {
+            value: switcherValue(
+              "goto",
+              intl.formatMessage({ id: "quickSwitcher.goTo.directMessages", defaultMessage: "Direct messages" }),
+              "direct messages dms",
+              "goto:dm",
+            ),
+            node: (value: string) => (
+              <CommandItem key="goto:dm" value={value} onSelect={() => go("/dm")}>
+                <MessageCircle className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                <FormattedMessage id="quickSwitcher.goTo.directMessages" defaultMessage="Direct messages" />
+              </CommandItem>
+            ),
+          },
+        ]),
+    {
+      value: switcherValue("goto", intl.formatMessage(common.settings), "settings preferences", "goto:settings"),
+      node: (value: string) => (
+        <CommandItem key="goto:settings" value={value} onSelect={openSettings}>
+          <Settings className="mr-2 size-4 shrink-0 text-muted-foreground" />
+          <FormattedMessage {...common.settings} />
+        </CommandItem>
+      ),
+    },
+  ].filter((g) => !typed || switcherScore(g.value, query, now) > 0);
+
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
+    <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false}>
       <CommandInput placeholder={intl.formatMessage({ id: "quickSwitcher.placeholder", defaultMessage: "Where would you like to go?" })} onValueChange={setQuery} />
       {/* Prevent mousedown so the input keeps focus. */}
       <div
@@ -355,42 +493,27 @@ export function QuickSwitcher() {
             <FormattedMessage id="quickSwitcher.searchingMessages" defaultMessage="Searching messages…" />
           </div>
         )}
-        {dmSectionActive && dmEntries.length > 0 && (
-          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.directMessages", defaultMessage: "Direct messages" })}>
-            {dmEntries.map((conversation, index) => (
-              <DeferredRow
-                // Reset the latch when the search clears so the blank launcher stays cheap.
-                key={`${conversation.key}:${query.trim() ? "search" : "idle"}`}
-                active={!query.trim() && index >= EAGER_DM_RESULTS}
-                minHeight={DM_RESULT_HEIGHT}
-              >
-                <DmResult
-                  conversation={conversation}
-                  self={user?.pubkey}
-                  onSelect={() => {
-                    // Explicit reopen, or it'd vanish again after navigating away.
-                    reopenDm(conversation.key);
-                    go(conversation.route);
-                  }}
-                />
-              </DeferredRow>
-            ))}
-          </CommandGroup>
-        )}
-        {(scope === "all" || scope === "channels") && entries.channels.length > 0 && (
-          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.channels", defaultMessage: "Channels" })}>
-            {entries.channels.map((c) => (
-              <CommandItem
-                key={c.key}
-                value={`${c.name} ${c.spaceName} ${c.id}`}
-                onSelect={() => go(c.route)}
-              >
-                <Hash className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{c.name}</span>
-                <span className="ml-2 truncate text-xs text-muted-foreground">{c.spaceName}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
+        {/* Typing ranks every destination in one list; blank, they're grouped. */}
+        {typed ? (
+          ranked.length > 0 && <CommandGroup>{ranked}</CommandGroup>
+        ) : (
+          <>
+            {channelRows.length > 0 && (
+              <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.channels", defaultMessage: "Channels" })}>
+                {channelRows.map((r) => r.node)}
+              </CommandGroup>
+            )}
+            {spaceRows.length > 0 && (
+              <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.servers", defaultMessage: "Servers" })}>
+                {spaceRows.map((r) => r.node)}
+              </CommandGroup>
+            )}
+            {dmRows.length > 0 && (
+              <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.directMessages", defaultMessage: "Direct messages" })}>
+                {dmRows.map((r) => r.node)}
+              </CommandGroup>
+            )}
+          </>
         )}
         {messages.length > 0 && (
           <CommandGroup heading={
@@ -410,28 +533,9 @@ export function QuickSwitcher() {
             ))}
           </CommandGroup>
         )}
-        {(scope === "all" || scope === "servers") && entries.spaces.length > 0 && (
-          <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.servers", defaultMessage: "Servers" })}>
-            {entries.spaces.map((s) => (
-              <CommandItem key={s.key} value={`${s.name} ${s.key}`} onSelect={() => go(s.route)}>
-                <Server className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{s.name}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {scope === "all" && (
+        {scope === "all" && gotoRows.length > 0 && (
           <CommandGroup heading={intl.formatMessage({ id: "quickSwitcher.heading.goTo", defaultMessage: "Go to" })}>
-            {!config.dmsDisabled && (
-              <CommandItem value="direct messages dms" onSelect={() => go("/dm")}>
-                <MessageCircle className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                <FormattedMessage id="quickSwitcher.goTo.directMessages" defaultMessage="Direct messages" />
-              </CommandItem>
-            )}
-            <CommandItem value="settings preferences" onSelect={openSettings}>
-              <Settings className="mr-2 size-4 shrink-0 text-muted-foreground" />
-              <FormattedMessage {...common.settings} />
-            </CommandItem>
+            {gotoRows.map((g) => g.node(g.value))}
           </CommandGroup>
         )}
       </CommandList>
