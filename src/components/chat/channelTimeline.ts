@@ -1,4 +1,5 @@
 import type { ChatMsg } from "@/components/chat/transport";
+import type { ReadableTimelineEntry } from "@/hooks/useNewMessagesDivider";
 import type { GitTimelineActivity } from "@/lib/gitActivity";
 
 /** A non-chat item that may appear alongside encrypted channel messages. */
@@ -159,6 +160,19 @@ export function mergeChannelTimeline(chat: readonly ChatMsg[], git: readonly Git
       seen.add(entry.id);
       return true;
     });
+}
+
+/**
+ * The entries the "NEW" divider may sit on, named as MessageTimeline names its rows: a chat
+ * row by its message id, anything else by its entry id. Placeholders for hidden posts and
+ * membership notices are nothing new to read.
+ */
+export function unreadCandidates(entries: readonly ChannelTimelineEntry[]): ReadableTimelineEntry[] {
+  return entries.flatMap((entry) => entry.type === "banned-hidden" || entry.type === "member-joined" || entry.type === "membership" ? [] : [{
+    id: entry.type === "chat" ? entry.message.id : entry.id,
+    createdAt: entry.createdAt,
+    author: entry.type === "chat" ? entry.message.pubkey : entry.type === "dm-timer" ? entry.author : entry.type === "git-ticket-opened" ? entry.activity.ticket.author : entry.type === "git-comment" ? entry.activity.comment.author : entry.type === "git-ci-run" ? entry.activity.run.author : entry.activity.status.author,
+  }]);
 }
 
 /**
