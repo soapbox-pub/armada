@@ -1,7 +1,7 @@
 import { observedAuthors } from "@/concord/lib/observedAuthors";
 import { useCommunityRumors } from "@/concord/hooks/useCommunityRumors";
 import { AtSign, Ban, CalendarClock, CheckCheck, Copy, Crown, Folder, FolderGit2, GripVertical, Hash, Headphones, Info, KeyRound, Loader2, Lock, LogOut, Megaphone, Gem, MessageSquareText, MessagesSquare, Pause, Pencil, Phone, Pin, Play, Plus, RefreshCw, Rss, Search, Settings, Shield, ShieldAlert, ShieldOff, Tag, Timer, Trash2, UserMinus, UserPlus, X, type LucideIcon } from "lucide-react";
-import { createRef, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createRef, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type UIEvent } from "react";
 import { Navigate, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 
 import { AppStageSlot } from "@/components/chat/AppStage";
@@ -299,6 +299,9 @@ const NO_THREADS_PANE: ReturnType<typeof useConcordThreads> = { threads: [], isL
 /** The composer's own message list: Concord passes mentions and authors separately. */
 const NO_COMPOSER_MESSAGES: NostrRumor[] = [];
 const NO_MEMBER_ACTIONS: MemberActionItem[] = [];
+
+/** How near the top of "All messages" still counts as at it, letting newer messages in. */
+const FEED_TOP_SLOP_PX = 48;
 
 /** Shared empty feed, so a chat-presented channel keeps a stable reference. */
 const NO_POSTS: ForumPost[] = [];
@@ -1535,6 +1538,15 @@ function ConcordCommunityPage() {
 
   // "All messages" reads the store only while open (see `useCommunityFeed`).
   const feed = useCommunityFeed(community, channels, routePane === "all");
+  const { setAtTop: setFeedAtTop, showNewest: showFeedNewest } = feed;
+  const onFeedScroll = useCallback((e: UIEvent<HTMLDivElement>) => {
+    setFeedAtTop(e.currentTarget.scrollTop <= FEED_TOP_SLOP_PX);
+  }, [setFeedAtTop]);
+  // Everything held back below is read now, so the newest may surface.
+  const markFeedRead = useCallback(() => {
+    markAllChannelsRead();
+    showFeedNewest();
+  }, [markAllChannelsRead, showFeedNewest]);
 
   // "Threads" the user participated in; opening the pane marks them read.
   // Hosted, as mentions.
@@ -4137,7 +4149,7 @@ function ConcordCommunityPage() {
             )}>
               {previewing && <PreviewBanner />}
               {view === "all" ? (
-                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-contain scrollbar-stable pb-safe">
+                <div onScroll={onFeedScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-clip overscroll-contain scrollbar-stable pb-safe">
                   <AllMessagesView
                     channels={channels}
                     messages={feed.messages}
@@ -4147,7 +4159,7 @@ function ConcordCommunityPage() {
                     onLoadOlder={feed.loadOlder}
                     onJump={jumpToMention}
                     mentionsEveryone={messageMentionsEveryone}
-                    onMarkAllRead={Object.keys(unreadByChannel).length > 0 ? markAllChannelsRead : undefined}
+                    onMarkAllRead={Object.keys(unreadByChannel).length > 0 ? markFeedRead : undefined}
                   />
                 </div>
               ) : view === "mentions" ? (

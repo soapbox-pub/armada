@@ -839,20 +839,21 @@ export async function queryWebxdcRumors(
  * Newest `perChannel` chat rows for EACH channel, with their side-events, grouped
  * by channel id. One `#channel` filter per channel so each is independently
  * limited (a busy channel can't starve a quiet one). Channels with nothing cached
- * are omitted.
+ * are omitted. `until` (unix seconds) reads back from that point, as a held feed does.
  */
 export async function queryRumorsByChannel(
   communityIdHex: string,
   channelIdsHex: string[],
-  opts: { perChannel: number; signal?: AbortSignal },
+  opts: { perChannel: number; until?: number; signal?: AbortSignal },
 ): Promise<Map<string, OpenedChat[]>> {
   const out = new Map<string, OpenedChat[]>();
   if (channelIdsHex.length === 0) return out;
+  const until = opts.until !== undefined ? { until: opts.until } : {};
 
   // Each channel's newest rows, then the side-events aimed at them (see sideEventsOf).
   const store = rumorStore(communityIdHex);
   const rows = await store.query(
-    channelIdsHex.map((idHex) => ({ kinds: CHAT_ROW_KINDS, "#channel": [idHex], limit: opts.perChannel })),
+    channelIdsHex.map((idHex) => ({ kinds: CHAT_ROW_KINDS, "#channel": [idHex], limit: opts.perChannel, ...until })),
     { signal: opts.signal },
   );
   const events = [...rows, ...(await sideEventsOf(store, rows, opts.signal))];
