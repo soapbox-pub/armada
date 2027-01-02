@@ -68,6 +68,7 @@ import { useGeneralThreadsWire } from "@/wire/useGeneralThreadsWire";
 import { registerCandidateRecheck, registerPushedEventIngest } from "@/wire/notify";
 import { verifyEventOnce } from "@/lib/verifyCache";
 import { bootLedgers, isLedgerFilter, partitionByLedger, recordLedger, type BootLedger } from "@/wire/bootLedger";
+import { MAX_CURSOR_AGE_SECONDS, readWireCursor, wireCursors, writeWireCursor } from "@/wire/cursors";
 import { filtersWiden, PROBE_FILTER, PROBE_TIMEOUT_MS, roundWatch, settleDue } from "@/wire/roundWatch";
 import { relayFrameAt } from "@/lib/relayActivity";
 import {
@@ -91,8 +92,6 @@ import { useWatchedAddresses } from "@/wire/watched";
 
 /** `since` floor with no cursor (fresh device); deeper history comes from hydration pulls. */
 const FRESH_LOOKBACK_SECONDS = 5 * 60;
-/** Oldest a persisted cursor may reach (a month-off device resumes at a week). */
-const MAX_CURSOR_AGE_SECONDS = 7 * 24 * 60 * 60;
 /** Overlap subtracted from a resumed cursor (clock skew / borderline events). */
 const CURSOR_OVERLAP_SECONDS = 60;
 /**
@@ -132,25 +131,6 @@ function readableFilters(relay: string, filters: NostrFilter[]): NostrFilter[] {
  * defeat the store's burst batching). Post-EOSE live events ingest immediately.
  */
 const REPLAY_BATCH_MAX = 200;
-
-/**
- * Per-relay resume cursors in KV (one per relay ever contacted, never
- * evicted). Reads before {@link cursors.ready} fall back to the fresh lookback.
- */
-const cursors = new KvPrefixCache<number>({ prefix: "wire-cursor:" });
-
-function readCursor(relay: string): number | undefined {
-  const n = cursors.get(relay);
-  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined;
-}
-
-function writeCursor(relay: string, createdAt: number): void {
-  // Clamp to now: a future-stamped event would push `since > now` and make the
-  // relay durably deaf.
-  const next = Math.min(createdAt, nowSecs());
-  const prev = readCursor(relay) ?? 0;
-  if (next > prev) cursors.set(relay, next);
-}
 
 /**
  * Newest rumors scanned per channel for the dot: the rail's own window. The flood
@@ -851,7 +831,7 @@ export function WireSync() {
   // first-paint reads; durable cursors make the later start lossless. Those
   // three small prefix reads start now, so the first round isn't held on them.
   useEffect(() => {
-    void cursors.ready();
+    void wireCursors.ready();
     void bootLedgers.ready();
     void deferredFlags.ready();
   }, []);
@@ -971,7 +951,7 @@ function WireSyncInner() {
   useEffect(() => {
     const loops = loopsRef.current;
 
-    const startRelayLoop = (relay: string, initial: NostrFilter[]) => {
+    const startRelayLoop = (owner: string, relay: string, initial: NostrFilter[]) => {
       const controller = new AbortController();
       let filters = initial;
       const record = {
@@ -1002,7 +982,7 @@ function WireSyncInner() {
             controller.signal.addEventListener("abort", finish);
           });
         // Wait for KV cursors, or every launch re-ingests the backlog.
-        await Promise.all([cursors.ready(), bootLedgers.ready()]);
+        await Promise.all([wireCursors.ready(), bootLedgers.ready()]);
         // Nothing sent yet: take the spec as it stands now, rather than restart for it later.
         const latest = desiredRef.current.get(relay);
         if (latest && JSON.stringify(latest) !== record.sig) {
@@ -1016,11 +996,11 @@ function WireSyncInner() {
         // their replay `limit` (repeats were pure duplicates; see stampRoundSince).
         // A relay read in an earlier session starts there too: the DM inbox scan,
         // whose watermarks persist, is what catches backdated wraps.
-        let replayDone = replayedRelays.has(relay) || readCursor(relay) !== undefined;
+        let replayDone = replayedRelays.has(relay) || readWireCursor(owner, relay) !== undefined;
         while (!controller.signal.aborted) {
           const started = Date.now();
           const now = nowSecs();
-          const cursor = readCursor(relay);
+          const cursor = readWireCursor(owner, relay);
           const floor = now - MAX_CURSOR_AGE_SECONDS;
           const since = Math.max(
             cursor !== undefined ? cursor - CURSOR_OVERLAP_SECONDS : now - FRESH_LOOKBACK_SECONDS,
@@ -1094,7 +1074,7 @@ function WireSyncInner() {
             replay = [];
             await ingestWireEvents(sinksRef.current, batch, { live: false, relay });
             ingested += batch.length;
-            writeCursor(relay, Math.max(...batch.map((e) => e.created_at)));
+            writeWireCursor(owner, relay, Math.max(...batch.map((e) => e.created_at)));
           };
           try {
             try {
@@ -1127,7 +1107,7 @@ function WireSyncInner() {
                   if (eosed) {
                     await ingestWireEvents(sinksRef.current, [event], { live: true, relay });
                     ingested += 1;
-                    writeCursor(relay, event.created_at);
+                    writeWireCursor(owner, relay, event.created_at);
                   } else {
                     if (event.kind === KIND_WRAP && specRef.current.concordByPk.has(event.pubkey)) noteChatReplay(replayedChat, event, since);
                     replay.push(event);
@@ -1211,7 +1191,7 @@ function WireSyncInner() {
       }
     }
     for (const [relay, filters] of desired) {
-      if (!loops.has(relay)) loops.set(relay, startRelayLoop(relay, filters));
+      if (user && !loops.has(relay)) loops.set(relay, startRelayLoop(user.pubkey, relay, filters));
     }
     // Loops outlive this effect (the teardown effect owns them).
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -452,7 +452,7 @@ async function seedMany(p: ManySeedPayload): Promise<ManySeedResult> {
   if (p.missed) {
     // The wire last read the relay just before the device went away.
     const relay = normalizeRelayUrl("wss://relay.invalid") ?? "wss://relay.invalid";
-    await getArmadaDB().kv.set(`wire-cursor:${relay}`, Math.floor(localEndMs / 1000));
+    await getArmadaDB().kv.set(`wire-cursor:${self}:${relay}`, Math.floor(localEndMs / 1000));
   }
   return { communities: results, wraps, laterWraps, laterAtMs: laterBase + Math.max(0, (p.later ?? 0) - 1) * 1_000 };
 }

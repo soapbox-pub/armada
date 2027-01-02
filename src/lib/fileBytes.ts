@@ -33,11 +33,28 @@ export function extForMime(mime: string | undefined): string {
     case "video/mp4":
       return ".mp4";
     case "video/webm":
+    case "audio/webm":
       return ".webm";
+    case "video/quicktime":
+      return ".mov";
+    case "video/x-matroska":
+      return ".mkv";
     case "audio/mpeg":
+    case "audio/mp3":
       return ".mp3";
     case "audio/ogg":
       return ".ogg";
+    case "audio/mp4":
+    case "audio/x-m4a":
+      return ".m4a";
+    case "audio/wav":
+    case "audio/x-wav":
+      return ".wav";
+    case "audio/flac":
+    case "audio/x-flac":
+      return ".flac";
+    case "audio/aac":
+      return ".aac";
     default:
       return "";
   }
@@ -98,8 +115,10 @@ export function inertFilename(name: string | undefined): { name: string; renamed
 
 /**
  * Filename from a URL's last path segment (plus MIME-derived extension if
- * missing). Goes through {@link safeFilename} because percent-decoding can
- * reintroduce `../` that URL parsing left encoded.
+ * missing). `.bin` counts as missing where the MIME says more: an encrypted
+ * attachment is uploaded as `application/octet-stream`, and Blossom servers name
+ * that `<hash>.bin`. Goes through {@link safeFilename} because percent-decoding
+ * can reintroduce `../` that URL parsing left encoded.
  */
 export function filenameFromUrl(url: string, mime?: string): string {
   let base = "download";
@@ -110,7 +129,9 @@ export function filenameFromUrl(url: string, mime?: string): string {
   } catch {
     // fall through to the generic name
   }
-  if (!/\.[a-z0-9]{2,4}$/i.test(base)) base += extForMime(mime);
+  const ext = extForMime(mime);
+  if (ext && /.\.bin$/i.test(base)) return base.slice(0, -4) + ext;
+  if (!/\.[a-z0-9]{2,4}$/i.test(base)) base += ext;
   return base;
 }
 

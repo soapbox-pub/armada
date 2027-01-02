@@ -75,15 +75,16 @@ export async function shareFile(
   opts: { nameHint?: string; name?: string; mime?: string; title?: string; text?: string; dialogTitle?: string } = {},
 ): Promise<boolean> {
   let bytes: Uint8Array;
-  let mime = opts.mime;
+  // `application/octet-stream` is what ciphertext was uploaded as, not what it holds.
+  const known = (type: string | undefined) => (type && !type.startsWith("application/octet-stream") ? type : undefined);
+  let mime = known(opts.mime);
   try {
     const res = await fetch(src);
     if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
     bytes = new Uint8Array(await res.arrayBuffer());
     // Type/extension drive the sheet's thumbnail: fall back to header, then sniffing.
     const declared = res.headers.get("content-type")?.split(";")[0].trim();
-    mime = mime || (declared && declared !== "application/octet-stream" ? declared : undefined) ||
-      sniffImageMime(bytes);
+    mime = mime || known(declared) || sniffImageMime(bytes);
   } catch {
     return false;
   }

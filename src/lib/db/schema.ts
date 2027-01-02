@@ -7,8 +7,11 @@
  */
 import { KIND_SEAL_PLAINTEXT } from "@/concord/lib/kinds";
 import { guestbookAddrKey, SEAL_PREFIX, SNAPSHOT_PREFIX, snapshotKey } from "@/concord/lib/rumorStore";
+import { getActivePubkey } from "@/lib/activeAccount";
 import { decode } from "@/lib/foldedCache";
 import { DM17_SEEN_CAP, DM17_SEEN_CHUNK_IDS, dm17SeenWrapsPrefix } from "@/lib/nip17/dm17Store";
+import { nowSecs } from "@/lib/relayClock";
+import { MAX_CURSOR_AGE_SECONDS, WIRE_CURSOR_PREFIX, wireCursorId } from "@/wire/cursors";
 
 import { getArmadaDB } from "./armadaDB";
 import { idLogChunkKey } from "./idLog";
@@ -28,8 +31,10 @@ import { idLogChunkKey } from "./idLog";
  *     plaintext control seals); the ones stored before grew without bound.
  * 9 — an account's opened NIP-17 wraps are an append-only log (`dm17-seen-log:<self>:`),
  *     not one `folded:dm17-seen:<self>` value rewritten whole on every DM.
+ * 10 — the wire's resume cursors are per account (`wire-cursor:<self>:<relay>`), not
+ *     one per relay that every account on the device moved.
  */
-export const ARMADA_DB_VERSION = 9;
+export const ARMADA_DB_VERSION = 10;
 
 export const SCHEMA_VERSION_KEY = "db:version";
 
@@ -153,7 +158,30 @@ export const SCHEMA_MIGRATIONS: SchemaMigration[] = [
       }
     },
   },
+  {
+    to: 10,
+    label: "Relay cursors",
+    perAccount: true,
+    needed: async () => (await getArmadaDB().kv.list({ prefix: OLD_WIRE_CURSOR_PREFIX }, { limit: 1 })).length > 0,
+    async run(self) {
+      if (!self) return;
+      // The shared cursor was last moved for the active account. It may have passed
+      // what the others never read, so theirs start from the oldest one may reach.
+      // The old keys stay: the next account's run reads them, and they are one per relay.
+      const kv = getArmadaDB().kv;
+      const oldest = nowSecs() - MAX_CURSOR_AGE_SECONDS;
+      const active = self === getActivePubkey();
+      for (const { key, value } of await kv.list<unknown>({ prefix: OLD_WIRE_CURSOR_PREFIX })) {
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        const relay = key.slice(WIRE_CURSOR_PREFIX.length);
+        await kv.set(WIRE_CURSOR_PREFIX + wireCursorId(self, relay), active ? value : Math.min(value, oldest));
+      }
+    },
+  },
 ];
+
+/** A cursor keyed by relay URL alone (`ws://`, `wss://`), which no hex pubkey begins like. */
+const OLD_WIRE_CURSOR_PREFIX = `${WIRE_CURSOR_PREFIX}ws`;
 
 /** The whole-set value v9 replaces (`foldedCache` prefixes its keys with `folded:`). */
 const OLD_DM17_SEEN_PREFIX = "folded:dm17-seen:";

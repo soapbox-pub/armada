@@ -203,6 +203,22 @@ describe("schema migrations", { timeout: 30_000 }, () => {
     const { readDm17SeenWrapIds } = await import("@/lib/nip17/dm17Store");
     expect(await readDm17SeenWrapIds(A)).toEqual(ids.slice(-4096));
     expect(await readDm17SeenWrapIds(B)).toEqual(ids.slice(0, 10));
-    expect(await mod.kv.get(mod.SCHEMA_VERSION_KEY)).toBe(9);
+    expect(await mod.kv.get(mod.SCHEMA_VERSION_KEY)).toBe(mod.ARMADA_DB_VERSION);
+  });
+
+  it("gives each account its own copy of a relay's cursor, an inactive one's from a week back (v10)", async () => {
+    const mod = await freshModules();
+    const { setActivePubkey } = await import("@/lib/activeAccount");
+    setActivePubkey(A);
+    const now = Math.floor(Date.now() / 1000);
+    await mod.kv.set("wire-cursor:wss://r.test", now - 60);
+    await mod.kv.set(mod.SCHEMA_VERSION_KEY, 9);
+
+    expect((await mod.pendingUpgrades()).schema.map((m) => m.to)).toEqual([10]);
+    await mod.runMigrations([A, B]);
+
+    expect(await mod.kv.get(`wire-cursor:${A}:wss://r.test`)).toBe(now - 60);
+    expect(Math.abs((await mod.kv.get<number>(`wire-cursor:${B}:wss://r.test`))! - (now - 7 * 86_400))).toBeLessThan(10);
+    expect(await mod.kv.get(mod.SCHEMA_VERSION_KEY)).toBe(mod.ARMADA_DB_VERSION);
   });
 });

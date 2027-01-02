@@ -97,4 +97,12 @@ describe("saving a message's media", () => {
     fireEvent.click(await screen.findByLabelText("Download image"));
     await waitFor(() => expect(saved).toEqual(["Beach.jpg"]));
   });
+
+  it("gives an encrypted upload's .bin URL the extension of the image in it", async () => {
+    // Ciphertext is uploaded as application/octet-stream, which Blossom servers name `.bin`.
+    const { container } = renderMessage("https://blossom.example.com/" + "e".repeat(64) + ".bin", ["m image/png"]);
+    fireEvent.click(container.querySelector("button")!);
+    fireEvent.click(await screen.findByLabelText("Download image"));
+    await waitFor(() => expect(saved).toEqual(["e".repeat(64) + ".png"]));
+  });
 });
