@@ -18,6 +18,8 @@ interface EmojiShortcodeAutocompleteProps {
 }
 
 const MAX_RESULTS = 8;
+/** Must match max-h-[280px] below. */
+const DROPDOWN_HEIGHT = 280;
 
 interface EmojiResult {
   id: string;
@@ -138,7 +140,7 @@ export function EmojiShortcodeAutocomplete({
   const [navigated, setNavigated] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
-  const [dropdownPos, setDropdownPos] = useState<{ bottom: number; left: number } | null>(null);
+  const [dropdownPos, setDropdownPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const handleClose = useCallback(() => setIsOpen(false), []);
@@ -146,8 +148,15 @@ export function EmojiShortcodeAutocomplete({
     textareaRef,
     isOpen,
     onClose: handleClose,
-    dropdownHeight: 280, // must match max-h-[280px] below
+    dropdownHeight: DROPDOWN_HEIGHT,
   });
+  // Above the field, or below it when the list would not fit above (an edit box near the top of the page).
+  const placeAt = useCallback((textarea: HTMLTextAreaElement | HTMLInputElement, offset: number) => {
+    const above = computeBottomPosition(getCaretCoordinates(textarea, offset));
+    const rect = textarea.getBoundingClientRect();
+    const below = rect.top < DROPDOWN_HEIGHT + 14 && window.innerHeight - rect.bottom > rect.top;
+    return below ? { top: rect.bottom + 6, left: above.left } : above;
+  }, [computeBottomPosition]);
 
   // Loaded once a shortcode is being typed; custom emoji match before then.
   const data = useEmojiData(wantData || query.length > 0);
@@ -172,7 +181,7 @@ export function EmojiShortcodeAutocomplete({
       setIsOpen(true);
       setNavigated(false);
       setSelectedIndex(0);
-      setDropdownPos(computeBottomPosition(getCaretCoordinates(textarea, candidate.start)));
+      setDropdownPos(placeAt(textarea, candidate.start));
       return;
     }
     setEmoticon(false);
@@ -201,9 +210,8 @@ export function EmojiShortcodeAutocomplete({
     setNavigated(false);
     setSelectedIndex(0);
 
-    const coords = getCaretCoordinates(textarea, colonPos);
-    setDropdownPos(computeBottomPosition(coords));
-  }, [textareaRef, computeBottomPosition, data]);
+    setDropdownPos(placeAt(textarea, colonPos));
+  }, [textareaRef, placeAt, data]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -314,9 +322,14 @@ export function EmojiShortcodeAutocomplete({
     <div
       data-autocomplete-dropdown
       className="fixed z-[300] w-[280px] max-w-[calc(100vw-1rem)] vessel-lift pointer-events-auto"
-      style={{ bottom: dropdownPos.bottom, left: dropdownPos.left }}
+      style={dropdownPos}
     >
-      <div className="vessel overflow-hidden animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-150">
+      <div
+        className={cn(
+          "vessel overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150",
+          dropdownPos.top === undefined ? "slide-in-from-bottom-2" : "slide-in-from-top-2",
+        )}
+      >
         <div ref={listRef} className="max-h-[280px] overflow-y-auto scroll-py-1 p-1">
           {results.map((emoji, index) => (
             <button
