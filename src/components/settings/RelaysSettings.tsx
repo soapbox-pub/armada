@@ -169,16 +169,35 @@ export function RelaysSettings() {
 
   const targets = uploadTargets(config.blossomServerMetadata);
   const ownServers = config.blossomServerMetadata.servers.length > 0;
+  const hasPublishedList = userRelayUrls.length > 0;
   const publishedMatchesHome =
     userRelayUrls.length === config.appRelays.length &&
     userRelayUrls.every((url) => config.appRelays.includes(url));
   const publishedOpen = searching || publishedListOpen;
   const connectTo = intl.formatMessage({ id: "relaysSettings.connectTo", defaultMessage: "Connect to" });
+  const accountRelays = intl.formatMessage({ id: "relaysSettings.accountRelays", defaultMessage: "Relays for your account" });
   const proofOfWork = intl.formatMessage({ id: "relaysSettings.proofOfWork", defaultMessage: "Proof of work" });
 
   const setPowChoice = (value: string) => {
     updateConfig((current) => ({ ...current, powDifficulty: value === "default" ? undefined : Number(value) }));
   };
+
+  const relaySourceSelect = (label: string, width = "w-44") => (
+    <Select value={relaySources} onValueChange={setRelaySources}>
+      <SelectTrigger className={cn(width, "sm:w-52")} aria-label={label}>
+        <SelectValue placeholder={intl.formatMessage({ id: "relaysSettings.none", defaultMessage: "None" })} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="home"><FormattedMessage id="relaysSettings.homeRelays" defaultMessage="Home relays" /></SelectItem>
+        <SelectItem value="published" disabled={!hasPublishedList}>
+          <FormattedMessage id="relaysSettings.onlyPublished" defaultMessage="Only my published list" />
+        </SelectItem>
+        <SelectItem value="both" disabled={!hasPublishedList}>
+          <FormattedMessage id="relaysSettings.both" defaultMessage="Both" />
+        </SelectItem>
+      </SelectContent>
+    </Select>
+  );
 
   return (
     <>
@@ -192,6 +211,17 @@ export function RelaysSettings() {
             <p className="text-sm text-destructive leading-snug">
               <FormattedMessage id="relaysSettings.noHomeRelays" defaultMessage="No home relays in use. Your profile and lists won't load or sync until you add one." />
             </p>
+          </SettingsRow>
+        )}
+        {/* Up here only once there is a choice to make; until then it sits under Advanced. */}
+        {hasPublishedList && (
+          <SettingsRow
+            stack
+            label={accountRelays}
+            description={intl.formatMessage({ id: "relaysSettings.accountRelaysHint", defaultMessage: "You have a published relay list. Armada can use only that, your Home relays, or both." })}
+            info={intl.formatMessage({ id: "relaysSettings.accountRelaysInfo", defaultMessage: "Where Armada reads and writes your profile, follows, lists and settings. Messages, search, media and communities have their own lists below." })}
+          >
+            {relaySourceSelect(accountRelays, "w-full")}
           </SettingsRow>
         )}
         <SetupListRow
@@ -339,27 +369,14 @@ export function RelaysSettings() {
       <SettingsGroup
         title={intl.formatMessage({ id: "relaysSettings.advanced", defaultMessage: "Advanced" })}
       >
-        <SettingsRow
-          label={connectTo}
-          info={userRelayUrls.length > 0
-            ? intl.formatMessage({ id: "relaysSettings.connectToInfo", defaultMessage: "Which relays Armada reads and writes your account data on: the Home list above, the relay list you published for other apps, or both." })
-            : intl.formatMessage({ id: "relaysSettings.connectToInfoUnpublished", defaultMessage: "Which relays Armada reads and writes your account data on. Publish a relay list under Home to choose it here." })}
-        >
-          <Select value={relaySources} onValueChange={setRelaySources}>
-            <SelectTrigger className="w-44 sm:w-52" aria-label={connectTo}>
-              <SelectValue placeholder={intl.formatMessage({ id: "relaysSettings.none", defaultMessage: "None" })} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="home"><FormattedMessage id="relaysSettings.homeRelays" defaultMessage="Home relays" /></SelectItem>
-              <SelectItem value="published" disabled={userRelayUrls.length === 0}>
-                <FormattedMessage id="relaysSettings.publishedList" defaultMessage="Published relay list" />
-              </SelectItem>
-              <SelectItem value="both" disabled={userRelayUrls.length === 0}>
-                <FormattedMessage id="relaysSettings.both" defaultMessage="Both" />
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </SettingsRow>
+        {!hasPublishedList && (
+          <SettingsRow
+            label={connectTo}
+            info={intl.formatMessage({ id: "relaysSettings.connectToInfoUnpublished", defaultMessage: "Which relays Armada reads and writes your account data on. Publish a relay list under Home to choose it here." })}
+          >
+            {relaySourceSelect(connectTo)}
+          </SettingsRow>
+        )}
         <SettingsRow
           label={proofOfWork}
           info={intl.formatMessage({ id: "relaysSettings.proofOfWorkInfo", defaultMessage: "Work this device does before sending anything, so relays that ask for it accept your posts and messages (NIP-13). Each extra bit doubles how long that takes." })}
